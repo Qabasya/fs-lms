@@ -218,6 +218,15 @@
   color: var(--muted-2);
 }
 
+.fs-widget-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: rem(8) rem(12);
+
+  .wnote { overflow-wrap: anywhere; }
+}
+
 /* ── Сводка результатов ─────────────────────────────────────────────── */
 .res {
   display: flex;
