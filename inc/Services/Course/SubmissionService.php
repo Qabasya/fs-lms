@@ -215,6 +215,17 @@ class SubmissionService {
 		return $this->submissions->listByStudentAndGroupLesson( $studentPersonId, $this->progressKey( $groupLessonId ) );
 	}
 
+	/** @return list<array{url:string, name:string, mime:string}> */
+	public function answerFiles( SubmissionDTO $submission ): array {
+		if ( null === $submission->attachmentId || null === $submission->taskId ) {
+			return array();
+		}
+
+		$file = $this->mediaManager->describe( $submission->attachmentId );
+
+		return null === $file ? array() : array( $file );
+	}
+
 	/**
 	 * Строка, в которой хранится прогресс занятия: у продолжения темы это исходная строка
 	 * ({@see GroupLessonDTO::progressId()}). Идемпотентно — исходная строка отдаёт саму себя.
@@ -246,6 +257,7 @@ class SubmissionService {
 		array $answers,
 		array $taskPoints = array(),
 		?WorkTimingDTO $timing = null,
+		bool $withUploads = false,
 	): SubmissionDTO {
 		$timing ??= new WorkTimingDTO();
 
@@ -328,6 +340,29 @@ class SubmissionService {
 				?? $previousVerdicts[ $taskId ]['maxScore']
 				?? $work->pointsForTask( $taskId );
 		}
+		// Вложения принадлежат этой сдаче: принимаем новый файл из запроса
+		// или сохраняем прежний из строки ответа ученика при пересдаче.
+		$uploads     = array();
+		$attachments = array();
+		try {
+			foreach ( array_keys( $toCheck ) as $taskId ) {
+				if ( ! $this->batchChecker->isFileOnlyTask( (int) $taskId ) ) {
+					continue;
+				}
+				$key = 'answer_file_' . $taskId;
+				$fileId = $existingTasks[ $taskId ]?->attachmentId;
+				if ( $withUploads && $this->mediaManager->hasUpload( $key ) ) {
+					$uploads[] = $fileId = $this->mediaManager->uploadFromRequest( $key );
+				}
+				$attachments[ $taskId ] = $fileId;
+				$toCheck[ $taskId ] = null === $fileId ? '' : array( 'files' => array( $fileId ) );
+			}
+		} catch ( \RuntimeException $e ) {
+			foreach ( $uploads as $fileId ) {
+				$this->mediaManager->delete( $fileId );
+			}
+			throw new CodedException( ErrorCode::WorkFormat, $e->getMessage() );
+		}
 		$result = $this->batchChecker->check( $toCheck, $serverPoints );
 		$now    = $this->clock->now();
 
@@ -342,7 +377,7 @@ class SubmissionService {
 				? SubmissionStatus::PendingReview->value
 				: SubmissionStatus::Graded->value;
 
-			$answerStored = is_array( $answer ) ? wp_json_encode( $answer ) : (string) $answer;
+			$answerStored = array_key_exists( $taskId, $attachments ) ? '' : ( is_array( $answer ) ? wp_json_encode( $answer ) : (string) $answer );
 
 			// История пересдач: строка submissions ниже перезапишется, поэтому
 			// каждая попытка отдельно копится в task_attempts (D-хвост Tasks.md).
@@ -376,6 +411,9 @@ class SubmissionService {
 					// Новый ответ — прежняя оценка и отзыв преподавателя к нему не относятся.
 					'graded_by_user_id' => null,
 				) + $this->dueUpdate( $row, $dueAt );
+				if ( array_key_exists( $taskId, $attachments ) ) {
+					$taskUpdate['attachment_id'] = $attachments[ $taskId ];
+				}
 				$this->submissions->update( $existing->id, $taskUpdate );
 			} else {
 				$this->submissions->create(
@@ -386,6 +424,7 @@ class SubmissionService {
 					workType        : $work->workType->value,
 					taskId          : $taskId,
 					answerText      : $answerStored,
+					attachmentId    : $attachments[ $taskId ] ?? null,
 					dueAt           : $dueAt,
 					status          : $taskStatus,
 					submittedAt     : $now,
@@ -715,6 +754,9 @@ class SubmissionService {
 		}
 		if ( null === $sub->gradedByUserId ) {
 			throw new \InvalidArgumentException( 'Зачёт по этому заданию не выставлен.' );
+		}
+		if ( $this->batchChecker->isFileOnlyTask( $sub->taskId ) ) {
+			throw new \InvalidArgumentException( 'Задание проверяется вручную: зачёт отменить нельзя.' );
 		}
 
 		$raw     = (string) $sub->answerText;

@@ -23,6 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use Inc\Enums\Course\StepType;
+use Inc\Enums\Subject\TaskTemplate;
 use Inc\Enums\Ui\Icon;
 ?>
 <div class="card16">
@@ -37,36 +38,26 @@ use Inc\Enums\Ui\Icon;
 	<h2><?php echo esc_html( $step['title'] ); ?></h2>
 
 	<div class="gap16">
-		<?php if ( ! empty( $is_teacher_view ) ) : ?>
-			<?php
-			$cond_task  = $render;
-			$cond_class = 'fs-task-condition wpc';
+		<?php
+		$cond_task  = $render;
+		$cond_class = 'fs-task-condition wpc';
+		if ( ! empty( $is_teacher_view ) ) :
 			include __DIR__ . '/teacher-condition.php';
-			?>
-		<?php elseif ( ! empty( $render['auto_grade'] ) ) : ?>
+		else :
+			include __DIR__ . '/task-condition.php';
+			foreach ( (array) ( $render['files'] ?? array() ) as $attach_file ) {
+				include __DIR__ . '/attach-file.php';
+			}
+		endif;
+		?>
+
+		<?php if ( empty( $is_teacher_view ) && ! empty( $render['auto_grade'] ) ) : ?>
 			<?php
 			$task_tmpl    = (string) ( $render['template'] ?? '' );
 			// data-done блокирует ВИДЖЕТ (task-widget.js) — в preview виджет должен
 			// оставаться активным, поэтому здесь preview НЕ учитывается.
 			$task_is_done = in_array( $step['status'], array( 'completed', 'failed' ), true );
-
-			// Условие(я)
-			if ( 'triple_task' === $task_tmpl && is_array( $render['condition_html'] ) ) :
-				foreach ( $render['condition_html'] as $task_num => $task_cond ) :
-					echo '<div class="fs-task-subpart"><h3 class="fs-task-subpart__label">'
-						. esc_html__( 'Задание №', 'fs-lms' ) . esc_html( (string) $task_num )
-						. '</h3><div class="fs-task-subpart__body wpc">'
-						. \Inc\Shared\SafeHtml::post( (string) $task_cond )
-						. '</div></div>';
-				endforeach;
-			elseif ( 'fill_task' !== $task_tmpl && ! empty( $render['condition_html'] ) ) :
-				echo '<div class="fs-task-condition wpc">' . \Inc\Shared\SafeHtml::post( (string) $render['condition_html'] ) . '</div>';
-			endif;
 			?>
-
-			<?php foreach ( (array) ( $render['files'] ?? array() ) as $task_file ) : ?>
-			<?php $attach_file = $task_file; include __DIR__ . '/attach-file.php'; ?>
-			<?php endforeach; ?>
 
 			<?php if ( ! empty( $render['hint_html'] ) ) : ?>
 			<details class="fs-hint"<?php echo ! empty( $render['reveal_hint'] ) ? ' open' : ''; ?>>
@@ -123,12 +114,13 @@ use Inc\Enums\Ui\Icon;
 				<?php endif; ?>
 			</div>
 
-		<?php else : ?>
-			<?php if ( ! empty( $render['condition_html'] ) && is_string( $render['condition_html'] ) ) : ?>
-				<div class="fs-task-condition wpc"><?php echo \Inc\Shared\SafeHtml::post( $render['condition_html'] ); ?></div>
-			<?php endif; ?>
+		<?php elseif ( empty( $is_teacher_view ) ) : ?>
 			<p class="step-muted">
-				<?php esc_html_e( 'Это задание проверяется вручную. Выполните его и отметьте шаг кнопкой «Далее» — преподаватель проверит работу.', 'fs-lms' ); ?>
+				<?php if ( TaskTemplate::AlternativeConditions->value === ( $render['template'] ?? '' ) ) : ?>
+					<?php esc_html_e( 'Файл с решением можно сдать в составе работы.', 'fs-lms' ); ?>
+				<?php else : ?>
+					<?php esc_html_e( 'Это задание проверяется вручную. Выполните его и отметьте шаг кнопкой «Далее» — преподаватель проверит работу.', 'fs-lms' ); ?>
+				<?php endif; ?>
 			</p>
 		<?php endif; ?>
 

@@ -148,6 +148,7 @@ function mountWork( panel, root ) {
 		const widget = initTaskWidget( card );
 		if ( ! widget ) { return; }
 		widgets.set( taskId, widget );
+		widget.showPreviousFile?.( state.task_results[ taskId ]?.files?.[ 0 ] );
 
 		// Приоритет: верная проверка > черновик > последняя проверка > прошлая сдача.
 		const check = checks[ taskId ];
@@ -300,7 +301,8 @@ function mountWork( panel, root ) {
 		}
 		const has = widget.hasAnswer();
 		chip.className = `stc ${ has ? 'stc-saved' : 'stc-none' }`;
-		chip.innerHTML = has ? `${ ICO.check( 11 ) }<span>Ответ сохранён</span>` : 'Нет ответа';
+		const label = widget.selectedFile ? 'Файл прикреплён' : 'Ответ сохранён';
+		chip.innerHTML = has ? `${ ICO.check( 11 ) }<span>${ label }</span>` : 'Нет ответа';
 	}
 
 	function updateProgress() {
@@ -384,7 +386,9 @@ function mountWork( panel, root ) {
 	}
 
 	// ── Сдача одной кнопкой (SubmitBatchWork) ─────────────────────────────
+	let submitting = false;
 	async function submit() {
+		if ( submitting ) { return; }
 		// Teacher-режим сдаёт так же, как предпросмотр: проверка есть, записи нет.
 		const dryRun  = isPreview() || isTeacherMode();
 		const answers = {};
@@ -407,9 +411,14 @@ function mountWork( panel, root ) {
 			fd.append( 'work_id', workId );
 			fd.append( 'answers', JSON.stringify( answers ) );
 			fd.append( 'timing', timingPayload() );
+			widgets.forEach( ( widget, taskId ) => {
+				const file = widget.selectedFile?.();
+				if ( file ) { fd.append( `answer_file_${ taskId }`, file ); }
+			} );
 		}
 
 		let d;
+		submitting = true;
 		try {
 			d = await playerPost( fd );
 		} catch ( err ) {
@@ -418,6 +427,8 @@ function mountWork( panel, root ) {
 				: 'Не удалось отправить работу. Попробуйте ещё раз.';
 			toast( `Работа не отправлена. ${ text }`, 'error' );
 			return;
+		} finally {
+			submitting = false;
 		}
 
 		if ( undefined !== d.attempts_used ) { state.attempts_used = Number( d.attempts_used ) || 0; }
@@ -543,7 +554,9 @@ function mountWork( panel, root ) {
 		// вместо текста выбранных id. Для остальных типов — как раньше, текстом.
 		const answerHtml = isChoice
 			? `<div class="fs-task-widget" data-template="${ esc( widgetEl?.dataset.template || '' ) }" data-widget="${ esc( widgetEl?.dataset.widget || '{}' ) }"></div>`
-			: answerBlock( result?.answer, widgetEl?.dataset.template === 'robo_task' );
+			: result?.files?.length
+				? result.files.map( ( file ) => `<p><a href="${ esc( file.url ) }" download="${ esc( file.name ) }">${ esc( file.name ) }</a></p>` ).join( '' )
+				: answerBlock( result?.answer, widgetEl?.dataset.template === 'robo_task' );
 
 		return `<div class="a-task" data-result-task-id="${ esc( taskId ) }">` +
 			`<div class="th"><span class="tkn">${ n }</span><b>${ esc( title ) }</b>${ points }</div>` +
@@ -591,6 +604,7 @@ function mountWork( panel, root ) {
 			const widget = initTaskWidget( card );
 			if ( ! widget ) { return; }
 			widgets.set( taskId, widget );
+			widget.showPreviousFile?.( state.task_results[ taskId ]?.files?.[ 0 ] );
 
 			const previous = parseAnswer( state.task_results[ taskId ]?.answer );
 			if ( undefined !== previous && null !== previous && '' !== previous ) { widget.setAnswer( previous ); }

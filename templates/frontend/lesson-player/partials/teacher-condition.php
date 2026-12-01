@@ -21,7 +21,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 use Inc\Enums\Ui\Icon;
 
 $cond_template = (string) ( $cond_task['template'] ?? '' );
-$cond_html     = $cond_task['condition_html'] ?? '';
 $cond_segments = (array) ( $cond_task['widget_data']['segments'] ?? array() );
 $cond_widget   = (array) ( $cond_task['widget_data'] ?? array() );
 $cond_options  = (array) ( $cond_widget['options'] ?? array() );
@@ -33,27 +32,15 @@ $cond_lefts    = array_map( static fn( $o ): string => (string) ( $o['text'] ?? 
 $cond_rights   = array_map( 'strval', (array) ( $cond_widget['rights'] ?? array() ) );
 $cond_items    = array_map( static fn( $o ): string => (string) ( $o['text'] ?? '' ), (array) ( $cond_widget['items'] ?? array() ) );
 ?>
-<?php if ( is_array( $cond_html ) ) : ?>
-	<?php foreach ( $cond_html as $cond_key => $cond_part ) : ?>
-		<?php if ( '' === (string) $cond_part ) : ?>
-			<?php continue; ?>
-		<?php endif; ?>
-		<div class="fs-task-subpart">
-			<h3 class="fs-task-subpart__label">
-				<?php echo esc_html( 'triple_task' === $cond_template ? __( 'Задание №', 'fs-lms' ) . $cond_key : sprintf( /* translators: %s: номер условия */ __( 'Условие %s', 'fs-lms' ), $cond_key ) ); ?>
-			</h3>
-			<div class="fs-task-subpart__body wpc"><?php echo \Inc\Shared\SafeHtml::post( (string) $cond_part ); ?></div>
-		</div>
-	<?php endforeach; ?>
-<?php elseif ( 'fill_task' === $cond_template && array() !== $cond_segments ) : ?>
+<?php if ( 'fill_task' === $cond_template && array() !== $cond_segments ) : ?>
 	<?php // Текст задачи с пропусками: у ученика в них поля ввода, у преподавателя — прочерк. ?>
 	<div class="<?php echo esc_attr( $cond_class ); ?>">
 		<?php foreach ( $cond_segments as $cond_segment ) : ?>
 			<?php echo 'gap' === ( $cond_segment['type'] ?? '' ) ? '<span class="fs-fill-blank">______</span>' : esc_html( (string) ( $cond_segment['content'] ?? '' ) ); ?>
 		<?php endforeach; ?>
 	</div>
-<?php elseif ( is_string( $cond_html ) && '' !== $cond_html ) : ?>
-	<div class="<?php echo esc_attr( $cond_class ); ?>"><?php echo \Inc\Shared\SafeHtml::post( $cond_html ); ?></div>
+<?php else : ?>
+	<?php include __DIR__ . '/task-condition.php'; ?>
 <?php endif; ?>
 
 <?php

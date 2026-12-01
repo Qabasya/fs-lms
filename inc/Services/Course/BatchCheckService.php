@@ -38,6 +38,12 @@ class BatchCheckService {
 		private readonly CorrectAnswerResolver    $correctAnswers,
 	) {}
 
+	public function isFileOnlyTask( int $taskId ): bool {
+		$post = $this->posts->get( $taskId );
+
+		return null !== $post && $this->resolver->resolveEnum( $post )->isFileOnlyAnswer();
+	}
+
 	/**
 	 * Проверяет набор ответов ученика.
 	 *
@@ -121,9 +127,10 @@ class BatchCheckService {
 
 			$checker = $this->checkers->get( $template );
 			if ( null === $checker ) {
-				$hasManual = true;
+				$unanswered = null === $kind && $template->isFileOnlyAnswer() && '' === $answer;
+				$hasManual = $hasManual || ! $unanswered;
 				$perTask[ $taskId ] = array(
-					'verdict'  => 'pending',
+					'verdict'  => $unanswered ? 'incorrect' : 'pending',
 					'score'    => 0.0,
 					'maxScore' => $weight,
 				);

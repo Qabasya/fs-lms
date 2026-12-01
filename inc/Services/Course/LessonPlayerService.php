@@ -413,6 +413,7 @@ class LessonPlayerService {
 		return array(
 			'status'    => $submission->status->value,
 			'answer'    => $submission->answerText,
+			'files'     => $this->submissionService->answerFiles( $submission ),
 			'score'     => $submission->score,
 			'max_score' => $submission->maxScore,
 			'feedback'  => null !== $submission->feedback ? SafeHtml::post( $submission->feedback ) : null,

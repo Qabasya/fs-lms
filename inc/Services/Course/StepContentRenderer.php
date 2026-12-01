@@ -138,7 +138,7 @@ class StepContentRenderer {
 				continue;
 			}
 			if ( ! $bundle['auto_grade'] ) {
-				$bundle['widget_data'] = array( 'type' => 'text_answer' );
+				$bundle['widget_data'] = $this->manualWorkWidget( $bundle['template'] );
 			}
 			$bundle['max_score'] = (int) $work->pointsForTask( (int) $taskId );
 			$bundles[] = $bundle;
@@ -167,12 +167,17 @@ class StepContentRenderer {
 				continue;
 			}
 			if ( ! $bundle['auto_grade'] ) {
-				$bundle['widget_data'] = array( 'type' => 'text_answer' );
+				$bundle['widget_data'] = $this->manualWorkWidget( $bundle['template'] );
 			}
 			$bundles[] = $bundle;
 		}
 
 		return $bundles;
+	}
+
+	/** @return array{type:string} */
+	private function manualWorkWidget( string $template ): array {
+		return array( 'type' => TaskTemplate::from( $template )->isFileOnlyAnswer() ? 'file_only' : 'text_answer' );
 	}
 
 	/**

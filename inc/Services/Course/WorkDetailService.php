@@ -284,7 +284,7 @@ class WorkDetailService {
 			$pt       = $perTask[ $taskId ] ?? array();
 			$row      = $rowsByTask[ $taskId ] ?? null;
 			$template = $this->taskTemplate( $taskId );
-			$gradable = $template->needsManualReview();
+			$gradable = $template->needsManualReview() || null !== $row?->attachmentId;
 			if ( $gradable ) {
 				$hasGradableTask = true;
 			}
@@ -294,17 +294,21 @@ class WorkDetailService {
 			$rawAnswer = (string) ( $row->answerText ?? '' );
 			$answer    = $rawAnswer;
 			$code      = null;
+			$files     = array();
 			if ( $template->hasCodeField() ) {
 				$parsedCode = $this->parseCodeAnswer( $rawAnswer );
 				$answer     = $parsedCode['text'];
 				$code       = $parsedCode['code'];
+			} elseif ( null !== $row?->attachmentId ) {
+				$file = $this->media->describe( $row->attachmentId );
+				$files = null === $file ? array() : array( $file );
 			}
 
 			// Структурные шаблоны (choice/matching/ordering/fill/triple) хранят ответ
 			// JSON-ом — приводим к человекочитаемому виду, иначе учитель видит сырое
 			// `[{"left":…,"right":…}]` вместо ответа (Tasks.md, п. 5).
 			$readable = $this->correctAnswers->formatStudentAnswer( $taskId, $rawAnswer );
-			if ( null !== $readable ) {
+			if ( null !== $readable && ! $template->isFileOnlyAnswer() ) {
 				$answer = $readable;
 			}
 
@@ -317,11 +321,15 @@ class WorkDetailService {
 				if ( $template->isCodeOnlyAnswer() && null === $row->gradedByUserId ) {
 					$verdict = '' === trim( (string) $code ) ? 'unanswered' : 'incorrect';
 				}
+				if ( $template->isFileOnlyAnswer() && '' === $answer && array() === $files && null === $row->gradedByUserId ) {
+					$verdict = 'unanswered';
+				}
 				$tasks[] = array(
 					'n'                  => ++$n,
 					'condition'          => $this->condition( $taskId, $collapseCommon ),
 					'task_files'          => $this->taskFiles( $taskId ),
 					'answer'             => $answer,
+					'files'              => $files,
 					'code'               => $code,
 					'correct'            => $this->correctAnswers->resolve( $taskId ),
 					'solution'           => $this->reviewSolution( $taskId ),

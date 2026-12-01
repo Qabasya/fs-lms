@@ -162,7 +162,7 @@ function answerValue( block ) {
 	const files = Array.from( block.querySelectorAll( '.fs-attempt-files__chip' ) )
 		.map( ( chip ) => parseInt( chip.dataset.id, 10 ) )
 		.filter( ( id ) => id > 0 );
-	return JSON.stringify( { text: textarea.value.trim(), files } );
+	return JSON.stringify( { text: textarea?.value.trim() || '', files } );
 }
 
 /**
@@ -190,7 +190,7 @@ function bindAutosave( form, attemptId ) {
 		// сохраняем весь блок одним вызовом (answerValue собирает JSON).
 		const textareas = block.querySelectorAll( '.fs-attempt-answer' );
 		const statusEl  = block.querySelector( '.fs-save-status' ); // необязателен (индикатор убран)
-		if ( ! textareas.length ) { return; }
+		if ( ! textareas.length && 'file_answer' !== block.dataset.template ) { return; }
 
 		// Отправная точка — то, что отрисовал сервер: ответ из прошлой сессии
 		// иначе считался бы несохранённым и уходил маячком при каждом уходе.
@@ -218,7 +218,7 @@ function bindUnloadBeacon( form, attemptId ) {
 		if ( ! vars || ! navigator.sendBeacon ) { return; }
 
 		form.querySelectorAll( '.fs-attempt-question' ).forEach( ( block ) => {
-			if ( ! block.querySelector( '.fs-attempt-answer' ) ) { return; }
+			if ( 'file_answer' !== block.dataset.template && ! block.querySelector( '.fs-attempt-answer' ) ) { return; }
 
 			const value = answerValue( block );
 			if ( value === savedValues.get( block ) ) { return; }
@@ -243,7 +243,7 @@ async function saveAll( form, attemptId ) {
 	const jobs = [];
 	form.querySelectorAll( '.fs-attempt-question' ).forEach( ( block ) => {
 		const statusEl = block.querySelector( '.fs-save-status' ); // необязателен (индикатор убран)
-		if ( ! block.querySelector( '.fs-attempt-answer' ) ) { return; }
+		if ( 'file_answer' !== block.dataset.template && ! block.querySelector( '.fs-attempt-answer' ) ) { return; }
 		jobs.push( saveBlock( block, attemptId, statusEl ) );
 	} );
 	await Promise.all( jobs );
@@ -261,13 +261,12 @@ function bindCodeAnswers( form ) {
  */
 function bindFileAnswers( form, attemptId ) {
 	form.querySelectorAll( '.fs-attempt-question[data-template="file_answer"]' ).forEach( ( block ) => {
-		const textarea = block.querySelector( '.fs-attempt-answer' );
 		const saveEl   = block.querySelector( '.fs-save-status' );
 		const chips    = block.querySelector( '.fs-attempt-files__chips' );
 		const input    = block.querySelector( '.fs-attempt-files__input' );
 		const addBtn   = block.querySelector( '.fs-attempt-files__add' );
 		const statusEl = block.querySelector( '.fs-attempt-files__status' );
-		if ( ! chips || ! input || ! addBtn || ! textarea ) { return; }
+		if ( ! chips || ! input || ! addBtn ) { return; }
 
 		const persist = () => saveBlock( block, attemptId, saveEl );
 

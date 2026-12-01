@@ -343,7 +343,28 @@ class SubmissionServiceTest extends TestCase {
 		$this->service->submitBatch( 10, 5, 3, [ 1 => 'a' ] );
 	}
 
-	private function arrangeBatch( GroupLessonDTO $row, WorkType $type = WorkType::Practice ): void {
+	public function test_oge_13_saves_uploaded_file_in_the_submission_without_text(): void {
+		$this->arrangeBatch( $this->makeRow(), stubCreate: false );
+		$this->batchChecker->method( 'isFileOnlyTask' )->with( 1 )->willReturn( true );
+		$this->batchChecker->expects( $this->once() )->method( 'check' )->with( [ 1 => [ 'files' => [ 71 ] ] ] );
+		$this->mediaManager->expects( $this->once() )->method( 'hasUpload' )->with( 'answer_file_1' )->willReturn( true );
+		$this->mediaManager->expects( $this->once() )->method( 'uploadFromRequest' )->with( 'answer_file_1' )->willReturn( 71 );
+		$created = [];
+		$this->submissions->expects( $this->exactly( 2 ) )->method( 'create' )->willReturnCallback(
+			static function ( $dto ) use ( &$created ): int {
+				$created[] = $dto;
+				return count( $created );
+			}
+		);
+
+		$this->service->submitBatch( 10, 5, 3, [ 1 => [ 'text' => 'Подмена', 'files' => [ 17 ] ] ], withUploads: true );
+
+		self::assertSame( 1, $created[0]->taskId );
+		self::assertSame( 71, $created[0]->attachmentId );
+		self::assertSame( '', $created[0]->answerText );
+	}
+
+	private function arrangeBatch( GroupLessonDTO $row, WorkType $type = WorkType::Practice, bool $stubCreate = true ): void {
 		$this->policy->method( 'canSubmit' )->willReturn( true );
 		$this->groupLessons->method( 'find' )->willReturn( $row );
 		$this->resolver->method( 'resolve' )->willReturn( [ $this->makeWork( 3, $type ) ] );
@@ -365,7 +386,9 @@ class SubmissionServiceTest extends TestCase {
 			null,
 			$this->makeSubmission( 1, SubmissionStatus::Submitted )
 		);
-		$this->submissions->method( 'create' )->willReturn( 1 );
+		if ( $stubCreate ) {
+			$this->submissions->method( 'create' )->willReturn( 1 );
+		}
 		$this->submissions->method( 'find' )->willReturn( $this->makeSubmission( 1, SubmissionStatus::Submitted ) );
 	}
 

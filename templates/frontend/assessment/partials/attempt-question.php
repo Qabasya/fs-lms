@@ -89,7 +89,7 @@ if ( ! isset( $fs_seq ) ) {
 				aria-label="Код программы"
 				placeholder="Вставьте код программы — его проверит преподаватель"
 			></textarea>
-		<?php else : ?>
+		<?php elseif ( ! $fs_template->isFileOnlyAnswer() ) : ?>
 			<textarea
 				class="fs-attempt-answer"
 				name="answer_<?php echo esc_attr( (string) $taskId ); ?>"

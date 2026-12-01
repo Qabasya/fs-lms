@@ -41,6 +41,7 @@ export function initTaskWidget( panel ) {
 
 	switch ( widgetData.type ) {
 		case 'text_answer': return buildTextAnswerWidget( container, isDone, !! widgetData.with_code );
+		case 'file_only':   return buildFileAnswerWidget( container, isDone );
 		case 'code_answer': return buildCodeAnswerWidget( container, isDone );
 		case 'audio':       return buildAudioWidget( container, widgetData, isDone );
 		case 'triple':      return buildTripleWidget( container, isDone );
@@ -51,6 +52,27 @@ export function initTaskWidget( panel ) {
 		case 'drag_fill':   return buildDragFillWidget( container, widgetData, isDone );
 		default:            return null;
 	}
+}
+
+function buildFileAnswerWidget( container, isDone ) {
+	const label = make( 'label', 'fs-widget-code-label' );
+	label.textContent = 'Прикрепить файл с решением';
+	const input = make( 'input', 'fs-widget-file' );
+	input.type = 'file';
+	input.accept = '.doc,.docx,.odt,.ppt,.pptx,.odp,.pdf,.zip,.rar';
+	input.disabled = isDone;
+	const previous = make( 'span', 'wnote' );
+	label.append( input );
+	container.append( label, previous );
+
+	return widgetApi( {
+		collectAnswer: () => JSON.stringify( '' ),
+		selectedFile: () => input.files?.[ 0 ],
+		hasAnswer: () => !! input.files?.[ 0 ] || !! previous.textContent,
+		showPreviousFile: ( file ) => { previous.textContent = file ? `Ранее прикреплён: ${ file.name }` : ''; },
+		onChange: ( callback ) => input.addEventListener( 'change', callback ),
+		lock: () => { input.disabled = true; },
+	} );
 }
 
 function parseWidgetData( raw ) {

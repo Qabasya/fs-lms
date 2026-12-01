@@ -20,6 +20,7 @@ class MediaManager {
 		'image/heif',
 		'application/pdf',
 		'application/msword',
+		'application/vnd.ms-powerpoint',
 		'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 		'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 		// Таблицы: .xls принимается медиатекой WP по умолчанию, значит и формы
@@ -49,6 +50,10 @@ class MediaManager {
 
 	private const MAX_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB (T13.2: фото решений с телефона)
 
+	public function hasUpload( string $fileKey ): bool {
+		return isset( $_FILES[ $fileKey ]['error'] ) && UPLOAD_ERR_NO_FILE !== $_FILES[ $fileKey ]['error'];
+	}
+
 	/**
 	 * Загружает файл из формы в Media Library.
 	 *
@@ -65,6 +70,9 @@ class MediaManager {
 		}
 
 		$file = $_FILES[ $fileKey ];
+		if ( ! is_int( $file['error'] ) ) {
+			throw new \RuntimeException( 'Ожидался один файл.' );
+		}
 		if ( $file['error'] !== UPLOAD_ERR_OK ) {
 			throw new \RuntimeException( 'Ошибка загрузки файла (код ' . $file['error'] . ').' );
 		}

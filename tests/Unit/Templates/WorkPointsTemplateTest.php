@@ -4,6 +4,9 @@ declare( strict_types=1 );
 
 namespace Unit\Templates;
 
+use DOMDocument;
+use DOMXPath;
+use Inc\Enums\Subject\TaskTemplate;
 use PHPUnit\Framework\TestCase;
 
 class WorkPointsTemplateTest extends TestCase {
@@ -33,6 +36,31 @@ class WorkPointsTemplateTest extends TestCase {
 		self::assertStringContainsString( 'data-task-points>5 баллов</span>', $html );
 		self::assertStringContainsString( 'баллов: 7', $html );
 		self::assertStringNotContainsString( 'Показать решение', $html );
+	}
+
+	public function test_student_sees_both_oge_13_conditions_in_work(): void {
+		$html = $this->render( array(
+			'task_count' => 1,
+			'total_points' => 1,
+			'tasks' => array(
+				array(
+					'task_id'        => 73,
+					'title'          => 'ОГЭ №13',
+					'auto_grade'     => false,
+					'max_score'      => 1,
+					'template'       => TaskTemplate::AlternativeConditions->value,
+					'condition_html' => array( 1 => '<p>Создайте презентацию</p>', 2 => '<p>Создайте документ</p>' ),
+				),
+			),
+		) );
+
+		// Плеер копирует эту обёртку целиком при показе результатов работы.
+		$document = new DOMDocument();
+		$document->loadHTML( '<meta charset="utf-8">' . $html, LIBXML_NOERROR );
+		$conditions = ( new DOMXPath( $document ) )->query( '//div[@class="q wpc"]//p' );
+		self::assertCount( 2, $conditions );
+		self::assertSame( 'Создайте презентацию', $conditions->item( 0 )->textContent );
+		self::assertSame( 'Создайте документ', $conditions->item( 1 )->textContent );
 	}
 
 	public function test_reload_transfers_only_previously_granted_solutions_and_persisted_scoring(): void {

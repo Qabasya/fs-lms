@@ -99,6 +99,7 @@ class BatchSubmissionCallbacks extends BaseController {
 				$workId,
 				$answers,
 				timing: WorkTimingDTO::fromArray( is_array( $timingRaw ) ? $timingRaw : array() ),
+				withUploads: true,
 			);
 
 			// T14.11: пооответные вердикты батч-проверки (агрегатная строка хранит
@@ -114,6 +115,7 @@ class BatchSubmissionCallbacks extends BaseController {
 					$taskResults[ $taskSubmission->taskId ] = array(
 						'status'    => $taskSubmission->status->value,
 						'answer'    => $taskSubmission->answerText,
+						'files'     => $this->submissionService->answerFiles( $taskSubmission ),
 						'score'     => $taskSubmission->score,
 						'max_score' => $taskSubmission->maxScore,
 						'feedback'  => null !== $taskSubmission->feedback ? SafeHtml::post( $taskSubmission->feedback ) : null,

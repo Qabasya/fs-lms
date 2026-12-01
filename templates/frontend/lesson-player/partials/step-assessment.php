@@ -161,9 +161,11 @@ if ( ! empty( $is_teacher_view ) && ! empty( $render['assessment_found'] ) ) {
 									<span class="stc stc-none" data-task-chip><?php esc_html_e( 'Нет ответа', 'fs-lms' ); ?></span>
 								</div>
 
-								<?php if ( ! empty( $asm_task['condition_html'] ) && is_string( $asm_task['condition_html'] ) ) : ?>
-									<div class="q wpc"><?php echo \Inc\Shared\SafeHtml::post( $asm_task['condition_html'] ); ?></div>
-								<?php endif; ?>
+								<?php
+								$cond_task  = $asm_task;
+								$cond_class = 'q wpc';
+								include __DIR__ . '/task-condition.php';
+								?>
 
 								<?php foreach ( (array) ( $asm_task['files'] ?? array() ) as $asm_task_file ) : ?>
 									<?php $attach_file = $asm_task_file; include __DIR__ . '/attach-file.php'; ?>

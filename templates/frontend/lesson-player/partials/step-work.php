@@ -148,9 +148,11 @@ $work_meta_line = sprintf(
 						<?php endif; ?>
 					</div>
 
-					<?php if ( ! empty( $work_task['condition_html'] ) && is_string( $work_task['condition_html'] ) ) : ?>
-						<div class="q wpc"><?php echo \Inc\Shared\SafeHtml::post( $work_task['condition_html'] ); ?></div>
-					<?php endif; ?>
+					<?php
+					$cond_task  = $work_task;
+					$cond_class = 'q wpc';
+					include __DIR__ . '/task-condition.php';
+					?>
 
 					<?php foreach ( (array) ( $work_task['files'] ?? array() ) as $work_task_file ) : ?>
 						<?php $attach_file = $work_task_file; include __DIR__ . '/attach-file.php'; ?>
@@ -162,7 +164,9 @@ $work_meta_line = sprintf(
 							data-widget='<?php echo esc_attr( (string) wp_json_encode( $work_task['widget_data'] ?? array() ) ); ?>'></div>
 						<span class="wnote">
 							<?php
-							if ( $work_task_checkable && (int) ( $render['checks_max'] ?? 0 ) > 0 ) {
+							if ( 'file_only' === ( $work_task['widget_data']['type'] ?? '' ) ) {
+								esc_html_e( 'Файл отправится преподавателю при завершении работы.', 'fs-lms' );
+							} elseif ( $work_task_checkable && (int) ( $render['checks_max'] ?? 0 ) > 0 ) {
 								echo esc_html(
 									sprintf(
 										/* translators: %d: сколько раз можно проверить ответ на задачу */

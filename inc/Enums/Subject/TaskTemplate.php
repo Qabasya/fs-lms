@@ -191,6 +191,11 @@ enum TaskTemplate: string {
 		};
 	}
 
+	/** В ОГЭ №13 результат работы ученика — файл презентации или документа. */
+	public function isFileOnlyAnswer(): bool {
+		return self::AlternativeConditions === $this;
+	}
+
 	/**
 	 * «Опросный» шаблон — вопрос с готовыми вариантами или перетаскиванием (выбор, сопоставление, сортировка, пропуски,
 	 * перетаскивание пропусков): разрешён только в работах типа «Опрос» ({@see \Inc\Enums\Course\WorkType::allowedTemplates()}).
