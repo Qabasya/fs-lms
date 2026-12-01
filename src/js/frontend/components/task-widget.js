@@ -55,23 +55,45 @@ export function initTaskWidget( panel ) {
 }
 
 function buildFileAnswerWidget( container, isDone ) {
-	const label = make( 'label', 'fs-widget-code-label' );
-	label.textContent = 'Прикрепить файл с решением';
+	const row = make( 'div', 'fs-widget-file-row' );
+	const button = make( 'button', 'b b-pri' );
+	button.type = 'button';
+	button.textContent = 'Прикрепить файл';
+	button.disabled = isDone;
+
 	const input = make( 'input', 'fs-widget-file' );
 	input.type = 'file';
 	input.accept = '.doc,.docx,.odt,.ppt,.pptx,.odp,.pdf,.zip,.rar';
+	input.hidden = true;
 	input.disabled = isDone;
-	const previous = make( 'span', 'wnote' );
-	label.append( input );
-	container.append( label, previous );
+	const status = make( 'span', 'wnote' );
+	status.setAttribute( 'role', 'status' );
+	let previousFile;
+
+	function updateFileName() {
+		status.textContent = input.files?.[ 0 ]?.name
+			?? ( previousFile ? `Ранее прикреплён: ${ previousFile.name }` : 'Файл не выбран' );
+	}
+
+	button.addEventListener( 'click', () => input.click() );
+	input.addEventListener( 'change', updateFileName );
+	updateFileName();
+	row.append( button, input, status );
+	container.append( row );
 
 	return widgetApi( {
 		collectAnswer: () => JSON.stringify( '' ),
 		selectedFile: () => input.files?.[ 0 ],
-		hasAnswer: () => !! input.files?.[ 0 ] || !! previous.textContent,
-		showPreviousFile: ( file ) => { previous.textContent = file ? `Ранее прикреплён: ${ file.name }` : ''; },
+		hasAnswer: () => !! input.files?.[ 0 ] || !! previousFile,
+		showPreviousFile: ( file ) => {
+			previousFile = file;
+			updateFileName();
+		},
 		onChange: ( callback ) => input.addEventListener( 'change', callback ),
-		lock: () => { input.disabled = true; },
+		lock: () => {
+			button.disabled = true;
+			input.disabled = true;
+		},
 	} );
 }
 
