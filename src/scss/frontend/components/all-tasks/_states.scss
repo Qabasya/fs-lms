@@ -34,6 +34,20 @@
   .infinite-end { padding: rem(26.4) rem(14.4) rem(4.8); text-align: center; font-size: $font-size-sm; color: $color-muted-2; }
 }
 
+.fs-all-tasks-page .trainer-pagination:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: rem(12);
+  margin-top: rem(24);
+
+  a {
+    @include fs-btn-ghost;
+
+    display: inline-flex;
+  }
+}
+
 @keyframes fs-at-spin {
   to { transform: rotate(360deg); }
 }

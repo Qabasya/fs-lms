@@ -5,8 +5,11 @@ declare( strict_types=1 );
 namespace Inc\Callbacks\Seo;
 
 use Inc\Core\BaseController;
+use Inc\Enums\Wp\PostMetaName;
 use Inc\Managers\Wp\PostManager;
+use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Seo\ContentSeoService;
+use Inc\Services\Subject\PostTypeResolver;
 
 /**
  * Class ContentSeoCallbacks
@@ -23,6 +26,7 @@ use Inc\Services\Seo\ContentSeoService;
  *   в поле SEO-плагина (ручное значение всегда главнее).
  * - Закрывает от индекса страницы разделов с параметрами фильтров: это дубли учебника
  *   и тренажёра с тем же содержимым.
+ * - Убирает дочерние записи связок из XML-карт заданий.
  * - Печатает микроразметку заданий и статей.
  * - Добавляет `Clean-param` в robots.txt — директиву Яндекса, которую редактор Rank Math
  *   не принимает при сохранении, а через фильтр она проходит.
@@ -44,10 +48,12 @@ class ContentSeoCallbacks extends BaseController {
 	/**
 	 * @param ContentSeoService $seo   Сервис данных поисковых тегов.
 	 * @param PostManager       $posts Менеджер записей.
+	 * @param SubjectRepository $subjects Репозиторий предметов.
 	 */
 	public function __construct(
 		private readonly ContentSeoService $seo,
 		private readonly PostManager $posts,
+		private readonly SubjectRepository $subjects,
 	) {
 		parent::__construct();
 	}
@@ -110,6 +116,34 @@ class ContentSeoCallbacks extends BaseController {
 		}
 
 		return $robots;
+	}
+
+	/**
+	 * Rank Math использует алиас p в запросах подсчёта и выборки XML-карты.
+	 */
+	public function filterTaskSitemapWhere( string $where, string $post_type ): string {
+		return $this->isTaskSitemapType( $post_type ) ? $where . $this->posts->bundleChildExclusionSql() : $where;
+	}
+
+	/**
+	 * Метка может быть записана отдельно от save_post. Rank Math сбросит карту
+	 * типа записи и индекс карт в конце запроса.
+	 */
+	public function invalidateBundleSitemap( int|array $meta_ids, int $post_id, string $meta_key ): void {
+		if ( PostMetaName::TaskBundleParentId->value !== $meta_key || ! has_action( 'rank_math/sitemap/invalidate_object_type' ) ) {
+			return;
+		}
+
+		$post = $this->posts->get( $post_id );
+		if ( null !== $post && $this->isTaskSitemapType( $post->post_type ) ) {
+			do_action( 'rank_math/sitemap/invalidate_object_type', 'post', $post_id );
+		}
+	}
+
+	private function isTaskSitemapType( string $post_type ): bool {
+		$subject = PostTypeResolver::subjectFromTaskPostType( $post_type );
+
+		return '' !== $subject && ( $this->subjects->getByKey( $subject )?->hasBank ?? false );
 	}
 
 	/**

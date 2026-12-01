@@ -29,8 +29,7 @@ export class AllTasksPage {
         // Состояние берём из разметки: фильтры могли прийти в URL (клик по тегу
         // на странице задания) и уже отрисованы сервером как активные опции.
         this._filters  = { search: '', taxonomies: readActiveFilters(this._root) };
-        this._offset   = this._root.querySelectorAll('.js-task-cards .task-card-row').length;
-        this._loading  = false;
+        this._request  = null;
 
         this._initFilterSections();
         this._initSearch();
@@ -49,6 +48,8 @@ export class AllTasksPage {
         this._nonce      = this._root.dataset.nonce;
         this._ajaxUrl    = this._root.dataset.ajaxUrl;
         this._perPage    = parseInt(this._root.dataset.perPage, 10) || 10;
+        this._offset     = Number(this._root.dataset.nextOffset ?? this._root.querySelectorAll('.js-task-cards .task-card-row').length);
+        this._pageParam  = this._root.dataset.pageParam;
         this._total      = parseInt(this._root.dataset.total,   10) || 0;
         this._hasMore    = this._root.dataset.hasMore === '1';
     }
@@ -56,6 +57,7 @@ export class AllTasksPage {
     _bindRefs() {
         this._cardsWrap   = this._root.querySelector('.js-task-cards');
         this._emptyState  = this._root.querySelector('.js-tasks-empty');
+        this._pagination  = this._root.querySelector('.js-trainer-pagination');
         this._sentinel    = this._root.querySelector('.js-infinite-sentinel');
         this._infiniteEnd = this._root.querySelector('.js-infinite-end');
         this._countEl     = this._root.querySelector('.js-results-count');
@@ -113,7 +115,6 @@ export class AllTasksPage {
         }
 
         this._syncClearBtns();
-        syncFilterUrl(Object.entries(this._filters.taxonomies));
         this._reload();
     }
 
@@ -166,7 +167,6 @@ export class AllTasksPage {
         if (this._searchInput) this._searchInput.value = '';
         this._filterSections.forEach(s => s.reset());
         this._syncClearBtns();
-        syncFilterUrl(Object.entries(this._filters.taxonomies));
         this._reload();
     }
 
@@ -180,28 +180,31 @@ export class AllTasksPage {
     // ── Fetch / render ────────────────────────────────────────
 
     _reload() {
-        this._offset = 0;
         this._hasMore = false;
+        syncFilterUrl(Object.entries(this._filters.taxonomies), this._pageParam);
         this._loadTasks(true);
     }
 
     _loadMore() {
-        if (!this._hasMore || this._loading) return;
+        if (!this._hasMore || this._request) return;
         this._loadTasks(false);
     }
 
     _loadTasks(reset) {
-        if (this._loading) return;
-        this._loading = true;
+        const offset = reset ? 0 : this._offset;
+        const request = this._api.fetch(this._filters, offset, this._perPage);
+        this._request = request;
 
-        this._api.fetch(this._filters, reset ? 0 : this._offset, this._perPage)
+        request
             .then(({ tasks, total, has_more, articles, filters }) => {
+                // Фильтр мог запустить новый запрос во время догрузки.
+                if (this._request !== request) return;
+
                 this._total   = total;
                 this._hasMore = has_more;
 
                 if (reset) {
                     this._cardsWrap.innerHTML = '';
-                    this._offset = 0;
                     // Подборка статей зависит от выбранных типов задания —
                     // сервер присылает её только при перезагрузке списка.
                     if (articles) renderSidebarArticles(this._articles, articles);
@@ -214,7 +217,7 @@ export class AllTasksPage {
                     this._cardsWrap.insertAdjacentHTML('beforeend', buildTaskCard(task));
                 });
 
-                this._offset += tasks.length;
+                this._offset = offset + tasks.length;
 
                 bindAnswerToggle(this._cardsWrap);
                 // Карточки приходят по AJAX уже после DOMContentLoaded: подсветку
@@ -225,9 +228,19 @@ export class AllTasksPage {
                 this._updateCountEl(total);
                 this._toggleEmpty(this._offset === 0);
                 this._setSentinel(has_more);
+
+                // После вставки короткой порции сентинел может остаться в области наблюдения.
+                if (has_more && this._observer) {
+                    this._observer.unobserve(this._sentinel);
+                    this._observer.observe(this._sentinel);
+                }
             })
-            .catch(err => console.error('[AllTasksPage]', err))
-            .finally(() => { this._loading = false; });
+            .catch(err => {
+                if (this._request === request) console.error('[AllTasksPage]', err);
+            })
+            .finally(() => {
+                if (this._request === request) this._request = null;
+            });
     }
 
     // ── UI helpers ────────────────────────────────────────────
@@ -244,17 +257,19 @@ export class AllTasksPage {
     }
 
     _setSentinel(visible) {
-        if (this._sentinel)    this._sentinel.hidden    = !visible;
+        if (this._sentinel)    this._sentinel.hidden    = !this._observer || !visible;
         if (this._infiniteEnd) this._infiniteEnd.hidden =  visible;
     }
 
     // ── Infinite scroll ───────────────────────────────────────
 
     _initInfiniteScroll() {
-        if (!this._sentinel) return;
-        const io = new IntersectionObserver(entries => {
+        if (!this._sentinel || typeof IntersectionObserver === 'undefined') return;
+        this._observer = new IntersectionObserver(entries => {
             if (entries[0].isIntersecting) this._loadMore();
         }, { rootMargin: '320px 0px' });
-        io.observe(this._sentinel);
+        if (this._pagination) this._pagination.hidden = true;
+        this._setSentinel(this._hasMore);
+        this._observer.observe(this._sentinel);
     }
 }

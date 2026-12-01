@@ -25,10 +25,14 @@ readonly class AllTasksPageDTO {
 	 * @param array  $articles     Статьи сайдбара (подбор — ArticleService::getSidebarArticles).
 	 * @param string $articles_url Учебник предмета — ссылка «Все материалы».
 	 * @param array  $courses      Блок «Курсы» сайдбара (заглушка программы): CourseCardDTO[]; пусто — блока нет.
-	 * @param array  $tasks        Первая страница: TaskListItemDTO[].
+	 * @param array  $tasks        Текущая порция: TaskListItemDTO[].
 	 * @param int    $total        Полное число заданий с учётом фильтров.
 	 * @param int    $per_page     Размер страницы.
 	 * @param bool   $has_more     Есть ли ещё страницы (для infinite scroll).
+	 * @param int    $next_offset Смещение для следующего AJAX-запроса.
+	 * @param string $canonical   Канонический URL текущей страницы.
+	 * @param string $previous_url Ссылка на предыдущую страницу базового каталога.
+	 * @param string $next_url    Ссылка на следующую страницу базового каталога.
 	 * @param string $nonce        Nonce для AJAX-подгрузки.
 	 */
 	public function __construct(
@@ -43,6 +47,10 @@ readonly class AllTasksPageDTO {
 		public int    $total,
 		public int    $per_page,
 		public bool   $has_more,
+		public int    $next_offset,
+		public string $canonical,
+		public string $previous_url,
+		public string $next_url,
 		public string $nonce,
 	) {}
 }

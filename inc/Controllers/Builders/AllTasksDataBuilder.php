@@ -42,6 +42,7 @@ use Inc\Shared\PluginLogger;
 readonly class AllTasksDataBuilder {
 
 	public const PER_PAGE = 10;
+	public const PAGE_PARAM = 'trainer_page';
 
 	/** Сколько статей показывает сайдбар страницы (SSR и AJAX — одно число). */
 	private const SIDEBAR_ARTICLES = 2;
@@ -75,17 +76,26 @@ readonly class AllTasksDataBuilder {
 	 *
 	 * @param string $subject_key Ключ предмета.
 	 * @param array  $selected    Предвыбранные фильтры из URL: [taxonomy => term_slugs].
+	 * @param int    $page        Номер страницы.
 	 *
-	 * @return AllTasksPageDTO
+	 * @return AllTasksPageDTO|null Null для несуществующей страницы.
 	 */
-	public function getPageData( string $subject_key, array $selected = array() ): AllTasksPageDTO {
+	public function getPageData( string $subject_key, array $selected = array(), int $page = 1 ): ?AllTasksPageDTO {
 		$subject      = $this->subject_repository->getByKey( $subject_key );
 		$subject_name = $subject?->name ?? $subject_key;
 
 		$filters = array( 'taxonomies' => $selected );
 		$links   = $this->subject_pages->links( $subject_key );
 
-		[ $tasks, $total ] = $this->fetchTasks( $subject_key, $filters, 0, self::PER_PAGE );
+		$offset = ( $page - 1 ) * self::PER_PAGE;
+		[ $tasks, $total ] = $this->fetchTasks( $subject_key, $filters, $offset, self::PER_PAGE );
+
+		if ( $page > 1 && empty( $tasks ) ) {
+			return null;
+		}
+
+		$next_offset = $offset + count( $tasks );
+		$has_more    = $next_offset < $total;
 
 		return new AllTasksPageDTO(
 			subject_key:  $subject_key,
@@ -98,9 +108,19 @@ readonly class AllTasksDataBuilder {
 			tasks:        $tasks,
 			total:        $total,
 			per_page:     self::PER_PAGE,
-			has_more:     count( $tasks ) < $total,
+			has_more:     $has_more,
+			next_offset:  $next_offset,
+			canonical:    $this->pageUrl( $links->trainer, $page ),
+			previous_url: $page > 1 ? $this->pageUrl( $links->trainer, $page - 1 ) : '',
+			next_url:     $has_more ? $this->pageUrl( $links->trainer, $page + 1 ) : '',
 			nonce:        Nonce::AllTasks->create(),
 		);
+	}
+
+	private function pageUrl( string $trainer_url, int $page ): string {
+		return $page > 1 && '' !== $trainer_url
+			? add_query_arg( array( self::PAGE_PARAM => $page ), $trainer_url )
+			: $trainer_url;
 	}
 
 	/**
@@ -125,7 +145,7 @@ readonly class AllTasksDataBuilder {
 	}
 
 	/**
-	 * Отфильтрованный и постраничный список заданий (сортировка — дата DESC).
+	 * Отфильтрованный список заданий (сначала новые, при равной дате — по ID DESC).
 	 *
 	 * $filters:
 	 *   - search     (string)                поиск по заголовку/условию (post_content-зеркало)
@@ -145,8 +165,7 @@ readonly class AllTasksDataBuilder {
 		$args = array(
 			'posts_per_page' => $per_page,
 			'offset'         => $offset,
-			'orderby'        => 'date',
-			'order'          => 'DESC',
+			'orderby'        => array( 'date' => 'DESC', 'ID' => 'DESC' ),
 		);
 
 		if ( ! empty( $filters['search'] ) ) {

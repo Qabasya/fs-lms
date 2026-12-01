@@ -9,6 +9,7 @@ use Inc\Controllers\Builders\AllTasksDataBuilder;
 use Inc\Controllers\Builders\ArticlesDataBuilder;
 use Inc\Core\BaseController;
 use Inc\DTO\Subject\SubjectDTO;
+use Inc\DTO\Task\AllTasksPageDTO;
 use Inc\Enums\Wp\SubjectPageType;
 use Inc\Repositories\OptionsRepositories\SubjectPagesRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
@@ -38,6 +39,9 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 	/** Сколько курсов показывает витрина курсов. */
 	private const COURSES_LIMIT = 24;
 
+	private ?AllTasksPageDTO $trainer_page = null;
+	private bool $trainer_not_found = false;
+
 	public function __construct(
 		private readonly SubjectRepository      $subjects,
 		private readonly SubjectPagesRepository $pages,
@@ -59,7 +63,74 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 			}
 		}
 
+		// Rank Math выбирает SEO-контекст и может кешировать canonical уже на wp.
+		add_action( 'wp', array( $this, 'prepareTrainerPage' ), 1 );
+		add_filter( 'redirect_canonical', array( $this, 'filterCanonicalRedirect' ) );
+		add_filter( 'get_canonical_url', array( $this, 'filterCoreCanonical' ), 10, 2 );
+		add_filter( 'rank_math/frontend/canonical', array( $this, 'filterTrainerCanonical' ) );
 		add_filter( 'template_include', array( $this, 'loadSectionTemplate' ) );
+	}
+
+	/**
+	 * Разбирает адрес тренажёра до выбора шаблона, чтобы WordPress отдал обычный 404.
+	 * DTO сохраняется на один запрос и переиспользуется при выводе секции и canonical.
+	 */
+	public function prepareTrainerPage(): void {
+		if ( ! is_page() ) {
+			return;
+		}
+
+		$location = $this->pages->locate( (int) get_queried_object_id() );
+		if ( SubjectPageType::Trainer !== ( $location['type'] ?? null ) ) {
+			return;
+		}
+
+		$param = AllTasksDataBuilder::PAGE_PARAM;
+		$raw   = $_GET[ $param ] ?? null; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- Ниже принимается только десятичный номер страницы.
+		$page  = null === $raw ? 1 : $this->parseTrainerPage( $raw );
+
+		if ( 1 === $page && null !== $raw && wp_safe_redirect( remove_query_arg( $param ), 301 ) ) {
+			exit;
+		}
+
+		if ( null !== $page ) {
+			$this->trainer_page = $this->tasks->getPageData( $location['key'], $this->taskFilters->fromRequest( 'GET' ), $page );
+		}
+
+		if ( null === $this->trainer_page ) {
+			$this->trainer_not_found = true;
+			global $wp_query;
+			$wp_query->set_404();
+			status_header( 404 );
+			nocache_headers();
+		}
+	}
+
+	private function parseTrainerPage( mixed $raw ): ?int {
+		if ( ! is_string( $raw ) || ! preg_match( '/^[1-9][0-9]*$/D', $raw ) ) {
+			return null;
+		}
+
+		$page = filter_var(
+			$raw,
+			FILTER_VALIDATE_INT,
+			array( 'options' => array( 'max_range' => intdiv( PHP_INT_MAX, AllTasksDataBuilder::PER_PAGE ) ) )
+		);
+
+		return false === $page ? null : $page;
+	}
+
+	/** WordPress может попытаться угадать другой адрес для 404. */
+	public function filterCanonicalRedirect( string|false $redirect ): string|false {
+		return $this->trainer_not_found ? false : $redirect;
+	}
+
+	public function filterCoreCanonical( string $canonical, \WP_Post $post ): string {
+		return $post->ID === (int) get_queried_object_id() ? $this->filterTrainerCanonical( $canonical ) : $canonical;
+	}
+
+	public function filterTrainerCanonical( string|false $canonical ): string|false {
+		return ( $this->trainer_page->canonical ?? '' ) ?: $canonical;
 	}
 
 	/**
@@ -174,7 +245,9 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 	private function sectionData( SubjectPageType $type, SubjectDTO $subject ): array {
 		return match ( $type ) {
 			SubjectPageType::Trainer  => array(
-				'page_data' => $this->tasks->getPageData( $subject->key, $this->taskFilters->fromRequest( 'GET' ) ),
+				'page_data' => $this->trainer_page?->subject_key === $subject->key
+					? $this->trainer_page
+					: $this->tasks->getPageData( $subject->key, $this->taskFilters->fromRequest( 'GET' ) ),
 			),
 			SubjectPageType::Articles => array(
 				'page_data' => $this->articles->getPageData( $subject->key, $this->taskFilters->fromRequest( 'GET' ) ),
