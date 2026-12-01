@@ -15,3 +15,7 @@ test( 'для незасчитанных заданий остаётся чер�
 	assert.equal( restoreWorkAnswer( { check: { status: 'wrong', answer: '1' }, draft: '2', submitted: '3' } ), '2' );
 	assert.equal( restoreWorkAnswer( { submitted: '3' } ), '3' );
 } );
+
+test( 'зачтённый ответ из прошлой сдачи остаётся в поле даже при наличии черновика', () => {
+	assert.equal( restoreWorkAnswer( { locked: true, submitted: '257', draft: '258', check: { status: 'correct', answer: '259' } } ), '257' );
+} );

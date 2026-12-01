@@ -166,6 +166,7 @@ export function refEditor( ed, step, ctx ) {
 			'<button type="button" class="button fs-sb-btn-danger" data-pick>' + icoReplace( 13 ) + ' Заменить</button>' +
 			( step.shared ? '<button type="button" class="button" data-copy title="Эта ' + ( isWork ? 'работа' : 'контрольная' ) + ' стоит и в другом уроке: копию можно менять, не задевая оригинал">Сделать копию</button>' : '' ) +
 			'</div>' +
+			( isWork && step.shared ? '<p class="description">При повторной выдаче этой работы в группе ответы сохранятся. Копия начнётся с чистого листа.</p>' : '' ) +
 			'<div class="fs-cb-ref-tasks"></div>';
 		loadRefPreview(
 			ed.querySelector( '.fs-cb-ref-tasks' ),

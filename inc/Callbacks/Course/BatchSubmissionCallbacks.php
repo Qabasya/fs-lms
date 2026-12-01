@@ -110,7 +110,8 @@ class BatchSubmissionCallbacks extends BaseController {
 			$attemptsUsed = $this->submissionService->workAttemptsUsed( $person->id, $groupLessonId, $workId );
 
 			$taskResults = array();
-			foreach ( $this->submissionService->getSubmissionsForView( $person->id, $groupLessonId ) as $taskSubmission ) {
+			$continued = $this->submissionService->continuedWorkFacts( $person->id, $groupLessonId, $workId );
+			foreach ( $continued['tasks'] ?? $this->submissionService->getSubmissionsForView( $person->id, $groupLessonId ) as $taskSubmission ) {
 				if ( $taskSubmission->workId === $workId && null !== $taskSubmission->taskId ) {
 					$taskResults[ $taskSubmission->taskId ] = array(
 						'status'    => $taskSubmission->status->value,
@@ -141,7 +142,7 @@ class BatchSubmissionCallbacks extends BaseController {
 				// Лимит сдач — настройка работы (0 = без ограничений): плеер обновляет
 				// предупреждение и прячет «Пройти заново», не перезагружая урок.
 				'attempts_used' => $attemptsUsed,
-				'max_attempts'  => $work?->maxAttempts ?? 0,
+				'max_attempts'  => $work ? ( $this->submissionService->continuationAttemptLimit( $person->id, $groupLesson, $work ) ?? $work->maxAttempts ) : 0,
 				// Засчитанные задания при пересдаче заблокированы (.docs/Tasks.md, п. 1).
 				'locked_task_ids' => $this->submissionService->lockedTaskIds( $person->id, $groupLessonId, $workId ),
 				)

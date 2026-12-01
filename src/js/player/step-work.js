@@ -18,7 +18,7 @@
  * черновиком, поэтому перезагрузка страницы отсчёт не сбрасывает. На сервер
  * уходят секунды ДО сдачи — сервер откладывает их от своих часов.
  */
-import { restoreWorkAnswer, retryAvailable } from './work-retry.js';
+import { restoreWorkAnswer, retryAvailable, workEntryMode } from './work-retry.js';
 import { workLessonResultText } from '../common/work-lesson-result.js';
 import { highlightWiring } from '../common/wiring-highlight.js';
 import { icoFile } from '../common/icons.js';
@@ -587,6 +587,11 @@ function mountWork( panel, root ) {
 		if ( 0 === attemptsLeft() ) { toast( 'Попытки сдачи исчерпаны', 'error' ); return; }
 		if ( allLocked() ) { toast( 'Все задания уже засчитаны' ); return; }
 
+		openRetryForm();
+		toast( lockedIds().size ? 'Засчитанные задания закрыты — исправьте остальные' : 'Исправьте ответы и сдайте работу заново' );
+	}
+
+	function openRetryForm() {
 		resultsRoot.hidden  = true;
 		progressRoot.hidden = false;
 		renderAttemptsMeta();
@@ -596,7 +601,9 @@ function mountWork( panel, root ) {
 		cards.forEach( ( card ) => {
 			const taskId    = card.dataset.taskId;
 			const container = card.querySelector( '.fs-task-widget' );
+			const checkBtn = card.querySelector( '[data-task-check]' );
 			if ( container ) {
+				if ( checkBtn && container.contains( checkBtn ) ) { container.before( checkBtn ); }
 				container.removeAttribute( 'data-done' );
 				container.innerHTML = '';
 			}
@@ -604,9 +611,15 @@ function mountWork( panel, root ) {
 			const widget = initTaskWidget( card );
 			if ( ! widget ) { return; }
 			widgets.set( taskId, widget );
+			placeCheckBeside( card, checkBtn );
 			widget.showPreviousFile?.( state.task_results[ taskId ]?.files?.[ 0 ] );
 
-			const previous = parseAnswer( state.task_results[ taskId ]?.answer );
+			const previous = restoreWorkAnswer( {
+				locked: locked.has( taskId ),
+				check: checks[ taskId ],
+				draft: drafts[ taskId ],
+				submitted: parseAnswer( state.task_results[ taskId ]?.answer ),
+			} );
 			if ( undefined !== previous && null !== previous && '' !== previous ) { widget.setAnswer( previous ); }
 
 			card.classList.remove( 'is-checked' );
@@ -617,6 +630,7 @@ function mountWork( panel, root ) {
 				updateChip( card, widget );
 				return;
 			}
+			if ( 'correct' === checks[ taskId ]?.status ) { solveByCheck( card, widget ); }
 
 			widget.onChange( () => {
 				drafts[ taskId ] = parseAnswer( widget.collectAnswer() );
@@ -628,17 +642,22 @@ function mountWork( panel, root ) {
 			updateChip( card, widget );
 		} );
 
-		Object.keys( drafts ).forEach( ( k ) => delete drafts[ k ] );
-		clearDrafts( draftKey );
-		startTiming( true );
+		startTiming( false );
 
 		updateProgress();
-		toast( locked.size ? 'Засчитанные задания закрыты — исправьте остальные' : 'Исправьте ответы и сдайте работу заново' );
 	}
 
 
-	// Уже сдана (перезагрузка) — сразу результаты; иначе ученик на форме — идёт отсчёт.
-	if ( state.submission ) { renderResults(); } else { startTiming( false ); }
+	const entryMode = workEntryMode( {
+		resume: state.resume_work,
+		submission: state.submission,
+		left: attemptsLeft(),
+		allLocked: allLocked(),
+		taskIds: cards.map( ( card ) => card.dataset.taskId ),
+	} );
+	if ( 'resume' === entryMode ) { openRetryForm(); }
+	else if ( 'results' === entryMode ) { renderResults(); }
+	else { startTiming( false ); }
 
 	// Переход с плитки дедлайна (`?task=ID`): работа открывается на первом нерешённом задании — при возможности сразу в режиме
 	// исправления, с прокруткой и фокусом на нём.

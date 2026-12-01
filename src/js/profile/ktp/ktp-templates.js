@@ -68,14 +68,12 @@ export function placedThemeHtml(t, videoEnabled, individual = false) {
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
-    // Этап 4: урок вне расписания (нет штатного слота в этот день) — иначе неотличим
-    // от планового занятия.
     return `<div class="placed-theme${pinned}${offSchedule}${draft}" draggable="true" data-glid="${t.group_lesson_id}"${t.player_url ? ` data-url="${esc(t.player_url)}"` : ''} title="${esc(t.topic)}${esc(roomTip)}">
         <div class="pt-bar">
             <button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>
             ${recordingIconHtml(t, videoEnabled)}
             <span class="pt-pin">${icoPinFilled(11)}</span>
-            ${t.off_schedule ? `<span class="pt-off-schedule" title="Урок вне расписания — открывается ученикам отдельно">${icoAlert(11)}</span>` : ''}
+            ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
             ${(canContinue || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(t.topic || 'Без названия')}${partLabel(t)}</span>
@@ -133,7 +131,7 @@ export function ktpHelpHtml({ individual = false, locked = false, indiMode = fal
         ${locked ? item('КТП опубликована', 'Перенос и замена тем заблокированы. Чтобы править расписание, снимите публикацию. Дополнительные занятия, записи и дедлайны доступны всегда.') : ''}
         <span class="jlb-label">Темы</span>
         ${item('Закрепить тему', 'Перетащите тему из «Темы курса» на дату — она закрепится, остальные темы выстроятся по расписанию кнопкой «Распределить».')}
-        ${item('Перенести', 'Перетащите карточку на другой день. День вне расписания группы помечается значком «!» — урок открывается ученикам отдельно.')}
+        ${item('Перенести', 'Перетащите карточку на другой день. Для дня без занятия по расписанию выберите время группового урока.')}
         ${item('Если день занят', 'При переносе на день с темой спросим: заменить её (она вернётся в пул) или поставить вместе.')}
         ${item('Снять тему', 'Перетащите карточку обратно в «Темы курса» — следующие темы сдвинутся на её место.')}
         ${item('Продолжить тему', '«⋮» на карточке → «Продолжить на другую дату»: продолжение встанет следующим занятием, хвост сдвинется. «Убрать продолжение» отменяет.')}

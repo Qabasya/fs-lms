@@ -46,13 +46,8 @@ class EffectiveWorksResolver {
 	 * @return WorkDTO[]
 	 */
 	public function resolve( GroupLessonDTO $row ): array {
-		$snapshot = $row->isPublished() ? ( $row->workIdsSnapshot ?? array() ) : array();
-		$live     = $row->lessonId
-			? ( $this->lessonManager->get( $row->lessonId )?->workIds() ?? array() )
-			: array();
-
-		$all     = array_unique( array_merge( $snapshot, $live, $row->extraWorkIds ) );
-		$works   = array();
+		$all   = $this->ids( $row );
+		$works = array();
 		$this->workManager->prime( $all );
 		foreach ( $all as $workId ) {
 			$work = $this->workManager->get( $workId );
@@ -61,6 +56,16 @@ class EffectiveWorksResolver {
 			}
 		}
 		return $works;
+	}
+
+	/** @return int[] */
+	public function ids( GroupLessonDTO $row ): array {
+		$snapshot = $row->isPublished() ? ( $row->workIdsSnapshot ?? array() ) : array();
+		$live     = $row->lessonId
+			? ( $this->lessonManager->get( $row->lessonId )?->workIds() ?? array() )
+			: array();
+
+		return array_values( array_unique( array_merge( $snapshot, $live, $row->extraWorkIds ) ) );
 	}
 
 	public function setExtraWorks( int $groupLessonId, array $workIds, int $actorUserId ): void {

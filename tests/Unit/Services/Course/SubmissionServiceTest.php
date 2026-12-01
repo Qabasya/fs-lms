@@ -29,6 +29,7 @@ use Inc\Services\Course\BatchCheckService;
 use Inc\Services\Course\EffectiveWorksResolver;
 use Inc\Services\Course\LessonAccessPolicy;
 use Inc\Services\Course\SubmissionService;
+use Inc\Services\Course\WorkProgressService;
 use PHPUnit\Framework\TestCase;
 
 class SubmissionServiceTest extends TestCase {
@@ -84,6 +85,13 @@ class SubmissionServiceTest extends TestCase {
 			),
 			$this->workTaskChecks,
 			$this->examLock,
+			new WorkProgressService(
+				$this->groupLessons,
+				$this->resolver,
+				$this->createStub( \Inc\Services\Course\LessonVisibilityService::class ),
+				$this->submissions,
+				$this->taskAttempts,
+			),
 		);
 	}
 
@@ -653,6 +661,71 @@ class SubmissionServiceTest extends TestCase {
 		self::assertSame( 2.0, $aggregateUpdate['score'] );
 		self::assertSame( 2.0, $aggregateUpdate['max_score'] );
 		self::assertSame( 'graded', $aggregateUpdate['status'] );
+	}
+
+	public function test_repeated_work_continues_four_of_nine_in_another_lesson(): void {
+		$first = $this->makeRow( scheduledAt: '2024-05-01 10:00:00', id: 5 );
+		$second = $this->makeRow( scheduledAt: '2024-06-01 10:00:00', id: 7 );
+		$work = new WorkDTO( 3, 'inf', 'Практика', WorkType::Practice, range( 1, 9 ), '', 1, 'publish', 1 );
+		$this->groupLessons->method( 'find' )->willReturn( $second );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $second, $first ) );
+		$this->resolver->method( 'ids' )->willReturn( array( 3 ) );
+		$this->resolver->method( 'resolve' )->willReturn( array( $work ) );
+		$this->workManager->method( 'get' )->with( 3 )->willReturn( $work );
+		$this->policy->method( 'canSubmit' )->with( 10, 7 )->willReturn( true );
+
+		$verdict = array( 'verdict' => 'correct', 'score' => 1.0, 'maxScore' => 1.0 );
+		$firstResult = array_fill( 1, 4, $verdict );
+		$row = array(
+			'id' => 100, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3,
+			'status' => 'graded', 'submitted_at' => '2024-01-01 02:00:00', 'attempt_count' => 1,
+			'score' => 4, 'max_score' => 4, 'answer_text' => json_encode( $firstResult ),
+		);
+		$initial = SubmissionDTO::fromArray( $row );
+		$this->submissions->method( 'listByGroupLessons' )->with( array( 5, 7 ), 10, false, 3 )->willReturn( array( 5 => array( $initial ) ) );
+		$this->submissions->expects( self::once() )->method( 'withWorkLock' )->with( 1, 10, 3 )
+			->willReturnCallback( static fn( int $g, int $s, int $w, callable $submit ): SubmissionDTO => $submit() );
+		$this->submissions->method( 'findAggregate' )->with( 10, 5, 3 )->willReturnCallback( static function () use ( &$row ): SubmissionDTO {
+			return SubmissionDTO::fromArray( $row );
+		} );
+		$this->submissions->method( 'update' )->willReturnCallback( static function ( int $id, array $update ) use ( &$row ): bool {
+			self::assertSame( 100, $id );
+			$row = array_replace( $row, $update );
+			return true;
+		} );
+		$remaining = array_fill( 5, 5, 'верно' );
+		$this->batchChecker->expects( self::once() )->method( 'check' )->with( $remaining )
+			->willReturn( new BatchCheckResultDTO( array_fill( 5, 5, $verdict ), 5, 5, 5.0, 5.0, false ) );
+
+		self::assertSame( array( 1, 2, 3, 4 ), $this->service->lockedTaskIds( 10, 7, 3 ) );
+		self::assertSame( 2, $this->service->continuationAttemptLimit( 10, $second, $work ) );
+		$result = $this->service->submitBatch( 10, 7, 3, array( 1 => 'не заменять' ) + $remaining );
+
+		self::assertSame( 5, $result->groupLessonId );
+		self::assertSame( 9.0, $result->score );
+		self::assertSame( 9.0, $result->maxScore );
+		self::assertSame( 2, $result->attemptCount );
+	}
+
+	public function test_independently_saved_legacy_answers_are_visible_together(): void {
+		$first = $this->makeRow( scheduledAt: '2024-05-01 10:00:00', id: 5 );
+		$second = $this->makeRow( scheduledAt: '2024-06-01 10:00:00', id: 7 );
+		$this->groupLessons->method( 'find' )->with( 7 )->willReturn( $second );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $first, $second ) );
+		$this->resolver->method( 'ids' )->willReturn( array( 3 ) );
+		$base = array( 'student_person_id' => 10, 'work_id' => 3, 'status' => 'graded', 'max_score' => 1 );
+		$this->submissions->method( 'listByGroupLessons' )->willReturn( array(
+			5 => array( SubmissionDTO::fromArray( $base + array( 'id' => 18, 'group_lesson_id' => 5, 'task_id' => 1, 'score' => 1, 'answer_text' => 'старый верный' ) ) ),
+			7 => array(
+				SubmissionDTO::fromArray( $base + array( 'id' => 19, 'group_lesson_id' => 7, 'task_id' => 1, 'score' => 0 ) ),
+				SubmissionDTO::fromArray( $base + array( 'id' => 20, 'group_lesson_id' => 7, 'task_id' => 2, 'score' => 1 ) ),
+			),
+		) );
+		$facts = $this->service->continuedWorkFacts( 10, 7, 3 );
+
+		self::assertSame( array( 1, 2 ), array_keys( $facts['tasks'] ) );
+		self::assertSame( 'старый верный', $facts['tasks'][1]->answerText );
+		self::assertSame( array( 1, 2 ), $this->service->lockedTaskIds( 10, 7, 3 ) );
 	}
 
 	/** Время работы в агрегате — сумма по всем попыткам, а не замер последней. */

@@ -50,6 +50,7 @@ class WorkTaskCheckService {
 		private readonly TemplateResolver        $resolver,
 		private readonly TaskCheckerRegistry     $checkers,
 		private readonly ExamLockService         $examLock,
+		private readonly ?WorkProgressService    $workProgress = null,
 	) {}
 
 	/**
@@ -77,9 +78,6 @@ class WorkTaskCheckService {
 			throw new CodedException( ErrorCode::WorkNoLesson, 'Строка программы не найдена.' );
 		}
 
-		// Проверки продолжения темы копятся в раунде исходной строки (см. GroupLessonDTO::progressId()).
-		$storeId = $row->progressId();
-
 		$workIds = array_map( static fn( $w ) => $w->id, $this->worksResolver->resolve( $row ) );
 		if ( ! in_array( $workId, $workIds, true ) ) {
 			throw new CodedException( ErrorCode::WorkNotInLesson, 'Работа не входит в эффективный набор урока.' );
@@ -96,11 +94,15 @@ class WorkTaskCheckService {
 			throw new CodedException( ErrorCode::WorkNotInLesson, 'Задание не входит в работу.' );
 		}
 
-		$attemptsUsed = $this->submissions->workAttemptsUsed( $studentPersonId, $storeId, $workId );
-		if ( $work->maxAttempts > 0 && $attemptsUsed >= $work->maxAttempts ) {
+		$ids = $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) ?? array( $row->progressId() );
+		$storeId = $ids[0];
+		$contextId = $this->workProgress ? $row->id : $row->progressId();
+		$attemptsUsed = $this->submissions->workAttemptsUsed( $studentPersonId, $contextId, $workId );
+		$maxAttempts = $this->submissions->continuationAttemptLimit( $studentPersonId, $row, $work ) ?? $work->maxAttempts;
+		if ( $maxAttempts > 0 && $attemptsUsed >= $maxAttempts ) {
 			throw new CodedException( ErrorCode::WorkLimit, 'Исчерпан лимит попыток сдачи. Обратитесь к преподавателю.' );
 		}
-		if ( in_array( $taskId, $this->submissions->lockedTaskIds( $studentPersonId, $storeId, $workId ), true ) ) {
+		if ( in_array( $taskId, $this->submissions->lockedTaskIds( $studentPersonId, $contextId, $workId ), true ) ) {
 			throw new CodedException( ErrorCode::WorkCheckKind, 'Задание уже засчитано.' );
 		}
 
@@ -117,7 +119,7 @@ class WorkTaskCheckService {
 
 		$round = $attemptsUsed + 1;
 		$prior = array_values( array_filter(
-			$this->checks->listByRound( $studentPersonId, $storeId, $workId, $round ),
+			$this->roundChecks( $studentPersonId, $ids, $workId, $round ),
 			static fn( $c ) => $c->taskId === $taskId
 		) );
 
@@ -153,11 +155,13 @@ class WorkTaskCheckService {
 			return array();
 		}
 
-		$groupLessonId = $this->groupLessons->find( $groupLessonId )?->progressId() ?? $groupLessonId;
-		$round         = $this->submissions->workAttemptsUsed( $studentPersonId, $groupLessonId, $workId ) + 1;
+		$row = $this->groupLessons->find( $groupLessonId );
+		$ids = ( $row ? $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) : null ) ?? array( $row?->progressId() ?? $groupLessonId );
+		$contextId = $this->workProgress ? $groupLessonId : ( $row?->progressId() ?? $groupLessonId );
+		$round         = $this->submissions->workAttemptsUsed( $studentPersonId, $contextId, $workId ) + 1;
 		$state         = array();
 
-		foreach ( $this->checks->listByRound( $studentPersonId, $groupLessonId, $workId, $round ) as $check ) {
+		foreach ( $this->roundChecks( $studentPersonId, $ids, $workId, $round ) as $check ) {
 			$previous = $state[ $check->taskId ] ?? null;
 
 			$state[ $check->taskId ] = array(
@@ -166,10 +170,19 @@ class WorkTaskCheckService {
 					? self::STATUS_CORRECT
 					: self::STATUS_WRONG,
 				'used'   => ( $previous['used'] ?? 0 ) + 1,
-				'answer' => $check->answer,
+				'answer' => self::STATUS_CORRECT === ( $previous['status'] ?? '' ) ? $previous['answer'] : $check->answer,
 			);
 		}
 
 		return $state;
+	}
+
+	private function roundChecks( int $personId, array $lessonIds, int $workId, int $round ): array {
+		$checks = array();
+		foreach ( $lessonIds as $lessonId ) {
+			array_push( $checks, ...$this->checks->listByRound( $personId, $lessonId, $workId, $round ) );
+		}
+		usort( $checks, static fn( $a, $b ): int => $a->id <=> $b->id );
+		return $checks;
 	}
 }

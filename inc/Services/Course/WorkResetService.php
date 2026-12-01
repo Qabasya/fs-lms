@@ -45,6 +45,7 @@ class WorkResetService {
 		private readonly NotificationService         $notifications,
 		private readonly AssessmentManager           $assessments,
 		private readonly WorkManager                 $works,
+		private readonly ?WorkProgressService        $workProgress = null,
 	) {}
 
 	/**
@@ -138,20 +139,15 @@ class WorkResetService {
 			return -1;
 		}
 
-		$deleted = $this->submissions->deleteAllByStudentWorkLesson(
-			$sub->studentPersonId,
-			$sub->groupLessonId,
-			$sub->workId
-		);
-
-		// История пересдач живёт отдельно от строки сдачи — сбрасываем вместе,
-		// иначе после «сброса» ученик видит чистый лист, а преподаватель — старые попытки.
-		$this->taskAttempts->deleteByStudentStep(
-			$sub->studentPersonId,
-			$sub->groupLessonId,
-			AttemptSource::workStepKey( $sub->workId )
-		);
-		$this->workTaskChecks->deleteByStudentWork( $sub->studentPersonId, $sub->groupLessonId, $sub->workId );
+		$row = $this->workProgress ? $this->groupLessons->find( $sub->groupLessonId ) : null;
+		$ids = ( $row ? $this->workProgress->lessonIds( $row, $sub->studentPersonId, $sub->workId ) : null ) ?? array( $sub->groupLessonId );
+		$deleted = 0;
+		foreach ( array_unique( array_merge( $ids, array( $sub->groupLessonId ) ) ) as $id ) {
+			$deleted += $this->submissions->deleteAllByStudentWorkLesson( $sub->studentPersonId, $id, $sub->workId );
+			$this->taskAttempts->deleteByStudentStep( $sub->studentPersonId, $id, AttemptSource::workStepKey( $sub->workId ) );
+			$this->workTaskChecks->deleteByStudentWork( $sub->studentPersonId, $id, $sub->workId );
+		}
+		$this->workProgress?->invalidate( $sub->studentPersonId, $sub->workId );
 
 		PluginLogger::warning(
 			'WorkReset',

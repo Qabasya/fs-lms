@@ -6,6 +6,7 @@ namespace Inc\Services\Course;
 
 use Inc\Contracts\ClockInterface;
 use Inc\DTO\Course\StepDTO;
+use Inc\DTO\Course\GroupLessonDTO;
 use Inc\Enums\Assessment\AttemptStatus;
 use Inc\Enums\Course\ProgressStatus;
 use Inc\Enums\Course\StepType;
@@ -35,6 +36,7 @@ class LessonProgressService {
 		private readonly SubmissionRepository $submissions,
 		private readonly AssessmentAttemptRepository $attempts,
 		private readonly ClockInterface $clock,
+		private readonly ?WorkProgressService $workProgress = null,
 	) {}
 
 	/**
@@ -106,6 +108,12 @@ class LessonProgressService {
 		}
 
 		$completedWorkIds = $this->completedWorkIds( $studentPersonId, $progressId );
+		foreach ( $lesson->workIds() as $workId ) {
+			$ids = $this->workLessonIds( $row, $studentPersonId, $workId );
+			if ( count( $ids ) > 1 && $this->workCompleted( $this->submissions->completedWorksForLessons( $studentPersonId, $ids ), $ids, $workId ) ) {
+				$completedWorkIds[] = $workId;
+			}
+		}
 
 		$result = array();
 		foreach ( $lesson->steps as $step ) {
@@ -191,6 +199,7 @@ class LessonProgressService {
 		$definitions   = array();
 		$assessmentIds = array();
 		$progressIds   = array();
+		$workSources   = array();
 		foreach ( $rows as $row ) {
 			$progressIds[] = $row->progressId();
 			if ( $row->lessonId && ! array_key_exists( $row->lessonId, $definitions ) ) {
@@ -204,6 +213,11 @@ class LessonProgressService {
 					}
 				}
 			}
+			foreach ( ( $definitions[ $row->lessonId ?? 0 ] ?? null )?->workIds() ?? array() as $workId ) {
+				$ids = $this->workLessonIds( $row, $studentId, $workId );
+				$workSources[ $row->id ][ $workId ] = $ids;
+				array_push( $progressIds, ...$ids );
+			}
 		}
 		$stored      = $this->progress->statusesForLessons( $studentId, $progressIds );
 		$works       = $this->submissions->completedWorksForLessons( $studentId, $progressIds );
@@ -215,7 +229,7 @@ class LessonProgressService {
 			foreach ( $steps as $step ) {
 				$id   = (int) ( $step->payload['ref'] ?? 0 );
 				$done = match ( $step->type ) {
-					StepType::Work => isset( $works[ $row->progressId() ][ $id ] ),
+					StepType::Work => $this->workCompleted( $works, $workSources[ $row->id ][ $id ] ?? array( $row->progressId() ), $id ),
 					StepType::Assessment => isset( $assessments[ $id ] ),
 					default => ( $stored[ $row->progressId() ][ $step->key ] ?? ProgressStatus::Available )->isComplete(),
 				};
@@ -227,5 +241,18 @@ class LessonProgressService {
 			$result[ $row->id ] = $complete;
 		}
 		return $result;
+	}
+
+	private function workLessonIds( GroupLessonDTO $row, int $personId, int $workId ): array {
+		return $this->workProgress?->lessonIds( $row, $personId, $workId ) ?? array( $row->progressId() );
+	}
+
+	private function workCompleted( array $works, array $lessonIds, int $workId ): bool {
+		foreach ( $lessonIds as $lessonId ) {
+			if ( isset( $works[ $lessonId ][ $workId ] ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

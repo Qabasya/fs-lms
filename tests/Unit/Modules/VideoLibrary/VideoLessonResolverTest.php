@@ -31,7 +31,7 @@ class VideoLessonResolverTest extends TestCase {
 			extraWorkIds    : array(),
 			scheduledAt     : $scheduledAt,
 			endsAt          : $over['ends_at'] ?? null,
-			isPinned        : false,
+			isPinned        : $over['is_pinned'] ?? false,
 			teacherUserId   : $over['teacher_user_id'] ?? null,
 			visibility      : 'open',
 			openedAt        : null,
@@ -52,11 +52,14 @@ class VideoLessonResolverTest extends TestCase {
 
 	// ── Ветка A: group_id ────────────────────────────────────────────────────
 
-	public function test_group_branch_matches_lesson_in_window(): void {
-		$this->lessons->method( 'listByGroupAndDay' )->with( 3, '2026-07-08' )
-			->willReturn( array( $this->lesson( 101, '2026-07-08 16:00:00', array( 'ends_at' => '2026-07-08 17:30:00' ) ) ) );
+	public function test_group_branch_matches_a_pinned_lesson_in_its_recording_window(): void {
+		$this->lessons->expects( self::once() )->method( 'listByGroupAndDay' )->with( 3, '2026-09-05' )
+			->willReturn( array( $this->lesson( 101, '2026-09-05 18:00:00', array(
+				'ends_at' => '2026-09-05 19:00:00',
+				'is_pinned' => true,
+			) ) ) );
 
-		$result = $this->resolver->resolve( $this->at( '2026-07-08 16:04:45' ), 3, null );
+		$result = $this->resolver->resolve( $this->at( '2026-09-05 18:04:45' ), 3, null );
 
 		self::assertSame( 101, $result['group_lesson_id'] );
 		self::assertSame( 'matched', $result['reason'] );

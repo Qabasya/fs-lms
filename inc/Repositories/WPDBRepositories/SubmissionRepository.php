@@ -8,6 +8,8 @@ use Inc\DTO\Course\SubmissionDTO;
 use Inc\DTO\Course\SubmissionInputDTO;
 use Inc\Enums\Settings\TableName;
 use Inc\Enums\Course\SubmissionStatus;
+use Inc\Enums\Log\ErrorCode;
+use Inc\Shared\CodedException;
 
 class SubmissionRepository {
 
@@ -29,6 +31,19 @@ class SubmissionRepository {
 	public function update( int $id, array $data ): bool {
 		$result = $this->wpdb->update( $this->table, $data, array( 'id' => $id ) );
 		return false !== $result;
+	}
+
+	/** Две вкладки разных уроков могут одновременно сдавать одну и ту же работу. */
+	public function withWorkLock( int $groupId, int $personId, int $workId, callable $operation ): mixed {
+		$key = 'fs_lms_work_' . substr( hash( 'sha256', "$this->table:$groupId:$personId:$workId" ), 0, 40 );
+		if ( 1 !== (int) $this->wpdb->get_var( $this->wpdb->prepare( 'SELECT GET_LOCK(%s, 5)', $key ) ) ) {
+			throw new CodedException( ErrorCode::WorkLimit, 'Работа уже сдается. Повторите попытку.' );
+		}
+		try {
+			return $operation();
+		} finally {
+			$this->wpdb->get_var( $this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $key ) );
+		}
 	}
 
 	public function find( int $id ): ?SubmissionDTO {
@@ -114,7 +129,7 @@ class SubmissionRepository {
 	 * @param int[] $lessonIds Canonical progress IDs.
 	 * @return array<int, SubmissionDTO[]> Rows keyed by delivery ID; absent deliveries have no entry.
 	 */
-	public function listByGroupLessons( array $lessonIds, ?int $studentId = null, bool $aggregatesOnly = false ): array {
+	public function listByGroupLessons( array $lessonIds, ?int $studentId = null, bool $aggregatesOnly = false, ?int $workId = null ): array {
 		$result    = array();
 		$lessonIds = array_values( array_unique( array_filter( array_map( 'intval', $lessonIds ), static fn( int $id ): bool => $id > 0 ) ) );
 		foreach ( array_chunk( $lessonIds, 500 ) as $ids ) {
@@ -127,6 +142,10 @@ class SubmissionRepository {
 			}
 			if ( $aggregatesOnly ) {
 				$where .= ' AND task_id IS NULL';
+			}
+			if ( null !== $workId ) {
+				$where .= ' AND work_id = %d';
+				$args[] = $workId;
 			}
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Generated placeholders and fixed predicates only.
 			$rows = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE group_lesson_id IN ($placeholders)$where ORDER BY created_at DESC", $args ), ARRAY_A );
