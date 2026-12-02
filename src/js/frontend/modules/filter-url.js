@@ -34,10 +34,13 @@ export function readActiveFilters(root) {
  * Снятый фильтр не должен вернуться из старой ссылки.
  *
  * @param {Iterable<[string, Iterable<string>]>} filters Пары «таксономия → слаги».
+ * @param {string} [pageParam] Параметр пагинации, сбрасываемый вместе со списком.
  * @returns {void}
  */
-export function syncFilterUrl(filters) {
+export function syncFilterUrl(filters, pageParam) {
     const params = new URLSearchParams(window.location.search);
+
+    if (pageParam) params.delete(pageParam);
 
     [...params.keys()]
         .filter(key => key.startsWith(`${PARAM}[`))

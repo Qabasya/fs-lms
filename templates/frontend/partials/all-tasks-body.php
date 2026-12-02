@@ -2,7 +2,7 @@
 /**
  * Тело страницы «Все задания» (тренажёр предмета).
  *
- * SSR-разметка первой страницы + точки монтирования для AllTasksPage (JS):
+ * SSR-разметка текущей страницы + точки монтирования для AllTasksPage (JS):
  * динамические группы фильтров-таксономий, карточки заданий, поиск,
  * infinite-scroll. Данные — AllTasksPageDTO из AllTasksDataBuilder.
  *
@@ -18,6 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use Inc\Controllers\Builders\AllTasksDataBuilder;
 use Inc\Enums\Ui\Icon;
 
 $subject_key = $page_data->subject_key;
@@ -33,6 +34,8 @@ $has_selected = (bool) array_sum( array_column( $page_data->filters, 'active' ) 
 	data-nonce="<?php echo esc_attr( $page_data->nonce ); ?>"
 	data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
 	data-per-page="<?php echo esc_attr( (string) $page_data->per_page ); ?>"
+	data-next-offset="<?php echo esc_attr( (string) $page_data->next_offset ); ?>"
+	data-page-param="<?php echo esc_attr( AllTasksDataBuilder::PAGE_PARAM ); ?>"
 	data-total="<?php echo esc_attr( (string) $total ); ?>"
 	data-has-more="<?php echo $page_data->has_more ? '1' : '0'; ?>">
 
@@ -208,8 +211,19 @@ $has_selected = (bool) array_sum( array_column( $page_data->filters, 'active' ) 
 					<button class="results-clear js-filters-clear">Сбросить</button>
 				</div>
 
+				<?php if ( '' !== $page_data->previous_url || '' !== $page_data->next_url ) : ?>
+					<nav class="trainer-pagination js-trainer-pagination" aria-label="Страницы тренажёра">
+						<?php if ( '' !== $page_data->previous_url ) : ?>
+							<a rel="prev" href="<?php echo esc_url( $page_data->previous_url ); ?>">Предыдущая страница</a>
+						<?php endif; ?>
+						<?php if ( '' !== $page_data->next_url ) : ?>
+							<a rel="next" href="<?php echo esc_url( $page_data->next_url ); ?>">Следующая страница</a>
+						<?php endif; ?>
+					</nav>
+				<?php endif; ?>
+
 				<!-- Infinite scroll -->
-				<div class="js-infinite-sentinel" <?php echo $page_data->has_more ? '' : 'hidden'; ?>>
+				<div class="js-infinite-sentinel" hidden>
 					<div class="infinite-sentinel">
 						<span class="infinite-spinner" aria-hidden="true"></span>
 						<span>Прокрутите для загрузки ещё</span>

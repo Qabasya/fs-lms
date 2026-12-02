@@ -63,6 +63,18 @@ class PostManager {
 	}
 
 	/**
+	 * SQL-ограничение для выборок, в которых таблица записей имеет алиас p.
+	 */
+	public function bundleChildExclusionSql(): string {
+		global $wpdb;
+
+		return $wpdb->prepare(
+			" AND NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} fs_pm WHERE fs_pm.post_id = p.ID AND fs_pm.meta_key = %s)",
+			PostMetaName::TaskBundleParentId->value
+		);
+	}
+
+	/**
 	 * Число дочерних заданий связки по статусам — чтобы вычесть их из
 	 * `wp_count_posts()` (ссылки «Все | Опубликованные | …» таблицы и счётчик банка).
 	 *
@@ -759,14 +771,7 @@ class PostManager {
 
 		// Дочерние задания связки 19-21 — служебные: в навигацию не попадают.
 		$hook    = $previous ? 'get_previous_post_where' : 'get_next_post_where';
-		$exclude = static function ( string $where ): string {
-			global $wpdb;
-
-			return $where . $wpdb->prepare(
-				" AND NOT EXISTS (SELECT 1 FROM {$wpdb->postmeta} fs_pm WHERE fs_pm.post_id = p.ID AND fs_pm.meta_key = %s)",
-				PostMetaName::TaskBundleParentId->value
-			);
-		};
+		$exclude = fn( string $where ): string => $where . $this->bundleChildExclusionSql();
 		add_filter( $hook, $exclude );
 
 		try {
