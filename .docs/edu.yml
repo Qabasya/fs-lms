@@ -1,0 +1,65 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<yml_catalog date="2026-12-02 11:19">
+<shop>
+<name>Шаг в будущее</name>
+<url>https://future-step.ru/</url>
+<email>info@future-step.ru</email>
+<picture>https://future-step.ru/wp-content/uploads/2026/10/favicon-300x300.png</picture>
+<currencies>
+<currency id="RUR" rate="1" />
+</currencies>
+<categories>
+<category id="100">Программирование</category>
+<category id="104" parentId="100">Разработка на Python</category>
+<category id="10000">Школьные предметы</category>
+<category id="10003" parentId="10000">Информатика</category>
+</categories>
+<offers>
+<offer id="ege-informatics">
+<name>Подготовка к ЕГЭ по информатике</name>
+<url>https://future-step.ru/inf_ege/</url>
+<categoryId>10003</categoryId>
+<price>0</price>
+<currencyId>RUR</currencyId>
+<description>Курс для 11 класса. Разбираем все задания ЕГЭ по информатике, сравниваем способы решения и отрабатываем их на экзаменационных задачах. Курс полностью доступен онлайн. Продолжительность — 144 часа за 9 месяцев.</description>
+<param name="Ежемесячная цена">14000</param>
+<param name="Классы">11</param>
+<param name="Продолжительность" unit="час">144</param>
+<param name="Формат обучения">С преподавателем</param>
+<param name="План" order="1" unit="Разбор ручных алгоритмов решения" hours="48">Разбираем условия и способы решения экзаменационных задач вручную.</param>
+<param name="План" order="2" unit="Изучение языка Python" hours="48">Осваиваем синтаксис и конструкции языка на задачах по информатике.</param>
+<param name="План" order="3" unit="Разбор программных алгоритмов решения" hours="48">Составляем программы для решения заданий ЕГЭ и проверяем полученные ответы.</param>
+</offer>
+<offer id="oge-informatics">
+<name>Подготовка к ОГЭ по информатике</name>
+<url>https://future-step.ru/inf_oge/</url>
+<categoryId>10003</categoryId>
+<price>0</price>
+<currencyId>RUR</currencyId>
+<description>Курс для 9 класса. Учимся решать все задания ОГЭ по информатике, разбираем способы решения, практикуемся в программах и тренируемся на экзаменационных вариантах. Курс полностью доступен онлайн. Продолжительность — 144 часа за 9 месяцев.</description>
+<param name="Ежемесячная цена">10000</param>
+<param name="Классы">9</param>
+<param name="Продолжительность" unit="час">144</param>
+<param name="Формат обучения">С преподавателем</param>
+<param name="План" order="1" unit="Работа с информацией" hours="48">Разбираем задачи на представление, обработку и анализ информации.</param>
+<param name="План" order="2" unit="Работа с офисными программами" hours="48">Отрабатываем практические задания ОГЭ в офисных программах.</param>
+<param name="План" order="3" unit="Программирование" hours="48">Осваиваем базовые алгоритмы и применяем их в заданиях ОГЭ.</param>
+</offer>
+<offer id="python-ege">
+<name>Программирование на Python</name>
+<url>https://future-step.ru/python/</url>
+<categoryId>104</categoryId>
+<price>0</price>
+<currencyId>RUR</currencyId>
+<description>Курс для 10 класса. Изучаем Python и применяем его к задачам по информатике, чтобы заранее подготовиться к ЕГЭ в 11 классе. Курс полностью доступен онлайн. Продолжительность — 144 часа за 9 месяцев.</description>
+<param name="Ежемесячная цена">12000</param>
+<param name="Классы">10</param>
+<param name="Продолжительность" unit="час">144</param>
+<param name="Формат обучения">С преподавателем</param>
+<param name="План" order="1" unit="Синтаксис языка" hours="48">Изучаем запись выражений и команд Python на простых примерах.</param>
+<param name="План" order="2" unit="Основные конструкции" hours="48">Решаем задачи с помощью условий, циклов и других базовых конструкций Python.</param>
+<param name="План" order="3" unit="Применение языка для решения заданий ЕГЭ" hours="48">Пишем программы для решения экзаменационных задач по информатике.</param>
+</offer>
+</offers>
+</shop>
+</yml_catalog>
