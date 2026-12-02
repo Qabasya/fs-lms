@@ -139,7 +139,7 @@ class LearnerRankingRepository {
 	public function assignmentLessons( string $subject ): array {
 		return $this->checkedResults(
 			$this->wpdb->prepare(
-				'SELECT DISTINCT r.student_person_id, l.id AS group_lesson_id, l.continued_from_id, l.lesson_id, l.scheduled_at, l.opened_at, l.visibility, l.work_ids_snapshot, l.extra_work_ids
+				'SELECT DISTINCT r.student_person_id, l.group_id, l.id AS group_lesson_id, l.continued_from_id, l.lesson_id, l.scheduled_at, l.opened_at, l.visibility, l.work_ids_snapshot, l.extra_work_ids
 				FROM %i r JOIN %i g ON g.id = r.group_id JOIN %i l ON l.group_id = g.id
 				WHERE r.status = %s AND g.subject_key = %s AND g.is_shared = 0 AND g.self_paced_course_id IS NULL AND g.access_mode <> %s
 				AND (l.student_person_id IS NULL OR l.student_person_id = r.student_person_id)',

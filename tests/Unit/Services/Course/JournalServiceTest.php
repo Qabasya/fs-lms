@@ -130,13 +130,14 @@ class JournalServiceTest extends TestCase {
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
 			$this->glRow( 10, 20, scheduledAt: '2026-09-05 16:00:00', isPinned: true ),
 		) );
-		$this->attendance->method( 'matrixForGroup' )->willReturn( array() );
+		$this->attendance->method( 'matrixForGroup' )->willReturn( array( 10 => array( 1 => true ) ) );
 
 		$result = $this->service->forGroup( 5 );
 
 		self::assertCount( 1, $result['lessons'] );
 		self::assertSame( 10, $result['lessons'][0]['group_lesson_id'] );
 		self::assertSame( '2026-09-05', $result['lessons'][0]['date'] );
+		self::assertSame( array( 10 => array( 1 => true ) ), $result['attendance'] );
 	}
 
 	/** Журнал — отчёт о реальных занятиях: отметки не пропадают, даже если в КТП сняли дату. */

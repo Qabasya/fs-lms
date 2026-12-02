@@ -16,6 +16,7 @@ use Inc\Enums\Subject\TaskTemplate;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Enums\Course\StepType;
+use Inc\Enums\Course\SubmissionStatus;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\TaskAttemptRepository;
 use Inc\Services\Task\CorrectAnswerResolver;
@@ -339,6 +340,10 @@ class LessonPlayerService {
 				?? $task['max_score'];
 		}
 		unset( $task );
+		$totalPoints = (int) array_sum( array_column( $tasks, 'max_score' ) );
+		if ( ! empty( $current['continued_work'] ) && null !== $current['submission'] ) {
+			$current['submission']['max_score'] = $totalPoints;
+		}
 
 		return array(
 			'ref'             => $workId,
@@ -349,12 +354,12 @@ class LessonPlayerService {
 			'instructions'    => SafeHtml::post( $work->instructions ),
 			'task_count'      => count( $tasks ),
 			// Сумма цен задач с учётом сохранённых снимков сдачи.
-			'total_points'    => (int) array_sum( array_column( $tasks, 'max_score' ) ),
+			'total_points'    => $totalPoints,
 			'tasks'           => $tasks,
 			// Лимит сдач — настройка работы (0 = без ограничений): плеер предупреждает
 			// о предпоследней и последней попытке и прячет «Пройти заново».
 			'attempts_used'   => $attemptsUsed,
-			'max_attempts'    => $work->maxAttempts,
+			'max_attempts'    => $this->submissionService->continuationAttemptLimit( $studentPersonId, $groupLesson, $work ) ?? $work->maxAttempts,
 			// Срок сдачи вышел: пересдача (кнопка «Исправить и сдать заново») закрыта.
 			'past_due'        => $this->submissionService->isPastDue( $groupLesson, $work ),
 			// Решение вопросов опроса: после верного ответа или исчерпания попыток (иначе пусто).
@@ -375,6 +380,28 @@ class LessonPlayerService {
 	 * @return array{submission: array<string,mixed>|null, task_results: array<int, array<string,mixed>>}
 	 */
 	private function currentSubmission( int $studentPersonId, GroupLessonDTO $row, int $workId ): array {
+		$continued = $this->submissionService->continuedWorkFacts( $studentPersonId, $row->id, $workId );
+		if ( null !== $continued ) {
+			$latest = $continued['latest'];
+			$verdicts = $continued['verdicts'];
+			$status = in_array( 'pending', array_column( $verdicts, 'verdict' ), true )
+				? SubmissionStatus::PendingReview
+				: ( $latest?->status ?? SubmissionStatus::Graded );
+			return array(
+				'continued_work' => true,
+				'resume_work' => $row->progressId() !== $continued['source_id'],
+				'submission' => $latest || $verdicts ? array(
+					'status' => $status->value,
+					'status_label' => $status->label(),
+					'score' => array_sum( array_column( $verdicts, 'score' ) ),
+					'max_score' => array_sum( array_column( $verdicts, 'maxScore' ) ),
+					'submitted_at' => $continued['submitted_at'],
+					'verdicts' => $verdicts,
+					'lesson_results' => $latest ? $this->continuations->forSubmission( $row, $latest ) : array(),
+				) : null,
+				'task_results' => array_map( fn( SubmissionDTO $task ): array => $this->taskResult( $task ), $continued['tasks'] ),
+			);
+		}
 		$aggregate   = null;
 		$taskResults = array();
 

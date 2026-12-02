@@ -1,8 +1,8 @@
 /* ══════════════════════════════════════════════════════════════════════
    Этап 4 (Tasks.md): модалка урока вне расписания. Тот же drag-drop, что
    и закрепление на день со слотом (ktp.js:attachDrop), но день без штатной
-   встречи группы — занятия в этот день нет, урок просто откроется ученикам
-   в выбранное время. Паттерн — indi-modal.js: общий поповер #profGradePop,
+   встречи группы. Преподаватель назначает время группового занятия вручную.
+   Паттерн — indi-modal.js: общий поповер #profGradePop,
    позиционирование от ячейки-дня (anchor).
 
    Индивидуальная группа (`individual`): штатного расписания нет, любой день —
@@ -19,10 +19,10 @@ import { icoAlert } from '../../common/icons.js';
  * @param {string}   o.day         'YYYY-MM-DD' — день без слота в расписании (или текущий день занятия)
  * @param {string}   o.defaultTime 'HH:MM' — дефолт (время ближайшей встречи группы)
  * @param {string}   [o.defaultEnd] 'HH:MM' — дефолт конца (иначе начало + 1 час)
- * @param {boolean}  [o.individual] Индивидуальная группа: штатного расписания нет — без предупреждения «занятия нет»
+ * @param {boolean}  [o.individual] Индивидуальная группа: подсказка о штатном расписании скрыта
  * @param {boolean}  [o.dateEditable] Показать поле даты (перенос занятия на другой день)
  * @param {string}   [o.title]     Заголовок (по умолчанию — «Урок вне расписания»)
- * @param {string}   [o.saveLabel] Подпись кнопки (по умолчанию — «Открыть урок»)
+ * @param {string}   [o.saveLabel] Подпись кнопки (по умолчанию — «Назначить урок»)
  * @param {Function} o.onConfirm   ({ day, scheduledAt, endsAt }) => void
  */
 export function openOffScheduleModal( o ) {
@@ -32,12 +32,12 @@ export function openOffScheduleModal( o ) {
     const initTime = o.defaultTime || '15:00';
     const initTimeEnd = o.defaultEnd || addHour( initTime );
     const title = o.title || 'Урок вне расписания';
-    const saveLabel = o.saveLabel || 'Открыть урок';
+    const saveLabel = o.saveLabel || 'Назначить урок';
 
     pop.innerHTML = `
         <div class="gp-form gp-offsched">
         <div class="gp-title">${ title }</div>
-        ${ o.individual ? '' : `<div class="gp-warn">${ icoAlert( 15 ) }<span>В этот день занятия нет. Урок просто откроется ученикам — выберите время.</span></div>` }
+        ${ o.individual ? '' : `<div class="gp-warn">${ icoAlert( 15 ) }<span>В этот день нет занятия по расписанию. Выберите время группового урока.</span></div>` }
         ${ o.dateEditable ? `<div class="gp-field"><span>Дата</span><input type="date" id="osDay" value="${ o.day }"></div>` : '' }
         <div class="gp-field"><span>Время</span><div class="gp-time"><input type="time" id="osTime" value="${ initTime }"><span class="gp-dash">–</span><input type="time" id="osTimeEnd" value="${ initTimeEnd }"></div></div>
         <div class="gp-row">

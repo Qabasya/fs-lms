@@ -499,6 +499,30 @@ class LessonPlayerServiceTest extends TestCase {
 		self::assertSame( '["o2"]', $render['task_results'][71]['answer'] );
 	}
 
+	public function test_repeated_work_opens_with_earlier_answers_and_full_work_maximum(): void {
+		$groupLesson = $this->arrangeWorkStep();
+		$aggregate = $this->submissionRow( 1, null, '{"71":{"verdict":"correct","score":1,"maxScore":1}}', 'graded', 1.0, 1.0 );
+		$answer = $this->submissionRow( 2, 71, '["o2"]', 'graded', 1.0, 1.0 );
+		$this->submissionService->method( 'continuedWorkFacts' )->with( 1, 1, 55 )->willReturn( array(
+			'source_id' => 4,
+			'latest' => $aggregate,
+			'verdicts' => json_decode( $aggregate->answerText, true ),
+			'tasks' => array( 71 => $answer ),
+			'submitted_at' => $aggregate->submittedAt,
+		) );
+		$this->submissionService->method( 'lockedTaskIds' )->willReturn( array( 71 ) );
+
+		$render = $this->service->buildView( 1, $groupLesson )['steps'][0]['render'];
+
+		self::assertTrue( $render['continued_work'] );
+		self::assertTrue( $render['resume_work'] );
+		self::assertSame( 1, $render['submission']['score'] );
+		self::assertSame( 2, $render['submission']['max_score'] );
+		self::assertSame( array( 71 ), $render['locked_task_ids'] );
+		self::assertSame( '["o2"]', $render['task_results'][71]['answer'] );
+		self::assertArrayNotHasKey( 72, $render['task_results'] );
+	}
+
 
 	public function test_work_render_shows_configured_task_points_without_revealing_correct_answers(): void {
 		$groupLesson = $this->arrangeWorkStep( array( 71 => 2, 72 => 5 ) );

@@ -6,6 +6,7 @@ namespace Unit\Services\Course;
 
 use Inc\Contracts\ClockInterface;
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\DTO\Enrollment\StudentRecordDTO;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -16,20 +17,22 @@ use PHPUnit\Framework\TestCase;
 
 class LiveLessonServiceTest extends TestCase {
 
-	private GroupLessonRepository&MockObject $groupLessons;
-	private GroupsRepository&MockObject      $groups;
-	private ClockInterface&MockObject        $clock;
-	private LiveLessonService                $service;
+	private GroupLessonRepository&MockObject   $groupLessons;
+	private GroupsRepository&MockObject        $groups;
+	private StudentRecordRepository            $records;
+	private ClockInterface&MockObject          $clock;
+	private LiveLessonService                  $service;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->groupLessons = $this->createMock( GroupLessonRepository::class );
 		$this->groups       = $this->createMock( GroupsRepository::class );
+		$this->records      = $this->createStub( StudentRecordRepository::class );
 		$this->clock        = $this->createMock( ClockInterface::class );
 
 		$this->service = new LiveLessonService(
 			$this->groupLessons,
-			$this->createMock( StudentRecordRepository::class ),
+			$this->records,
 			$this->groups,
 			$this->createMock( LessonManager::class ),
 			$this->clock,
@@ -109,5 +112,30 @@ class LiveLessonServiceTest extends TestCase {
 		$this->groups->method( 'findById' )->willReturn( (object) array( 'broadcast_url' => null ) );
 
 		self::assertSame( '', $this->service->streamUrl( 5 ) );
+	}
+
+	public function test_pinned_group_lesson_appears_in_student_live_banner_with_group_stream(): void {
+		$day = '2026-09-05';
+		$this->clock->method( 'now' )->willReturn( "$day 18:30:00" );
+		$this->records->method( 'findActiveByStudent' )
+			->willReturn( array( StudentRecordDTO::fromArray( array( 'student_person_id' => 11, 'group_id' => 5 ) ) ) );
+		$this->groups->method( 'findById' )->with( 5 )
+			->willReturn( (object) array( 'name' => 'Группа', 'broadcast_url' => 'https://stream.example.com/live' ) );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroup' )->with( 5 )->willReturn( array(
+			GroupLessonDTO::fromArray( array(
+				'id' => 7, 'group_id' => 5, 'lesson_id' => 10, 'position' => 1, 'is_pinned' => 1,
+				'scheduled_at' => "$day 18:00:00", 'ends_at' => "$day 19:00:00",
+			) ),
+		) );
+
+		$windows = $this->service->windowsForStudent( 11 );
+
+		self::assertCount( 1, $windows['lessons'] );
+		$lesson = $windows['lessons'][0];
+		self::assertSame( 7, $lesson['id'] );
+		self::assertSame( 'https://stream.example.com/live', $lesson['stream_url'] );
+		self::assertNotEmpty( $lesson['player_url'] );
+		self::assertSame( ( new \DateTimeImmutable( "$day 18:00:00", wp_timezone() ) )->getTimestamp(), $lesson['start'] );
+		self::assertSame( HOUR_IN_SECONDS, $lesson['end'] - $lesson['start'] );
 	}
 }

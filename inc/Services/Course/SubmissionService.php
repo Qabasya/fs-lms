@@ -45,6 +45,7 @@ class SubmissionService {
 		private readonly HomeworkDeadlineService     $deadlines,
 		private readonly WorkTaskCheckRepository     $workTaskChecks,
 		private readonly ExamLockService             $examLock,
+		private readonly ?WorkProgressService        $workProgress = null,
 	) {}
 
 	/** В ленту пишется WP-пользователь, а не персона (actor_user_id резолвится через get_userdata()). */
@@ -108,6 +109,11 @@ class SubmissionService {
 			throw new \InvalidArgumentException( 'Работа не входит в набор занятия или в ней нет заданий.' );
 		}
 
+		$progressIds = $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) ?? array( $row->progressId() );
+		$groupLessonId = $progressIds[0];
+		if ( count( $progressIds ) > 1 && $this->workProgress->facts( $progressIds, $studentPersonId, $workId )['latest'] ) {
+			return false;
+		}
 		if ( null !== $this->submissions->findAggregate( $studentPersonId, $groupLessonId, $workId ) ) {
 			return false;
 		}
@@ -184,6 +190,8 @@ class SubmissionService {
 	 * @return bool true — зачёт снят; false — у ученика нет засчитанной вручную работы.
 	 */
 	public function revokeWorkCredit( int $studentPersonId, int $groupLessonId, int $workId ): bool {
+		$facts = $this->continuedWorkFacts( $studentPersonId, $groupLessonId, $workId );
+		$groupLessonId = $facts['latest']->groupLessonId ?? $groupLessonId;
 		$aggregate = $this->submissions->findAggregate( $studentPersonId, $groupLessonId, $workId );
 		if ( null === $aggregate || ! $aggregate->isCredited() ) {
 			return false;
@@ -213,6 +221,30 @@ class SubmissionService {
 	/** @return \Inc\DTO\Course\SubmissionDTO[] Сдачи ученика по уроку (для его кабинета). */
 	public function getSubmissionsForView( int $studentPersonId, int $groupLessonId ): array {
 		return $this->submissions->listByStudentAndGroupLesson( $studentPersonId, $this->progressKey( $groupLessonId ) );
+	}
+
+	public function continuedWorkFacts( int $studentPersonId, int $groupLessonId, int $workId ): ?array {
+		$row = $this->workProgress && $studentPersonId > 0 ? $this->groupLessons->find( $groupLessonId ) : null;
+		$ids = $row ? $this->workProgress->lessonIds( $row, $studentPersonId, $workId ) : array();
+		return count( $ids ) > 1 ? $this->workProgress->facts( $ids, $studentPersonId, $workId ) + array( 'source_id' => $ids[0] ) : null;
+	}
+
+	/** При повторной выдаче оставляем одну сдачу на новом занятии, если прежний лимит исчерпан. */
+	public function continuationAttemptLimit( int $studentPersonId, GroupLessonDTO $row, WorkDTO $work ): ?int {
+		if ( 0 === $work->maxAttempts ) {
+			return null;
+		}
+		$facts = $this->continuedWorkFacts( $studentPersonId, $row->id, $work->id );
+		return $facts ? $this->attemptLimit( $row, $work, $facts, $facts['attempts'] ) : null;
+	}
+
+	private function attemptLimit( GroupLessonDTO $row, WorkDTO $work, ?array $facts, int $attempts ): int {
+		if ( null === $facts || 0 === $work->maxAttempts ) {
+			return $work->maxAttempts;
+		}
+		$start = $row->scheduledAt ?? $row->openedAt;
+		$canContinue = $row->progressId() !== $facts['source_id'] && null !== $start && isset( $facts['submitted_at'] ) && $facts['submitted_at'] < $start;
+		return max( $work->maxAttempts, $attempts + (int) $canContinue );
 	}
 
 	/** @return list<array{url:string, name:string, mime:string}> */
@@ -277,10 +309,6 @@ class SubmissionService {
 			throw new CodedException( ErrorCode::WorkNoLesson, 'Строка программы не найдена.' );
 		}
 
-		// Продолжение темы дорешивается в той же сдаче: результаты хранятся под исходной строкой,
-		// а срок берётся у строки, на которой ученик сейчас сдаёт.
-		$storeId = $row->progressId();
-
 		$effectiveWorks = $this->worksResolver->resolve( $row );
 		$workIds        = array_map( fn( $w ) => $w->id, $effectiveWorks );
 		if ( ! in_array( $workId, $workIds, true ) ) {
@@ -301,31 +329,48 @@ class SubmissionService {
 			throw new CodedException( ErrorCode::WorkNotInLesson, 'Задание не входит в состав работы.' );
 		}
 
+		$ids = $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) ?? array( $row->progressId() );
+		$operation = function () use ( $row, $work, $studentPersonId, $ids, $answers, $timing, $withUploads ): SubmissionDTO {
+			$this->workProgress?->invalidate( $studentPersonId, $work->id );
+			try {
+				return $this->submitWork( $row, $work, $studentPersonId, $ids, $answers, $timing, $withUploads );
+			} finally {
+				$this->workProgress?->invalidate( $studentPersonId, $work->id );
+			}
+		};
+		return count( $ids ) > 1 ? $this->submissions->withWorkLock( $row->groupId, $studentPersonId, $workId, $operation ) : $operation();
+	}
+
+	private function submitWork( GroupLessonDTO $row, WorkDTO $work, int $studentPersonId, array $ids, array $answers, WorkTimingDTO $timing, bool $withUploads ): SubmissionDTO {
+		$storeId = $ids[0];
+		$workId  = $work->id;
+		$facts   = count( $ids ) > 1 ? $this->workProgress->facts( $ids, $studentPersonId, $workId ) + array( 'source_id' => $storeId ) : null;
 		// Срок сдачи не запрещает: после него работу всё так же принимаем, а снапшот
 		// срока в сдаче даёт ей постоянную метку «Просрочено» (T12.2, D13). Срок —
 		// per-work дедлайн, иначе legacy homeworkDueAt, у ДЗ — начало следующего занятия.
 		$dueAt = $this->deadlines->deadlineForRow( $row, $work );
 
 		$aggregate    = $this->submissions->findAggregate( $studentPersonId, $storeId, $workId );
-		$attemptsUsed = $this->attemptsUsedFrom( $aggregate, $studentPersonId, $storeId, $workId );
+		$attemptsUsed = max( $facts['attempts'] ?? 0, $this->attemptsUsedFrom( $aggregate, $studentPersonId, $storeId, $workId ) );
+		$maxAttempts  = $this->attemptLimit( $row, $work, $facts, $attemptsUsed );
 
 		// Лимит — настройка работы (0 = без ограничений). Проверяем ДО записи попыток —
 		// иначе лимит превышался бы ровно на одну сдачу.
-		if ( $work->maxAttempts > 0 && $attemptsUsed >= $work->maxAttempts ) {
+		if ( $maxAttempts > 0 && $attemptsUsed >= $maxAttempts ) {
 			throw new CodedException(
 				ErrorCode::WorkLimit,
-				sprintf( 'Исчерпан лимит попыток сдачи (%d). Обратитесь к преподавателю.', $work->maxAttempts )
+				sprintf( 'Исчерпан лимит попыток сдачи (%d). Обратитесь к преподавателю.', $maxAttempts )
 			);
 		}
 
-		$previousVerdicts = $this->snapshotVerdicts( $aggregate );
-		$locked           = null !== $aggregate
-			? $this->lockedFrom( $previousVerdicts, $studentPersonId, $storeId, $workId )
+		$previousVerdicts = $facts['verdicts'] ?? $this->snapshotVerdicts( $aggregate );
+		$locked           = null !== $aggregate || null !== $facts
+			? $this->lockedFrom( $previousVerdicts, $studentPersonId, $storeId, $workId, $facts['tasks'] ?? null )
 			: array();
 
 		// Ответы на засчитанные задания не принимаем: их итог уже зафиксирован.
 		$toCheck = array_diff_key( $answers, array_flip( $locked ) );
-		if ( null !== $aggregate && array() === $toCheck ) {
+		if ( ( null !== $aggregate || ! empty( $facts['latest'] ) ) && array() === $toCheck ) {
 			throw new CodedException( ErrorCode::WorkNothing, 'Все задания уже засчитаны — пересдавать нечего.' );
 		}
 
@@ -350,7 +395,7 @@ class SubmissionService {
 					continue;
 				}
 				$key = 'answer_file_' . $taskId;
-				$fileId = $existingTasks[ $taskId ]?->attachmentId;
+				$fileId = $existingTasks[ $taskId ]?->attachmentId ?? $facts['tasks'][ $taskId ]->attachmentId ?? null;
 				if ( $withUploads && $this->mediaManager->hasUpload( $key ) ) {
 					$uploads[] = $fileId = $this->mediaManager->uploadFromRequest( $key );
 				}
@@ -410,7 +455,7 @@ class SubmissionService {
 					'graded_at'         => $taskGradedAt,
 					// Новый ответ — прежняя оценка и отзыв преподавателя к нему не относятся.
 					'graded_by_user_id' => null,
-				) + $this->dueUpdate( $row, $dueAt );
+				) + $this->dueUpdate( $row, $storeId, $dueAt );
 				if ( array_key_exists( $taskId, $attachments ) ) {
 					$taskUpdate['attachment_id'] = $attachments[ $taskId ];
 				}
@@ -438,7 +483,7 @@ class SubmissionService {
 
 		// Итог работы: прежние вердикты засчитанных заданий + свежие по остальным.
 		$fresh   = $this->markCorrected( $result->perTask, $studentPersonId, $storeId, $workId, $attemptsUsed + 1 );
-		$perTask = array_intersect_key( $previousVerdicts, array_flip( $locked ) ) + $fresh;
+		$perTask = $facts ? $fresh + $previousVerdicts : array_intersect_key( $previousVerdicts, array_flip( $locked ) ) + $fresh;
 		ksort( $perTask );
 
 		$earnedPoints  = (float) array_sum( array_column( $perTask, 'score' ) );
@@ -468,7 +513,7 @@ class SubmissionService {
 				'duration_sec'  => null === $timing->elapsedSec
 					? $aggregate->durationSec
 					: ( $aggregate->durationSec ?? 0 ) + $timing->elapsedSec,
-			) + $this->dueUpdate( $row, $dueAt );
+			) + $this->dueUpdate( $row, $storeId, $dueAt );
 			$this->submissions->update( $aggregate->id, $aggregateUpdate );
 			$aggregateId = $aggregate->id;
 		} else {
@@ -524,8 +569,8 @@ class SubmissionService {
 	 *
 	 * @return array<string, string>
 	 */
-	private function dueUpdate( GroupLessonDTO $row, ?string $dueAt ): array {
-		return ( null !== $row->continuedFromId && null !== $dueAt ) ? array( 'due_at' => $dueAt ) : array();
+	private function dueUpdate( GroupLessonDTO $row, int $storeId, ?string $dueAt ): array {
+		return $row->id !== $storeId && null !== $dueAt ? array( 'due_at' => $dueAt ) : array();
 	}
 
 	/**
@@ -570,6 +615,10 @@ class SubmissionService {
 
 	/** @param SubmissionDTO[]|null $submissionFacts Уже прочитанные строки одного ученика и progressId(); null — читать из репозитория. */
 	public function workAttemptsUsed( int $studentPersonId, int $groupLessonId, int $workId, ?array $submissionFacts = null ): int {
+		$continued = $this->continuedWorkFacts( $studentPersonId, $groupLessonId, $workId );
+		if ( null !== $continued ) {
+			return $continued['attempts'];
+		}
 		$groupLessonId = $this->progressKey( $groupLessonId );
 		$aggregate = null;
 		if ( null === $submissionFacts ) {
@@ -596,6 +645,10 @@ class SubmissionService {
 	 * @return int[] task_id
 	 */
 	public function lockedTaskIds( int $studentPersonId, int $groupLessonId, int $workId, ?array $submissionFacts = null ): array {
+		$continued = $this->continuedWorkFacts( $studentPersonId, $groupLessonId, $workId );
+		if ( null !== $continued ) {
+			return $this->lockedFrom( $continued['verdicts'], $studentPersonId, $groupLessonId, $workId, $continued['tasks'] );
+		}
 		$groupLessonId = $this->progressKey( $groupLessonId );
 		$aggregate = null;
 		$tasks = null;

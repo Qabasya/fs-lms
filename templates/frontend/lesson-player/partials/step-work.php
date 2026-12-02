@@ -66,6 +66,7 @@ $work_has_sub   = ! empty( $render['submission'] );
 $work_check_allowed = WorkType::fromValueOrDefault( (string) ( $render['work_type'] ?? '' ) )->allowsInlineCheck();
 $work_state     = array(
 	'work_id'       => (int) $render['ref'],
+	'resume_work'   => ! empty( $render['resume_work'] ),
 	'submission'    => $render['submission'] ?? null,
 	'task_results'  => $render['task_results'] ?? array(),
 	'solutions'     => $render['solutions'] ?? array(),

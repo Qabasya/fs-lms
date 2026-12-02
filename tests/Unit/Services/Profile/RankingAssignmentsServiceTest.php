@@ -268,6 +268,52 @@ class RankingAssignmentsServiceTest extends TestCase {
 		self::assertSame( array(), $service->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' ) );
 	}
 
+	public function test_reissued_work_credits_both_lessons_in_the_first_issue_period(): void {
+		$repo = $this->createStub( LearnerRankingRepository::class );
+		$base = array( 'student_person_id' => 1, 'group_id' => 20, 'lesson_id' => null, 'opened_at' => null, 'visibility' => 'open', 'work_ids_snapshot' => '[7]', 'extra_work_ids' => '[]' );
+		$repo->method( 'assignmentLessons' )->willReturn( array(
+			$base + array( 'group_lesson_id' => 7, 'scheduled_at' => '2026-12-02 12:00:00' ),
+			$base + array( 'group_lesson_id' => 3, 'scheduled_at' => '2026-11-30 12:00:00' ),
+		) );
+		$event = array( 'student_person_id' => 1, 'work_id' => 7 );
+		$repo->method( 'workEvents' )->willReturn( array(
+			$event + array( 'group_lesson_id' => 3, 'task_id' => 12 ),
+			$event + array( 'group_lesson_id' => 7, 'task_id' => 12 ),
+			$event + array( 'group_lesson_id' => 7, 'task_id' => 13 ),
+		) );
+		$works = $this->createStub( WorkManager::class );
+		$works->method( 'get' )->willReturn( new WorkDTO( 7, 'math', 'Работа', WorkType::Practice, array( 12, 13 ), '', 1, 'publish' ) );
+		$service = new RankingAssignmentsService( $repo, $works, $this->createStub( LessonManager::class ) );
+		$autumn = $service->tasks( 'math', '2026-09-01 00:00:00', '2026-12-01 00:00:00', '2026-12-05 00:00:00' );
+
+		self::assertSame( array( 3, 3 ), array_column( $autumn, 'group_lesson_id' ) );
+		self::assertSame( array( true, true ), array_column( $autumn, 'credited' ) );
+		self::assertSame( array(), $service->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' ) );
+	}
+
+	public function test_same_task_in_ten_distinct_works_is_worth_ten_points(): void {
+		$repo = $this->createStub( LearnerRankingRepository::class );
+		$ids = range( 22, 31 );
+		$repo->method( 'assignmentLessons' )->willReturn( array( array(
+			'student_person_id' => 1, 'group_id' => 20, 'group_lesson_id' => 3, 'lesson_id' => null,
+			'opened_at' => null, 'scheduled_at' => '2026-12-02 12:00:00', 'visibility' => 'open',
+			'work_ids_snapshot' => $ids, 'extra_work_ids' => '[]',
+		) ) );
+		$repo->method( 'workEvents' )->willReturn( array_map( static fn( int $id ): array =>
+			array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'work_id' => $id, 'task_id' => 12 ), $ids
+		) );
+		$works = $this->createStub( WorkManager::class );
+		$works->method( 'get' )->willReturnCallback( static fn( int $id ): WorkDTO =>
+			new WorkDTO( $id, 'math', 'Работа', WorkType::Practice, array( 12 ), '', 1, 'publish' )
+		);
+		$rows = ( new RankingAssignmentsService( $repo, $works, $this->createStub( LessonManager::class ) ) )
+			->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' );
+		$score = ( new \Inc\Services\Profile\RankingAssignmentProjection() )->build( $rows );
+
+		self::assertSame( 10.0, $score[1]['practice']['amount'] );
+		self::assertSame( 10.0, $score[1]['practice']['max_amount'] );
+	}
+
 	public static function seasonBoundaries(): array {
 		return array(
 			'зима' => array( '2026-11-30 23:59:59', '2026-09-01 00:00:00', '2026-12-01 00:00:00', '2027-03-01 00:00:00' ),

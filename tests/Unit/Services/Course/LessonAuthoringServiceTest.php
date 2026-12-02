@@ -124,6 +124,16 @@ class LessonAuthoringServiceTest extends TestCase {
 		self::assertSame( 8, $steps[0]->payload['ref'] );
 	}
 
+	public function test_two_lesson_steps_reference_the_same_existing_work(): void {
+		fs_test_seed_post( array( 'ID' => 8, 'post_type' => 'inf_works' ) );
+		$first = $this->service->buildSteps( array( array( 'key' => 'work-first', 'type' => 'work', 'payload' => array( 'ref' => 8 ) ) ), 'inf' );
+		$second = $this->service->buildSteps( array( array( 'key' => 'work-second', 'type' => 'work', 'payload' => array( 'ref' => 8 ) ) ), 'inf' );
+
+		self::assertNotSame( $first[0]->key, $second[0]->key );
+		self::assertSame( 8, $first[0]->payload['ref'] );
+		self::assertSame( 8, $second[0]->payload['ref'] );
+	}
+
 	public function test_build_steps_keeps_bank_task_ref(): void {
 		fs_test_seed_post( array( 'ID' => 9, 'post_type' => 'fs_lms_problems' ) );
 

@@ -22,7 +22,15 @@ export function retryAvailable( { left, allLocked, verdicts, taskIds } ) {
 	return left > 0 && ! allLocked && hasUnsolved( verdicts, taskIds );
 }
 
-export function restoreWorkAnswer( { check, draft, submitted } ) {
+export function workEntryMode( { resume, submission, left, allLocked, taskIds } ) {
+	if ( ! submission ) return 'solve';
+	return resume && retryAvailable( { left, allLocked, verdicts: submission.verdicts, taskIds } )
+		? 'resume'
+		: 'results';
+}
+
+export function restoreWorkAnswer( { locked, check, draft, submitted } ) {
+	if ( locked ) return submitted;
 	if ( check && 'correct' === check.status ) {
 		const checked = check.answer;
 		const text = 'string' === typeof checked ? checked : checked?.text;

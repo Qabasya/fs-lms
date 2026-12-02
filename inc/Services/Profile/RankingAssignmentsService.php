@@ -30,19 +30,25 @@ class RankingAssignmentsService {
 		$afterNow = ( new \DateTimeImmutable( $now ) )->modify( '+1 second' )->format( 'Y-m-d H:i:s' );
 		$lessonRows = $this->repository->assignmentLessons( $subject );
 		$progressIds = array();
+		$workScopes = array();
 		foreach ( $lessonRows as $lesson ) {
-			$progressIds[ (int) $lesson['group_lesson_id'] ] = (int) ( $lesson['continued_from_id'] ?? 0 ) ?: (int) $lesson['group_lesson_id'];
+			$id = (int) $lesson['group_lesson_id'];
+			$progressIds[ $id ] = (int) ( $lesson['continued_from_id'] ?? 0 ) ?: $id;
+			$student = (int) $lesson['student_person_id'];
+			$scope = isset( $lesson['group_id'] ) ? 'group:' . (int) $lesson['group_id'] : 'lesson:' . $progressIds[ $id ];
+			$workScopes[ $student ][ $id ] = $scope;
+			$workScopes[ $student ][ $progressIds[ $id ] ] = $scope;
 		}
 		$lessonIds = array_values( array_unique( array_merge( array_map( 'intval', array_column( $lessonRows, 'group_lesson_id' ) ), array_filter( array_map( 'intval', array_column( $lessonRows, 'continued_from_id' ) ) ) ) ) );
 		foreach ( $this->repository->workEvents( $subject, '1970-01-01 00:00:00', $afterNow, $lessonIds ) as $event ) {
-			$credits[ $this->key( $event ) ] = true;
 			$studentId = (int) $event['student_person_id'];
 			$eventLessonId = (int) $event['group_lesson_id'];
+			$scope = $workScopes[ $studentId ][ $eventLessonId ] ?? 'lesson:' . $eventLessonId;
 			$workId = (int) $event['work_id'];
 			$taskId = (int) $event['task_id'];
-			$previous = $creditEvents[ $studentId ][ $eventLessonId ][ $workId ][ $taskId ] ?? null;
+			$previous = $creditEvents[ $studentId ][ $scope ][ $workId ][ $taskId ] ?? null;
 			if ( ! $previous || ( isset( $event['solved_at'], $previous['solved_at'] ) && $event['solved_at'] < $previous['solved_at'] ) ) {
-				$creditEvents[ $studentId ][ $eventLessonId ][ $workId ][ $taskId ] = $event;
+				$creditEvents[ $studentId ][ $scope ][ $workId ][ $taskId ] = $event;
 			}
 		}
 		foreach ( $this->repository->assessmentEvents( $subject, '1970-01-01 00:00:00', $afterNow ) as $event ) {
@@ -57,12 +63,12 @@ class RankingAssignmentsService {
 			}
 		}
 		$result = array();
-		$workCache = array();
 		$lessonCache = array();
 		$snapshotCache = array();
 		$assessmentCache = array();
 		$originalWorks = array();
 		$originalAssessments = array();
+		$workAssignments = array();
 		foreach ( $lessonRows as $original ) {
 			if ( ! empty( $original['continued_from_id'] ) ) {
 				continue;
@@ -112,43 +118,12 @@ class RankingAssignmentsService {
 				$ids = array_diff( $ids, $originalWorks[ (int) $lesson['student_person_id'] ][ $progressId ] ?? array() );
 			}
 			foreach ( array_unique( $ids ) as $workId ) {
+				$studentId = (int) $lesson['student_person_id'];
+				$scope = $workScopes[ $studentId ][ $groupLessonId ];
 				$snapshot = $snapshots[ $workId ] ?? null;
-				if ( ! empty( $snapshot['publication_unconfirmed'] ) ) {
-					$known = $creditEvents[ (int) $lesson['student_person_id'] ][ $progressId ][ $workId ] ?? array();
-					$dates = array_filter( array_column( $known, 'solved_at' ), 'is_string' );
-					$latestIssue = $dates ? min( $dates ) : $now;
-					if ( $snapshot['issued_at'] < $until && $snapshot['issued_at'] <= $now && $latestIssue >= $from ) {
-						$ambiguous = $snapshot['issued_at'] < $from || $latestIssue >= $until;
-						$result[] = array( 'student_person_id' => (int) $lesson['student_person_id'], 'group_lesson_id' => $progressId, 'work_id' => $workId, 'task_id' => 0, 'source' => $snapshot['source'], 'task_points' => 0.0, 'credited' => false, 'max_unknown' => true, 'score_unknown' => $ambiguous && (bool) $known );
-						foreach ( $ambiguous ? array() : $known as $taskId => $event ) {
-							$result[] = array( 'student_person_id' => (int) $lesson['student_person_id'], 'group_lesson_id' => $progressId, 'work_id' => $workId, 'task_id' => $taskId, 'source' => $snapshot['source'], 'task_points' => (float) ( $event['task_points'] ?? 1 ), 'credited' => true );
-						}
-					}
-					continue;
-				}
 				$issued   = ! isset( $snapshot['issued_at'] ) ? $date : ( empty( $snapshot['pending'] ) ? $snapshot['issued_at'] : max( $snapshot['issued_at'], $opened ) );
-				if ( $issued < $from || $issued >= $until || $issued > $now ) {
-					continue;
-				}
-				if ( ! array_key_exists( $workId, $workCache ) ) {
-					$workCache[ $workId ] = $this->works->get( $workId );
-				}
-				$work = $workCache[ $workId ];
-				if ( ( ! $work && ! isset( $snapshot['task_points'], $snapshot['source'] ) ) || ( $work && $work->subjectKey !== $subject ) ) {
-					continue;
-				}
-				$taskPoints = $snapshot['task_points'] ?? $work->taskPoints;
-				foreach ( $taskPoints as $taskId => $points ) {
-					$row             = array(
-						'student_person_id' => (int) $lesson['student_person_id'],
-						'group_lesson_id'   => $progressId,
-						'work_id'           => $workId,
-						'task_id'           => (int) $taskId,
-						'source'            => $snapshot['source'] ?? $work->workType->value,
-						'task_points'       => (float) $points,
-					);
-					$row['credited'] = isset( $credits[ $this->key( $row ) ] );
-					$result[]        = $row;
+				if ( $issued <= $now ) {
+					$workAssignments[ $studentId ][ $scope ][ $workId ][] = array( 'issued' => $issued, 'lesson' => $progressId, 'snapshot' => $snapshot );
 				}
 			}
 			if ( ! $snapshotOnly && $date >= $from && $date < $until && $this->assessments ) {
@@ -179,6 +154,7 @@ class RankingAssignmentsService {
 				}
 			}
 		}
+		$result = array_merge( $result, $this->workRows( $workAssignments, $creditEvents, $subject, $from, $until, $now ) );
 		if ( $this->assessments ) {
 			foreach ( $this->repository->assignedExams( $subject ) as $exam ) {
 				$issued = ( new \DateTimeImmutable( $exam['issued_at_utc'], new \DateTimeZone( 'UTC' ) ) )->setTimezone( wp_timezone() )->format( 'Y-m-d H:i:s' );
@@ -225,6 +201,63 @@ class RankingAssignmentsService {
 					$result[]        = $row;
 				}
 			}
+		}
+		return $result;
+	}
+
+	/** Первичная выдача задания работы определяет период и стоимость его зачёта. */
+	private function workRows( array $workAssignments, array $creditEvents, string $subject, string $from, string $until, string $now ): array {
+		$result = array();
+		$workCache = array();
+		foreach ( $workAssignments as $studentId => $scopes ) {
+			foreach ( $scopes as $scope => $works ) {
+				foreach ( $works as $workId => $assignments ) {
+					if ( ! array_key_exists( $workId, $workCache ) ) {
+						$workCache[ $workId ] = $this->works->get( $workId );
+					}
+					$work = $workCache[ $workId ];
+					$known = $creditEvents[ $studentId ][ $scope ][ $workId ] ?? array();
+					usort( $assignments, static fn( array $a, array $b ): int => array( $a['issued'], $a['lesson'] ) <=> array( $b['issued'], $b['lesson'] ) );
+					$seen = array();
+					foreach ( $assignments as $assignment ) {
+						$issued = $assignment['issued'];
+						$snapshot = $assignment['snapshot'];
+						$row = array( 'student_person_id' => $studentId, 'group_lesson_id' => $assignment['lesson'], 'work_id' => $workId );
+						if ( ! empty( $snapshot['publication_unconfirmed'] ) ) {
+							array_push( $result, ...$this->unconfirmedWorkRows( $row, $snapshot['source'], $issued, array_diff_key( $known, $seen ), $from, $until, $now ) );
+							break;
+						}
+						if ( $issued >= $until || ( ! $work && ! isset( $snapshot['task_points'], $snapshot['source'] ) ) || ( $work && $work->subjectKey !== $subject ) ) {
+							continue;
+						}
+						foreach ( array_diff_key( $snapshot['task_points'] ?? $work->taskPoints, $seen ) as $taskId => $points ) {
+							$seen[ $taskId ] = true;
+							if ( $issued >= $from ) {
+								$result[] = $row + array(
+									'task_id' => (int) $taskId,
+									'source' => $snapshot['source'] ?? $work->workType->value,
+									'task_points' => (float) $points,
+									'credited' => isset( $known[ $taskId ] ),
+								);
+							}
+						}
+					}
+				}
+			}
+		}
+		return $result;
+	}
+
+	private function unconfirmedWorkRows( array $row, string $source, string $issued, array $known, string $from, string $until, string $now ): array {
+		$dates = array_filter( array_column( $known, 'solved_at' ), 'is_string' );
+		$latestIssue = $dates ? min( $dates ) : $now;
+		if ( $issued >= $until || $latestIssue < $from ) {
+			return array();
+		}
+		$ambiguous = $issued < $from || $latestIssue >= $until;
+		$result = array( $row + array( 'task_id' => 0, 'source' => $source, 'task_points' => 0.0, 'credited' => false, 'max_unknown' => true, 'score_unknown' => $ambiguous && (bool) $known ) );
+		foreach ( $ambiguous ? array() : $known as $taskId => $event ) {
+			$result[] = $row + array( 'task_id' => $taskId, 'source' => $source, 'task_points' => (float) ( $event['task_points'] ?? 1 ), 'credited' => true );
 		}
 		return $result;
 	}

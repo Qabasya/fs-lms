@@ -77,6 +77,20 @@ class WorkPointsTest extends TestCase {
 		self::assertTrue( ( new WorkManager( $posts ) )->setItemIds( 5, array( 20, 30 ), array( 20 => '2', 999 => 'bad' ) ) );
 	}
 
+	public function test_same_task_is_saved_with_independent_points_in_two_works(): void {
+		$posts = $this->posts();
+		$saved = array();
+		$posts->expects( self::exactly( 2 ) )->method( 'updateMeta' )
+			->willReturnCallback( static function ( int $id, string $key, array $meta ) use ( &$saved ): void {
+				$saved[ $id ] = $meta['task_points'];
+			} );
+		$manager = new WorkManager( $posts );
+
+		self::assertTrue( $manager->setItemIds( 5, array( 20 ), array( 20 => 1 ) ) );
+		self::assertTrue( $manager->setItemIds( 6, array( 20 ), array( 20 => 2 ) ) );
+		self::assertSame( array( 5 => array( 20 => 1 ), 6 => array( 20 => 2 ) ), $saved );
+	}
+
 	public function test_legacy_item_only_save_keeps_existing_weights_and_defaults_new_tasks(): void {
 		$posts = $this->posts();
 		$posts->expects( self::once() )->method( 'updateMeta' )->with( 5, PostMetaName::Meta->value, self::callback( static fn( array $meta ): bool => $meta['task_points'] === array( 20 => 5, 30 => 1 ) ) );
