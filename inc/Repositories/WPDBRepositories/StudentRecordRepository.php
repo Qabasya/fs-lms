@@ -61,6 +61,14 @@ class StudentRecordRepository {
 		return $row ? StudentRecordDTO::fromArray( $row ) : null;
 	}
 
+	public function findForUpdate( int $id ): ?StudentRecordDTO {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( 'SELECT * FROM %i WHERE id = %d FOR UPDATE', $this->table, $id ),
+			ARRAY_A
+		);
+		return $row ? StudentRecordDTO::fromArray( $row ) : null;
+	}
+
 	/**
 	 * Условие «запись не в общей (дополнительной) группе» (`groups.is_shared`). Запись общей группы — доступ к курсу
 	 * поверх основной, а не зачисление: «группа ученика», «оставшиеся записи» и аудитория экзамена её не учитывают.

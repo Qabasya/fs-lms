@@ -47,6 +47,7 @@ import { TrialAccessModalManager } from './managers/enrollment/applications/tria
 import { StudentPersonModalManager } from './managers/enrollment/person/student-person-modal-manager.js';
 import { ParentPersonModalManager } from './managers/enrollment/person/parent-person-modal-manager.js';
 import { TeacherViewModalManager } from './managers/enrollment/person/teacher-view-modal-manager.js';
+import { StudentTransferManager } from './managers/enrollment/student-transfer-manager.js';
 import { ExpelModalManager } from './managers/enrollment/expel-modal-manager.js';
 import { ArchiveViewModalManager } from './managers/enrollment/archive-view-modal-manager.js';
 
@@ -185,6 +186,7 @@ function loadBuilder( chunk, exportName ) {
         }
 
         ExpelModalManager.init();
+        if ( $( '#fs-transfer-student' ).length ) StudentTransferManager.init();
 
         LogsTable.init();
         LogArchive.init();

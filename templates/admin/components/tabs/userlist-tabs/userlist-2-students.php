@@ -58,8 +58,13 @@ foreach ( $subjectRepo->readAll() as $dto ) {
 	$allSubjects[ $dto->key ] = $dto->name;
 }
 
+$canTransfer = current_user_can( Capability::ManagePersons->value ) && current_user_can( Capability::EnrollStudent->value );
+$transferGroups = array();
 $groupOptions = array();
 foreach ( $groupRepo->findAll() as $g ) {
+	if ( $canTransfer && ! $g->deleted_at && ! $g->self_paced_course_id ) {
+		$transferGroups[ $g->id ] = $g;
+	}
 	$groupOptions[ $g->id ] = $g->name . ' (' . ( $allSubjects[ $g->subject_key ] ?? $g->subject_key ) . ')';
 }
 
@@ -193,6 +198,7 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 				$scheduleParts   = array();
 				$contractParts   = array();
 				$enrollmentsList = array();
+				$transferRecords = array();
 
 				$firstSubjectName = '—';
 				$firstGroupTitle  = '—';
@@ -215,6 +221,10 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 					$groupParts[]    = $groupTitle;
 					$scheduleParts[] = $scheduleStr !== '' ? $scheduleStr : '—';
 					$contractParts[] = $record->contractNo ?? '—';
+
+					if ( ! $record->isTrial && isset( $transferGroups[ $groupId ] ) ) {
+						$transferRecords[] = array( 'id' => $record->id, 'group' => $groupId, 'subject' => $group->subject_key, 'name' => $groupTitle );
+					}
 
 					$enrollmentsList[] = array(
 						'record_id'    => $record->id,
@@ -297,36 +307,32 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 				</td>
 
 				<td class="column-actions">
-					<div class="row-actions visible">
-						<span class="view">
-							<a href="#"
-							   class="js-view-person"
-							   data-person-id="<?php echo esc_attr( (string) $studentPersonId ); ?>"
-							   data-wp-user-id="<?php echo esc_attr( (string) $wpUserId ); ?>"
-							   data-person-type="student"
-							   data-display-name="<?php echo esc_attr( $studentName ); ?>"
-							   data-email="<?php echo esc_attr( $wpUser?->user_email ?? '' ); ?>"
-							   data-user-login="<?php echo esc_attr( $wpUser ? $wpUser->user_login : '' ); ?>">
-								<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-							</a>
-						</span>
-						<span class="export">
-							<a href="#"
-							   class="js-export-person"
-							   data-person-id="<?php echo esc_attr( (string) $studentPersonId ); ?>"
-							   data-person-type="student">
-								<?php esc_html_e( ' | Экспорт', 'fs-lms' ); ?>
-							</a>
-						</span>
-						<span class="expel">
-							<a href="#"
-							   class="js-expel-student"
-							   data-expel-student-id="<?php echo esc_attr( (string) $wpUserId ); ?>"
-							   data-expel-student-name="<?php echo esc_attr( $studentName ); ?>"
-							   data-expel-enrollments="<?php echo esc_attr( $enrollmentsJson ); ?>">
-								<?php esc_html_e( ' | Отчислить', 'fs-lms' ); ?>
-							</a>
-						</span>
+					<div class="fs-student-actions">
+						<button type="button" class="button button-primary js-view-person"
+							data-person-id="<?php echo esc_attr( (string) $studentPersonId ); ?>"
+							data-wp-user-id="<?php echo esc_attr( (string) $wpUserId ); ?>" data-person-type="student"
+							data-display-name="<?php echo esc_attr( $studentName ); ?>"
+							data-email="<?php echo esc_attr( $wpUser?->user_email ?? '' ); ?>"
+							data-user-login="<?php echo esc_attr( $wpUser ? $wpUser->user_login : '' ); ?>">Просмотр</button>
+						<button type="button" class="button button-primary fs-student-actions__toggle"
+							popovertarget="fs-student-actions-<?php echo (int) $studentPersonId; ?>"
+							aria-label="<?php echo esc_attr( 'Другие действия — ' . $studentName ); ?>">
+							<span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span>
+						</button>
+						<div popover id="fs-student-actions-<?php echo (int) $studentPersonId; ?>" class="fs-student-action-menu">
+							<button type="button" class="js-export-person"
+								data-person-id="<?php echo (int) $studentPersonId; ?>" data-person-type="student">Экспорт</button>
+							<?php if ( $transferRecords ) : ?>
+								<button type="button" class="js-transfer-student"
+									data-person="<?php echo (int) $studentPersonId; ?>"
+									data-name="<?php echo esc_attr( $studentName ); ?>"
+									data-records="<?php echo esc_attr( (string) wp_json_encode( $transferRecords ) ); ?>">Перевод</button>
+							<?php endif; ?>
+							<button type="button" class="js-expel-student"
+								data-expel-student-id="<?php echo (int) $wpUserId; ?>"
+								data-expel-student-name="<?php echo esc_attr( $studentName ); ?>"
+								data-expel-enrollments="<?php echo esc_attr( $enrollmentsJson ); ?>">Отчисление</button>
+						</div>
 					</div>
 				</td>
 
@@ -337,6 +343,42 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 	</table>
 
 </div>
+
+<?php if ( $canTransfer ) : ?>
+<div id="fs-transfer-student" class="fs-lms-modal hidden" role="dialog" aria-modal="true" aria-labelledby="fs-transfer-title">
+	<div class="fs-lms-modal-backdrop"></div>
+	<form class="fs-lms-modal-content fs-modal-sm">
+		<div class="fs-lms-modal-header">
+			<h2 id="fs-transfer-title" class="fs-lms-modal-title">Перевести ученика</h2>
+			<button type="button" class="fs-lms-modal-close fs-close" aria-label="Закрыть">&times;</button>
+		</div>
+		<div class="fs-lms-modal-body">
+			<p class="js-student-name"></p>
+			<div class="fs-form-group">
+				<label for="fs-transfer-from">Из группы</label>
+				<select id="fs-transfer-from" name="record_id" required></select>
+			</div>
+			<div class="fs-form-group">
+				<label for="fs-transfer-to">В группу</label>
+				<select id="fs-transfer-to" name="group_id" required>
+					<option value="">Выберите группу</option>
+					<?php foreach ( $transferGroups as $group ) : ?>
+						<option value="<?php echo esc_attr( (string) $group->id ); ?>" data-subject="<?php echo esc_attr( $group->subject_key ); ?>">
+							<?php echo esc_html( $group->name . ' · ' . $group->academic_period_id ); ?>
+						</option>
+					<?php endforeach; ?>
+				</select>
+			</div>
+			<p>В новую группу перейдут ответы и оценки по общим работам и экзаменам.</p>
+			<p role="alert" aria-live="polite"></p>
+		</div>
+		<div class="fs-lms-modal-footer">
+			<button type="button" class="button fs-lms-modal-cancel">Отмена</button>
+			<button type="submit" class="button button-primary">Перевести</button>
+		</div>
+	</form>
+</div>
+<?php endif; ?>
 
 <?php require_once FS_LMS_PATH . 'templates/admin/components/modals/enrollment/person/student-person-modal.php'; ?>
 

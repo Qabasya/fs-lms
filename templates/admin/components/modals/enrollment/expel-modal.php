@@ -43,6 +43,7 @@ use Inc\Enums\Enrollment\ExpulsionReasons;
                         <option value="">Выберите причину</option>
 
                         <?php foreach ( ExpulsionReasons::cases() as $reason ) : ?>
+                            <?php if ( ExpulsionReasons::Transfer === $reason ) { continue; } ?>
                             <option value="<?php echo esc_attr( $reason->value ); ?>">
                                 <?php echo esc_html( $reason->value ); ?>
                             </option>

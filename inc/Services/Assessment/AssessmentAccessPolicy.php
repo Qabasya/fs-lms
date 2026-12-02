@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Assessment;
 
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\Enums\Enrollment\EnrollmentStatus;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -57,7 +58,7 @@ class AssessmentAccessPolicy {
 	 * @param int $studentPersonId Person-id ученика.
 	 * @param int $assessmentId    ID поста контрольной.
 	 */
-	public function resolveAccessibleLesson( int $studentPersonId, int $assessmentId ): ?GroupLessonDTO {
+	public function resolveAccessibleLesson( int $studentPersonId, int $assessmentId, bool $forStart = false, ?int $preferredLesson = null, ?int $preferredGroup = null ): ?GroupLessonDTO {
 		if ( $studentPersonId <= 0 || $assessmentId <= 0 ) {
 			return null;
 		}
@@ -66,10 +67,14 @@ class AssessmentAccessPolicy {
 		// который учитывает статус/видимость/даты/ретеншн).
 		$groupIds = array();
 		foreach ( $this->studentRecords->findByStudent( $studentPersonId ) as $record ) {
+			if ( $forStart && EnrollmentStatus::Transferred === $record->status ) {
+				continue;
+			}
 			$groupIds[ $record->groupId ] = true;
 		}
 
 		$best = null;
+		$groupBest = null;
 
 		foreach ( array_keys( $groupIds ) as $groupId ) {
 			foreach ( $this->groupLessons->listByGroup( $groupId ) as $groupLesson ) {
@@ -84,11 +89,17 @@ class AssessmentAccessPolicy {
 					continue;
 				}
 
+				if ( $preferredLesson === $groupLesson->id ) {
+					return $groupLesson;
+				}
+				if ( $preferredGroup === $groupLesson->groupId ) {
+					$groupBest = $this->later( $groupBest, $groupLesson );
+				}
 				$best = $this->later( $best, $groupLesson );
 			}
 		}
 
-		return $best;
+		return $groupBest ?? $best;
 	}
 
 	/**

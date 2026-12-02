@@ -34,6 +34,8 @@ enum AuditAction: string {
 	/** Ошибка при зачислении студента */
 	case EnrollStudentFailed = 'enroll_student_failed';
 
+	case StudentTransferred = 'student_transferred';
+
 	/** Отчисление студента из группы */
 	case StudentExpelled = 'student_expelled';
 
@@ -138,6 +140,7 @@ enum AuditAction: string {
 
 			self::EnrollStudent          => 'Зачислен ученик',
 			self::EnrollStudentFailed    => 'Ошибка зачисления',
+			self::StudentTransferred     => 'Перевод ученика между группами',
 			self::StudentExpelled        => 'Отчислен ученик',
 
 			self::UpdatePerson           => 'Обновлены данные',

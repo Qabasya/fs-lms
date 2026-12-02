@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Assessment;
 
+use Inc\Repositories\WPDBRepositories\StudentProgressLock;
 use Inc\Services\Enrollment\SelfPacedAccessPolicy;
 
 use Inc\Contracts\ClockInterface;
@@ -32,6 +33,7 @@ class AttemptService {
 		private readonly AttemptRevealPolicy         $revealPolicy,
 		private readonly PersonRepository            $persons,
 		private readonly SelfPacedAccessPolicy $selfPacedAccess,
+		private readonly StudentProgressLock $studentLock = new StudentProgressLock(),
 	) {}
 
 	/** В ленту пишется WP-пользователь, а не персона (actor_user_id резолвится через get_userdata()). */
@@ -48,6 +50,12 @@ class AttemptService {
 	 * @throws \RuntimeException Если исчерпан лимит попыток или дублирующий INSERT (двойной клик).
 	 */
 	public function start( int $studentPersonId, int $assessmentId, ?int $groupId, ?int $groupLessonId = null ): AttemptDTO {
+		return $this->studentLock->run( $studentPersonId, fn(): AttemptDTO =>
+			$this->startLocked( $studentPersonId, $assessmentId, $groupId, $groupLessonId )
+		);
+	}
+
+	private function startLocked( int $studentPersonId, int $assessmentId, ?int $groupId, ?int $groupLessonId = null ): AttemptDTO {
 		$assessment = $this->assessments->get( $assessmentId );
 		if ( ! $assessment ) {
 			throw new \InvalidArgumentException( "Экзамен {$assessmentId} не найден." );
@@ -56,13 +64,13 @@ class AttemptService {
 		// Занятие берём у политики, а не из запроса: `from_gl` есть только при заходе
 		// из плеера, а по прямому пермалинку (закладка, возврат к активной попытке)
 		// его нет — и попытка оставалась без привязки к занятию.
-		$accessibleLesson = $this->access->resolveAccessibleLesson( $studentPersonId, $assessmentId );
+		$accessibleLesson = $this->access->resolveAccessibleLesson( $studentPersonId, $assessmentId, true, $groupLessonId, $groupId );
 		if ( null === $accessibleLesson ) {
 			throw new \RuntimeException( 'Нет доступа к этой контрольной.' );
 		}
 
-		$groupLessonId ??= $accessibleLesson->id;
-		$groupId       ??= $accessibleLesson->groupId;
+		$groupLessonId = $accessibleLesson->id;
+		$groupId       = $accessibleLesson->groupId;
 
 		if ( $assessment->attemptsAllowed > 0 ) {
 			$used = $this->attempts->countByAssessmentAndStudent( $assessmentId, $studentPersonId );

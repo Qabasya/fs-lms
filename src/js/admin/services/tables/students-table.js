@@ -75,6 +75,29 @@ export const StudentsTable = {
 
         this._initialized = true;
         this._bindEvents();
+        for ( const menu of document.querySelectorAll( '.fs-student-action-menu' ) ) {
+            const trigger = menu.previousElementSibling;
+            const place = () => {
+                const rect = trigger.getBoundingClientRect();
+                const below = rect.bottom + 4;
+                const top = below + menu.offsetHeight <= window.innerHeight ? below : rect.top - menu.offsetHeight - 4;
+                menu.style.top = `${ Math.max( 4, top ) }px`;
+                menu.style.left = `${ Math.max( 4, rect.right - menu.offsetWidth ) }px`;
+            };
+            menu.addEventListener( 'toggle', () => {
+                if ( menu.matches( ':popover-open' ) ) {
+                    place();
+                    window.addEventListener( 'resize', place );
+                    window.addEventListener( 'scroll', place, true );
+                } else {
+                    window.removeEventListener( 'resize', place );
+                    window.removeEventListener( 'scroll', place, true );
+                }
+            } );
+            menu.addEventListener( 'click', event => {
+                if ( event.target.closest( 'button' ) ) menu.hidePopover();
+            } );
+        }
     },
 
     /**
@@ -216,6 +239,13 @@ export const StudentsTable = {
 
             // Обновляем атрибут через .attr() (не .data(), так как JSON должен быть в HTML-атрибуте).
             $row.find( '.js-expel-student' ).attr( 'data-expel-enrollments', JSON.stringify( newEnrollments ) );
+            const transfer = $row.find( '.js-transfer-student' )[0];
+            if ( transfer ) {
+                const ids = new Set( remaining.map( record => Number( record.record_id ) ) );
+                const records = JSON.parse( transfer.dataset.records ).filter( record => ids.has( record.id ) );
+                if ( records.length ) transfer.dataset.records = JSON.stringify( records );
+                else transfer.remove();
+            }
         } );
     },
 

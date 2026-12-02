@@ -131,6 +131,7 @@ enum AjaxHook: string {
 	case SaveUserRoles = 'save_user_roles';
 
 	// ==================== Отчисление ====================
+	case TransferStudent = 'transfer_student';
 	case ExpelStudent         = 'expel_student';
 	case ExportExpelledRecord = 'export_expelled_record';
 

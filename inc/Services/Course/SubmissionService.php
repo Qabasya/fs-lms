@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Course;
 
+use Inc\Repositories\WPDBRepositories\StudentProgressLock;
 use Inc\Contracts\ClockInterface;
 use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\DTO\Course\BatchCheckResultDTO;
@@ -46,6 +47,7 @@ class SubmissionService {
 		private readonly WorkTaskCheckRepository     $workTaskChecks,
 		private readonly ExamLockService             $examLock,
 		private readonly ?WorkProgressService        $workProgress = null,
+		private readonly StudentProgressLock $studentLock = new StudentProgressLock(),
 	) {}
 
 	/** В ленту пишется WP-пользователь, а не персона (actor_user_id резолвится через get_userdata()). */
@@ -288,6 +290,19 @@ class SubmissionService {
 		int   $workId,
 		array $answers,
 		array $taskPoints = array(),
+		?WorkTimingDTO $timing = null,
+		bool $withUploads = false,
+	): SubmissionDTO {
+		return $this->studentLock->run( $studentPersonId, fn(): SubmissionDTO =>
+			$this->submitBatchLocked( $studentPersonId, $groupLessonId, $workId, $answers, $timing, $withUploads )
+		);
+	}
+
+	private function submitBatchLocked(
+		int   $studentPersonId,
+		int   $groupLessonId,
+		int   $workId,
+		array $answers,
 		?WorkTimingDTO $timing = null,
 		bool $withUploads = false,
 	): SubmissionDTO {

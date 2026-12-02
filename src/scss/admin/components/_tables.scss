@@ -322,3 +322,54 @@
     border-top: 1px solid $color-border-footer;
   }
 }
+
+.fs-student-actions {
+  display: inline-flex;
+  white-space: nowrap;
+
+  > .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    height: 27px;
+    min-height: 27px;
+    padding-block: 0;
+    line-height: 1;
+  }
+
+  .button:first-child { border-radius: 12px 0 0 12px; }
+
+  .button.fs-student-actions__toggle {
+    border-radius: 0 12px 12px 0;
+    border-inline-start-color: rgba(255, 255, 255, .45);
+    padding-inline: 6px;
+
+    .dashicons { font-size: 13px; width: 13px; height: auto; vertical-align: middle; }
+  }
+}
+
+.fs-student-action-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  min-width: 9rem;
+  background: $color-bg-modal;
+  border: 1px solid $color-border-input;
+  border-radius: 6px;
+  box-shadow: $shadow-cb-popover;
+
+  button {
+    display: block;
+    width: 100%;
+    padding: 6px 10px;
+    background: transparent;
+    border: 0;
+    border-radius: 3px;
+    text-align: start;
+    color: $color-text-primary;
+    cursor: pointer;
+    &:hover, &:focus-visible { background: $cb-bg-hover; }
+  }
+}

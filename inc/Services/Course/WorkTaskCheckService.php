@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Course;
 
+use Inc\Repositories\WPDBRepositories\StudentProgressLock;
 use Inc\Enums\Log\ErrorCode;
 use Inc\Enums\Wp\PostMetaName;
 use Inc\Managers\Course\WorkManager;
@@ -51,6 +52,7 @@ class WorkTaskCheckService {
 		private readonly TaskCheckerRegistry     $checkers,
 		private readonly ExamLockService         $examLock,
 		private readonly ?WorkProgressService    $workProgress = null,
+		private readonly StudentProgressLock $studentLock = new StudentProgressLock(),
 	) {}
 
 	/**
@@ -62,6 +64,12 @@ class WorkTaskCheckService {
 	 * @throws CodedException Если проверка недоступна: доступ, состав работы, лимиты, тип задания.
 	 */
 	public function check( int $studentPersonId, int $groupLessonId, int $workId, int $taskId, mixed $answer ): array {
+		return $this->studentLock->run( $studentPersonId, fn(): array =>
+			$this->checkLocked( $studentPersonId, $groupLessonId, $workId, $taskId, $answer )
+		);
+	}
+
+	private function checkLocked( int $studentPersonId, int $groupLessonId, int $workId, int $taskId, mixed $answer ): array {
 		if ( ! $this->accessPolicy->canSubmit( $studentPersonId, $groupLessonId ) ) {
 			throw new CodedException( ErrorCode::WorkAccess, 'Проверка недоступна для данного ученика и урока.' );
 		}

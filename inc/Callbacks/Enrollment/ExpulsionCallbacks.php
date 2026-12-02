@@ -16,6 +16,7 @@ use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Export\CsvExportService;
 use Inc\Services\Enrollment\ExpulsionService;
+use Inc\Services\Enrollment\StudentTransferService;
 use Inc\Services\Log\ExportLogWriter;
 use Inc\Shared\Traits\AjaxResponse;
 use Inc\Shared\Traits\Authorizer;
@@ -36,6 +37,7 @@ class ExpulsionCallbacks extends BaseController {
 	use Sanitizer;
 
 	public function __construct(
+		private readonly StudentTransferService $transfers,
 		private readonly ExpulsionService        $expulsionService,
 		private readonly StudentRecordRepository $studentRecordRepository,
 		private readonly CsvExportService        $csvExportService,
@@ -44,6 +46,20 @@ class ExpulsionCallbacks extends BaseController {
 		private readonly SubjectRepository       $subjectRepository,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxTransferStudent(): void {
+		$this->authorizeAll( Nonce::Expulsion, array( Capability::ManagePersons, Capability::EnrollStudent ) );
+		$person = $this->requireInt( 'person_id' );
+		$record = $this->requireInt( 'record_id' );
+		$group = $this->requireInt( 'group_id' );
+		try {
+			$newRecord = $this->transfers->transfer( $person, $record, $group, get_current_user_id() );
+		} catch ( \DomainException | RuntimeException $e ) {
+			$this->error( $e->getMessage() );
+			return;
+		}
+		$this->success( array( 'record_id' => $newRecord ) );
 	}
 
 	/**
@@ -58,6 +74,11 @@ class ExpulsionCallbacks extends BaseController {
 		$recordId  = $this->sanitizeInt( 'record_id' ) ?: null;
 
 		$reason = $this->sanitizeText( 'reason' );
+
+		if ( ExpulsionReasons::Transfer->value === $reason ) {
+			$this->error( 'Для смены группы используйте действие «Перевести» в списке учеников.' );
+			return;
+		}
 
 		if ( '' === $reason ) {
 			$this->error( 'Не указана причина отчисления.' );

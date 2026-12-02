@@ -51,7 +51,10 @@ class AttemptServiceTest extends TestCase {
 		$this->clock->method( 'now' )->willReturn( '2026-06-01 10:00:00' );
 		// Политика сама возвращает занятие: попытка привязывается к нему, даже если
 		// ученик пришёл по прямому пермалинку без `from_gl`.
-		$this->access->method( 'resolveAccessibleLesson' )->willReturn( $this->accessibleLesson() );
+		$this->access->method( 'resolveAccessibleLesson' )->willReturnMap( array(
+			array( 99, 1, true, null, null, $this->accessibleLesson() ),
+			array( 99, 1, true, 55, 3, $this->accessibleLesson( 55, 3 ) ),
+		) );
 
 		$selfPaced = $this->createMock( \Inc\Services\Enrollment\SelfPacedAccessPolicy::class );
 		$selfPaced->method( 'canAccessGroup' )->willReturnCallback( fn() => ! $this->paused );
@@ -232,9 +235,9 @@ class AttemptServiceTest extends TestCase {
 	}
 
 	/** Занятие, через которое контрольная доступна ученику. */
-	private function accessibleLesson(): GroupLessonDTO {
+	private function accessibleLesson( int $id = 77, int $group = 9 ): GroupLessonDTO {
 		return new GroupLessonDTO(
-			id: 77, groupId: 9, lessonId: 1, position: 0, workIdsSnapshot: null, extraWorkIds: array(),
+			id: $id, groupId: $group, lessonId: 1, position: 0, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: '2026-08-01 10:00:00', endsAt: null, isPinned: false, teacherUserId: null,
 			visibility: 'open', openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
 			createdByUserId: null, updatedByUserId: null, workDeadlines: array(),

@@ -87,9 +87,17 @@ class AssessmentAccessPolicyTest extends TestCase {
 		self::assertFalse( $this->policy->canAccess( 5, 100 ) );
 	}
 
+	public function testStartingFromOldGroupLinkAfterTransferUsesNewLesson(): void {
+		$this->records->method( 'findByStudent' )->willReturn( array( $this->record( 10, 'transferred' ), $this->record( 11 ) ) );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroup' )->with( 11 )->willReturn( array( $this->groupLesson( 43, 7 ) ) );
+		$this->lessons->method( 'get' )->willReturn( $this->lessonWithAssessment( 100 ) );
+		$this->lessonAccess->method( 'canRead' )->willReturn( true );
+		self::assertSame( 43, $this->policy->resolveAccessibleLesson( 5, 100, true, 42, 10 )?->id );
+	}
+
 	// --- helpers ---
 
-	private function record( int $groupId ): StudentRecordDTO {
+	private function record( int $groupId, string $status = 'active' ): StudentRecordDTO {
 		return StudentRecordDTO::fromArray( array(
 			'id'                  => 1,
 			'student_person_id'   => 5,
@@ -97,7 +105,7 @@ class AssessmentAccessPolicyTest extends TestCase {
 			'group_id'            => $groupId,
 			'snapshot_last_name'  => 'T',
 			'snapshot_first_name' => 'U',
-			'status'              => 'active',
+			'status'              => $status,
 			'enrolled_at'         => '2024-01-01 00:00:00',
 			'expelled_at'         => null,
 			'created_at'          => '2024-01-01 00:00:00',

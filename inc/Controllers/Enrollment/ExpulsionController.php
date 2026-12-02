@@ -66,6 +66,7 @@ class ExpulsionController extends AjaxController {
 	protected function ajaxActions(): array {
 		return array(
 			// Отчисление студента (смена статуса зачисления на Expelled)
+			array( AjaxHook::TransferStudent, $this->callbacks ),
 			array( AjaxHook::ExpelStudent, $this->callbacks ),
 			// Экспорт записи об отчислении в CSV
 			array( AjaxHook::ExportExpelledRecord, $this->callbacks ),
