@@ -12,6 +12,7 @@ defined( 'ABSPATH' ) || exit;
  */
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div id="tab-rooms" class="tab-pane active">
@@ -41,7 +42,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 				<th class=" column-title tw-30">Название кабинета</th>
 				<th class=" column-title">Мест</th>
 				<th class=" column-title column-primary">Группы</th>
-				<th class=" column-title column-primary">Действия</th>
+				<th class="column-title column-primary tw-7">Действия</th>
 			</tr>
 			</thead>
 
@@ -82,26 +83,24 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 					</td>
 
 					<td class="column-actions">
-						<div class="row-actions visible">
-							<span class="edit">
-								<a href="#"
-									class="js-edit-room"
-									data-id="<?php echo $row_id; ?>"
-									data-name="<?php echo esc_attr( $row_name ); ?>"
-									data-seats="<?php echo (int) $room->seats; ?>"
-									data-subjects="<?php echo esc_attr( $row_subjects ); ?>">
-									Изменить
-								</a>
-							</span> |
-							<span class="trash">
-								<a href="#"
-									class="js-delete-room"
-									data-id="<?php echo $row_id; ?>"
-									data-name="<?php echo esc_attr( $row_name ); ?>">
-									Удалить
-								</a>
-							</span>
-						</div>
+						<?php
+						render_fs_row_actions( array(
+							array(
+								'label' => __( 'Изменить', 'fs-lms' ),
+								'class' => 'js-edit-room',
+								'data-id' => $row_id,
+								'data-name' => $row_name,
+								'data-seats' => (int) $room->seats,
+								'data-subjects' => $row_subjects,
+							),
+							array(
+								'label' => __( 'Удалить', 'fs-lms' ),
+								'class' => 'js-delete-room fs-text-danger',
+								'data-id' => $row_id,
+								'data-name' => $row_name,
+							),
+						) );
+						?>
 					</td>
 				</tr>
 			<?php endforeach; ?>

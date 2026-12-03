@@ -7,6 +7,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * @var \Inc\DTO\Subject\SubjectViewDTO $dto
  */
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div class="task-manager-wrapper">
@@ -20,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
 		<tr>
 			<th class=" column-task-name">Номер задания</th>
 			<th class=" column-template-select">Визуальный шаблон</th>
-			<th class=" column-actions">Типовые условия</th>
+			<th class="column-actions tw-7">Типовые условия</th>
 		</tr>
 		</thead>
 
@@ -46,11 +47,14 @@ defined( 'ABSPATH' ) || exit;
 					</td>
 
 					<td class="column-actions">
-						<div class="row-actions visible">
-						<span class="edit">
-							<a href="<?php echo esc_url( admin_url( 'admin.php?page=fs_boilerplate_manager&subject=' . esc_attr( $dto->subject_key ) . '&term=' . esc_attr( $type->slug ) ) ); ?>">Настроить</a>
-						</span>
-						</div>
+						<?php
+						render_fs_row_actions( array(
+							array(
+								'label' => __( 'Настроить', 'fs-lms' ),
+								'href' => admin_url( 'admin.php?page=fs_boilerplate_manager&subject=' . esc_attr( $dto->subject_key ) . '&term=' . esc_attr( $type->slug ) ),
+							),
+						) );
+						?>
 					</td>
 				</tr>
 			<?php endforeach; ?>

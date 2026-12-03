@@ -80,19 +80,19 @@ export const ApplicationsTable = {
         });
 
         // Перемещение заявки в корзину (с подтверждением)
-        $('body').on('click', '.trash .fs-btn', (e) => {
+        $('body').on('click', '.js-trash-application', (e) => {
             e.preventDefault();
             this.confirmTrash(e.currentTarget);
         });
 
         // Восстановление заявки из корзины (без подтверждения — действие обратимо)
-        $('body').on('click', '.restore .fs-btn', (e) => {
+        $('body').on('click', '.js-restore-application', (e) => {
             e.preventDefault();
             this.restore(e.currentTarget);
         });
 
         // Полное удаление заявки (с подтверждением — действие необратимо)
-        $('body').on('click', '.delete .fs-btn', (e) => {
+        $('body').on('click', '.js-delete-application', (e) => {
             e.preventDefault();
             this.confirmDelete(e.currentTarget);
         });

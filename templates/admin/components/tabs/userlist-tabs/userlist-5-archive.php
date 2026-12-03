@@ -13,6 +13,7 @@ use Inc\Enums\Enrollment\EnrollmentStatus;
 use Inc\Enums\Enrollment\ExpulsionReasons;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\WPDBRepositories\PersonDocumentsRepository;
@@ -208,7 +209,7 @@ $filterUrl     = add_query_arg( array_merge( $activeFilters, $sortParams ), $bas
 			<th class="column-title">
 				<?php esc_html_e( 'Причина', 'fs-lms' ); ?>
 			</th>
-			<th class="column-title tw-15">
+			<th class="column-title tw-7">
 				<?php esc_html_e( 'Действия', 'fs-lms' ); ?>
 			</th>
 		</tr>
@@ -383,21 +384,20 @@ $filterUrl     = add_query_arg( array_merge( $activeFilters, $sortParams ), $bas
 				</td>
 
 				<td class="column-actions">
-					<div class="row-actions visible">
-						<span class="view">
-							<a href="#" class="js-view-archive">
-								<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-							</a>
-						</span>
-						<span class="restore"> |
-							<a href="#"
-								class="js-restore-from-archive"
-								data-archive-id="<?php echo esc_attr( (string) $row->id ); ?>"
-								data-has-parent="<?php echo $row->parentPersonId > 0 ? '1' : '0'; ?>">
-								<?php esc_html_e( 'Вернуть в заявки', 'fs-lms' ); ?>
-							</a>
-						</span>
-					</div>
+					<?php
+					render_fs_row_actions( array(
+						array(
+							'label' => __( 'Просмотреть', 'fs-lms' ),
+							'class' => 'js-view-archive',
+						),
+						array(
+							'label' => __( 'Вернуть в заявки', 'fs-lms' ),
+							'class' => 'js-restore-from-archive',
+							'data-archive-id' => (string) $row->id,
+							'data-has-parent' => $row->parentPersonId > 0 ? '1' : '0',
+						),
+					) );
+					?>
 				</td>
 
 			</tr>

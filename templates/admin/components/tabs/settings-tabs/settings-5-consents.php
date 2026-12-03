@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 // Определения согласий приходят из AdminCallbacks::settingsPage() (репозиторий).
 $definitions = isset( $consent_definitions ) ? (array) $consent_definitions : array();
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div id="tab-consents" class="tab-pane active">
@@ -44,13 +45,14 @@ $definitions = isset( $consent_definitions ) ? (array) $consent_definitions : ar
 				<th>Название</th>
 				<th class="tw-15">Ключ</th>
 				<th class="tw-25">Текущий хеш</th>
-				<th class="tw-20">Действия</th>
+				<th class="tw-7">Действия</th>
 			</tr>
 			</thead>
 			<tbody>
 			<?php foreach ( $definitions as $key => $def ) :
 				$pageId      = (int) ( $def['page_id'] ?? 0 );
 				$page        = $pageId ? get_post( $pageId ) : null;
+				$editUrl     = $page ? get_edit_post_link( $pageId, 'raw' ) : null;
 				$currentHash = ( $page && $page->post_content ) ? hash( 'sha256', $page->post_content ) : null;
 				$isPublished = $page && 'publish' === $page->post_status;
 				$revisions   = $page ? wp_get_post_revisions( $page->ID, array( 'order' => 'DESC' ) ) : array();
@@ -76,26 +78,27 @@ $definitions = isset( $consent_definitions ) ? (array) $consent_definitions : ar
 							<em>Страница пустая</em>
 						<?php endif; ?>
 					</td>
-					<td onclick="event.stopPropagation();">
-						<div class="row-actions visible">
-							<?php if ( $viewUrl ) : ?>
-								<span class="view">
-									<a href="<?php echo esc_url( $viewUrl ); ?>" target="_blank">Просмотреть</a>
-								</span>
-							<?php endif; ?>
-							<?php if ( $pageId ) : ?>
-								<?php if ( $viewUrl ) : ?> | <?php endif; ?>
-								<span class="edit">
-									<a href="<?php echo esc_url( get_edit_post_link( $pageId ) ); ?>" target="_blank">Изменить</a>
-								</span> |
-							<?php endif; ?>
-							<span class="trash">
-								<a href="#"
-									class="js-delete-consent submitdelete"
-									data-key="<?php echo esc_attr( $key ); ?>"
-									data-name="<?php echo esc_attr( $def['name'] ?? $key ); ?>">Удалить</a>
-							</span>
-						</div>
+					<td class="column-actions">
+						<?php
+						render_fs_row_actions( array(
+							$viewUrl ? array(
+								'label' => __( 'Просмотреть', 'fs-lms' ),
+								'href' => $viewUrl,
+								'target' => '_blank',
+							) : null,
+							$editUrl ? array(
+								'label' => __( 'Изменить', 'fs-lms' ),
+								'href' => $editUrl,
+								'target' => '_blank',
+							) : null,
+							array(
+								'label' => __( 'Удалить', 'fs-lms' ),
+								'class' => 'js-delete-consent submitdelete fs-text-danger',
+								'data-key' => $key,
+								'data-name' => $def['name'] ?? $key,
+							),
+						) );
+						?>
 					</td>
 				</tr>
 

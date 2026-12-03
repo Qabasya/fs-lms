@@ -95,22 +95,24 @@ export const TrialAccessModal = {
      * @param {string}        studentName ФИО ученика для заголовка
      * @param {string}        subjectKey  Направление заявки — предвыбор предмета
      */
-    open( appId, studentName, subjectKey ) {
+    open( appId, studentName, subjectKey, active ) {
         clearModalError( this.$modal );
         this.$form.find( '[name="application_id"]' ).val( appId );
         $( '#trial-access-student' ).text( studentName );
         this.$form.find( '[name="subject_key"]' ).val( subjectKey || '' );
+        this.$form.add( this.$modal.find( '.js-trial-grant-help, #trial-access-submit' ) ).prop( 'hidden', active );
+        this.$modal.find( '.js-revoke-trial, .js-extend-trial' ).prop( 'hidden', ! active ).prop( 'disabled', false ).data( 'id', appId );
         this.populateGroups( [] );
         this.setBusy( false );
 
         openModal( this.$modal );
         bindEsc( 'trial_access', () => this.close() );
 
-        this._filterCallbacks.forEach( cb => cb( this.filters() ) );
+        if ( ! active ) this._filterCallbacks.forEach( cb => cb( this.filters() ) );
     },
 
-    close() {
-        closeModal( this.$modal );
+    close( afterClose ) {
+        closeModal( this.$modal, afterClose );
         unbindEsc( 'trial_access' );
     },
 

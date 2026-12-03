@@ -9,6 +9,7 @@
  */
 
 use Inc\Enums\Wp\Nonce;
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div class="wrap boilerplate-manager-wrapper">
@@ -22,7 +23,7 @@ use Inc\Enums\Wp\Nonce;
 		<thead>
 		<tr>
 			<th class="  tw-60">Название шаблона</th>
-			<th class=" column-actions" >Действия</th>
+			<th class="column-actions tw-7" >Действия</th>
 		</tr>
 		</thead>
 
@@ -42,14 +43,19 @@ use Inc\Enums\Wp\Nonce;
 						</strong>
 					</td>
 					<td class="column-actions">
-						<div class="row-actions visible">
-							<span class="edit">
-								<a href="<?php echo esc_url( admin_url( "admin.php?page=fs_boilerplate_manager&subject=$subject&term=$term&action=edit&uid={$bp->uid}" ) ); ?>">Изменить</a>
-							</span>
-							<span class="trash"> |
-								<a href="#" class="delete-boilerplate-link" data-uid="<?php echo esc_attr( $bp->uid ); ?>">Удалить</a>
-							</span>
-						</div>
+						<?php
+						render_fs_row_actions( array(
+							array(
+								'label' => __( 'Изменить', 'fs-lms' ),
+								'href' => admin_url( "admin.php?page=fs_boilerplate_manager&subject=$subject&term=$term&action=edit&uid={$bp->uid}" ),
+							),
+							array(
+								'label' => __( 'Удалить', 'fs-lms' ),
+								'class' => 'delete-boilerplate-link fs-text-danger',
+								'data-uid' => $bp->uid,
+							),
+						) );
+						?>
 					</td>
 				</tr>
 			<?php endforeach; ?>

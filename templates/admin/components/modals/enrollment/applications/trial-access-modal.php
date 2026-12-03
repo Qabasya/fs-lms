@@ -1,7 +1,7 @@
 <?php
 /**
  * Модальное окно временного доступа ученика до зачисления: выбор группы.
- * Открывается из userlist-1-applications.php по клику на .js-grant-trial.
+ * Открывается из userlist-1-applications.php по клику на .js-manage-trial.
  *
  * @package FS LMS
  */
@@ -45,7 +45,7 @@ $trialSubjectsJson = (string) wp_json_encode(
 
 		<div class="fs-lms-modal-body">
 			<p id="trial-access-student" class="fs-mb-md"></p>
-			<p class="fs-text-muted fs-mb-md">
+			<p class="fs-text-muted fs-mb-md js-trial-grant-help">
 				<?php
 				echo esc_html( sprintf(
 					/* translators: %d: срок заявки в днях */
@@ -79,6 +79,8 @@ $trialSubjectsJson = (string) wp_json_encode(
 
 		<div class="fs-lms-modal-footer">
 			<button type="button" class="button fs-lms-modal-cancel"><?php esc_html_e( 'Отмена', 'fs-lms' ); ?></button>
+			<button type="button" class="button js-revoke-trial fs-text-danger" hidden><?php esc_html_e( 'Снять', 'fs-lms' ); ?></button>
+			<button type="button" class="button button-primary js-extend-trial" hidden><?php esc_html_e( 'Продлить', 'fs-lms' ); ?></button>
 			<button type="submit" form="fs-trial-access-form" class="button button-primary" id="trial-access-submit">
 				<?php esc_html_e( 'Выдать доступ', 'fs-lms' ); ?>
 			</button>

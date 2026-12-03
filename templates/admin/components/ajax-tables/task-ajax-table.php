@@ -3,6 +3,7 @@
  * @var array[]                    $rows       Массив строк: title, edit_link, terms[slug => string]
  * @var \Inc\DTO\Subject\TaxonomyDataDTO[] $taxonomies Видимые таксономии (без "Номер задания")
  */
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 <table class="wp-list-table widefat fixed striped fs-table fs-table--task js-task-manager-table">
     <thead>
@@ -12,7 +13,7 @@
         <?php foreach ( $taxonomies as $tax ) : ?>
             <th scope="col" class="sortable"><?php echo esc_html( $tax->name ); ?></th>
         <?php endforeach; ?>
-        <th class="column-actions tw-10">Действия</th>
+        <th class="column-actions tw-7">Действия</th>
     </tr>
     </thead>
     <tbody>
@@ -31,11 +32,15 @@
                     <td><?php echo $val !== '' ? esc_html( $val ) : '—'; ?></td>
                 <?php endforeach; ?>
                 <td class="column-actions">
-                    <div class="row-actions visible">
-						<span class="edit">
-							<a href="<?php echo esc_url( $row['edit_link'] ); ?>" target="_blank">Редактировать</a>
-						</span>
-                    </div>
+					<?php
+					render_fs_row_actions( array(
+						array(
+							'label' => __( 'Редактировать', 'fs-lms' ),
+							'href' => $row['edit_link'],
+							'target' => '_blank',
+						),
+					) );
+					?>
                 </td>
             </tr>
         <?php endforeach; ?>

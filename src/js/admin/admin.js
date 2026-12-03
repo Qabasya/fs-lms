@@ -9,6 +9,7 @@ import {TaskFilter} from "./services/task-dashboard.js";
 import {RecentContent} from "./services/recent-posts";
 import { GroupsTable } from "./services/tables/groups-table.js";
 import { ApplicationsTable } from './services/tables/applications-table.js';
+import { RowActions } from './modules/row-actions.js';
 import { StudentsTable } from './services/tables/students-table.js';
 import { ParentsTable } from './services/tables/parents-table.js';
 import { LogsTable } from './services/tables/logs-table.js';
@@ -98,6 +99,7 @@ function loadBuilder( chunk, exportName ) {
         }, 5000);
 
         UI.init();
+        RowActions.init();
 
         ContentClone.init(); // «Дублировать» в таблицах банков
         AlertModal.init();

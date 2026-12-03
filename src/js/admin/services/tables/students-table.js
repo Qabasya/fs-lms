@@ -75,29 +75,6 @@ export const StudentsTable = {
 
         this._initialized = true;
         this._bindEvents();
-        for ( const menu of document.querySelectorAll( '.fs-student-action-menu' ) ) {
-            const trigger = menu.previousElementSibling;
-            const place = () => {
-                const rect = trigger.getBoundingClientRect();
-                const below = rect.bottom + 4;
-                const top = below + menu.offsetHeight <= window.innerHeight ? below : rect.top - menu.offsetHeight - 4;
-                menu.style.top = `${ Math.max( 4, top ) }px`;
-                menu.style.left = `${ Math.max( 4, rect.right - menu.offsetWidth ) }px`;
-            };
-            menu.addEventListener( 'toggle', () => {
-                if ( menu.matches( ':popover-open' ) ) {
-                    place();
-                    window.addEventListener( 'resize', place );
-                    window.addEventListener( 'scroll', place, true );
-                } else {
-                    window.removeEventListener( 'resize', place );
-                    window.removeEventListener( 'scroll', place, true );
-                }
-            } );
-            menu.addEventListener( 'click', event => {
-                if ( event.target.closest( 'button' ) ) menu.hidePopover();
-            } );
-        }
     },
 
     /**

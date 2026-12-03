@@ -323,53 +323,54 @@
   }
 }
 
-.fs-student-actions {
-  display: inline-flex;
-  white-space: nowrap;
+.fs-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 2px;
+  font-size: 14px;
 
-  > .button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    height: 27px;
-    min-height: 27px;
-    padding-block: 0;
-    line-height: 1;
+  button, a {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--wp-admin-theme-color, #2271b1);
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+
+    &:hover { text-decoration: underline; }
   }
 
-  .button:first-child { border-radius: 12px 0 0 12px; }
-
-  .button.fs-student-actions__toggle {
-    border-radius: 0 12px 12px 0;
-    border-inline-start-color: rgba(255, 255, 255, .45);
-    padding-inline: 6px;
-
-    .dashicons { font-size: 13px; width: 13px; height: auto; vertical-align: middle; }
-  }
+  .fs-row-actions__more { min-width: 1.4em; text-align: center; }
 }
 
-.fs-student-action-menu {
+.fs-row-menu {
   position: fixed;
   inset: auto;
+  box-sizing: border-box;
+  width: max-content;
   margin: 0;
   padding: 4px;
-  min-width: 9rem;
+  overflow: auto;
   background: $color-bg-modal;
   border: 1px solid $color-border-input;
-  border-radius: 6px;
+  border-radius: 4px;
   box-shadow: $shadow-cb-popover;
+  font-size: 14px;
 
-  button {
+  button, a {
     display: block;
+    box-sizing: border-box;
     width: 100%;
     padding: 6px 10px;
-    background: transparent;
-    border: 0;
-    border-radius: 3px;
-    text-align: start;
     color: $color-text-primary;
-    cursor: pointer;
-    &:hover, &:focus-visible { background: $cb-bg-hover; }
+
+    &:hover, &:focus-visible {
+      background: $cb-bg-hover;
+      text-decoration: none;
+    }
   }
 }

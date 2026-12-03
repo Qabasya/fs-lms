@@ -1,3 +1,4 @@
+import { renderRowActions } from '../../modules/row-actions.js';
 /**
  * @module RoomModalManager
  * @description Оркестратор модалки кабинета (Эпик 9) — близнец AcademicPeriodModalManager.
@@ -149,16 +150,11 @@ export const RoomModalManager = {
                 <td>${Number(room.seats) > 0 ? room.seats : '—'}</td>
                 <td>${inRoom || '<span class="fs-dashicon fs-dashicon--muted">—</span>'}</td>
                 <td class="column-actions">
-                    <div class="row-actions visible">
-                        <span class="edit"><a href="#" class="js-edit-room"
-                            data-id="${room.id}"
-                            data-name="${escapeHtml(room.name)}"
-                            data-seats="${Number(room.seats) || 0}"
-                            data-subjects="${escapeHtml(subjects)}">Изменить</a></span> |
-                        <span class="trash"><a href="#" class="js-delete-room"
-                            data-id="${room.id}"
-                            data-name="${escapeHtml(room.name)}">Удалить</a></span>
-                    </div>
+                    ${ renderRowActions( [
+                        { label: 'Изменить', class: 'js-edit-room', 'data-id': room.id, 'data-name': room.name,
+                            'data-seats': Number( room.seats ) || 0, 'data-subjects': subjects },
+                        { label: 'Удалить', class: 'js-delete-room fs-text-danger', 'data-id': room.id, 'data-name': room.name },
+                    ] ) }
                 </td>
             </tr>`;
         }).join(''));
