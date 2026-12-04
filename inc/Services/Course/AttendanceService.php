@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Course;
 
+use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Profile\LearnerScreen;
 use Inc\DTO\Course\GroupLessonDTO;
 use Inc\Enums\Profile\NotificationType;
@@ -268,6 +269,33 @@ class AttendanceService {
 		);
 
 		return array() === $marks ? null : min( $marks );
+	}
+
+	/**
+	 * Одна строка для напоминания на группу и интервал занятия. Отметка по любой теме закрывает весь интервал.
+	 *
+	 * @param GroupLessonDTO[] $rows Строки с вычисленным hasAttendance.
+	 * @return GroupLessonDTO[] По одной теме (первая по КТП) на незаполненное занятие.
+	 */
+	public static function unfilledGroupSessions( array $rows ): array {
+		$sessions = array();
+		$marked   = array();
+		foreach ( $rows as $row ) {
+			if ( null === $row->scheduledAt || $row->kind->isIndividual() || LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
+				continue;
+			}
+			$end = $row->endsAt ?? ( new \DateTimeImmutable( $row->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
+			$key = "{$row->groupId}:{$row->scheduledAt}:{$end}";
+			if ( $row->hasAttendance ) {
+				$marked[ $key ] = true;
+			}
+			$first = $sessions[ $key ] ?? null;
+			if ( null === $first || array( $row->position, $row->id ) < array( $first->position, $first->id ) ) {
+				$sessions[ $key ] = $row;
+			}
+		}
+
+		return array_values( array_diff_key( $sessions, $marked ) );
 	}
 
 	/**

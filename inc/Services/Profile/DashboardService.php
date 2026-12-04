@@ -36,7 +36,6 @@ class DashboardService {
 		private readonly GroupsRepository        $groups,
 		private readonly GroupLessonRepository   $groupLessons,
 		private readonly LessonManager           $lessons,
-		private readonly AttendanceService       $attendance,
 		private readonly StudentRecordRepository $records,
 		private readonly SubmissionRepository    $submissions,
 		private readonly SubstitutionRepository  $substitutions,
@@ -88,7 +87,6 @@ class DashboardService {
 			$isCovering = isset( $covering[ $gid ] );
 
 			$coveredUntil = $this->coveredUntil( $gid, $today, $userId, $isCovering );
-			$matrix       = $this->attendance->matrixForGroup( $gid );
 			$activeRecords = $this->records->findActiveByGroupId( $gid );
 			$activeCount = count( $activeRecords );
 
@@ -102,7 +100,8 @@ class DashboardService {
 			// расписания, а оно отдаётся целиком (см. $weekItems ниже).
 			$groupSubs = $this->substitutions->listByGroup( $gid );
 
-			foreach ( $this->groupLessons->listByGroup( $gid ) as $row ) {
+			$rows = $this->groupLessons->listByGroup( $gid );
+			foreach ( $rows as $row ) {
 				if ( ! $row->scheduledAt ) {
 					continue;
 				}
@@ -133,14 +132,15 @@ class DashboardService {
 				// НБ-11: всё расписание (у каждого item есть date) — клиент сам
 				// вырезает окно недели и листает его пагинацией.
 				$weekItems[] = $item;
+			}
 
-				// «Заполнить»: прошедшее групповое занятие без единой отметки.
-				if ( ! $row->kind->isIndividual() && $row->scheduledAt < $now && ! isset( $matrix[ $row->id ] ) ) {
+			foreach ( AttendanceService::unfilledGroupSessions( $rows ) as $row ) {
+				if ( $row->scheduledAt < $now ) {
 					$toFill[] = array(
 						'group_lesson_id' => $row->id,
 						'group_id'        => $gid,
 						'group_name'      => $g->name,
-						'date'            => $date,
+						'date'            => substr( (string) $row->scheduledAt, 0, 10 ),
 						'topic'           => $this->topicOf( $row ),
 						'missing'         => $activeCount,
 					);

@@ -20,7 +20,6 @@ use Inc\Repositories\WPDBRepositories\RoomRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Repositories\WPDBRepositories\SubmissionRepository;
 use Inc\Repositories\WPDBRepositories\SubstitutionRepository;
-use Inc\Services\Course\AttendanceService;
 use Inc\Services\Profile\DashboardService;
 use PHPUnit\Framework\TestCase;
 
@@ -29,7 +28,6 @@ class DashboardServiceTest extends TestCase {
 	private $groups;
 	private $groupLessons;
 	private $lessons;
-	private $attendance;
 	private $records;
 	private $submissions;
 	private $substitutions;
@@ -65,7 +63,6 @@ class DashboardServiceTest extends TestCase {
 		$this->groups        = $this->createMock( GroupsRepository::class );
 		$this->groupLessons  = $this->createMock( GroupLessonRepository::class );
 		$this->lessons       = $this->createMock( LessonManager::class );
-		$this->attendance    = $this->createMock( AttendanceService::class );
 		$this->records       = $this->createMock( StudentRecordRepository::class );
 		$this->submissions   = $this->createMock( SubmissionRepository::class );
 		$this->substitutions = $this->createMock( SubstitutionRepository::class );
@@ -78,7 +75,7 @@ class DashboardServiceTest extends TestCase {
 		$GLOBALS['_fs_test_timezone'] = 'Europe/Moscow';
 		$GLOBALS['_test_user_can']     = array();
 		$this->service       = new DashboardService(
-			$this->groups, $this->groupLessons, $this->lessons, $this->attendance,
+			$this->groups, $this->groupLessons, $this->lessons,
 			$this->records, $this->submissions, $this->substitutions, $this->rooms, $this->clock,
 			$this->createMock( SubjectRepository::class ),
 			$this->persons,
@@ -100,7 +97,6 @@ class DashboardServiceTest extends TestCase {
 			->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) ) );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array() );
 		$this->substitutions->method( 'findActiveForGroup' )->willReturn( null );
-		$this->attendance->method( 'matrixForGroup' )->willReturn( array() ); // нет отметок
 		$this->records->method( 'countActiveByGroup' )->willReturn( 6 );
 		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array( 1 => 1 ) ); // 1 на проверку
@@ -108,6 +104,9 @@ class DashboardServiceTest extends TestCase {
 			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ), // сегодня, прошло → done + to_fill
 			$this->row( 11, '2026-05-10 09:00:00', '2026-05-10 09:45:00' ), // прошлое → to_fill
 			$this->row( 12, '2026-05-25 09:00:00', '2026-05-25 09:45:00' ), // будущее (в неделе)
+			$this->row( 13, '2026-05-10 09:00:00', '2026-05-10 09:45:00' ), // вторая тема незаполненного занятия
+			$this->row( 14, '2026-05-10 11:00:00', '2026-05-10 12:00:00' ),
+			$this->row( 15, '2026-05-10 11:00:00', '2026-05-10 12:00:00', true ), // отметка только на второй теме
 		) );
 
 		$d = $this->service->build( 99, false );
@@ -115,10 +114,11 @@ class DashboardServiceTest extends TestCase {
 		self::assertSame( 1, $d['stats']['lessons_today'] );
 		self::assertSame( 1, $d['stats']['to_review'] );
 		self::assertSame( 2, $d['stats']['to_fill'] );     // 2 прошедших без отметок
+		self::assertSame( array( 10, 11 ), array_column( $d['worklist']['to_fill'], 'group_lesson_id' ) );
 		self::assertSame( 1, $d['stats']['groups'] );
 		self::assertCount( 1, $d['today'] );
 		self::assertSame( 'done', $d['today'][0]['state'] );
-		self::assertCount( 3, $d['week'] );                 // НБ-11: week = всё расписание (окно недели режет клиент)
+		self::assertCount( 6, $d['week'] );                 // НБ-11: week = всё расписание (окно недели режет клиент)
 		self::assertSame( 1, $d['worklist']['to_review'][0]['count'] );
 	}
 
@@ -130,7 +130,6 @@ class DashboardServiceTest extends TestCase {
 		$this->substitutions->method( 'listByGroup' )->willReturn( array(
 			new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 99, 55, '2026-05-25', '2026-05-31', null, 3, '2026-05-01 00:00:00' ),
 		) );
-		$this->attendance->method( 'matrixForGroup' )->willReturn( array() );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
 			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ),
@@ -155,7 +154,6 @@ class DashboardServiceTest extends TestCase {
 		$this->substitutions->method( 'findActiveForGroup' )->with( 1, '2026-05-20' )->willReturn(
 			new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 99, 55, '2026-05-01', '2026-05-31', null, 3, '2026-05-01 00:00:00' )
 		);
-		$this->attendance->method( 'matrixForGroup' )->willReturn( array() );
 		$this->records->method( 'countActiveByGroup' )->willReturn( 6 );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
@@ -174,7 +172,6 @@ class DashboardServiceTest extends TestCase {
 		$this->groups->method( 'findById' )->with( 1 )
 			->willReturn( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) );
 		$this->substitutions->method( 'findActiveForGroup' )->willReturn( null );
-		$this->attendance->method( 'matrixForGroup' )->willReturn( array() );
 		$this->records->method( 'countActiveByGroup' )->willReturn( 6 );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
@@ -215,12 +212,12 @@ class DashboardServiceTest extends TestCase {
 		);
 	}
 
-	private function row( int $id, string $start, string $end ): GroupLessonDTO {
+	private function row( int $id, string $start, string $end, bool $marked = false ): GroupLessonDTO {
 		return new GroupLessonDTO(
 			id: $id, groupId: 1, lessonId: 10, position: 0, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: $start, endsAt: $end, isPinned: false, teacherUserId: null, visibility: 'open',
 			openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
-			createdByUserId: null, updatedByUserId: null,
+			createdByUserId: null, updatedByUserId: null, hasAttendance: $marked,
 		);
 	}
 	// ---- сеансы экзаменов (4.7) -----------------------------------------------------------------------------------------------
@@ -303,7 +300,6 @@ class DashboardServiceTest extends TestCase {
 		$this->groups->method( 'findByTeacherId' )->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) ) );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array() );
 		$this->substitutions->method( 'findActiveForGroup' )->willReturn( null );
-		$this->attendance->method( 'matrixForGroup' )->willReturn( array() );
 		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ) ) );
