@@ -79,6 +79,7 @@ class JournalService {
 		// журнал — отчёт о реальных занятиях, а не о плане.
 		$rows    = $this->groupLessons->listByGroup( $groupId );
 		$lessons = array();
+		$sessionHeads = array();
 		foreach ( $rows as $row ) {
 			// Индивидуальные (на одного ученика) не образуют столбец группового журнала.
 			if ( $row->kind->isIndividual() ) {
@@ -91,15 +92,25 @@ class JournalService {
 			$effRoomId = ! empty( $row->roomId ) ? (int) $row->roomId : $groupRoomId;
 			// Занятие без даты в КТП, но с отметками — в журнал идёт день первой отметки.
 			$heldAt    = $row->scheduledAt ?? ( $isOpen ? null : $this->attendance->firstMarkedAt( $row->id ) );
-			$lessons[] = array(
+			$topic = $lesson?->topic ?? ( $row->label ?? '' );
+			if ( ! $isOpen && null !== $row->sessionHeadId ) {
+				$sessionHeads[ $row->id ] = $row->sessionHeadId;
+				if ( '' !== $topic ) {
+					$lessons[ $row->sessionHeadId ]['topic'] = trim( $lessons[ $row->sessionHeadId ]['topic'] . ' / ' . $topic, ' /' );
+				}
+				continue;
+			}
+			$lessons[ $row->id ] = array(
 				'group_lesson_id' => $row->id,
 				'date'            => $heldAt ? substr( $heldAt, 0, 10 ) : '',
-				'topic'           => $lesson?->topic ?? ( $row->label ?? '' ),
+				'topic'           => $topic,
 				'room'            => ( $effRoomId && isset( $roomNames[ $effRoomId ] ) ) ? $roomNames[ $effRoomId ] : '',
 				// T12.6 (D14): продолжение темы — второй столбец той же темы, помечается «(прод.)».
 				'is_continuation' => null !== $row->continuedFromId,
 			);
 		}
+
+		$lessons = array_values( $lessons );
 
 		// Дополнительные занятия для части группы — по столбцу на занятие (ключ — строка с наибольшим ID);
 		// «extra_students» — кто в нём участвует, остальные ячейки столбца не отмечаются.
@@ -124,7 +135,7 @@ class JournalService {
 				continue;
 			}
 			$badge = $entry->badge->badge();
-			$cellWorks[ $entry->groupLessonId ][ $entry->studentPersonId ][] = array(
+			$cellWorks[ $sessionHeads[ $entry->groupLessonId ] ?? $entry->groupLessonId ][ $entry->studentPersonId ][] = array(
 				'badge'   => $badge,
 				'title'   => $entry->title,
 				'value'   => $entry->displayValue(),

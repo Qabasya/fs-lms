@@ -144,7 +144,7 @@ readonly class GroupCalendarService {
 				// Индикатор записи занятия в КТП (модуль VideoLibrary или ручная ссылка).
 				'recording_url'   => $row->recordingUrl,
 				'recording_link'  => $row->recordingLink,
-				'recording_skipped' => $row->recordingSkipped,
+				'recording_skipped' => $row->recordingSkipped || null !== $row->sessionHeadId,
 				'status'          => $row->status,
 				'player_url'      => $hasContent ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
 				// Урок курса ещё черновик — по дате ученикам не откроется, пока его не опубликуют.

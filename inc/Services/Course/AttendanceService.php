@@ -51,6 +51,7 @@ class AttendanceService {
 			return;
 		}
 
+		$this->clearOtherMarks( $this->markedOtherTopics( $lesson ), $studentPersonId );
 		$this->notifyAttendance(
 			$lesson,
 			$studentPersonId,
@@ -67,7 +68,9 @@ class AttendanceService {
 		$lesson = $this->groupLessons->find( $groupLessonId );
 		if ( null !== $lesson ) {
 			$this->assertOrdinaryGroup( $lesson->groupId );
-			$groupLessonId = $this->ownRow( $lesson, $studentPersonId )->id;
+			$lesson = $this->ownRow( $lesson, $studentPersonId );
+			$groupLessonId = $lesson->id;
+			$this->clearOtherMarks( $this->markedOtherTopics( $lesson ), $studentPersonId );
 		}
 
 		$this->attendance->delete( $groupLessonId, $studentPersonId );
@@ -96,8 +99,11 @@ class AttendanceService {
 			}
 			return;
 		}
+		$row = $this->sessionHead( $row );
+		$otherTopics = $this->markedOtherTopics( $row );
 		foreach ( $this->records->findActiveByGroupId( $row->groupId ) as $rec ) {
-			$this->attendance->upsert( $groupLessonId, $rec->studentPersonId, $present, $actorUserId );
+			$this->attendance->upsert( $row->id, $rec->studentPersonId, $present, $actorUserId );
+			$this->clearOtherMarks( $otherTopics, $rec->studentPersonId );
 			$this->notifyAttendance(
 				$row,
 				$rec->studentPersonId,
@@ -225,32 +231,24 @@ class AttendanceService {
 	 * @return array<int, int[]> person id → id занятий серии, свежие первыми
 	 */
 	public function absenceStreaks( int $groupId ): array {
+		$rows = $this->groupLessons->listByGroup( $groupId );
 		$dates = array();
-		foreach ( $this->groupLessons->listByGroup( $groupId ) as $row ) {
-			if ( ! $row->kind->isIndividual() && null !== $row->scheduledAt ) {
+		foreach ( $rows as $row ) {
+			if ( ! $row->kind->isIndividual() && null !== $row->scheduledAt && null === $row->sessionHeadId ) {
 				$dates[ $row->id ] = $row->scheduledAt;
 			}
 		}
-
-		$byStudent = array();
-		foreach ( $this->attendance->listByGroup( $groupId ) as $mark ) {
-			if ( isset( $dates[ $mark->groupLessonId ] ) ) {
-				$byStudent[ $mark->studentPersonId ][] = $mark;
-			}
-		}
-
+		arsort( $dates, SORT_STRING );
+		$matrix = $this->attendanceMatrix( $groupId, $rows );
 		$streaks = array();
-		foreach ( $byStudent as $personId => $marks ) {
-			usort( $marks, static fn( $a, $b ): int => strcmp( $dates[ $b->groupLessonId ], $dates[ $a->groupLessonId ] ) );
-			$streak = array();
-			foreach ( $marks as $mark ) {
-				if ( $mark->isPresent ) {
-					break;
+		$finished = array();
+		foreach ( array_keys( $dates ) as $id ) {
+			foreach ( $matrix[ $id ] ?? array() as $personId => $present ) {
+				if ( $present ) {
+					$finished[ $personId ] = true;
+				} elseif ( ! isset( $finished[ $personId ] ) ) {
+					$streaks[ $personId ][] = $id;
 				}
-				$streak[] = $mark->groupLessonId;
-			}
-			if ( ! empty( $streak ) ) {
-				$streaks[ $personId ] = $streak;
 			}
 		}
 
@@ -276,12 +274,25 @@ class AttendanceService {
 	 * @return array<int, array<int, bool>> groupLessonId => [studentPersonId => isPresent]
 	 */
 	public function matrixForGroup( int $groupId ): array {
+		return $this->attendanceMatrix( $groupId, $this->groupLessons->listByGroup( $groupId ) );
+	}
+
+	/** @param GroupLessonDTO[] $rows */
+	private function attendanceMatrix( int $groupId, array $rows ): array {
 		// Отметки дополнительных занятий лежат под строкой ученика; журнал адресует их ключом единицы.
-		$unitKeys = ExtraLessonUnits::keyMap( $this->groupLessons->listByGroup( $groupId ) );
+		$unitKeys = ExtraLessonUnits::keyMap( $rows );
+		foreach ( $rows as $row ) {
+			if ( null !== $row->sessionHeadId ) {
+				$unitKeys[ $row->id ] = $row->sessionHeadId;
+			}
+		}
 
 		$matrix = array();
 		foreach ( $this->attendance->listByGroup( $groupId ) as $a ) {
-			$matrix[ $unitKeys[ $a->groupLessonId ] ?? $a->groupLessonId ][ $a->studentPersonId ] = $a->isPresent;
+			$id = $unitKeys[ $a->groupLessonId ] ?? $a->groupLessonId;
+			if ( $id === $a->groupLessonId || ! isset( $matrix[ $id ][ $a->studentPersonId ] ) ) {
+				$matrix[ $id ][ $a->studentPersonId ] = $a->isPresent;
+			}
 		}
 		return $matrix;
 	}
@@ -312,11 +323,34 @@ class AttendanceService {
 	 */
 	private function ownRow( GroupLessonDTO $lesson, int $studentPersonId ): GroupLessonDTO {
 		if ( ! $this->isExtra( $lesson ) ) {
-			return $lesson;
+			return $this->sessionHead( $lesson );
 		}
 
 		return ExtraLessonUnits::rowOf( $this->extraUnit( $lesson ), $studentPersonId )
 			?? throw new \InvalidArgumentException( 'Ученик не участвует в этом дополнительном занятии.' );
+	}
+
+	private function sessionHead( GroupLessonDTO $row ): GroupLessonDTO {
+		return null === $row->sessionHeadId ? $row : ( $this->groupLessons->find( $row->sessionHeadId ) ?? $row );
+	}
+
+	/** Старые отметки могли храниться на каждой теме до объединения колонок. */
+	private function markedOtherTopics( GroupLessonDTO $row ): array {
+		if ( $row->kind->isIndividual() || null === $row->scheduledAt ) {
+			return array();
+		}
+		return array_filter(
+			$this->groupLessons->listByGroupAndDay( $row->groupId, substr( $row->scheduledAt, 0, 10 ) ),
+			static fn( GroupLessonDTO $topic ): bool => $topic->sessionHeadId === $row->id && $topic->hasAttendance
+		);
+	}
+
+	/** @param GroupLessonDTO[] $topics */
+	private function clearOtherMarks( array $topics, int $personId ): void {
+		foreach ( $topics as $topic ) {
+			$this->attendance->delete( $topic->id, $personId );
+			$this->retractMissed( $topic->id, $personId );
+		}
 	}
 
 	/** Attendance belongs only to ordinary groups, including shared scheduled groups. */
