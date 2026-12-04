@@ -31,6 +31,28 @@ class GroupLessonRepository {
 		$this->table = TableName::GroupLessons->prefixed();
 	}
 
+	/** Две активные групповые темы с одним временем начала относятся к одному занятию. */
+	private const SAME_SESSION = "gl.kind = 'group' AND gl.status IN ('scheduled','held')
+		AND topic.kind = gl.kind AND topic.status IN ('scheduled','held')
+		AND topic.group_id = gl.group_id AND topic.scheduled_at = gl.scheduled_at";
+
+	/** Первая тема того же группового занятия по порядку КТП. NULL для самостоятельной строки. */
+	private function sessionHeadSql(): string {
+		return "(SELECT topic.id FROM `{$this->table}` topic WHERE " . self::SAME_SESSION . "
+			AND (topic.position < gl.position OR (topic.position = gl.position AND topic.id < gl.id))
+			ORDER BY topic.position, topic.id LIMIT 1)";
+	}
+
+	/** Старые отметки на любой теме закрывают напоминание о незаполненном журнале занятия. */
+	private function sessionAttendanceSql(): string {
+		return "EXISTS( SELECT 1 FROM %i a JOIN `{$this->table}` topic ON topic.id = a.group_lesson_id
+			WHERE topic.id = gl.id OR (" . self::SAME_SESSION . ') )';
+	}
+
+	private function topicColumns(): string {
+		return 'gl.*, ' . self::HAS_ATTENDANCE . ', ' . $this->sessionHeadSql() . ' AS session_head_id';
+	}
+
 	/**
 	 * Строки программы группы по порядку. Каждая несёт `has_attendance` —
 	 * отмечена ли по занятию посещаемость ({@see GroupLessonDTO::isFact()}).
@@ -40,7 +62,7 @@ class GroupLessonRepository {
 	public function listByGroup( int $groupId, bool $strict = false ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT gl.*, ' . self::HAS_ATTENDANCE . ' FROM %i gl WHERE gl.group_id = %d ORDER BY gl.position ASC',
+				'SELECT ' . $this->topicColumns() . ' FROM %i gl WHERE gl.group_id = %d ORDER BY gl.position ASC, gl.id ASC',
 				TableName::Attendance->prefixed(),
 				$this->table,
 				$groupId
@@ -155,7 +177,7 @@ class GroupLessonRepository {
 	public function find( int $id ): ?GroupLessonDTO {
 		$row = $this->wpdb->get_row(
 			$this->wpdb->prepare(
-				'SELECT gl.*, ' . self::HAS_ATTENDANCE . ' FROM %i gl WHERE gl.id = %d LIMIT 1',
+				'SELECT ' . $this->topicColumns() . ' FROM %i gl WHERE gl.id = %d LIMIT 1',
 				TableName::Attendance->prefixed(),
 				$this->table,
 				$id
@@ -177,7 +199,7 @@ class GroupLessonRepository {
 		foreach ( array_chunk( $lessonIds, 500 ) as $ids ) {
 			$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Generated numeric placeholders only.
-			$rows = $this->wpdb->get_results( $this->wpdb->prepare( 'SELECT gl.*, ' . self::HAS_ATTENDANCE . " FROM %i gl WHERE gl.id IN ($placeholders)", array_merge( array( TableName::Attendance->prefixed(), $this->table ), $ids ) ), ARRAY_A );
+			$rows = $this->wpdb->get_results( $this->wpdb->prepare( 'SELECT ' . $this->topicColumns() . " FROM %i gl WHERE gl.id IN ($placeholders)", array_merge( array( TableName::Attendance->prefixed(), $this->table ), $ids ) ), ARRAY_A );
 			foreach ( $rows ?? array() as $row ) {
 				$lesson                = GroupLessonDTO::fromArray( $row );
 				$result[ $lesson->id ] = $lesson;
@@ -588,7 +610,7 @@ class GroupLessonRepository {
 	public function listByGroupAndDay( int $groupId, string $day ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT gl.*, ' . self::HAS_ATTENDANCE . ' FROM %i gl WHERE gl.group_id = %d AND DATE(gl.scheduled_at) = %s ORDER BY gl.scheduled_at ASC',
+				'SELECT ' . $this->topicColumns() . ' FROM %i gl WHERE gl.group_id = %d AND DATE(gl.scheduled_at) = %s ORDER BY gl.scheduled_at ASC',
 				TableName::Attendance->prefixed(),
 				$this->table,
 				$groupId,
@@ -609,7 +631,7 @@ class GroupLessonRepository {
 	public function listHeldWithoutRecording( int $limit = 50 ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT * FROM %i WHERE status = 'held' AND " . self::NO_RECORDING . "
+				"SELECT * FROM %i gl WHERE status = 'held' AND " . $this->noRecordingCondition() . "
 				 ORDER BY scheduled_at DESC LIMIT %d",
 				$this->table,
 				$limit
@@ -623,7 +645,7 @@ class GroupLessonRepository {
 	public function countHeldWithoutRecording(): int {
 		return (int) $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				"SELECT COUNT(*) FROM %i WHERE status = 'held' AND " . self::NO_RECORDING,
+				"SELECT COUNT(*) FROM %i gl WHERE status = 'held' AND " . $this->noRecordingCondition(),
 				$this->table
 			)
 		);
@@ -636,7 +658,7 @@ class GroupLessonRepository {
 	public function listPastWithoutRecording( string $now, int $limit = 50 ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE ' . $this->missingRecordingCondition() . ' ORDER BY scheduled_at DESC LIMIT %d',
+				'SELECT * FROM %i gl WHERE ' . $this->missingRecordingCondition() . ' ORDER BY scheduled_at DESC LIMIT %d',
 				$this->table,
 				$now,
 				$limit
@@ -649,16 +671,20 @@ class GroupLessonRepository {
 	public function countPastWithoutRecording( string $now ): int {
 		return (int) $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				'SELECT COUNT(DISTINCT IF( extra_key IS NULL, CONCAT( \'i\', id ), CONCAT( group_id, \':\', extra_key ) )) FROM %i WHERE ' . $this->missingRecordingCondition(),
+				'SELECT COUNT(DISTINCT IF( extra_key IS NULL, CONCAT( \'i\', id ), CONCAT( group_id, \':\', extra_key ) )) FROM %i gl WHERE ' . $this->missingRecordingCondition(),
 				$this->table,
 				$now
 			)
 		);
 	}
 
+	private function noRecordingCondition(): string {
+		return self::NO_RECORDING . ' AND ' . $this->sessionHeadSql() . ' IS NULL';
+	}
+
 	private function missingRecordingCondition(): string {
 		return "(status = 'held' OR (status = 'scheduled' AND COALESCE(ends_at, DATE_ADD(scheduled_at, INTERVAL 3 HOUR)) < %s))
-			AND " . self::NO_RECORDING;
+			AND " . $this->noRecordingCondition();
 	}
 
 	/**
@@ -671,11 +697,11 @@ class GroupLessonRepository {
 	public function listEndedBetweenWithoutRecording( string $from, string $to ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT * FROM %i
+				"SELECT * FROM %i gl
 				 WHERE status IN ('scheduled','held') AND scheduled_at IS NOT NULL
 				   AND COALESCE( ends_at, DATE_ADD( scheduled_at, INTERVAL 60 MINUTE ) ) > %s
 				   AND COALESCE( ends_at, DATE_ADD( scheduled_at, INTERVAL 60 MINUTE ) ) <= %s
-				   AND " . self::NO_RECORDING,
+				   AND " . $this->noRecordingCondition(),
 				$this->table,
 				$from,
 				$to
@@ -969,7 +995,8 @@ class GroupLessonRepository {
 				 INNER JOIN %i g ON g.id = gl.group_id AND g.access_mode = 'individual'
 				 WHERE gl.status IN ('scheduled','held') AND gl.scheduled_at IS NOT NULL
 				   AND COALESCE( gl.ends_at, DATE_ADD( gl.scheduled_at, INTERVAL 60 MINUTE ) ) <= %s
-				   AND NOT EXISTS( SELECT 1 FROM %i a WHERE a.group_lesson_id = gl.id )
+				   AND " . $this->sessionHeadSql() . " IS NULL
+				   AND NOT " . $this->sessionAttendanceSql() . "
 				 ORDER BY gl.scheduled_at ASC LIMIT %d",
 				$this->table,
 				TableName::Groups->prefixed(),
@@ -992,8 +1019,9 @@ class GroupLessonRepository {
 	public function listGroupEndedBetween( string $from, string $to ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT gl.*, " . self::HAS_ATTENDANCE . " FROM %i gl
+				'SELECT gl.*, ' . $this->sessionAttendanceSql() . " AS has_attendance FROM %i gl
 				 WHERE gl.kind != %s AND gl.status IN ('scheduled','held') AND gl.scheduled_at IS NOT NULL
+				   AND " . $this->sessionHeadSql() . " IS NULL
 				   AND COALESCE( gl.ends_at, DATE_ADD( gl.scheduled_at, INTERVAL 60 MINUTE ) ) > %s
 				   AND COALESCE( gl.ends_at, DATE_ADD( gl.scheduled_at, INTERVAL 60 MINUTE ) ) <= %s",
 				TableName::Attendance->prefixed(),
@@ -1035,7 +1063,7 @@ class GroupLessonRepository {
 		foreach ( array_chunk( array_values( array_unique( $groupIds ) ), 500 ) as $ids ) {
 			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
-				'SELECT gl.*, ' . self::HAS_ATTENDANCE . " FROM %i gl WHERE gl.group_id IN ($placeholders) ORDER BY gl.group_id ASC, gl.position ASC",
+				'SELECT ' . $this->topicColumns() . " FROM %i gl WHERE gl.group_id IN ($placeholders) ORDER BY gl.group_id ASC, gl.position ASC",
 				array_merge( array( TableName::Attendance->prefixed(), $this->table ), $ids )
 			), ARRAY_A );
 			foreach ( $rows ?: array() as $row ) {

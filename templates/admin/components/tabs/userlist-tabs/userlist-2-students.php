@@ -18,6 +18,7 @@ use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Log\LogNameResolver;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 defined( 'ABSPATH' ) || exit;
 
@@ -27,6 +28,8 @@ if ( ! current_user_can( Capability::ManageApplications->value ) ) {
 }
 
 $recordRepo  = new StudentRecordRepository();
+$canExport = current_user_can( Capability::ManageLmsPlatform->value ) && current_user_can( Capability::ExportPII->value );
+
 $personRepo  = new PersonRepository();
 $groupRepo   = new GroupsRepository();
 $subjectRepo = new SubjectRepository();
@@ -86,8 +89,12 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 			<label for="js-bulk-action" class="screen-reader-text">Выберите действие</label>
 			<select id="js-bulk-action">
 				<option value="">— Массовые действия —</option>
-				<option value="expel">Отчислить</option>
-				<option value="export">Экспортировать</option>
+				<?php if ( $canTransfer ) : ?>
+					<option value="expel">Отчислить</option>
+				<?php endif; ?>
+				<?php if ( $canExport ) : ?>
+					<option value="export">Экспортировать</option>
+				<?php endif; ?>
 			</select>
 			<button type="button" id="js-bulk-apply" class="button action">Применить</button>
 		</div>
@@ -149,7 +156,7 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 			<th class="column-title tw-7">
 				<?php esc_html_e( 'Номер договора', 'fs-lms' ); ?>
 			</th>
-			<th class="column-title tw-15">
+			<th class="column-title tw-7">
 				<?php esc_html_e( 'Действия', 'fs-lms' ); ?>
 			</th>
 		</tr>
@@ -307,33 +314,40 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 				</td>
 
 				<td class="column-actions">
-					<div class="fs-student-actions">
-						<button type="button" class="button button-primary js-view-person"
-							data-person-id="<?php echo esc_attr( (string) $studentPersonId ); ?>"
-							data-wp-user-id="<?php echo esc_attr( (string) $wpUserId ); ?>" data-person-type="student"
-							data-display-name="<?php echo esc_attr( $studentName ); ?>"
-							data-email="<?php echo esc_attr( $wpUser?->user_email ?? '' ); ?>"
-							data-user-login="<?php echo esc_attr( $wpUser ? $wpUser->user_login : '' ); ?>">Просмотр</button>
-						<button type="button" class="button button-primary fs-student-actions__toggle"
-							popovertarget="fs-student-actions-<?php echo (int) $studentPersonId; ?>"
-							aria-label="<?php echo esc_attr( 'Другие действия — ' . $studentName ); ?>">
-							<span class="dashicons dashicons-arrow-down-alt2" aria-hidden="true"></span>
-						</button>
-						<div popover id="fs-student-actions-<?php echo (int) $studentPersonId; ?>" class="fs-student-action-menu">
-							<button type="button" class="js-export-person"
-								data-person-id="<?php echo (int) $studentPersonId; ?>" data-person-type="student">Экспорт</button>
-							<?php if ( $transferRecords ) : ?>
-								<button type="button" class="js-transfer-student"
-									data-person="<?php echo (int) $studentPersonId; ?>"
-									data-name="<?php echo esc_attr( $studentName ); ?>"
-									data-records="<?php echo esc_attr( (string) wp_json_encode( $transferRecords ) ); ?>">Перевод</button>
-							<?php endif; ?>
-							<button type="button" class="js-expel-student"
-								data-expel-student-id="<?php echo (int) $wpUserId; ?>"
-								data-expel-student-name="<?php echo esc_attr( $studentName ); ?>"
-								data-expel-enrollments="<?php echo esc_attr( $enrollmentsJson ); ?>">Отчисление</button>
-						</div>
-					</div>
+					<?php
+					render_fs_row_actions( array(
+						array(
+							'label' => __( 'Просмотр', 'fs-lms' ),
+							'class' => 'js-view-person',
+							'data-person-id' => (string) $studentPersonId,
+							'data-wp-user-id' => (string) $wpUserId,
+							'data-person-type' => 'student',
+							'data-display-name' => $studentName,
+							'data-email' => $wpUser?->user_email ?? '',
+							'data-user-login' => $wpUser ? $wpUser->user_login : '',
+						),
+						$canExport ? array(
+							'label' => __( 'Экспорт', 'fs-lms' ),
+							'class' => 'js-export-person',
+							'data-person-id' => (int) $studentPersonId,
+							'data-person-type' => 'student',
+						) : null,
+						$transferRecords ? array(
+							'label' => __( 'Перевести', 'fs-lms' ),
+							'class' => 'js-transfer-student',
+							'data-person' => (int) $studentPersonId,
+							'data-name' => $studentName,
+							'data-records' => (string) wp_json_encode( $transferRecords ),
+						) : null,
+						$canTransfer ? array(
+							'label' => __( 'Отчислить', 'fs-lms' ),
+							'class' => 'js-expel-student fs-text-danger',
+							'data-expel-student-id' => (int) $wpUserId,
+							'data-expel-student-name' => $studentName,
+							'data-expel-enrollments' => $enrollmentsJson,
+						) : null,
+					) );
+					?>
 				</td>
 
 			</tr>

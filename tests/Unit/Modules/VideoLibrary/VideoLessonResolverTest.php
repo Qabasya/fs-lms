@@ -43,6 +43,7 @@ class VideoLessonResolverTest extends TestCase {
 			kind            : LessonKind::fromValueOrDefault( (string) ( $over['kind'] ?? '' ) ),
 			status          : $over['status'] ?? 'scheduled',
 			extraKey        : $over['extra_key'] ?? null,
+			sessionHeadId   : $over['session_head_id'] ?? null,
 		);
 	}
 
@@ -83,6 +84,14 @@ class VideoLessonResolverTest extends TestCase {
 
 		self::assertSame( 'matched', $this->resolver->resolve( $this->at( '2026-07-08 19:40:00' ), 3, null )['reason'] );
 		self::assertSame( 'no_candidates', $this->resolver->resolve( $this->at( '2026-07-08 19:50:00' ), 3, null )['reason'] );
+	}
+
+	public function test_two_topics_at_one_lesson_match_first_topic(): void {
+		$this->lessons->method( 'listByGroupAndDay' )->willReturn( array(
+			$this->lesson( 102, '2026-12-02 16:00:00', array( 'session_head_id' => 101 ) ),
+			$this->lesson( 101, '2026-12-02 16:00:00' ),
+		) );
+		self::assertSame( 101, $this->resolver->resolve( $this->at( '2026-12-02 16:04:00' ), 3, null )['group_lesson_id'] );
 	}
 
 	public function test_two_lessons_same_day_nearest_wins(): void {

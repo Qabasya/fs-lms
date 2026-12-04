@@ -9,6 +9,7 @@ defined( 'ABSPATH' ) || exit;
  */
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div id="tab-academic-periods" class="tab-pane active">
@@ -39,7 +40,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 				<th class=" column-title column-primary">Кол-во групп</th>
 				<th class=" column-title column-primary">Сроки проведения</th>
 				<th class=" column-title column-primary">Статус</th>
-				<th class=" column-title column-primary">Действия</th>
+				<th class="column-title column-primary tw-7">Действия</th>
 			</tr>
 			</thead>
 
@@ -94,28 +95,26 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 					</td>
 
 					<td class="column-actions">
-						<div class="row-actions visible">
-					<span class="edit">
-						<a href="#"
-							class="js-edit-period"
-							data-id="<?php echo esc_attr( $row_id ); ?>"
-							data-name="<?php echo esc_attr( $row_name ); ?>"
-							data-start-date="<?php echo esc_attr( $start_date ); ?>"
-							data-end-date="<?php echo esc_attr( $end_date ); ?>"
-							data-holidays="<?php echo esc_attr( wp_json_encode( $period['holidays'] ?? array() ) ); ?>"
-							data-current="<?php echo $is_current ? '1' : '0'; ?>">
-							Изменить
-						</a>
-					</span> |
-							<span class="trash">
-						<a href="#"
-							class="js-delete-period"
-							data-key="<?php echo esc_attr( $row_id ); ?>"
-							data-name="<?php echo esc_attr( $row_name ); ?>">
-							Удалить
-						</a>
-					</span>
-						</div>
+						<?php
+						render_fs_row_actions( array(
+							array(
+								'label' => __( 'Изменить', 'fs-lms' ),
+								'class' => 'js-edit-period',
+								'data-id' => $row_id,
+								'data-name' => $row_name,
+								'data-start-date' => $start_date,
+								'data-end-date' => $end_date,
+								'data-holidays' => wp_json_encode( $period['holidays'] ?? array() ),
+								'data-current' => $is_current ? '1' : '0',
+							),
+							array(
+								'label' => __( 'Удалить', 'fs-lms' ),
+								'class' => 'js-delete-period fs-text-danger',
+								'data-key' => $row_id,
+								'data-name' => $row_name,
+							),
+						) );
+						?>
 					</td>
 				</tr>
 			<?php endforeach; ?>

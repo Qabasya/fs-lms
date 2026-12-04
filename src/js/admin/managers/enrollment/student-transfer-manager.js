@@ -30,7 +30,7 @@ export const StudentTransferManager = {
         }
 
         $( document ).on( 'click', '.js-transfer-student', function () {
-            trigger = this.closest( '.fs-student-actions' )?.querySelector( '[popovertarget]' );
+            trigger = this.closest( '.fs-row-actions' )?.querySelector( '[popovertarget]' );
             person = this.dataset.person;
             records = JSON.parse( this.dataset.records );
             dialog.querySelector( '.js-student-name' ).textContent = this.dataset.name;

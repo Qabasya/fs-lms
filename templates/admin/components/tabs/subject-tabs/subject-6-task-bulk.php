@@ -63,7 +63,7 @@ defined( 'ABSPATH' ) || exit;
 			<th>Автор</th>
 			<th>Заданий</th>
 			<th>Статус</th>
-			<th class="column-actions">Действия</th>
+			<th class="column-actions tw-7">Действия</th>
 		</tr>
 		</thead>
 		<tbody id="fs-task-bulk-snapshots">

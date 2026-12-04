@@ -1,3 +1,4 @@
+import { renderRowActions } from '../modules/row-actions.js';
 /**
  * @fileoverview Массовая правка заданий через CSV (Предметы → Менеджер заданий).
  *
@@ -226,9 +227,11 @@ export const TaskBulkEdit = {
                 <td>${ escapeHtml( snap.author ) }</td>
                 <td>${ snap.items_count }</td>
                 <td>${ escapeHtml( status ) }${ rolledAt }</td>
-                <td>
-                    <button type="button" class="button button-small js-task-bulk-csv" data-id="${ snap.id }">Скачать CSV</button>
-                    ${ canRollback ? `<button type="button" class="button button-small js-task-bulk-rollback" data-id="${ snap.id }">Откатить</button>` : '' }
+                <td class="column-actions">
+                    ${ renderRowActions( [
+                        { label: 'Скачать CSV', class: 'js-task-bulk-csv', 'data-id': snap.id },
+                        canRollback && { label: 'Откатить', class: 'js-task-bulk-rollback', 'data-id': snap.id },
+                    ] ) }
                 </td>
             </tr>`;
         } ).join( '' ) );

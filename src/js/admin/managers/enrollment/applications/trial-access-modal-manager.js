@@ -1,17 +1,3 @@
-/**
- * @module TrialAccessModalManager
- * @description Временный доступ ученика до зачисления из таблицы заявок:
- *              - «Временный доступ» (кнопка в модалке «Просмотреть») — модалка выбора группы → выдача;
- *              - «Снять доступ» (кнопка той же модалки) — подтверждение → снятие;
- *              - «Продлить доступ» (кнопка той же модалки) — срок заявки +7 суток.
- *              После успеха страница перезагружается: бейдж, колонка «Срок» и
- *              действия строки рисуются сервером.
- *
- * @requires jQuery
- * @requires TrialAccessModal - UI модалки
- * @requires ConfirmModal - подтверждение снятия
- */
-
 import { TrialAccessModal } from '../../../modals/enrollment/applications/trial-access-modal.js';
 import { ConfirmModal } from '../../../modals/confirm-modal.js';
 import { showNotice } from '../../../modules/utils.js';
@@ -19,9 +5,6 @@ import { showNotice } from '../../../modules/utils.js';
 const $ = jQuery;
 
 const appVars = window.fs_lms_applications_vars;
-
-/** Чуть дольше анимации закрытия в closeModal() (200 мс). */
-const CLOSE_ANIMATION_MS = 250;
 
 export const TrialAccessModalManager = {
 
@@ -34,47 +17,17 @@ export const TrialAccessModalManager = {
     },
 
     _bindEvents() {
-        // Кнопки живут в подвале модалок «Просмотреть» (своих для «Ждёт родителя» и «Готово к проверке»):
-        // заявку им передаёт ссылка, которой модалку открыли. «Временный доступ» — пока доступа нет,
-        // «Продлить» и «Снять» — когда он выдан.
-        $( document ).on( 'click', '.js-edit-application, .js-review-application', ( e ) => {
-            const $link  = $( e.currentTarget );
-            const active = !! $link.data( 'trial-active' );
-            const data   = {
-                id:      $link.data( 'id' ),
-                student: $link.data( 'trial-student' ) || '',
-                subject: $link.data( 'trial-subject' ) || '',
-            };
-
-            $( '.fs-lms-modal .js-grant-trial' ).data( data ).prop( 'hidden', active );
-            $( '.fs-lms-modal .js-extend-trial, .fs-lms-modal .js-revoke-trial' ).data( data ).prop( 'hidden', ! active );
+        $( document ).on( 'click', '.js-manage-trial', ( e ) => {
+            const { id, student, subject, active } = e.currentTarget.dataset;
+            TrialAccessModal.open( id, student, subject, active === '1' );
         } );
 
-        $( document ).on( 'click', '.js-grant-trial', ( e ) => {
-            e.preventDefault();
-            const $btn = $( e.currentTarget );
-
-            // Модалки не стопкой: сначала закрываем «Просмотреть» её же кнопкой — со своим unbindEsc.
-            $btn.closest( '.fs-lms-modal' ).find( '.fs-lms-modal-cancel' ).first().trigger( 'click' );
-
-            // closeModal() снимает блокировку прокрутки по окончании анимации — открываем после неё,
-            // иначе новая модалка останется без modal-open на <html>.
-            setTimeout( () => {
-                TrialAccessModal.open( $btn.data( 'id' ), $btn.data( 'student' ) || '', $btn.data( 'subject' ) || '' );
-            }, CLOSE_ANIMATION_MS );
+        TrialAccessModal.$modal.on( 'click', '.js-revoke-trial', ( e ) => {
+            const id = $( e.currentTarget ).data( 'id' );
+            TrialAccessModal.close( () => this._confirmRevoke( id ) );
         } );
 
-        $( document ).on( 'click', '.js-revoke-trial', ( e ) => {
-            e.preventDefault();
-            const btn = e.currentTarget;
-
-            // Подтверждение не поверх «Просмотреть»: закрываем её (та же последовательность, что при выдаче).
-            $( btn ).closest( '.fs-lms-modal' ).find( '.fs-lms-modal-cancel' ).first().trigger( 'click' );
-            setTimeout( () => this._confirmRevoke( btn ), CLOSE_ANIMATION_MS );
-        } );
-
-        $( document ).on( 'click', '.js-extend-trial', ( e ) => {
-            e.preventDefault();
+        TrialAccessModal.$modal.on( 'click', '.js-extend-trial', ( e ) => {
             this._extend( e.currentTarget );
         } );
 
@@ -88,12 +41,13 @@ export const TrialAccessModalManager = {
      * @param {{period_id: string, subject_id: string}} filters
      */
     _loadGroups( filters ) {
+        this._groupsRequest?.abort();
         if ( ! filters.period_id || ! filters.subject_id ) {
             TrialAccessModal.populateGroups( [] );
             return;
         }
 
-        $.post( fs_lms_vars.ajaxurl, {
+        this._groupsRequest = $.post( fs_lms_vars.ajaxurl, {
             action:     fs_lms_vars.ajax_actions.getStudentGroups,
             security:   appVars.nonces.manager,
             period_id:  filters.period_id,
@@ -136,7 +90,7 @@ export const TrialAccessModalManager = {
      * @param {HTMLElement} btn - Кнопка «Продлить доступ»
      */
     _extend( btn ) {
-        btn.classList.add( 'disabled' );
+        btn.disabled = true;
 
         $.post( fs_lms_vars.ajaxurl, {
             action:         fs_lms_vars.ajax_actions.extendTrialAccess,
@@ -148,20 +102,20 @@ export const TrialAccessModalManager = {
                     location.reload();
                     return;
                 }
-                btn.classList.remove( 'disabled' );
-                showNotice( res.data?.message || res.data || 'Не удалось продлить доступ.', 'error', $( btn ).closest( '.wrap' ) );
+                btn.disabled = false;
+                TrialAccessModal.showError( res.data?.message || res.data || 'Не удалось продлить доступ.' );
             } )
             .fail( () => {
-                btn.classList.remove( 'disabled' );
-                showNotice( 'Ошибка соединения с сервером.', 'error', $( btn ).closest( '.wrap' ) );
+                btn.disabled = false;
+                TrialAccessModal.showError( 'Ошибка соединения с сервером.' );
             } );
     },
 
     /**
      * @private
-     * @param {HTMLElement} btn - Кнопка «Снять доступ»
+     * @param {string|number} id ID заявки
      */
-    _confirmRevoke( btn ) {
+    _confirmRevoke( id ) {
         ConfirmModal.confirm( {
             title:       'Снять временный доступ',
             message:     'Ученик потеряет доступ к группе. Учётка, заведённая для доступа, будет удалена вместе с его работами за это время. Продолжить?',
@@ -170,33 +124,29 @@ export const TrialAccessModalManager = {
             size:        'sm',
             isDanger:    true,
         } )
-            .then( () => this._revoke( btn ) )
+            .then( () => this._revoke( id ) )
             .catch( () => {} );
     },
 
     /**
      * @private
-     * @param {HTMLElement} btn - Кнопка «Снять доступ»
+     * @param {string|number} id ID заявки
      */
-    _revoke( btn ) {
-        btn.classList.add( 'disabled' );
-
+    _revoke( id ) {
         $.post( fs_lms_vars.ajaxurl, {
             action:         fs_lms_vars.ajax_actions.revokeTrialAccess,
             security:       appVars.nonces.enroll,
-            application_id: $( btn ).data( 'id' ),
+            application_id: id,
         } )
             .done( ( res ) => {
                 if ( res.success ) {
                     location.reload();
                     return;
                 }
-                btn.classList.remove( 'disabled' );
-                showNotice( res.data?.message || res.data || 'Не удалось снять доступ.', 'error', $( btn ).closest( '.wrap' ) );
+                showNotice( res.data?.message || res.data || 'Не удалось снять доступ.', 'error', $( '.fs-lms-applications' ) );
             } )
             .fail( () => {
-                btn.classList.remove( 'disabled' );
-                showNotice( 'Ошибка соединения с сервером.', 'error', $( btn ).closest( '.wrap' ) );
+                showNotice( 'Ошибка соединения с сервером.', 'error', $( '.fs-lms-applications' ) );
             } );
     },
 };

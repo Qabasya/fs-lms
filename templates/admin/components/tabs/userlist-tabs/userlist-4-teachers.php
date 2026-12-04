@@ -14,6 +14,7 @@ use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 defined( 'ABSPATH' ) || exit;
 
@@ -73,7 +74,7 @@ foreach ( $subjectRepo->readAll() as $dto ) {
 			<th class="column-title">
 				<?php esc_html_e( 'Группы', 'fs-lms' ); ?>
 			</th>
-			<th class="column-title tw-15">
+			<th class="column-title tw-7">
 				<?php esc_html_e( 'Действия', 'fs-lms' ); ?>
 			</th>
 		</tr>
@@ -156,13 +157,14 @@ foreach ( $subjectRepo->readAll() as $dto ) {
 				</td>
 
 				<td class="column-actions">
-					<div class="row-actions visible">
-						<span class="view">
-							<a href="#" class="js-view-teacher">
-								<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-							</a>
-						</span>
-					</div>
+					<?php
+					render_fs_row_actions( array(
+						array(
+							'label' => __( 'Просмотреть', 'fs-lms' ),
+							'class' => 'js-view-teacher',
+						),
+					) );
+					?>
 				</td>
 
 			</tr>

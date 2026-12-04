@@ -14,6 +14,7 @@ declare( strict_types=1 );
 
 $page_slug = sanitize_key( $_GET['page'] ?? 'fs_lms_groups' ); // phpcs:ignore
 $base_url  = add_query_arg( array( 'page' => $page_slug, 'period_filter' => $selected_period_id ), admin_url( 'admin.php' ) );
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div class="wrap">
@@ -111,7 +112,7 @@ $base_url  = add_query_arg( array( 'page' => $page_slug, 'period_filter' => $sel
 			<th scope="col" class="column-teacher tw-15">Преподаватель</th>
 			<th scope="col" class="column-schedule ">Расписание</th>
 			<th scope="col" class="column-count tw-5">Активных</th>
-			<th scope="col" class="column-actions tw-15">Действия</th>
+			<th scope="col" class="column-actions tw-7">Действия</th>
 		</tr>
 		</thead>
 
@@ -160,26 +161,29 @@ $base_url  = add_query_arg( array( 'page' => $page_slug, 'period_filter' => $sel
 						<?php endif; ?>
 					</td>
 					<td><?php echo (int) $group['active_count']; ?></td>
-					<td>
-						<div class="row-actions visible">
-							<span class="view">
-								<a href="#" class="js-view-group-students"
-									data-group-id="<?php echo esc_attr( $group['id'] ); ?>"
-									data-group-name="<?php echo esc_attr( $group['title'] ); ?>"
-									data-access-mode="<?php echo esc_attr( $group['access_mode'] ); ?>"
-									data-is-shared="<?php echo $group['is_shared'] ? '1' : '0'; ?>"
-									data-subject-key="<?php echo esc_attr( $group['subject_key'] ); ?>">Просмотреть</a>
-							</span>
-							|
-							<span class="edit">
-								<a href="#" class="js-edit-group">Редактировать</a>
-							</span>
-							|
-							<span class="trash">
-								<a href="#" class="submitdelete js-delete-group"
-									data-id="<?php echo esc_attr( $group['id'] ); ?>">Удалить</a>
-							</span>
-						</div>
+					<td class="column-actions">
+						<?php
+						render_fs_row_actions( array(
+							array(
+								'label' => __( 'Просмотреть', 'fs-lms' ),
+								'class' => 'js-view-group-students',
+								'data-group-id' => $group['id'],
+								'data-group-name' => $group['title'],
+								'data-access-mode' => $group['access_mode'],
+								'data-is-shared' => $group['is_shared'] ? '1' : '0',
+								'data-subject-key' => $group['subject_key'],
+							),
+							array(
+								'label' => __( 'Редактировать', 'fs-lms' ),
+								'class' => 'js-edit-group',
+							),
+							array(
+								'label' => __( 'Удалить', 'fs-lms' ),
+								'class' => 'submitdelete js-delete-group fs-text-danger',
+								'data-id' => $group['id'],
+							),
+						) );
+						?>
 					</td>
 				</tr>
 			<?php endforeach; ?>

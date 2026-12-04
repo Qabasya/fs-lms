@@ -216,6 +216,9 @@ class LessonPlayerService {
 	 */
 	private function liveStep( GroupLessonDTO $groupLesson, bool $isTeacher ): ?array {
 		$isOver = $groupLesson->isOver( current_time( 'mysql' ) );
+		if ( $isOver && null !== $groupLesson->sessionHeadId && ! $groupLesson->hasRecording() ) {
+			return null;
+		}
 		$group  = $groupLesson->groupId > 0 ? $this->groups->findById( $groupLesson->groupId ) : null;
 
 		// Generic-шов V4: модуль VideoLibrary подменяет указатель s3://… presigned-ссылкой.

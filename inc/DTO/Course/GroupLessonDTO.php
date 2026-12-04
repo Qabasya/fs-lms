@@ -82,6 +82,8 @@ readonly class GroupLessonDTO {
 		public ?string $extraKey = null,
 		/** Своя ссылка на трансляцию занятия; null — действует ссылка группы. */
 		public ?string $broadcastUrl = null,
+		/** Первая тема этого же занятия, если текущая тема дополнительная. */
+		public ?int $sessionHeadId = null,
 	) {}
 
 	/**
@@ -128,6 +130,7 @@ readonly class GroupLessonDTO {
 			recordingLink   : isset( $row['recording_link'] ) && '' !== $row['recording_link'] ? (string) $row['recording_link'] : null,
 			recordingSkipped: ! empty( $row['recording_skipped'] ),
 			extraKey        : isset( $row['extra_key'] ) && '' !== $row['extra_key'] ? (string) $row['extra_key'] : null,
+			sessionHeadId   : isset( $row['session_head_id'] ) ? (int) $row['session_head_id'] : null,
 			broadcastUrl    : isset( $row['broadcast_url'] ) && '' !== $row['broadcast_url'] ? (string) $row['broadcast_url'] : null,
 		);
 	}

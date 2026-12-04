@@ -68,7 +68,7 @@ class VideoLessonResolver {
 		$ambiguous    = false;
 
 		foreach ( $candidates as $lesson ) {
-			if ( null === $lesson->scheduledAt || LessonStatus::Cancelled->value === $lesson->status ) {
+			if ( null !== $lesson->sessionHeadId || null === $lesson->scheduledAt || LessonStatus::Cancelled->value === $lesson->status ) {
 				continue;
 			}
 			if ( ! $this->inWindow( $lesson, $recordedTs, $tz ) ) {

@@ -8,6 +8,7 @@ use Inc\Services\Subject\PostTypeResolver;
 defined( 'ABSPATH' ) || exit;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 $groupsRepo = new GroupsRepository();
 
@@ -69,7 +70,7 @@ $rows          = 'archived' === $view ? $archived_list : $active_list;
 					<th class="column-title tw-10">Заданий</th>
 					<th class="column-title tw-10">Статей</th>
 					<th class="column-title tw-10">Групп</th>
-					<th class="column-title column-primary tw-15">Действия</th>
+					<th class="column-title column-primary tw-7">Действия</th>
 				</tr>
 				</thead>
 
@@ -118,51 +119,40 @@ $rows          = 'archived' === $view ? $archived_list : $active_list;
 						<td><?php echo esc_html( (string) $groups_total ); ?></td>
 
 						<td class="column-actions">
-							<div class="row-actions visible">
-                                <span class="edit">
-                                    <a href="#"
-                                        class="open-quick-edit"
-                                        data-key="<?php echo esc_attr( $subject->key ); ?>"
-                                        data-name="<?php echo esc_attr( $subject->name ); ?>">
-                                        Изменить
-                                    </a>
-                                </span> |
-                                                        <span class="export">
-                                    <a href="#"
-                                        class="js-export-subject"
-                                        data-key="<?php echo esc_attr( $subject->key ); ?>"
-                                        data-name="<?php echo esc_attr( $subject->name ); ?>"
-                                        title="Формат выбирается в окне: JSON — структура и банк, ZIP — предмет целиком">
-                                        Экспорт
-                                    </a>
-                                </span> |
-                                <?php if ( ! empty( $subject->archived ) ) : ?>
-                                <span class="untrash">
-                                    <a href="#"
-                                        class="js-unarchive-subject"
-                                        data-key="<?php echo esc_attr( $subject->key ); ?>"
-                                        data-name="<?php echo esc_attr( $subject->name ); ?>">
-                                        Вернуть из архива
-                                    </a>
-                                </span> |
-                                <span class="trash">
-                                    <a href="#"
-                                        class="js-force-delete-subject submitdelete"
-                                        data-key="<?php echo esc_attr( $subject->key ); ?>"
-                                        data-name="<?php echo esc_attr( $subject->name ); ?>">
-                                        Удалить навсегда
-                                    </a>
-                                </span>
-                                <?php else : ?>
-                                <span class="trash">
-                                    <a href="#"
-                                        class="delete-subject"
-                                        data-key="<?php echo esc_attr( $subject->key ); ?>">
-                                        Удалить
-                                    </a>
-                                </span>
-                                <?php endif; ?>
-							</div>
+							<?php
+							render_fs_row_actions( array(
+								array(
+									'label' => __( 'Изменить', 'fs-lms' ),
+									'class' => 'open-quick-edit',
+									'data-key' => $subject->key,
+									'data-name' => $subject->name,
+								),
+								array(
+									'label' => __( 'Экспорт', 'fs-lms' ),
+									'class' => 'js-export-subject',
+									'data-key' => $subject->key,
+									'data-name' => $subject->name,
+									'title' => 'Формат выбирается в окне: JSON — структура и банк, ZIP — предмет целиком',
+								),
+								! empty( $subject->archived ) ? array(
+									'label' => __( 'Вернуть из архива', 'fs-lms' ),
+									'class' => 'js-unarchive-subject',
+									'data-key' => $subject->key,
+									'data-name' => $subject->name,
+								) : null,
+								! empty( $subject->archived ) ? array(
+									'label' => __( 'Удалить навсегда', 'fs-lms' ),
+									'class' => 'js-force-delete-subject submitdelete fs-text-danger',
+									'data-key' => $subject->key,
+									'data-name' => $subject->name,
+								) : null,
+								empty( $subject->archived ) ? array(
+									'label' => __( 'Удалить', 'fs-lms' ),
+									'class' => 'delete-subject fs-text-danger',
+									'data-key' => $subject->key,
+								) : null,
+							) );
+							?>
 						</td>
 					</tr>
 				<?php endforeach; ?>

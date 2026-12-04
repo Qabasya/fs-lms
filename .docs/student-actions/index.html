@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ученики · Варианты действий</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="preview.js"></script>
+<header>WordPress <span>FS LMS</span></header>
+<main>
+  <h1>Пользователи</h1>
+  <div class="tabs"><span>Заявки</span><strong>Ученики</strong><span>Родители</span><span>Преподаватели</span><span>Архив учеников</span></div>
+  <fieldset>
+    <legend>Оформление действий</legend>
+    <label><input type="radio" name="variant" value="outline"> Контур</label>
+    <label><input type="radio" name="variant" value="text" checked> Текст + многоточие</label>
+    <label><input type="radio" name="variant" value="menu"> Меню действий</label>
+    <label><input type="radio" name="variant" value="name"> Ссылка в ФИО</label>
+  </fieldset>
+  <div class="filters">
+    <input id="search" type="search" placeholder="ФИО ученика" aria-label="ФИО ученика">
+    <select id="subject" aria-label="Предмет"><option value="">Все предметы</option></select>
+    <select id="group" aria-label="Группа"><option value="">Все группы</option></select>
+  </div>
+  <p>Найдено учеников: <strong id="count"></strong></p>
+  <div class="scroll"><table>
+    <thead><tr><th class="check"><input id="all" type="checkbox" aria-label="Выбрать всех"></th><th class="person">ФИО ученика</th><th class="subject">Предмет</th><th>Группа</th><th>Расписание</th><th>Номер договора</th><th class="tw-7">Действия</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <p role="status" id="status"></p>
+</main>
+</html>

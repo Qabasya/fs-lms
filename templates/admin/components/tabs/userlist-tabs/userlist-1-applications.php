@@ -109,6 +109,7 @@ $statusLabels = array_combine(
 );
 
 // Временный доступ до зачисления: запись ученика заявки в группе — одним запросом на страницу.
+$enrollAllowed = current_user_can( Capability::EnrollStudent->value );
 $trialRecords = ( new StudentRecordRepository() )->findTrialByStudents(
 	array_map( static fn( $a ) => (int) $a->studentPersonId, $apps )
 );
@@ -158,6 +159,7 @@ $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warn
 	};
 };
 
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div class="fs-lms-applications">
@@ -218,7 +220,7 @@ $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warn
                 <?php echo LogNameResolver::sortableHeader( 'Создана', 'created', $orderby, $order, $sortUrl ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
             </th>
 
-            <th class="column-title tw-15">
+            <th class="column-title tw-7">
                 <?php esc_html_e( 'Действия', 'fs-lms' ); ?>
             </th>
         </tr>
@@ -324,12 +326,20 @@ $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warn
 				$statusLabel = $statusLabels[ $statusVal ] ?? $statusVal;
 				$statusClass = 'fs-lms-status--' . str_replace( '_', '-', $statusVal );
 
-				$canEnroll = in_array( $app->status, [ ApplicationStatus::ReadyForReview, ApplicationStatus::Enrolling ], true );
+				$canEnroll = $enrollAllowed && in_array( $app->status, [ ApplicationStatus::ReadyForReview, ApplicationStatus::Enrolling ], true );
 				$canTrash  = $app->status->isTrashable();
 
 				$isPending = ApplicationStatus::PendingParent === $app->status;
-				$canTrial  = $isPending || ApplicationStatus::ReadyForReview === $app->status;
+				$canTrial  = $enrollAllowed && ( $isPending || ApplicationStatus::ReadyForReview === $app->status );
 				$trial     = null !== $app->studentPersonId ? ( $trialRecords[ $app->studentPersonId ] ?? null ) : null;
+				$trialCommand = array(
+					'label'        => __( 'Временный доступ', 'fs-lms' ),
+					'class'        => 'js-manage-trial',
+					'data-id'      => $app->id,
+					'data-student' => $studentName,
+					'data-subject' => $app->subjectKey,
+					'data-active'  => (int) ( null !== $trial ),
+				);
 			?>
 			<tr data-app-id="<?php echo esc_attr( (string) $app->id ); ?>">
 
@@ -359,9 +369,11 @@ $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warn
 						<?php echo esc_html( $statusLabel ); ?>
 					</span>
 					<?php if ( null !== $trial ) : ?>
-						<span class="fs-lms-status fs-lms-status--trial">
-							<?php esc_html_e( 'Временный доступ', 'fs-lms' ); ?>
-						</span>
+						<?php if ( $canTrial && ! $isPending ) : ?>
+							<?php render_fs_row_command( array_merge( $trialCommand, array( 'class' => 'button-link js-manage-trial fs-lms-status fs-lms-status--trial' ) ) ); ?>
+						<?php else : ?>
+							<span class="fs-lms-status fs-lms-status--trial"><?php esc_html_e( 'Временный доступ', 'fs-lms' ); ?></span>
+						<?php endif; ?>
 						<span class="fs-lms-term fs-code-sm fs-text-muted"><?php echo esc_html( $trialGroups[ $trial->groupId ] ?? '' ); ?></span>
 					<?php endif; ?>
 				</td>
@@ -428,169 +440,103 @@ $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warn
 				</td>
 
                 <td class="column-actions">
-                    <div class="row-actions visible">
-
-						<?php if ( $app->status === ApplicationStatus::Trash ) : ?>
-
-							<span class="view">
-								<a href="#"
-								   class="js-view-application"
-								   data-s-last-name="<?php echo esc_attr( $studentLastName ); ?>"
-								   data-s-first-name="<?php echo esc_attr( $studentFirstName ); ?>"
-								   data-s-middle-name="<?php echo esc_attr( $studentMiddleName ); ?>"
-								   data-s-birth-date="<?php echo esc_attr( $studentBirthDate ); ?>"
-								   data-s-email="<?php echo esc_attr( $studentEmail ); ?>"
-								   data-s-phone="<?php echo esc_attr( $studentPhone ); ?>"
-								   data-s-school="<?php echo esc_attr( $studentSchool ); ?>"
-								   data-s-grade="<?php echo esc_attr( $studentGrade ); ?>"
-								   data-s-doc-type="<?php echo esc_attr( $studentDocType ); ?>"
-								   data-s-doc-number="<?php echo esc_attr( $studentDocNumber ); ?>"
-								   data-s-inn="<?php echo esc_attr( $studentInn ); ?>"
-								   data-p-last-name="<?php echo esc_attr( $parentLastName ); ?>"
-								   data-p-first-name="<?php echo esc_attr( $parentFirstName ); ?>"
-								   data-p-middle-name="<?php echo esc_attr( $parentMiddleName ); ?>"
-								   data-p-birth-date="<?php echo esc_attr( $parentBirthDate ); ?>"
-								   data-p-email="<?php echo esc_attr( $parentEmail ); ?>"
-								   data-p-phone="<?php echo esc_attr( $parentPhone ); ?>"
-								   data-p-doc-type="<?php echo esc_attr( $parentDocType ); ?>"
-								   data-p-doc-number="<?php echo esc_attr( $parentDocNumber ); ?>"
-								   data-p-doc-issued-by="<?php echo esc_attr( $parentDocIssuedBy ); ?>"
-								   data-p-doc-issued-date="<?php echo esc_attr( $parentDocIssuedDate ); ?>"
-								   data-p-inn="<?php echo esc_attr( $parentInn ); ?>"
-								   data-p-address="<?php echo esc_attr( $parentAddress ); ?>">
-									<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-								</a>
-							</span>
-
-							|
-
-                            <span class="restore">
-								<a href="#"
-								   class="fs-btn fs-btn--secondary"
-								   data-id="<?php echo esc_attr( (string) $app->id ); ?>">
-									<?php esc_html_e( 'Восстановить', 'fs-lms' ); ?>
-								</a>
-							</span>
-
-                            |
-
-                            <span class="delete">
-								<a href="#"
-								   class="fs-btn fs-btn--danger"
-								   data-id="<?php echo esc_attr( (string) $app->id ); ?>">
-									<?php esc_html_e( 'Удалить навсегда', 'fs-lms' ); ?>
-								</a>
-							</span>
-
-						<?php else : ?>
-
-							<?php if ( $canEnroll ) : ?>
-                                <span class="enroll">
-					<a href="#"
-					   class="js-enrollment-application"
-					   data-id="<?php echo esc_attr( (string) $app->id ); ?>"
-					   data-status="<?php echo esc_attr( $app->status->value ); ?>">
-						<?php esc_html_e( 'Зачислить', 'fs-lms' ); ?>
-					</a>
-				</span>
-                                |
-							<?php endif; ?>
-
-                            <span class="edit">
-				<?php if ( $app->status === ApplicationStatus::PendingParent ) : ?>
-					<a href="#"
-					   class="js-edit-application"
-					   data-id="<?php echo esc_attr( (string) $app->id ); ?>"
-					   data-trial-active="<?php echo null !== $trial ? '1' : ''; ?>"
-					   data-trial-subject="<?php echo esc_attr( (string) $app->subjectKey ); ?>"
-					   data-trial-student="<?php echo esc_attr( wp_strip_all_tags( $studentName ) ); ?>"
-					   data-last-name="<?php echo esc_attr( $studentLastName ); ?>"
-					   data-first-name="<?php echo esc_attr( $studentFirstName ); ?>"
-					   data-middle-name="<?php echo esc_attr( $studentMiddleName ); ?>"
-					   data-birth-date="<?php echo esc_attr( $studentBirthDate ); ?>"
-					   data-email="<?php echo esc_attr( $studentEmail ); ?>"
-					   data-phone="<?php echo esc_attr( $studentPhone ); ?>"
-					   data-school="<?php echo esc_attr( $studentSchool ); ?>"
-					   data-grade="<?php echo esc_attr( $studentGrade ); ?>"
-					   data-login="<?php echo esc_attr( $sd['username'] ?? '' ); ?>"
-					   data-password="<?php echo esc_attr( $sd['login_password'] ?? '' ); ?>">
-						<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-					</a>
-				<?php elseif ( $app->status === ApplicationStatus::ReadyForReview ) : ?>
-					<a href="#"
-					   class="js-review-application"
-					   data-id="<?php echo esc_attr( (string) $app->id ); ?>"
-					   data-trial-active="<?php echo null !== $trial ? '1' : ''; ?>"
-					   data-trial-subject="<?php echo esc_attr( (string) $app->subjectKey ); ?>"
-					   data-trial-student="<?php echo esc_attr( wp_strip_all_tags( $studentName ) ); ?>"
-					   data-s-last-name="<?php echo esc_attr( $studentLastName ); ?>"
-					   data-s-first-name="<?php echo esc_attr( $studentFirstName ); ?>"
-					   data-s-middle-name="<?php echo esc_attr( $studentMiddleName ); ?>"
-					   data-s-birth-date="<?php echo esc_attr( $studentBirthDate ); ?>"
-					   data-s-doc-type="<?php echo esc_attr( $studentDocType ); ?>"
-					   data-s-doc-number="<?php echo esc_attr( $studentDocNumber ); ?>"
-					   data-s-inn="<?php echo esc_attr( $studentInn ); ?>"
-					   data-p-last-name="<?php echo esc_attr( $parentLastName ); ?>"
-					   data-p-first-name="<?php echo esc_attr( $parentFirstName ); ?>"
-					   data-p-middle-name="<?php echo esc_attr( $parentMiddleName ); ?>"
-					   data-p-birth-date="<?php echo esc_attr( $parentBirthDate ); ?>"
-					   data-p-email="<?php echo esc_attr( $parentEmail ); ?>"
-					   data-p-phone="<?php echo esc_attr( $parentPhone ); ?>"
-					   data-p-doc-type="<?php echo esc_attr( $parentDocType ); ?>"
-					   data-p-doc-number="<?php echo esc_attr( $parentDocNumber ); ?>"
-					   data-p-doc-issued-by="<?php echo esc_attr( $parentDocIssuedBy ); ?>"
-					   data-p-doc-issued-date="<?php echo esc_attr( $parentDocIssuedDate ); ?>"
-					   data-p-inn="<?php echo esc_attr( $parentInn ); ?>"
-					   data-p-address="<?php echo esc_attr( $parentAddress ); ?>">
-						<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-					</a>
-				<?php else : ?>
-					<a href="#"
-					   class="js-view-application"
-					   data-s-last-name="<?php echo esc_attr( $studentLastName ); ?>"
-					   data-s-first-name="<?php echo esc_attr( $studentFirstName ); ?>"
-					   data-s-middle-name="<?php echo esc_attr( $studentMiddleName ); ?>"
-					   data-s-birth-date="<?php echo esc_attr( $studentBirthDate ); ?>"
-					   data-s-email="<?php echo esc_attr( $studentEmail ); ?>"
-					   data-s-phone="<?php echo esc_attr( $studentPhone ); ?>"
-					   data-s-school="<?php echo esc_attr( $studentSchool ); ?>"
-					   data-s-grade="<?php echo esc_attr( $studentGrade ); ?>"
-					   data-s-doc-type="<?php echo esc_attr( $studentDocType ); ?>"
-					   data-s-doc-number="<?php echo esc_attr( $studentDocNumber ); ?>"
-					   data-s-inn="<?php echo esc_attr( $studentInn ); ?>"
-					   data-p-last-name="<?php echo esc_attr( $parentLastName ); ?>"
-					   data-p-first-name="<?php echo esc_attr( $parentFirstName ); ?>"
-					   data-p-middle-name="<?php echo esc_attr( $parentMiddleName ); ?>"
-					   data-p-birth-date="<?php echo esc_attr( $parentBirthDate ); ?>"
-					   data-p-email="<?php echo esc_attr( $parentEmail ); ?>"
-					   data-p-phone="<?php echo esc_attr( $parentPhone ); ?>"
-					   data-p-doc-type="<?php echo esc_attr( $parentDocType ); ?>"
-					   data-p-doc-number="<?php echo esc_attr( $parentDocNumber ); ?>"
-					   data-p-doc-issued-by="<?php echo esc_attr( $parentDocIssuedBy ); ?>"
-					   data-p-doc-issued-date="<?php echo esc_attr( $parentDocIssuedDate ); ?>"
-					   data-p-inn="<?php echo esc_attr( $parentInn ); ?>"
-					   data-p-address="<?php echo esc_attr( $parentAddress ); ?>">
-						<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-					</a>
-				<?php endif; ?>
-			</span>
-
-							<?php // Выдача, продление и снятие временного доступа — кнопками в подвале модалки «Просмотреть». ?>
-
-							<?php if ( $canTrash ) : ?>
-                                |
-                                <span class="trash">
-					<a href="#"
-                       class="fs-btn fs-btn--ghost"
-                       data-id="<?php echo esc_attr( (string) $app->id ); ?>">
-						<?php esc_html_e( 'В корзину', 'fs-lms' ); ?>
-					</a>
-				</span>
-							<?php endif; ?>
-
-						<?php endif; ?>
-
-                    </div>
+					<?php
+					if ( $isPending ) {
+						$view = array(
+							'label' => __( 'Просмотреть', 'fs-lms' ),
+							'class' => 'js-edit-application',
+							'data-id' => (string) $app->id,
+							'data-last-name' => $studentLastName,
+							'data-first-name' => $studentFirstName,
+							'data-middle-name' => $studentMiddleName,
+							'data-birth-date' => $studentBirthDate,
+							'data-email' => $studentEmail,
+							'data-phone' => $studentPhone,
+							'data-school' => $studentSchool,
+							'data-grade' => $studentGrade,
+							'data-login' => $sd['username'] ?? '',
+							'data-password' => $sd['login_password'] ?? '',
+						);
+					} elseif ( ApplicationStatus::ReadyForReview === $app->status ) {
+						$view = array(
+							'label' => __( 'Просмотреть', 'fs-lms' ),
+							'class' => 'js-review-application',
+							'data-id' => (string) $app->id,
+							'data-s-last-name' => $studentLastName,
+							'data-s-first-name' => $studentFirstName,
+							'data-s-middle-name' => $studentMiddleName,
+							'data-s-birth-date' => $studentBirthDate,
+							'data-s-doc-type' => $studentDocType,
+							'data-s-doc-number' => $studentDocNumber,
+							'data-s-inn' => $studentInn,
+							'data-p-last-name' => $parentLastName,
+							'data-p-first-name' => $parentFirstName,
+							'data-p-middle-name' => $parentMiddleName,
+							'data-p-birth-date' => $parentBirthDate,
+							'data-p-email' => $parentEmail,
+							'data-p-phone' => $parentPhone,
+							'data-p-doc-type' => $parentDocType,
+							'data-p-doc-number' => $parentDocNumber,
+							'data-p-doc-issued-by' => $parentDocIssuedBy,
+							'data-p-doc-issued-date' => $parentDocIssuedDate,
+							'data-p-inn' => $parentInn,
+							'data-p-address' => $parentAddress,
+						);
+					} else {
+						$view = array(
+							'label' => __( 'Просмотреть', 'fs-lms' ),
+							'class' => 'js-view-application',
+							'data-s-last-name' => $studentLastName,
+							'data-s-first-name' => $studentFirstName,
+							'data-s-middle-name' => $studentMiddleName,
+							'data-s-birth-date' => $studentBirthDate,
+							'data-s-email' => $studentEmail,
+							'data-s-phone' => $studentPhone,
+							'data-s-school' => $studentSchool,
+							'data-s-grade' => $studentGrade,
+							'data-s-doc-type' => $studentDocType,
+							'data-s-doc-number' => $studentDocNumber,
+							'data-s-inn' => $studentInn,
+							'data-p-last-name' => $parentLastName,
+							'data-p-first-name' => $parentFirstName,
+							'data-p-middle-name' => $parentMiddleName,
+							'data-p-birth-date' => $parentBirthDate,
+							'data-p-email' => $parentEmail,
+							'data-p-phone' => $parentPhone,
+							'data-p-doc-type' => $parentDocType,
+							'data-p-doc-number' => $parentDocNumber,
+							'data-p-doc-issued-by' => $parentDocIssuedBy,
+							'data-p-doc-issued-date' => $parentDocIssuedDate,
+							'data-p-inn' => $parentInn,
+							'data-p-address' => $parentAddress,
+						);
+					}
+					render_fs_row_actions( array(
+						$canEnroll ? array(
+							'label' => __( 'Зачислить', 'fs-lms' ),
+							'class' => 'js-enrollment-application',
+							'data-id' => (string) $app->id,
+							'data-status' => $app->status->value,
+						) : null,
+						$view,
+						$isPending && $canTrial ? $trialCommand : null,
+						$canTrash ? array(
+							'label' => __( 'В корзину', 'fs-lms' ),
+							'class' => 'js-trash-application fs-text-danger',
+							'data-id' => (string) $app->id,
+						) : null,
+						ApplicationStatus::Trash === $app->status ? array(
+							'label' => __( 'Восстановить', 'fs-lms' ),
+							'class' => 'js-restore-application',
+							'data-id' => (string) $app->id,
+						) : null,
+						ApplicationStatus::Trash === $app->status ? array(
+							'label' => __( 'Удалить навсегда', 'fs-lms' ),
+							'class' => 'js-delete-application fs-text-danger',
+							'data-id' => (string) $app->id,
+						) : null,
+					) );
+					?>
                 </td>
 			</tr>
 			<?php endforeach; ?>

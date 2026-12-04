@@ -14,6 +14,7 @@ use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Log\LogNameResolver;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 defined( 'ABSPATH' ) || exit;
 
@@ -21,6 +22,8 @@ if ( ! current_user_can( Capability::ManageApplications->value ) ) {
 	echo '<p>' . esc_html__( 'Доступ запрещён.', 'fs-lms' ) . '</p>';
 	return;
 }
+
+$canExport = current_user_can( Capability::ManageLmsPlatform->value ) && current_user_can( Capability::ExportPII->value );
 
 $personRepo = new PersonRepository();
 $recordRepo = new StudentRecordRepository();
@@ -49,7 +52,9 @@ $sortUrl       = add_query_arg( $activeFilters, $baseUrl );
 			<label for="js-parents-bulk-action" class="screen-reader-text">Выберите действие</label>
 			<select id="js-parents-bulk-action">
 				<option value="">— Массовые действия —</option>
-				<option value="export">Экспортировать</option>
+				<?php if ( $canExport ) : ?>
+					<option value="export">Экспортировать</option>
+				<?php endif; ?>
 			</select>
 			<button type="button" id="js-parents-bulk-apply" class="button action">Применить</button>
 		</div>
@@ -90,7 +95,7 @@ $sortUrl       = add_query_arg( $activeFilters, $baseUrl );
 			<th class="column-title">
 				<?php echo LogNameResolver::sortableHeader( 'ФИО ребёнка', 'child_name', $orderby, strtolower( $order ), $sortUrl ); // phpcs:ignore ?>
 			</th>
-			<th class="column-title tw-15">
+			<th class="column-title tw-7">
 				<?php esc_html_e( 'Действия', 'fs-lms' ); ?>
 			</th>
 		</tr>
@@ -157,27 +162,25 @@ $sortUrl       = add_query_arg( $activeFilters, $baseUrl );
 				</td>
 
 				<td class="column-actions">
-					<div class="row-actions visible">
-						<span class="view">
-							<a href="#"
-							   class="js-view-person"
-							   data-person-id="<?php echo esc_attr( (string) $parentPerson->id ); ?>"
-							   data-wp-user-id="<?php echo esc_attr( (string) ( $parentPerson->wpUserId ?? 0 ) ); ?>"
-							   data-person-type="parent"
-							   data-display-name="<?php echo esc_attr( $parentFullName ); ?>"
-							   data-email="<?php echo esc_attr( $parentWpUser ? $parentWpUser->user_email : '' ); ?>">
-								<?php esc_html_e( 'Просмотреть', 'fs-lms' ); ?>
-							</a>
-						</span>
-						<span class="export">
-							<a href="#"
-							   class="js-export-person"
-							   data-person-id="<?php echo esc_attr( (string) $parentPerson->id ); ?>"
-							   data-person-type="parent">
-								<?php esc_html_e( ' | Экспорт', 'fs-lms' ); ?>
-							</a>
-						</span>
-					</div>
+					<?php
+					render_fs_row_actions( array(
+						array(
+							'label' => __( 'Просмотреть', 'fs-lms' ),
+							'class' => 'js-view-person',
+							'data-person-id' => (string) $parentPerson->id,
+							'data-wp-user-id' => (string) ( $parentPerson->wpUserId ?? 0 ),
+							'data-person-type' => 'parent',
+							'data-display-name' => $parentFullName,
+							'data-email' => $parentWpUser ? $parentWpUser->user_email : '',
+						),
+						$canExport ? array(
+							'label' => __( 'Экспорт', 'fs-lms' ),
+							'class' => 'js-export-person',
+							'data-person-id' => (string) $parentPerson->id,
+							'data-person-type' => 'parent',
+						) : null,
+					) );
+					?>
 				</td>
 
 			</tr>

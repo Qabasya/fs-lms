@@ -341,6 +341,19 @@ class AttendanceServiceTest extends TestCase {
 		self::assertEqualsCanonicalizing( array( array( 59, 9008, true ), array( 60, 9003, true ) ), $calls );
 	}
 
+	public function test_session_keeps_legacy_marks_and_prefers_the_first_topic_on_conflict(): void {
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->lesson( array( 'id' => 101 ) ),
+			$this->lesson( array( 'id' => 102, 'session_head_id' => 101 ) ),
+		) );
+		$this->attendance->method( 'listByGroup' )->willReturn( array(
+			$this->mark( 101, false ),
+			$this->mark( 102, true ),
+			AttendanceDTO::fromArray( array( 'group_lesson_id' => 102, 'student_person_id' => 11, 'is_present' => 1 ) ),
+		) );
+		self::assertSame( array( 101 => array( 10 => false, 11 => true ) ), $this->service->matrixForGroup( 5 ) );
+	}
+
 	public function test_matrix_moves_extra_marks_to_the_unit_key(): void {
 		$unit = $this->extraUnit();
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array_merge( array( $this->lesson( array( 'id' => 100 ) ) ), $unit ) );

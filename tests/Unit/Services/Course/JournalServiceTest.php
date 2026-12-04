@@ -4,7 +4,9 @@ declare( strict_types=1 );
 
 namespace Unit\Services\Course;
 
+use Inc\DTO\Course\GradebookEntryDTO;
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\Enums\Course\GradeBadge;
 use Inc\DTO\Enrollment\StudentRecordDTO;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
@@ -41,7 +43,6 @@ class JournalServiceTest extends TestCase {
 		$this->progress     = $this->createMock( LessonProgressService::class );
 
 		$this->rooms->method( 'findAll' )->willReturn( array() );
-		$this->gradebook->method( 'forGroup' )->willReturn( array() );
 
 		$this->service = new JournalService(
 			$this->records,
@@ -170,6 +171,23 @@ class JournalServiceTest extends TestCase {
 		$result = $this->service->forGroup( 5 );
 
 		self::assertSame( array( 11, 12, 13, 10 ), array_column( $result['lessons'], 'group_lesson_id' ) );
+	}
+
+	public function test_two_topics_share_a_column_and_work_results(): void {
+		$slot = array( 'group_id' => 5, 'scheduled_at' => '2026-12-02 16:00:00' );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			GroupLessonDTO::fromArray( $slot + array( 'id' => 10, 'position' => 1, 'label' => 'Тема 11' ) ),
+			GroupLessonDTO::fromArray( $slot + array( 'id' => 11, 'position' => 2, 'label' => 'Тема 12', 'session_head_id' => 10 ) ),
+		) );
+		$this->gradebook->method( 'forGroup' )->willReturn( array(
+			new GradebookEntryDTO( 1, 5, 'work', 21, 'Работа 1', '', 3, 5, null, groupLessonId: 10, badge: GradeBadge::Practice ),
+			new GradebookEntryDTO( 1, 5, 'work', 22, 'Работа 2', '', 4, 5, null, groupLessonId: 11, badge: GradeBadge::Homework ),
+		) );
+
+		$result = $this->service->forGroup( 5 );
+		self::assertSame( array( 10 ), array_column( $result['lessons'], 'group_lesson_id' ) );
+		self::assertSame( 'Тема 11 / Тема 12', $result['lessons'][0]['topic'] );
+		self::assertSame( array( 'Работа 1', 'Работа 2' ), array_column( ( (array) $result['cell_works'] )[10][1], 'title' ) );
 	}
 
 	public function test_open_columns_keep_program_order(): void {

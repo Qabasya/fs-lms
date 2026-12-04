@@ -11,6 +11,7 @@ defined( 'ABSPATH' ) || exit;
  */
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
 <div class="taxonomy-manager-wrapper">
@@ -30,7 +31,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 			<th class="">Тип отображения</th>
 			<th class="tw-10">Обязательна</th>
 			<th class="tw-10">В статьях</th>
-			<th class="">Действия</th>
+			<th class="tw-7">Действия</th>
 		</tr>
 		</thead>
 
@@ -95,15 +96,22 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 				</td>
 
 				<td class="column-actions">
-					<div class="row-actions visible">
-				<span class="edit">
-					<a href="<?php echo esc_url( admin_url( "edit-tags.php?taxonomy={$tax->slug}" ) ); ?>">Настроить</a>
-				</span>
-						<?php if ( ! $is_protected ) : ?>
-							<span class="inline-edit"> | <a href="#" class="js-edit-tax">Изменить</a></span>
-							<span class="trash"> | <a href="#" class="js-delete-tax">Удалить</a></span>
-						<?php endif; ?>
-					</div>
+					<?php
+					render_fs_row_actions( array(
+						array(
+							'label' => __( 'Настроить', 'fs-lms' ),
+							'href' => admin_url( "edit-tags.php?taxonomy={$tax->slug}" ),
+						),
+						! $is_protected ? array(
+							'label' => __( 'Изменить', 'fs-lms' ),
+							'class' => 'js-edit-tax',
+						) : null,
+						! $is_protected ? array(
+							'label' => __( 'Удалить', 'fs-lms' ),
+							'class' => 'js-delete-tax fs-text-danger',
+						) : null,
+					) );
+					?>
 				</td>
 			</tr>
 		<?php endforeach; ?>
