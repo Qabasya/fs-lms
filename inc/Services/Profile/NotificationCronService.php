@@ -8,7 +8,6 @@ use Inc\Enums\Profile\LearnerScreen;
 use DateTimeImmutable;
 use Inc\Contracts\ClockInterface;
 use Inc\DTO\Course\GroupLessonDTO;
-use Inc\Services\Course\AttendanceService;
 use Inc\DTO\Course\WorkDTO;
 use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Course\LessonVisibility;
@@ -329,9 +328,8 @@ readonly class NotificationCronService {
 	private function journalNotFilled(): void {
 		$now = $this->clock->now();
 
-		$rows = $this->groupLessons->listGroupEndedBetween( $this->shift( $now, '-25 hours' ), $this->shift( $now, '-1 hour' ) );
-		foreach ( AttendanceService::unfilledGroupSessions( $rows ) as $lesson ) {
-			if ( $this->notifications->isOpenGroup( $lesson->groupId ) || $this->notifications->isSelfPacedGroup( $lesson->groupId ) ) {
+		foreach ( $this->groupLessons->listGroupEndedBetween( $this->shift( $now, '-25 hours' ), $this->shift( $now, '-1 hour' ) ) as $lesson ) {
+			if ( $lesson->hasAttendance || ( $this->notifications->isOpenGroup( $lesson->groupId ) || $this->notifications->isSelfPacedGroup( $lesson->groupId ) ) ) {
 				continue;
 			}
 			if ( empty( $this->notifications->lessonStudentPersonIds( $lesson ) ) ) {

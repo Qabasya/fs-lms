@@ -67,9 +67,8 @@ class AdminAlertService {
 	 */
 	public function overdueJournals( string $from, string $to ): array {
 		$out = array();
-		$rows = $this->groupLessons->listGroupEndedBetween( $from, $to );
-		foreach ( AttendanceService::unfilledGroupSessions( $rows ) as $lesson ) {
-			if ( $this->notifications->isOpenGroup( $lesson->groupId ) || $this->notifications->isSelfPacedGroup( $lesson->groupId ) ) {
+		foreach ( $this->groupLessons->listGroupEndedBetween( $from, $to ) as $lesson ) {
+			if ( $lesson->hasAttendance || ( $this->notifications->isOpenGroup( $lesson->groupId ) || $this->notifications->isSelfPacedGroup( $lesson->groupId ) ) ) {
 				continue;
 			}
 			if ( empty( $this->notifications->lessonStudentPersonIds( $lesson ) ) ) {

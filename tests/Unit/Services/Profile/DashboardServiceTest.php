@@ -104,9 +104,9 @@ class DashboardServiceTest extends TestCase {
 			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ), // сегодня, прошло → done + to_fill
 			$this->row( 11, '2026-05-10 09:00:00', '2026-05-10 09:45:00' ), // прошлое → to_fill
 			$this->row( 12, '2026-05-25 09:00:00', '2026-05-25 09:45:00' ), // будущее (в неделе)
-			$this->row( 13, '2026-05-10 09:00:00', '2026-05-10 09:45:00' ), // вторая тема незаполненного занятия
+			$this->row( 13, '2026-05-10 09:00:00', '2026-05-10 09:45:00', sessionHeadId: 11 ), // вторая тема незаполненного занятия
 			$this->row( 14, '2026-05-10 11:00:00', '2026-05-10 12:00:00' ),
-			$this->row( 15, '2026-05-10 11:00:00', '2026-05-10 12:00:00', true ), // отметка только на второй теме
+			$this->row( 15, '2026-05-10 11:00:00', '2026-05-10 12:15:00', true, sessionHeadId: 14 ), // отметка только на второй теме
 		) );
 
 		$d = $this->service->build( 99, false );
@@ -212,12 +212,12 @@ class DashboardServiceTest extends TestCase {
 		);
 	}
 
-	private function row( int $id, string $start, string $end, bool $marked = false ): GroupLessonDTO {
+	private function row( int $id, string $start, string $end, bool $marked = false, ?int $sessionHeadId = null ): GroupLessonDTO {
 		return new GroupLessonDTO(
 			id: $id, groupId: 1, lessonId: 10, position: 0, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: $start, endsAt: $end, isPinned: false, teacherUserId: null, visibility: 'open',
 			openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
-			createdByUserId: null, updatedByUserId: null, hasAttendance: $marked,
+			createdByUserId: null, updatedByUserId: null, hasAttendance: $marked, sessionHeadId: $sessionHeadId,
 		);
 	}
 	// ---- сеансы экзаменов (4.7) -----------------------------------------------------------------------------------------------

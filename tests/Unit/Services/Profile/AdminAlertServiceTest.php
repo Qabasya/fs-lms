@@ -225,8 +225,7 @@ class AdminAlertServiceTest extends TestCase {
 	public function test_overdue_journals_skip_filled_and_open_groups(): void {
 		$this->groupLessons->method( 'listGroupEndedBetween' )->willReturn( array(
 			$this->lesson( 101 ),
-			$this->lesson( 102, array( 'scheduled_at' => '2026-05-01 12:00:00', 'has_attendance' => 1 ) ),
-			$this->lesson( 104, array( 'scheduled_at' => '2026-05-01 12:00:00' ) ),
+			$this->lesson( 102, array( 'has_attendance' => 1 ) ),
 			$this->lesson( 103, array( 'group_id' => 6 ) ),
 		) );
 		$this->notifications->method( 'isOpenGroup' )->willReturnCallback( static fn( int $gid ): bool => 6 === $gid );

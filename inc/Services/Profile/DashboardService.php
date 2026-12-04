@@ -18,7 +18,6 @@ use Inc\Repositories\WPDBRepositories\RoomRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Repositories\WPDBRepositories\SubmissionRepository;
 use Inc\Repositories\WPDBRepositories\SubstitutionRepository;
-use Inc\Services\Course\AttendanceService;
 use Inc\Services\Exam\ExamAccessGuard;
 use Inc\Services\Exam\ExamTime;
 
@@ -101,6 +100,12 @@ class DashboardService {
 			$groupSubs = $this->substitutions->listByGroup( $gid );
 
 			$rows = $this->groupLessons->listByGroup( $gid );
+			$markedSessions = array();
+			foreach ( $rows as $row ) {
+				if ( $row->hasAttendance ) {
+					$markedSessions[ $row->sessionHeadId ?? $row->id ] = true;
+				}
+			}
 			foreach ( $rows as $row ) {
 				if ( ! $row->scheduledAt ) {
 					continue;
@@ -132,15 +137,15 @@ class DashboardService {
 				// НБ-11: всё расписание (у каждого item есть date) — клиент сам
 				// вырезает окно недели и листает его пагинацией.
 				$weekItems[] = $item;
-			}
 
-			foreach ( AttendanceService::unfilledGroupSessions( $rows ) as $row ) {
-				if ( $row->scheduledAt < $now ) {
+				if ( ! $row->kind->isIndividual() && null === $row->sessionHeadId
+					&& ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot()
+					&& $row->scheduledAt < $now && ! isset( $markedSessions[ $row->id ] ) ) {
 					$toFill[] = array(
 						'group_lesson_id' => $row->id,
 						'group_id'        => $gid,
 						'group_name'      => $g->name,
-						'date'            => substr( (string) $row->scheduledAt, 0, 10 ),
+						'date'            => $date,
 						'topic'           => $this->topicOf( $row ),
 						'missing'         => $activeCount,
 					);
