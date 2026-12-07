@@ -59,6 +59,12 @@ export const TrialAccessModal = {
                 group_id:       this.$form.find( '[name="group_id"]' ).val(),
             };
 
+            if ( this.guestId ) {
+                data.guest_id = this.guestId;
+                data.username = this.$form.find( '[name="username"]' ).val();
+                data.password = this.$form.find( '[name="password"]' ).val();
+            }
+
             if ( ! data.group_id ) {
                 showModalError( 'Выберите группу.', this.$modal );
                 return;
@@ -95,13 +101,22 @@ export const TrialAccessModal = {
      * @param {string}        studentName ФИО ученика для заголовка
      * @param {string}        subjectKey  Направление заявки — предвыбор предмета
      */
-    open( appId, studentName, subjectKey, active ) {
+    open( appId, studentName, subjectKey, active, guestId, promo ) {
+        this.guestId = guestId;
+        const creating = Boolean( guestId ) && ! active;
+        this.$modal.find( '.fs-lms-modal-title' ).text( creating ? 'Зачислить временно' : 'Временный доступ' );
+        this.$modal.find( '.js-promo-help' ).prop( 'hidden', ! promo );
+        this.$form.find( '.js-promo-fields' ).prop( 'hidden', ! creating )
+            .find( 'input' ).val( '' ).prop( 'disabled', ! creating ).prop( 'required', creating );
         clearModalError( this.$modal );
         this.$form.find( '[name="application_id"]' ).val( appId );
         $( '#trial-access-student' ).text( studentName );
         this.$form.find( '[name="subject_key"]' ).val( subjectKey || '' );
         this.$form.add( this.$modal.find( '.js-trial-grant-help, #trial-access-submit' ) ).prop( 'hidden', active );
         this.$modal.find( '.js-revoke-trial, .js-extend-trial' ).prop( 'hidden', ! active ).prop( 'disabled', false ).data( 'id', appId );
+        this.$modal.find( '.js-trial-grant-help' ).prop( 'hidden', active || promo );
+        this.$modal.find( '.js-revoke-trial' ).attr( 'data-promo', promo ? '1' : '0' );
+        this.$modal.find( '.js-extend-trial' ).prop( 'hidden', ! active || promo );
         this.populateGroups( [] );
         this.setBusy( false );
 
@@ -112,6 +127,7 @@ export const TrialAccessModal = {
     },
 
     close( afterClose ) {
+        this.$form.find( '[name="password"]' ).val( '' );
         closeModal( this.$modal, afterClose );
         unbindEsc( 'trial_access' );
     },

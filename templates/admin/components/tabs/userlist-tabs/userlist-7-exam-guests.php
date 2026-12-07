@@ -136,7 +136,16 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 				<tr>
 					<td class="column-title">
 						<?php echo esc_html( $guest['name'] ); ?>
-						<?php if ( '' !== $guest['apply_link'] ) : ?>
+						<?php if ( '' !== $guest['apply_link'] && current_user_can( Capability::EnrollStudent->value ) ) : ?>
+								<br><button type="button" class="button js-manage-trial"
+									data-id="<?php echo esc_attr( $guest['promo_id'] ); ?>"
+									data-guest="<?php echo esc_attr( $guest['guest_id'] ); ?>"
+									data-subject="<?php echo esc_attr( $guest['subject_key'] ); ?>"
+									data-student="<?php echo esc_attr( $guest['name'] ); ?>"
+									data-active="<?php echo '' === $guest['promo_id'] ? '0' : '1'; ?>">
+									<?php echo '' === $guest['promo_id'] ? 'Зачислить временно' : 'Промодоступ'; ?>
+								</button>
+							<?php elseif ( '' !== $guest['apply_link'] ) : ?>
 							<br><a href="<?php echo esc_url( $guest['apply_link'] ); ?>" class="js-guest-apply-link" data-link="<?php echo esc_attr( $guest['apply_link'] ); ?>">Выдать ссылку</a>
 						<?php endif; ?>
 					</td>
@@ -171,3 +180,5 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 	<?php render_fs_pagination( $page, $pages, add_query_arg( 'paged', '%#%', $pageUrl ) ); ?>
 
 </div>
+
+<?php require_once FS_LMS_PATH . 'templates/admin/components/modals/enrollment/applications/trial-access-modal.php'; ?>

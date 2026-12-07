@@ -149,6 +149,7 @@ use Inc\Migrations\Migration_1_0_103;
 use Inc\Migrations\Migration_1_0_104;
 use Inc\Migrations\Migration_1_0_105;
 use Inc\Migrations\Migration_1_0_106;
+use Inc\Migrations\Migration_1_0_107;
 use Inc\Migrations\Migration_1_0_81;
 use Inc\Migrations\Migration_1_0_82;
 use Inc\Migrations\Migration_1_0_83;
@@ -378,6 +379,7 @@ final class Init {
 		$migrationRunner->register( new Migration_1_0_104() );
 		$migrationRunner->register( new Migration_1_0_105() );
 		$migrationRunner->register( new Migration_1_0_106() );
+		$migrationRunner->register( new Migration_1_0_107() );
 		$migrationRunner->run();
 		$container->get( \Inc\Migrations\RankingSubjectMigration::class )->run();
 

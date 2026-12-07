@@ -55,7 +55,19 @@ $trialSubjectsJson = (string) wp_json_encode(
 				?>
 			</p>
 
+			<p class="js-promo-help" hidden>Промодоступ действует 20 дней. При отказе или истечении срока промоаккаунт и заявка удаляются.</p>
+
 			<form id="fs-trial-access-form" autocomplete="off">
+				<div class="js-promo-fields" hidden>
+					<div class="fs-form-group">
+						<label for="trial-login">Логин ученика</label>
+						<input type="text" id="trial-login" name="username" autocomplete="off" disabled>
+					</div>
+					<div class="fs-form-group">
+						<label for="trial-password">Пароль ученика</label>
+						<input type="password" id="trial-password" name="password" autocomplete="new-password" disabled>
+					</div>
+				</div>
 				<input type="hidden" name="application_id" value="">
 
 				<div class="fs-form-group">

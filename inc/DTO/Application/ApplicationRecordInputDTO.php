@@ -21,6 +21,7 @@ readonly class ApplicationRecordInputDTO {
 		public ?string $usernameHash       = null,
 		public ?string $expiresAt          = null,
 		public ?int    $examParticipantId  = null,
+		public ?int    $promoGuestId       = null,
 	) {}
 
 	public function toArray(): array {
@@ -56,6 +57,9 @@ readonly class ApplicationRecordInputDTO {
 			$data['username_hash'] = $this->usernameHash;
 		}
 
+		if ( null !== $this->promoGuestId ) {
+			$data['promo_guest_id'] = $this->promoGuestId;
+		}
 		return $data;
 	}
 }

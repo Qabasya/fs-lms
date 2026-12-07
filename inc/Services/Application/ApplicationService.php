@@ -397,6 +397,10 @@ readonly class ApplicationService {
 			throw new \InvalidArgumentException( "Заявка с ID {$id} не найдена." );
 		}
 
+		if ( null !== $application->promoGuestId && ApplicationStatus::Trash === $application->status ) {
+			throw new DomainException( 'Промозаявка закрыта.' );
+		}
+
 		if ( ! $application->status->canTransitionTo( $status ) ) {
 			throw new \InvalidArgumentException(
 				sprintf(

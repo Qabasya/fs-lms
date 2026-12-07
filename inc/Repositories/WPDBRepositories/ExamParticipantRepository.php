@@ -114,9 +114,10 @@ class ExamParticipantRepository extends AbstractExamRepository {
 			$params[] = (string) $filters['school'];
 		}
 
-		$sql = 'SELECT p.*, pn.id AS participation_id, pn.staff_confirmed_at, pn.staff_notified_at, pn.event_id, ev.title AS event_title, r.id AS registration_id, r.status AS registration_status,
+		$sql = 'SELECT p.*, promo.id AS promo_application_id, ev.subject_key, pn.id AS participation_id, pn.staff_confirmed_at, pn.staff_notified_at, pn.event_id, ev.title AS event_title, r.id AS registration_id, r.status AS registration_status,
 				s.id AS session_id, s.scheduled_at, s.planned_end_at, s.status AS session_status
 			FROM %i p
+			LEFT JOIN %i promo ON promo.promo_guest_id = p.id
 			LEFT JOIN %i pn ON pn.participant_id = p.id
 			LEFT JOIN %i ev ON ev.id = pn.event_id
 			LEFT JOIN %i r ON r.id = COALESCE( pn.active_registration_id, ( SELECT MAX( r2.id ) FROM %i r2 WHERE r2.participation_id = pn.id ) )
@@ -130,6 +131,7 @@ class ExamParticipantRepository extends AbstractExamRepository {
 				array_merge(
 					array(
 						$this->table,
+						TableName::Applications->prefixed(),
 						TableName::ExamParticipations->prefixed(),
 						TableName::ExamEvents->prefixed(),
 						TableName::ExamRegistrations->prefixed(),

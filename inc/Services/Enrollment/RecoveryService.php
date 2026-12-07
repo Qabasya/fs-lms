@@ -68,7 +68,7 @@ readonly class RecoveryService {
 					? $this->studentRecordRepository->findActiveByStudentFirst( $app->studentPersonId )
 					: null;
 
-				if ( null === $record ) {
+				if ( null === $record || $record->isTrial ) {
 					$this->applications->changeStatus( $app->id, ApplicationStatus::ReadyForReview );
 				} else {
 					// Транзакция прошла, до учёток дело не дошло — ниже их досоздаст проход по `converted`.

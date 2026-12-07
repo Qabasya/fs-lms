@@ -160,7 +160,6 @@ function loadBuilder( chunk, exportName ) {
             ApplicationModalManager.init();
             ApplicationReviewModalManager.init();
             ApplicationEnrollmentModalManager.init();
-            TrialAccessModalManager.init();
             ApplicationViewModal.init();
             SelectParentModal.init();
         }
@@ -192,6 +191,7 @@ function loadBuilder( chunk, exportName ) {
 
         LogsTable.init();
         LogArchive.init();
+        TrialAccessModalManager.init();
         ExamGuestLink.init();
         ExamGuestFlags.init();
         EmailTemplateSettings.init();

@@ -268,8 +268,7 @@ class ApplicationRepository {
 	 * @return int ID созданной строки
 	 */
 	public function create( ApplicationRecordInputDTO $dto ): int {
-		$this->wpdb->insert( $this->table, $dto->toArray() );
-		return (int) $this->wpdb->insert_id;
+		return false === $this->wpdb->insert( $this->table, $dto->toArray() ) ? 0 : (int) $this->wpdb->insert_id;
 	}
 
 	/**
@@ -454,7 +453,7 @@ class ApplicationRepository {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
 				// Срок пишется в UTC (JoinCodeService), сравниваем тоже с UTC, а не с NOW() сервера БД.
-				'SELECT * FROM %i WHERE status = %s AND expires_at IS NOT NULL AND expires_at < %s',
+				'SELECT * FROM %i WHERE promo_guest_id IS NULL AND status = %s AND expires_at IS NOT NULL AND expires_at < %s',
 				$this->table,
 				ApplicationStatus::PendingParent->value,
 				gmdate( 'Y-m-d H:i:s' )
@@ -501,6 +500,40 @@ class ApplicationRepository {
 		}
 
 		return $result;
+	}
+
+	/** Список для повторяемой очистки, включая прерванное удаление. */
+	public function duePromos(): array {
+		return $this->wpdb->get_col( $this->wpdb->prepare(
+			'SELECT id FROM %i WHERE promo_guest_id IS NOT NULL AND (expires_at <= UTC_TIMESTAMP() OR status IN (%s, %s))',
+			$this->table, ApplicationStatus::Expired->value, ApplicationStatus::Trash->value
+		) );
+	}
+
+	public function promoBlocksUser( int $userId ): bool {
+		return (bool) $this->wpdb->get_var( $this->wpdb->prepare(
+			'SELECT 1 FROM %i p JOIN %i a ON a.student_person_id = p.id WHERE p.wp_user_id = %d AND a.promo_guest_id IS NOT NULL AND a.trial_owner = 1 AND (a.expires_at <= UTC_TIMESTAMP() OR a.status IN (%s, %s)) LIMIT 1',
+			TableName::Persons->prefixed(), $this->table, $userId, ApplicationStatus::Expired->value, ApplicationStatus::Trash->value
+		) );
+	}
+
+	/** Завершает промо в транзакции постоянного зачисления. Конкурирующий отзыв получит ноль строк. */
+	public function convertPromo( int $id ): bool {
+		return 1 === $this->wpdb->query( $this->wpdb->prepare(
+			'UPDATE %i SET promo_guest_id = NULL WHERE id = %d AND promo_guest_id IS NOT NULL AND status = %s AND expires_at > UTC_TIMESTAMP()',
+			$this->table, $id, ApplicationStatus::Enrolling->value
+		) );
+	}
+
+	public function closePromo( int $id ): bool {
+		$result = $this->wpdb->query( $this->wpdb->prepare(
+			'UPDATE %i SET status = %s WHERE id = %d AND promo_guest_id IS NOT NULL',
+			$this->table, ApplicationStatus::Expired->value, $id
+		) );
+		if ( false === $result ) {
+			throw new \RuntimeException( 'Не удалось закрыть промозаявку.' );
+		}
+		return 1 === $result || null !== $this->find( $id )?->promoGuestId;
 	}
 
 	/** Safety net: удаляет заявки ученика (зависшие в enrolling после частичного сбоя). */

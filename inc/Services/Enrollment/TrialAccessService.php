@@ -283,6 +283,9 @@ readonly class TrialAccessService {
 			throw new InvalidArgumentException( 'Заявка не найдена.' );
 		}
 
+		if ( null !== $app->promoGuestId ) {
+			throw new DomainException( 'Срок промодоступа фиксирован — 20 дней.' );
+		}
 		if ( ! in_array( $app->status, array( ApplicationStatus::PendingParent, ApplicationStatus::ReadyForReview ), true ) ) {
 			throw new DomainException( 'Продлить можно только доступ по заявке, которая ждёт родителя или проверки.' );
 		}

@@ -12,6 +12,7 @@ use Inc\DTO\Enrollment\StudentRecordInputDTO;
 use Inc\DTO\Person\ParentDataDTO;
 use Inc\DTO\Person\PersonDTO;
 use Inc\DTO\Person\PersonInputDTO;
+use Inc\Repositories\WPDBRepositories\ApplicationRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Person\ConsentService;
 use Inc\Services\Person\PersonService;
@@ -44,6 +45,7 @@ readonly class EnrollmentTransaction {
 		private ConsentService          $consents,
 		private ClockInterface          $clock,
 		private \Inc\Repositories\WPDBRepositories\GroupsRepository $groups,
+		private ?ApplicationRepository $applications = null,
 	) {}
 
 	/**
@@ -67,6 +69,9 @@ readonly class EnrollmentTransaction {
 		?PersonDTO         $existingParent
 	): array {
 		return $this->inTransaction( function () use ( $app, $input, $student, $parent, $existingStudent, $existingParent ): array {
+			if ( null !== $app->promoGuestId && ! $this->applications?->convertPromo( $app->id ) ) {
+				throw new \DomainException( 'Промодоступ истёк или уже отозван.' );
+			}
 			$this->groups->lockForUpdate( $input->groupId );
 			$group = $this->groups->findById( $input->groupId );
 			if ( $group && (int) ( $group->self_paced_course_id ?? 0 ) > 0 ) {

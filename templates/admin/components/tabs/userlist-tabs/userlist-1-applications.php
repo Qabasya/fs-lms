@@ -338,6 +338,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 					'data-id'      => $app->id,
 					'data-student' => $studentName,
 					'data-subject' => $app->subjectKey,
+					'data-promo'    => null !== $app->promoGuestId ? '1' : '',
 					'data-active'  => (int) ( null !== $trial ),
 				);
 			?>

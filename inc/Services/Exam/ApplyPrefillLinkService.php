@@ -69,6 +69,11 @@ class ApplyPrefillLinkService {
 			return null;
 		}
 
+		return $this->guestFields( $participantId );
+	}
+
+	/** Данные гостя для личной ссылки и зачисления сотрудником. */
+	public function guestFields( int $participantId ): ?array {
 		$participant = $this->participants->find( $participantId );
 		if ( null === $participant || null !== $participant->anonymizedAt || null !== $participant->personId ) {
 			return null;

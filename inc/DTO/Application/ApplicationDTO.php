@@ -29,6 +29,7 @@ readonly class ApplicationDTO {
 		public ?string           $expiresAt = null,
 		public bool              $trialOwner = false,
 		public ?int              $examParticipantId = null,
+		public ?int              $promoGuestId = null,
 	) {}
 
 	public static function fromArray( array $row ): static {
@@ -52,6 +53,7 @@ readonly class ApplicationDTO {
 			subjectKey:        isset( $row['subject_key'] ) ? (string) $row['subject_key'] : null,
 			expiresAt:         isset( $row['expires_at'] ) ? (string) $row['expires_at'] : null,
 			trialOwner:        ! empty( $row['trial_owner'] ),
+			promoGuestId:       isset( $row['promo_guest_id'] ) ? (int) $row['promo_guest_id'] : null,
 			examParticipantId: isset( $row['exam_participant_id'] ) ? (int) $row['exam_participant_id'] : null,
 		);
 	}
@@ -77,6 +79,7 @@ readonly class ApplicationDTO {
 			'subject_key'         => $this->subjectKey,
 			'expires_at'          => $this->expiresAt,
 			'trial_owner'         => $this->trialOwner ? 1 : 0,
+			'promo_guest_id'      => $this->promoGuestId,
 			'exam_participant_id' => $this->examParticipantId,
 		);
 	}

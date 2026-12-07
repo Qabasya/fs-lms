@@ -13,6 +13,8 @@ use Inc\Callbacks\Enrollment\ParentLinkCallbacks;
 use Inc\Callbacks\Enrollment\TrialAccessCallbacks;
 use Inc\Callbacks\Enrollment\UserCredentialsCallbacks;
 use Inc\Enums\Wp\AjaxHook;
+use Inc\Enums\Wp\CronHook;
+use Inc\Services\Enrollment\ExamGuestTrialService;
 
 /**
  * Class EnrollmentController
@@ -46,6 +48,7 @@ class EnrollmentController extends AjaxController {
 		private readonly ParentLinkCallbacks          $parents,
 		private readonly UserCredentialsCallbacks     $credentials,
 		private readonly TrialAccessCallbacks         $trial,
+		private readonly ExamGuestTrialService        $promo,
 	) {
 		parent::__construct();
 	}
@@ -59,9 +62,13 @@ class EnrollmentController extends AjaxController {
 		// Регистрация AJAX-обработчиков (унаследовано из AjaxController)
 		parent::register();
 
+		add_filter( 'authenticate', array( $this->promo, 'filterLogin' ), 40 );
+		add_filter( 'determine_current_user', array( $this->promo, 'filterCurrentUser' ), 99 );
+		add_action( CronHook::RecoveryTick->value, array( $this->promo, 'cleanup' ) );
+
 		// Временный доступ живёт не дольше заявки: истекла или ушла в корзину — снимаем.
 		add_action( 'fs_lms_application_expired', array( $this->trial, 'onApplicationClosed' ) );
-		add_action( 'fs_lms_application_trashed', array( $this->trial, 'onApplicationClosed' ) );
+		add_action( 'fs_lms_application_trashed', array( $this->trial, 'onApplicationClosed' ), 99 );
 	}
 
 	/**
@@ -97,6 +104,7 @@ class EnrollmentController extends AjaxController {
 			array( AjaxHook::TouchJoinLink, $this->parents ),
 
 			// ── Временный доступ до зачисления ──
+			array( AjaxHook::GrantExamGuestTrial, $this->trial ),
 			array( AjaxHook::GrantTrialAccess, $this->trial ),
 			array( AjaxHook::RevokeTrialAccess, $this->trial ),
 			array( AjaxHook::ExtendTrialAccess, $this->trial ),

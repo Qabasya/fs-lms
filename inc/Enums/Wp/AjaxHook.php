@@ -168,6 +168,7 @@ enum AjaxHook: string {
 	// params: application_id — копирование JOIN-ссылки заводит её срок заново (72 ч)
 	case TouchJoinLink               = 'touch_join_link';
 	// Временный доступ ученика до зачисления. params: application_id, group_id / application_id
+	case GrantExamGuestTrial = 'grant_exam_guest_trial';
 	case GrantTrialAccess            = 'grant_trial_access';
 	case RevokeTrialAccess           = 'revoke_trial_access';
 	case ExtendTrialAccess           = 'extend_trial_access'; // params: application_id — срок заявки (а с ним и доступа) +7 суток

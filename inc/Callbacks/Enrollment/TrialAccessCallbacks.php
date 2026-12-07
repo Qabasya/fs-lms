@@ -7,6 +7,7 @@ namespace Inc\Callbacks\Enrollment;
 use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
+use Inc\Services\Enrollment\ExamGuestTrialService;
 use Inc\Services\Enrollment\TrialAccessService;
 use Inc\Shared\PluginLogger;
 use Inc\Shared\Traits\Authorizer;
@@ -27,8 +28,23 @@ class TrialAccessCallbacks extends BaseController {
 
 	public function __construct(
 		private readonly TrialAccessService $trialAccess,
+		private readonly ExamGuestTrialService $promo,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxGrantExamGuestTrial(): void {
+		$this->authorizeAll( Nonce::Enroll, array( Capability::ManageExamGuests, Capability::EnrollStudent ) );
+		try {
+			$result = $this->promo->grant(
+				$this->requireInt( 'guest_id' ), $this->requireInt( 'group_id' ),
+				$this->requireText( 'username' ), $this->unslashRawString( 'password' )
+			);
+		} catch ( \InvalidArgumentException | \DomainException | \RuntimeException $e ) {
+			$this->error( $e->getMessage() );
+			return;
+		}
+		$this->success( $result->toArray() );
 	}
 
 	/**
@@ -62,7 +78,7 @@ class TrialAccessCallbacks extends BaseController {
 
 		$applicationId = $this->requireInt( 'application_id', error: 'Не указан ID заявки.' );
 
-		if ( ! $this->trialAccess->revoke( $applicationId, get_current_user_id() ) ) {
+		if ( ! $this->promo->remove( $applicationId ) && ! $this->trialAccess->revoke( $applicationId, get_current_user_id() ) ) {
 			$this->error( 'У этой заявки нет временного доступа.' );
 			return;
 		}
@@ -99,7 +115,9 @@ class TrialAccessCallbacks extends BaseController {
 	 */
 	public function onApplicationClosed( int $applicationId ): void {
 		try {
-			$this->trialAccess->revoke( $applicationId, get_current_user_id() );
+			if ( ! $this->promo->remove( $applicationId ) ) {
+				$this->trialAccess->revoke( $applicationId, get_current_user_id() );
+			}
 		} catch ( \Throwable $e ) {
 			PluginLogger::exception( 'TrialAccessRevoke', $e, array( 'application_id' => $applicationId ), true );
 		}
