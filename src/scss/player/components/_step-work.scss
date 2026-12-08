@@ -4,6 +4,7 @@
    Порт cp-screens.css (вариант A) + cp-base.css (.stc/.res/.cp-modal).
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
+@use '../../shared/tokens' as tokens;
 
 /* ── Воркбар ────────────────────────────────────────────────────────── */
 
@@ -220,11 +221,27 @@
 
 .fs-widget-file-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: rem(8) rem(12);
+  gap: tokens.$spacing-md;
 
-  .wnote { overflow-wrap: anywhere; }
+  .fs-widget-file-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    &.wnote { order: 1; }
+
+    &:not(.wnote) {
+      font-size: $font-size-md;
+      color: var(--ink-2);
+    }
+  }
+
+  .fs-widget-file-link {
+    color: var(--accent-700);
+    text-decoration: underline;
+    cursor: pointer;
+    pointer-events: auto; // Файл можно скачать и в задании, закрытом для правки.
+  }
 }
 
 /* ── Сводка результатов ─────────────────────────────────────────────── */

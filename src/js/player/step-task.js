@@ -123,6 +123,7 @@ function applyInitialState( ctx ) {
 function retry( ctx ) {
 	const { panel, submitBtn, retryBtn, resultEl, syncSubmit } = ctx;
 
+	widgets.get( panel )?.dispose?.();
 	const container = panel.querySelector( '.fs-task-widget' );
 	if ( container ) {
 		container.removeAttribute( 'data-done' );

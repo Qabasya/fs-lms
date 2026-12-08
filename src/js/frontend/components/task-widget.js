@@ -56,9 +56,8 @@ export function initTaskWidget( panel ) {
 
 function buildFileAnswerWidget( container, isDone ) {
 	const row = make( 'div', 'fs-widget-file-row' );
-	const button = make( 'button', 'b b-pri' );
+	const button = make( 'button', 'b' );
 	button.type = 'button';
-	button.textContent = 'Прикрепить файл';
 	button.disabled = isDone;
 
 	const input = make( 'input', 'fs-widget-file' );
@@ -66,19 +65,42 @@ function buildFileAnswerWidget( container, isDone ) {
 	input.accept = '.doc,.docx,.odt,.ppt,.pptx,.odp,.pdf,.zip,.rar';
 	input.hidden = true;
 	input.disabled = isDone;
-	const status = make( 'span', 'wnote' );
+	const status = make( 'span', 'fs-widget-file-status' );
 	status.setAttribute( 'role', 'status' );
 	let previousFile;
+	let localFileUrl;
 
-	function updateFileName() {
-		status.textContent = input.files?.[ 0 ]?.name
-			?? ( previousFile ? `Ранее прикреплён: ${ previousFile.name }` : 'Файл не выбран' );
+	function releaseFileUrl() {
+		if ( ! localFileUrl ) { return; }
+		URL.revokeObjectURL( localFileUrl );
+		localFileUrl = undefined;
+	}
+
+	function updateFileStatus() {
+		const selectedFile = input.files?.[ 0 ];
+		const file = selectedFile ?? previousFile;
+		releaseFileUrl();
+		if ( selectedFile ) { localFileUrl = URL.createObjectURL( selectedFile ); }
+		const href = localFileUrl ?? previousFile?.url;
+		status.textContent = file ? 'Файл прикреплён: ' : 'Файл не выбран';
+		if ( file && href ) {
+			const link = make( 'a', 'fs-widget-file-link' );
+			link.href = href;
+			link.download = selectedFile?.name ?? '';
+			link.textContent = file.name;
+			status.append( link );
+		} else if ( file ) {
+			status.append( file.name );
+		}
+		status.classList.toggle( 'wnote', ! file );
+		button.textContent = file ? 'Заменить файл' : 'Прикрепить файл';
+		button.classList.toggle( 'b-pri', ! file );
 	}
 
 	button.addEventListener( 'click', () => input.click() );
-	input.addEventListener( 'change', updateFileName );
-	updateFileName();
-	row.append( button, input, status );
+	input.addEventListener( 'change', updateFileStatus );
+	updateFileStatus();
+	row.append( status, button, input );
 	container.append( row );
 
 	return widgetApi( {
@@ -87,9 +109,10 @@ function buildFileAnswerWidget( container, isDone ) {
 		hasAnswer: () => !! input.files?.[ 0 ] || !! previousFile,
 		showPreviousFile: ( file ) => {
 			previousFile = file;
-			updateFileName();
+			updateFileStatus();
 		},
 		onChange: ( callback ) => input.addEventListener( 'change', callback ),
+		dispose: releaseFileUrl,
 		lock: () => {
 			button.disabled = true;
 			input.disabled = true;

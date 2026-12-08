@@ -602,6 +602,7 @@ function mountWork( panel, root ) {
 			const taskId    = card.dataset.taskId;
 			const container = card.querySelector( '.fs-task-widget' );
 			const checkBtn = card.querySelector( '[data-task-check]' );
+			widgets.get( taskId )?.dispose?.();
 			if ( container ) {
 				if ( checkBtn && container.contains( checkBtn ) ) { container.before( checkBtn ); }
 				container.removeAttribute( 'data-done' );
