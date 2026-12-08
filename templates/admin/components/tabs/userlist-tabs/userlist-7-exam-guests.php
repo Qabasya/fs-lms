@@ -15,6 +15,7 @@ use Inc\Enums\Wp\Nonce;
 use Inc\Services\Log\LogNameResolver;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 defined( 'ABSPATH' ) || exit;
 
@@ -52,6 +53,7 @@ $result  = $exam_guests->page( $page, $perPage, $filters, $orderby, $order );
 $guests  = $result['rows'];
 $total   = $result['total'];
 $pages   = (int) ceil( $total / $perPage );
+$canEnroll = current_user_can( Capability::EnrollStudent->value );
 
 $pageSlug      = sanitize_key( $_GET['page'] ?? '' );
 $baseUrl       = add_query_arg( array( 'page' => $pageSlug, 'tab' => 'tab-7' ), admin_url( 'admin.php' ) );
@@ -111,15 +113,15 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 			</th>
 			<th class="column-title tw-10">Телефон</th>
 			<th class="column-title tw-10">Мессенджер</th>
-			<th class="column-title tw-15">Школа</th>
+			<th class="column-title tw-10">Школа</th>
 			<th class="column-title tw-5">Класс</th>
 			<th class="column-title tw-10">Заявка</th>
-			<th class="column-title tw-15">Экзамен</th>
-			<th class="column-title tw-10">Оповещение</th>
-			<th class="column-title tw-10">Подтверждение</th>
+			<th class="column-title tw-10">Экзамен</th>
+			<th class="column-title tw-10" scope="col"><abbr title="Оповещение / Подтверждение">О/П</abbr></th>
 			<th class="column-title tw-10">
 				<?php echo LogNameResolver::sortableHeader( 'Сеанс', 'session', $orderby, $order, $sortUrl ); // phpcs:ignore ?>
 			</th>
+			<th class="column-title tw-10" scope="col">Действия</th>
 		</tr>
 		</thead>
 		<tbody id="the-list">
@@ -134,21 +136,7 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 		<?php else : ?>
 			<?php foreach ( $guests as $guest ) : ?>
 				<tr>
-					<td class="column-title">
-						<?php echo esc_html( $guest['name'] ); ?>
-						<?php if ( '' !== $guest['apply_link'] && current_user_can( Capability::EnrollStudent->value ) ) : ?>
-								<br><button type="button" class="button js-manage-trial"
-									data-id="<?php echo esc_attr( $guest['promo_id'] ); ?>"
-									data-guest="<?php echo esc_attr( $guest['guest_id'] ); ?>"
-									data-subject="<?php echo esc_attr( $guest['subject_key'] ); ?>"
-									data-student="<?php echo esc_attr( $guest['name'] ); ?>"
-									data-active="<?php echo '' === $guest['promo_id'] ? '0' : '1'; ?>">
-									<?php echo '' === $guest['promo_id'] ? 'Зачислить временно' : 'Промодоступ'; ?>
-								</button>
-							<?php elseif ( '' !== $guest['apply_link'] ) : ?>
-							<br><a href="<?php echo esc_url( $guest['apply_link'] ); ?>" class="js-guest-apply-link" data-link="<?php echo esc_attr( $guest['apply_link'] ); ?>">Выдать ссылку</a>
-						<?php endif; ?>
-					</td>
+					<td class="column-title"><?php echo esc_html( $guest['name'] ); ?></td>
 					<td class="column-title"><?php echo esc_html( '' !== $guest['phone'] ? $guest['phone'] : '—' ); ?></td>
 					<td class="column-title"><?php echo esc_html( '' !== $guest['messenger'] ? $guest['messenger'] : '—' ); ?></td>
 					<td class="column-title"><?php echo esc_html( '' !== $guest['school'] ? $guest['school'] : '—' ); ?></td>
@@ -157,18 +145,29 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 					<td class="column-title"><?php echo esc_html( '' !== $guest['event'] ? $guest['event'] : '—' ); ?></td>
 					<td class="column-title">
 						<?php if ( '1' === $guest['can_notify'] ) : ?>
-							<input type="checkbox" class="js-guest-flag" data-flag="notify" data-participation="<?php echo esc_attr( $guest['participation_id'] ); ?>" data-action="<?php echo esc_attr( AjaxHook::NotifyExamGuest->jsAction() ); ?>" data-nonce="<?php echo esc_attr( Nonce::ExamManage->create() ); ?>" aria-label="Оповещение отправлено"<?php checked( '1', $guest['notified'] ); ?>>
-						<?php endif; ?>
-					</td>
-					<td class="column-title">
-						<?php if ( '1' === $guest['can_notify'] ) : ?>
-							<input type="checkbox" class="js-guest-flag" data-flag="confirm" data-can-confirm="<?php echo esc_attr( $guest['can_confirm'] ); ?>" data-participation="<?php echo esc_attr( $guest['participation_id'] ); ?>" data-session="<?php echo esc_attr( $guest['session_id'] ); ?>" data-action="<?php echo esc_attr( AjaxHook::ConfirmExamGuest->jsAction() ); ?>" data-nonce="<?php echo esc_attr( Nonce::ExamManage->create() ); ?>" aria-label="Запись подтверждена"<?php checked( '1', $guest['confirmed'] ); ?><?php disabled( '1' !== $guest['notified'] || ( '1' !== $guest['can_confirm'] && '1' !== $guest['confirmed'] ) ); ?>>
+							<input type="checkbox" class="js-guest-flag" data-flag="notify" data-participation="<?php echo esc_attr( $guest['participation_id'] ); ?>" data-action="<?php echo esc_attr( AjaxHook::NotifyExamGuest->jsAction() ); ?>" data-nonce="<?php echo esc_attr( Nonce::ExamManage->create() ); ?>" title="Оповещение отправлено" aria-label="Оповещение отправлено"<?php checked( '1', $guest['notified'] ); ?>>
+							<input type="checkbox" class="js-guest-flag" data-flag="confirm" data-can-confirm="<?php echo esc_attr( $guest['can_confirm'] ); ?>" data-participation="<?php echo esc_attr( $guest['participation_id'] ); ?>" data-session="<?php echo esc_attr( $guest['session_id'] ); ?>" data-action="<?php echo esc_attr( AjaxHook::ConfirmExamGuest->jsAction() ); ?>" data-nonce="<?php echo esc_attr( Nonce::ExamManage->create() ); ?>" title="Запись подтверждена" aria-label="Запись подтверждена"<?php checked( '1', $guest['confirmed'] ); ?><?php disabled( '1' !== $guest['notified'] || ( '1' !== $guest['can_confirm'] && '1' !== $guest['confirmed'] ) ); ?>>
 						<?php endif; ?>
 					</td>
 					<td class="column-title">
 						<?php echo esc_html( '' !== $guest['session'] ? $guest['session'] : 'не записан' ); ?>
 						<?php if ( '' !== $guest['status'] ) : ?>
 							<span class="fs-logs__subline fs-code-sm fs-text-muted"><?php echo esc_html( $guest['status'] ); ?></span>
+						<?php endif; ?>
+					</td>
+					<td class="column-actions">
+						<?php if ( '' !== $guest['apply_link'] && $canEnroll ) : ?>
+							<?php render_fs_row_actions( array( array(
+								'label'        => '' === $guest['promo_id'] ? 'Зачислить временно' : 'Промодоступ',
+								'class'        => 'js-manage-trial',
+								'data-id'      => $guest['promo_id'],
+								'data-guest'   => $guest['guest_id'],
+								'data-subject' => $guest['subject_key'],
+								'data-student' => $guest['name'],
+								'data-active'  => '' === $guest['promo_id'] ? '0' : '1',
+							) ) ); ?>
+						<?php elseif ( '' !== $guest['apply_link'] ) : ?>
+							<a href="<?php echo esc_url( $guest['apply_link'] ); ?>" class="js-guest-apply-link" data-link="<?php echo esc_attr( $guest['apply_link'] ); ?>">Выдать ссылку</a>
 						<?php endif; ?>
 					</td>
 				</tr>

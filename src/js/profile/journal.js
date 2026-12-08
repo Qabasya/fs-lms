@@ -77,6 +77,7 @@ async function load() {
         root.innerHTML = emptyHtml('Не удалось загрузить журнал', e.message);
         return;
     }
+    state.data.students.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
     // По умолчанию показываем все присутствующие типы работ.
     state.filters = new Set(state.data.types || []);
     computeMonths();

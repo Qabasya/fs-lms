@@ -47,3 +47,31 @@ test('задержавшийся автовыбор не отменяет руч
     assert.equal(requests.length, 1);
     assert.equal(requests[0].params.group_id, 1);
 });
+
+test('журнал сортирует по русскому алфавиту и сохраняет отметки учеников', async () => {
+    window.location.href = 'https://example.test/profile/?journal_g=1';
+    window.FS_LMS_API.request = async () => ({
+        students: [
+            { person_id: 17, name: 'Яковлев Иван' },
+            { person_id: 24, name: 'Ёлкин Иван' },
+            { person_id: 31, name: 'Егоров Иван' },
+            { person_id: 13, name: 'Яковлев Андрей' },
+        ],
+        lessons: [{ group_lesson_id: 52, date: '2000-10-01', topic: 'Тема' }],
+        attendance: { 52: { 17: true, 31: false } },
+    });
+    const grid = { addEventListener() {}, querySelector() { return null; } };
+    const journalRoot = {
+        innerHTML: '',
+        querySelector(selector) { return selector === '.jgrid' || selector === '#jScroll' ? grid : null; },
+        querySelectorAll() { return []; },
+    };
+
+    await renderJournal(journalRoot);
+    await new Promise(setImmediate);
+
+    const rowIds = [...journalRoot.innerHTML.matchAll(/<tr data-pid="(\d+)">/g)].map(match => Number(match[1]));
+    assert.deepEqual(rowIds, [31, 24, 13, 17]);
+    assert.match(journalRoot.innerHTML, /class="gc att absent" data-glid="52" data-pid="31" data-r="0"/);
+    assert.match(journalRoot.innerHTML, /class="gc att present" data-glid="52" data-pid="17" data-r="3"/);
+});
