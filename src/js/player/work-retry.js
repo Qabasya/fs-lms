@@ -29,8 +29,9 @@ export function workEntryMode( { resume, submission, left, allLocked, taskIds } 
 		: 'results';
 }
 
-export function restoreWorkAnswer( { locked, check, draft, submitted } ) {
+export function restoreWorkAnswer( { locked, check, draft, submitted, survey = false } ) {
 	if ( locked ) return submitted;
+	if ( survey ) return draft;
 	if ( check && 'correct' === check.status ) {
 		const checked = check.answer;
 		const text = 'string' === typeof checked ? checked : checked?.text;
@@ -40,4 +41,20 @@ export function restoreWorkAnswer( { locked, check, draft, submitted } ) {
 		return checked;
 	}
 	return draft !== undefined ? draft : ( check ? check.answer : submitted );
+}
+
+
+/** Separate rounds and users so a stale tab cannot restore or overwrite the current draft. */
+export function surveyRoundKey( { owner, groupLessonId, workId, attemptsUsed, submittedAt } ) {
+	return [ 'fsSurveyRound', owner, groupLessonId, workId, attemptsUsed, submittedAt ?? '' ]
+		.map( value => encodeURIComponent( String( value ?? '' ) ) ).join( ':' );
+}
+
+export function readSurveyRound( stored ) {
+	const object = value => value && typeof value === 'object' && ! Array.isArray( value );
+	return {
+		active: stored?.active === true,
+		answers: object( stored?.answers ) ? stored.answers : {},
+		layouts: object( stored?.layouts ) ? stored.layouts : {},
+	};
 }

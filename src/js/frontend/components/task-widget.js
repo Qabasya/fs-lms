@@ -32,12 +32,28 @@ const CROSS_SVG = icoCross( 12 );
  * @param {HTMLElement} panel  — панель шага с .fs-task-widget внутри
  * @returns {object|null} widget API (см. шапку файла)
  */
-export function initTaskWidget( panel ) {
+export function initTaskWidget( panel, { freshSurvey = false, surveyLayout = null, random = Math.random } = {} ) {
 	const container = panel.querySelector( '.fs-task-widget' );
 	if ( ! container ) { return null; }
 
 	const widgetData = parseWidgetData( container.dataset.widget );
 	const isDone     = !! container.dataset.done;
+	const fresh = freshSurvey && ! isDone;
+	if ( fresh && widgetData.type === 'matching' ) {
+		widgetData.rights = surveyPermutation( Array.isArray( widgetData.rights ) ? widgetData.rights : [], surveyLayout, value => value, random );
+	}
+	if ( fresh && widgetData.type === 'ordering' ) {
+		const items = Array.isArray( widgetData.items ) ? widgetData.items : [];
+		widgetData.items = surveyPermutation( items, surveyLayout, item => item.id, random );
+		// IDs already supplied by the renderer encode the original order.
+		// Avoid presenting the solved arrangement, including repeated texts.
+		const original = [...items].sort( ( a, b ) => Number( a.id ) - Number( b.id ) );
+		const normalize = item => String( item.text ).trim().toLowerCase();
+		if ( new Set( original.map( normalize ) ).size > 1
+			&& widgetData.items.every( ( item, i ) => normalize( item ) === normalize( original[i] ) ) ) {
+			widgetData.items.push( widgetData.items.shift() );
+		}
+	}
 
 	switch ( widgetData.type ) {
 		case 'text_answer': return buildTextAnswerWidget( container, isDone, !! widgetData.with_code );
@@ -46,12 +62,32 @@ export function initTaskWidget( panel ) {
 		case 'audio':       return buildAudioWidget( container, widgetData, isDone );
 		case 'triple':      return buildTripleWidget( container, isDone );
 		case 'choice':      return buildChoiceWidget( container, widgetData, isDone );
-		case 'matching':    return buildMatchingWidget( container, widgetData, isDone );
-		case 'ordering':    return buildOrderingWidget( container, widgetData, isDone );
+		case 'matching':    return Object.assign( buildMatchingWidget( container, widgetData, isDone ), fresh ? { surveyLayout: widgetData.rights } : {} );
+		case 'ordering':    return Object.assign( buildOrderingWidget( container, widgetData, isDone, fresh ), fresh ? { surveyLayout: widgetData.items.map( item => item.id ) } : {} );
 		case 'fill':        return buildFillWidget( container, widgetData, isDone );
 		case 'drag_fill':   return buildDragFillWidget( container, widgetData, isDone );
 		default:            return null;
 	}
+}
+
+/** Restore a valid permutation or create a fresh Fisher–Yates shuffle, preserving duplicates. */
+function surveyPermutation( values, saved, key, random ) {
+	const remaining = [...values];
+	if ( Array.isArray( saved ) && saved.length === remaining.length ) {
+		const restored = [];
+		for ( const value of saved ) {
+			const index = remaining.findIndex( item => key( item ) === value );
+			if ( index < 0 ) break;
+			restored.push( remaining.splice( index, 1 )[0] );
+		}
+		if ( restored.length === values.length ) return restored;
+	}
+	const shuffled = [...values];
+	for ( let i = shuffled.length - 1; i > 0; i-- ) {
+		const j = Math.floor( random() * ( i + 1 ) );
+		[ shuffled[i], shuffled[j] ] = [ shuffled[j], shuffled[i] ];
+	}
+	return shuffled;
 }
 
 function buildFileAnswerWidget( container, isDone ) {
@@ -505,10 +541,11 @@ function buildMatchingWidget( container, data, isDone ) {
 
 // ── Ordering (drag-and-drop list) ──────────────────────────────────────────
 
-function buildOrderingWidget( container, data, isDone ) {
+function buildOrderingWidget( container, data, isDone, requireInteraction = false ) {
 	const items = Array.isArray( data.items ) ? data.items : [];
 	const list  = make( 'ul', 'fs-widget-ordering' );
 	let notifyChange = () => {};
+	let answered = ! requireInteraction;
 
 	items.forEach( item => {
 		const li        = make( 'li', 'fs-widget-ordering-item' );
@@ -529,22 +566,29 @@ function buildOrderingWidget( container, data, isDone ) {
 	} );
 
 	if ( ! isDone ) {
-		attachOrderingDragDrop( list, () => notifyChange() );
+		attachOrderingDragDrop( list, () => { answered = true; notifyChange(); } );
 	}
 
 	container.appendChild( list );
 
 	return widgetApi( {
 		collectAnswer: () => JSON.stringify(
-			Array.from( list.querySelectorAll( '.fs-widget-ordering-item' ) )
-				.map( el => el.dataset.text )
+			answered ? Array.from( list.querySelectorAll( '.fs-widget-ordering-item' ) )
+				.map( el => el.dataset.text ) : []
 		),
+		hasAnswer: () => answered,
 		setAnswer: ( v ) => {
 			if ( ! Array.isArray( v ) ) { return; }
-			v.forEach( ( text ) => {
-				const li = Array.from( list.children ).find( ( el ) => el.dataset.text === text );
-				if ( li ) { list.appendChild( li ); }
-			} );
+			const remaining = Array.from( list.children );
+			const ordered = [];
+			for ( const text of v ) {
+				const index = remaining.findIndex( el => el.dataset.text === text );
+				if ( index < 0 ) return;
+				ordered.push( remaining.splice( index, 1 )[0] );
+			}
+			if ( requireInteraction && remaining.length ) return;
+			ordered.forEach( li => list.appendChild( li ) );
+			if ( requireInteraction ) answered = ordered.length > 0;
 		},
 		onChange: ( cb ) => { notifyChange = cb; },
 		lock: () => list.querySelectorAll( '.fs-widget-ordering-item' ).forEach( ( li ) => {
@@ -575,7 +619,8 @@ function attachOrderingDragDrop( list, onDrop ) {
 	} );
 
 	list.addEventListener( 'dragend', () => {
-		dragEl?.classList.remove( 'fs-dragging' );
+		if ( ! dragEl ) return;
+		dragEl.classList.remove( 'fs-dragging' );
 		dragEl = null;
 		onDrop();
 	} );

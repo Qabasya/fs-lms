@@ -23,6 +23,9 @@ namespace Inc\Services\Task;
  */
 class TaskBulkFileService {
 
+	/** Подключает индекс публичных копий через контейнер. */
+	public function __construct( private readonly ?TaskFileDeduplicationService $deduplication = null ) {}
+
 	/** Поля файлов в порядке назначения имён. */
 	public const array KEYS = array(
 		'file',
@@ -175,6 +178,22 @@ class TaskBulkFileService {
 	 * @throws \RuntimeException Если файл не удалось переместить (уже сделанное откатывается).
 	 */
 	public function execute( array $ops ): void {
+		$paths = array();
+		foreach ( $ops as $op ) {
+			if ( self::MODE_MOVE === $op['mode'] ) {
+				$paths[] = $op['from'];
+				$paths[] = $op['to'];
+			}
+		}
+		if ( null !== $this->deduplication && $paths ) {
+			$this->deduplication->withPathLocks( $paths, fn() => $this->executeUnlocked( $ops ) );
+			return;
+		}
+		$this->executeUnlocked( $ops );
+	}
+
+	/** Выполняет партию под блокировками управляемых путей. */
+	private function executeUnlocked( array $ops ): void {
 		$done = array();
 
 		try {
@@ -216,6 +235,10 @@ class TaskBulkFileService {
 		}
 
 		foreach ( $ops as $op ) {
+			if ( self::MODE_MOVE === $op['mode'] ) {
+				$this->deduplication?->forget( $op['from'] );
+				$this->deduplication?->remember( $op['to'] );
+			}
 			if ( self::MODE_MOVE === $op['mode'] && (int) $op['attachment_id'] > 0 ) {
 				update_attached_file( (int) $op['attachment_id'], $op['to'] );
 			}
@@ -230,6 +253,12 @@ class TaskBulkFileService {
 		if ( $safeLocal && ( ! $this->isSafeLocalPath( $from ) || ! $this->isSafeLocalPath( $to ) ) ) {
 			return false;
 		}
+		if ( $safeLocal && null !== $this->deduplication ) {
+			$result = $this->deduplication->tryCopy( $from, $to );
+			if ( null !== $result ) {
+				return $result;
+			}
+		}
 		$source = @fopen( $from, 'rb' );
 		if ( false === $source ) {
 			return false;
@@ -239,12 +268,16 @@ class TaskBulkFileService {
 			fclose( $source );
 			return false;
 		}
+		$sourceStat = fstat( $source );
 		$copied = stream_copy_to_stream( $source, $target );
 		$closed = fclose( $target );
 		fclose( $source );
-		if ( false === $copied || ! $closed ) {
+		if ( false === $sourceStat || $copied !== $sourceStat['size'] || ! $closed ) {
 			unlink( $to );
 			return false;
+		}
+		if ( $safeLocal ) {
+			$this->deduplication?->remember( $to );
 		}
 		return true;
 	}
@@ -277,9 +310,26 @@ class TaskBulkFileService {
 	 * @param array<int, array<string, mixed>> $ops Операции, ранее переданные в {@see execute()}
 	 */
 	public function revert( array $ops ): void {
+		$paths = array();
+		foreach ( $ops as $op ) {
+			$paths[] = $op['to'];
+			if ( self::MODE_MOVE === $op['mode'] ) {
+				$paths[] = $op['from'];
+			}
+		}
+		if ( null !== $this->deduplication && $paths ) {
+			$this->deduplication->withPathLocks( $paths, fn() => $this->revertUnlocked( $ops ) );
+			return;
+		}
+		$this->revertUnlocked( $ops );
+	}
+
+	/** Откатывает партию под блокировками управляемых путей. */
+	private function revertUnlocked( array $ops ): void {
 		foreach ( $ops as $op ) {
 			if ( self::MODE_COPY === $op['mode'] && is_file( $op['to'] ) ) {
 				wp_delete_file( $op['to'] );
+				$this->deduplication?->forget( $op['to'] );
 			}
 		}
 
@@ -294,7 +344,10 @@ class TaskBulkFileService {
 		}
 
 		foreach ( $temps as $i => $temp ) {
-			rename( $temp, $ops[ $i ]['from'] );
+			if ( rename( $temp, $ops[ $i ]['from'] ) ) {
+				$this->deduplication?->forget( $ops[ $i ]['to'] );
+				$this->deduplication?->remember( $ops[ $i ]['from'] );
+			}
 			if ( (int) $ops[ $i ]['attachment_id'] > 0 ) {
 				update_attached_file( (int) $ops[ $i ]['attachment_id'], $ops[ $i ]['from'] );
 			}
@@ -382,6 +435,7 @@ class TaskBulkFileService {
 			[ $kind, $op ] = $step;
 			if ( 'copied' === $kind && is_file( $op['to'] ) ) {
 				wp_delete_file( $op['to'] );
+				$this->deduplication?->forget( $op['to'] );
 			} elseif ( 'moved' === $kind && is_file( $op['to'] ) ) {
 				rename( $op['to'], $step[2] );
 			}

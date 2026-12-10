@@ -16,13 +16,15 @@ export class FakeElement {
 		this.hidden     = false;
 		this.type       = '';
 		this.value      = '';
+		this.checked    = false;
+		this.style      = {};
 		this._text      = '';
 		this._html      = null;
 		const element   = this;
 		this.classList  = {
 			contains: ( name ) => element.className.split( /\s+/ ).includes( name ),
 			add:      ( name ) => { if ( ! element.classList.contains( name ) ) { element.className = `${ element.className } ${ name }`.trim(); } },
-			remove:   ( name ) => { element.className = element.className.split( /\s+/ ).filter( ( c ) => c && c !== name ).join( ' ' ); },
+			remove:   ( ...names ) => { element.className = element.className.split( /\s+/ ).filter( c => c && ! names.includes( c ) ).join( ' ' ); },
 			toggle:   ( name, on ) => ( on ?? ! element.classList.contains( name ) ) ? element.classList.add( name ) : element.classList.remove( name ),
 		};
 	}
@@ -49,6 +51,7 @@ export class FakeElement {
 	}
 
 	appendChild( child ) {
+		if ( child.parent ) child.remove();
 		child.parent = this;
 		this.children.push( child );
 		return child;
@@ -66,6 +69,36 @@ export class FakeElement {
 
 	removeAttribute( name ) {
 		delete this.attributes[ name ];
+		if ( name === 'data-done' ) delete this.dataset.done;
+	}
+
+	remove() {
+		if ( ! this.parent ) return;
+		this.parent.children = this.parent.children.filter( child => child !== this );
+		this.parent = null;
+	}
+
+	matches( selector ) {
+		if ( selector.startsWith( '.' ) ) return this.classList.contains( selector.slice( 1 ) );
+		if ( selector === '[data-task-id]' ) return this.dataset.taskId !== undefined;
+		if ( selector === 'input:checked' ) return this.tagName === 'INPUT' && this.checked;
+		return this.tagName.toLowerCase() === selector.toLowerCase();
+	}
+
+	closest( selector ) {
+		return this.matches( selector ) ? this : this.parent?.closest( selector ) ?? null;
+	}
+
+	querySelectorAll( selector ) {
+		return this.children.flatMap( c => [ ...( c.matches( selector ) ? [ c ] : [] ), ...c.querySelectorAll( selector ) ] );
+	}
+
+	querySelector( selector ) {
+		return this.querySelectorAll( selector )[0] ?? null;
+	}
+
+	get options() {
+		return this.children.filter( child => child.tagName === 'OPTION' );
 	}
 
 	addEventListener( name, listener ) {

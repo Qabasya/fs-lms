@@ -108,6 +108,8 @@ use Inc\Cli\TaskConditionCleanupCommand;
 use Inc\Cli\AttemptRegradeCommand;
 use Inc\Cli\TaskFileSchemeCommand;
 use Inc\Cli\TaskFileRenameCommand;
+use Inc\Cli\TaskFileDeduplicateCommand;
+use Inc\Controllers\Task\TaskFileIndexController;
 use Inc\Cli\ExamCommand;
 use Inc\Cli\ExamStandCommand;
 use Inc\Controllers\Import\ImportController;
@@ -150,6 +152,7 @@ use Inc\Migrations\Migration_1_0_104;
 use Inc\Migrations\Migration_1_0_105;
 use Inc\Migrations\Migration_1_0_106;
 use Inc\Migrations\Migration_1_0_107;
+use Inc\Migrations\Migration_1_0_108;
 use Inc\Migrations\Migration_1_0_81;
 use Inc\Migrations\Migration_1_0_82;
 use Inc\Migrations\Migration_1_0_83;
@@ -250,6 +253,8 @@ final class Init {
 			SubjectBundleCommand::class, // WP-CLI: перенос предмета пакетом (регистрируется только под WP_CLI)
 			AttemptRegradeCommand::class, // WP-CLI: пересчёт автоматически проверяемых заданий сданных попыток станции
 			TaskFileSchemeCommand::class, // WP-CLI: http:// → https:// в ссылках на файлы заданий
+			TaskFileIndexController::class,
+			TaskFileDeduplicateCommand::class, // WP-CLI: дедупликация публичных архивов заданий
 			TaskFileRenameCommand::class, // WP-CLI: нормализация имён файлов заданий
 			TaskConditionCleanupCommand::class, // WP-CLI: пустые строки по краям условий заданий
 			ExamCommand::class, // WP-CLI: команды управления экзаменами
@@ -380,6 +385,7 @@ final class Init {
 		$migrationRunner->register( new Migration_1_0_105() );
 		$migrationRunner->register( new Migration_1_0_106() );
 		$migrationRunner->register( new Migration_1_0_107() );
+		$migrationRunner->register( new Migration_1_0_108() );
 		$migrationRunner->run();
 		$container->get( \Inc\Migrations\RankingSubjectMigration::class )->run();
 

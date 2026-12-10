@@ -9,8 +9,9 @@
  * чип «Решено верно»; неверно — чип «Решено неверно» до следующей правки ответа.
  * Верный итог после неверной проверки на экране результатов получает жёлтую отметку.
  *
- * Пересдача (.docs/Tasks.md, п. 1): ответы прошлой сдачи остаются в полях,
- * засчитанные задания закрыты для правки — ученик исправляет только неверные
+ * Пересдача: в обычных работах ответы прошлой сдачи остаются в полях,
+ * в опросах новый раунд начинается с чистых полей. Засчитанные задания закрыты
+ * для правки — ученик исправляет только неверные
  * и нерешённые. Лимит сдач — настройка работы (0 — без ограничений).
  *
  * Замер времени: отсчёт идёт с открытия шага (или «Пройти заново») до сдачи,
@@ -18,7 +19,7 @@
  * черновиком, поэтому перезагрузка страницы отсчёт не сбрасывает. На сервер
  * уходят секунды ДО сдачи — сервер откладывает их от своих часов.
  */
-import { restoreWorkAnswer, retryAvailable, workEntryMode } from './work-retry.js';
+import { restoreWorkAnswer, retryAvailable, workEntryMode, surveyRoundKey, readSurveyRound } from './work-retry.js';
 import { workLessonResultText } from '../common/work-lesson-result.js';
 import { highlightWiring } from '../common/wiring-highlight.js';
 import { icoFile } from '../common/icons.js';
@@ -54,6 +55,8 @@ function setup( panel ) {
 function mountWork( panel, root ) {
 	const core   = getCore();
 	const workId = root.dataset.workId;
+	const survey = panel.dataset.stepType === 'work' && panel.dataset.workType === 'survey';
+	const persistentSurvey = survey && ! isPreview() && ! isTeacherMode();
 
 	let state;
 	try { state = JSON.parse( root.dataset.state || '{}' ); } catch { state = {}; }
@@ -65,15 +68,39 @@ function mountWork( panel, root ) {
 	state.max_attempts    = Number( state.max_attempts ) || 0;
 	state.locked_task_ids = Array.isArray( state.locked_task_ids ) ? state.locked_task_ids : [];
 	// Проверки текущего раунда: taskId → { status: correct|wrong, used, answer }.
-	const checks    = state.checks && 'object' === typeof state.checks && ! Array.isArray( state.checks ) ? state.checks : {};
+	const checks    = ! survey && state.checks && 'object' === typeof state.checks && ! Array.isArray( state.checks ) ? state.checks : {};
 	const checksMax = Number( state.checks_max ) || 0;
 	const checking  = new Set();
 
 	const progressRoot = root.querySelector( '[data-work-progress-root]' );
 	const resultsRoot  = root.querySelector( '[data-work-results-root]' );
 	const cards        = Array.from( root.querySelectorAll( '.a-task[data-task-id]' ) );
-	const draftKey     = `fsWorkDraft:${ core.groupLessonId }:${ workId }`;
-	const timingKey    = `fsWorkTiming:${ core.groupLessonId }:${ workId }`;
+	const legacyDraftKey = `fsWorkDraft:${ core.groupLessonId }:${ workId }`;
+	const legacyTimingKey = `fsWorkTiming:${ core.groupLessonId }:${ workId }`;
+	const roundKey = () => surveyRoundKey( {
+		owner: state.draft_owner, groupLessonId: core.groupLessonId, workId,
+		attemptsUsed: state.attempts_used, submittedAt: state.submission?.submitted_at,
+	} );
+	const draftKey = () => survey ? roundKey() : legacyDraftKey;
+	const timingKey = () => survey ? roundKey() + ':timing' : legacyTimingKey;
+	let round = readSurveyRound( persistentSurvey ? readDrafts( draftKey() ) : null );
+	let drafts = survey ? round.answers : readDrafts( draftKey() );
+
+	function persistDraft() {
+		if ( survey ) {
+			round.active = true;
+			if ( persistentSurvey ) writeDrafts( draftKey(), round );
+		} else {
+			writeDrafts( draftKey(), drafts );
+		}
+	}
+
+	function mountWidget( card, locked = false ) {
+		const taskId = card.dataset.taskId;
+		const widget = initTaskWidget( card, { freshSurvey: survey && ! locked, surveyLayout: round.layouts[taskId] } );
+		if ( survey && ! locked && widget?.surveyLayout ) round.layouts[taskId] = widget.surveyLayout;
+		return widget;
+	}
 
 	// ── Замер времени: { started: ms, first: { taskId: ms }, answered: { taskId: ms } } ──
 	// first — первый ответ на задание, answered — последнее изменение ответа.
@@ -82,11 +109,11 @@ function mountWork( panel, root ) {
 	/** fresh — новый раунд («Пройти заново»): прошлый замер не продолжаем. */
 	function startTiming( fresh ) {
 		if ( isPreview() || isTeacherMode() ) { return; }
-		const saved = fresh ? null : readDrafts( timingKey );
+		const saved = fresh ? null : readDrafts( timingKey() );
 		timing = saved && saved.started
 			? { started: saved.started, first: saved.first || {}, answered: saved.answered || {} }
 			: { started: Date.now(), first: {}, answered: {} };
-		writeDrafts( timingKey, timing );
+		writeDrafts( timingKey(), timing );
 	}
 
 	// Антидребезг: ответ «дан», когда ученик замолчал на ANSWER_SETTLE_MS (пока печатает, автосохранение
@@ -104,7 +131,7 @@ function mountWork( panel, root ) {
 		} else if ( at - timing.answered[ taskId ] >= ANSWER_MERGE_MS ) {
 			timing.answered[ taskId ] = at;
 		}
-		writeDrafts( timingKey, timing );
+		writeDrafts( timingKey(), timing );
 	}
 
 	/** Сразу фиксирует отложенные отметки (перед отправкой замера). */
@@ -140,19 +167,19 @@ function mountWork( panel, root ) {
 	}
 
 	// ── Виджеты + восстановление ответов (черновик > прошлая сдача) ──────
-	const drafts  = readDrafts( draftKey );
 	const widgets = new Map(); // taskId(string) → widget API
 
 	cards.forEach( ( card ) => {
 		const taskId = card.dataset.taskId;
-		const widget = initTaskWidget( card );
+		if ( survey && state.submission ) return;
+		const widget = mountWidget( card );
 		if ( ! widget ) { return; }
 		widgets.set( taskId, widget );
 		widget.showPreviousFile?.( state.task_results[ taskId ]?.files?.[ 0 ] );
 
 		// Приоритет: верная проверка > черновик > последняя проверка > прошлая сдача.
 		const check = checks[ taskId ];
-		const saved = restoreWorkAnswer( { check, draft: drafts[ taskId ], submitted: parseAnswer( state.task_results[ taskId ]?.answer ) } );
+		const saved = restoreWorkAnswer( { survey, check, draft: drafts[ taskId ], submitted: parseAnswer( state.task_results[ taskId ]?.answer ) } );
 		if ( saved !== undefined && saved !== null ) { widget.setAnswer( saved ); }
 		if ( check && 'correct' === check.status ) { solveByCheck( card, widget ); }
 
@@ -162,7 +189,7 @@ function mountWork( panel, root ) {
 
 		widget.onChange( () => {
 			drafts[ taskId ] = parseAnswer( widget.collectAnswer() );
-			writeDrafts( draftKey, drafts );
+			persistDraft();
 			markAnswered( taskId );
 			updateChip( card, widget );
 			updateProgress();
@@ -431,6 +458,17 @@ function mountWork( panel, root ) {
 			submitting = false;
 		}
 
+		// Only an accepted submission consumes the current draft and timing.
+		if ( ! survey || persistentSurvey ) {
+			clearDrafts( draftKey() );
+			clearDrafts( timingKey() );
+		}
+		settleTimers.forEach( ( { timer } ) => clearTimeout( timer ) );
+		settleTimers.clear();
+		round = readSurveyRound( null );
+		drafts = survey ? round.answers : {};
+		timing = null;
+
 		if ( undefined !== d.attempts_used ) { state.attempts_used = Number( d.attempts_used ) || 0; }
 		if ( undefined !== d.max_attempts ) { state.max_attempts = Number( d.max_attempts ) || 0; }
 		if ( Array.isArray( d.locked_task_ids ) ) { state.locked_task_ids = d.locked_task_ids; }
@@ -441,9 +479,6 @@ function mountWork( panel, root ) {
 			state.task_results[ taskId ] = d.task_results?.[ taskId ]
 				?? mergeWorkTaskResult( state.task_results[ taskId ], d.per_task?.[ taskId ], widget.collectAnswer() );
 		} );
-		clearDrafts( draftKey );
-		clearDrafts( timingKey );
-		timing = null;
 		// Новый раунд — проверки считаются заново; закрытое верной проверкой
 		// теперь закрывает сервер (зачёт), а не карточка.
 		Object.keys( checks ).forEach( ( k ) => delete checks[ k ] );
@@ -579,7 +614,7 @@ function mountWork( panel, root ) {
 	}
 
 	// ── «Исправить и сдать заново» (.docs/Tasks.md, п. 1) ─────────────────
-	// Ответы прошлой сдачи остаются в полях; засчитанные задания (верные и
+	// В обычных работах ответы прошлой сдачи остаются; в опросах редактируемые поля пустые. Засчитанные задания (верные и
 	// оценённые преподавателем) закрыты — сервер их всё равно не перепроверит.
 	// Виджеты пересоздаются с нуля (тот же приём, что step-task.js::retry()):
 	// это универсально работает для всех типов (Choice/Matching/Ordering/Fill).
@@ -609,7 +644,7 @@ function mountWork( panel, root ) {
 				container.innerHTML = '';
 			}
 
-			const widget = initTaskWidget( card );
+			const widget = mountWidget( card, locked.has( taskId ) );
 			if ( ! widget ) { return; }
 			widgets.set( taskId, widget );
 			placeCheckBeside( card, checkBtn );
@@ -617,6 +652,7 @@ function mountWork( panel, root ) {
 
 			const previous = restoreWorkAnswer( {
 				locked: locked.has( taskId ),
+				survey,
 				check: checks[ taskId ],
 				draft: drafts[ taskId ],
 				submitted: parseAnswer( state.task_results[ taskId ]?.answer ),
@@ -635,7 +671,7 @@ function mountWork( panel, root ) {
 
 			widget.onChange( () => {
 				drafts[ taskId ] = parseAnswer( widget.collectAnswer() );
-				writeDrafts( draftKey, drafts );
+				persistDraft();
 				markAnswered( taskId );
 				updateChip( card, widget );
 				updateProgress();
@@ -643,6 +679,7 @@ function mountWork( panel, root ) {
 			updateChip( card, widget );
 		} );
 
+		if ( survey ) persistDraft();
 		startTiming( false );
 
 		updateProgress();
@@ -650,7 +687,7 @@ function mountWork( panel, root ) {
 
 
 	const entryMode = workEntryMode( {
-		resume: state.resume_work,
+		resume: state.resume_work || ( survey && round.active ),
 		submission: state.submission,
 		left: attemptsLeft(),
 		allLocked: allLocked(),
@@ -658,7 +695,10 @@ function mountWork( panel, root ) {
 	} );
 	if ( 'resume' === entryMode ) { openRetryForm(); }
 	else if ( 'results' === entryMode ) { renderResults(); }
-	else { startTiming( false ); }
+	else {
+		if ( survey ) persistDraft();
+		startTiming( false );
+	}
 
 	// Переход с плитки дедлайна (`?task=ID`): работа открывается на первом нерешённом задании — при возможности сразу в режиме
 	// исправления, с прокруткой и фокусом на нём.
@@ -668,7 +708,7 @@ function mountWork( panel, root ) {
 		const taskId = new URLSearchParams( window.location.search ).get( 'task' );
 		if ( ! taskId ) { return; }
 
-		if ( state.submission && root.querySelector( '[data-work-retry]' ) ) { retry(); }
+		if ( state.submission && ! resultsRoot.hidden && root.querySelector( '[data-work-retry]' ) ) { retry(); }
 
 		const card = cards.find( ( c ) => c.dataset.taskId === taskId );
 		if ( ! card || card.hidden ) { return; }

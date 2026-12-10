@@ -24,6 +24,7 @@ enum TableName: string {
 	case ContentReport     = 'fs_lms_content_reports';
 	case ExamLog           = 'fs_lms_exam_log';
 	case TaskBulkSnapshots = 'fs_lms_task_bulk_snapshots';
+	case TaskFileIndex = 'fs_lms_task_file_index';
 
 	// ==== Этап 2 — программа группы ====
 	case GroupLessons   = 'fs_lms_group_lessons';

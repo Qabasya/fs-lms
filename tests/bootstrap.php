@@ -349,6 +349,7 @@ if (!class_exists('WP_Post')) {
         public string $post_type = '';
         public string $post_title = '';
         public string $post_status = 'publish';
+        public string $post_password = '';
         public int $post_author = 0;
         public string $post_content = '';
         public string $post_name = '';
@@ -962,5 +963,11 @@ if (!function_exists('get_query_var')) {
 if (!function_exists('set_query_var')) {
     function set_query_var(string $key, mixed $value): void {
         $GLOBALS['_fs_test_query_vars'][$key] = $value;
+    }
+}
+
+if ( ! function_exists( 'wp_delete_file' ) ) {
+    function wp_delete_file( string $file ): bool {
+        return is_file( $file ) && unlink( $file );
     }
 }
