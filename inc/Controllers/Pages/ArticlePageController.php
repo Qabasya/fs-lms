@@ -7,6 +7,7 @@ namespace Inc\Controllers\Pages;
 use Inc\Callbacks\Article\TemplateCallbacks;
 use Inc\Contracts\ServiceInterface;
 use Inc\Core\BaseController;
+use Inc\Services\Media\ArticleImageMarkup;
 
 /**
  * Class ArticlePageController
@@ -29,5 +30,6 @@ class ArticlePageController extends BaseController implements ServiceInterface {
 	public function register(): void {
 		// 'template_include' — фильтр для подмены шаблона темы
 		add_filter( 'template_include', array( $this->callbacks, 'loadArticleTemplate' ) );
+		add_action( 'after_setup_theme', array( ArticleImageMarkup::class, 'registerSizes' ) );
 	}
 }

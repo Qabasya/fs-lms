@@ -110,8 +110,7 @@ ThemeCompatService::header();
 				<?php // Обложка статьи — перед текстом. Alt пустой: картинка иллюстрирует заголовок рядом, а не несёт своего смысла. ?>
 				<?php if ( '' !== $article_data->thumbnail ) : ?>
 					<div class="fs-article-cover">
-						<img src="<?php echo esc_url( $article_data->thumbnail ); ?>"
-							alt="" decoding="async" />
+						<?php echo \Inc\Services\Media\ArticleImageMarkup::render( (int) ($article_post->id ?? 0), (string) $article_data->thumbnail, 'cover' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress image HTML. ?>
 					</div>
 				<?php endif; ?>
 

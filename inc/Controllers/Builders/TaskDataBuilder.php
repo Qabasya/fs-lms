@@ -46,8 +46,6 @@ readonly class TaskDataBuilder {
 	private const KEY_CODE = 'code';
 	private const KEY_TEXT = 'text';
 
-	/** Сколько случайных статей показать, если по типу задания их нет. */
-	private const SIDEBAR_ARTICLES = 3;
 
 	/** Язык листинга: поля выбора языка у задания нет, все листинги — Python. */
 	private const CODE_LANG = 'Python';
@@ -290,22 +288,21 @@ readonly class TaskDataBuilder {
 	 * @param TermViewDTO|null $current_task_type DTO текущего типа задания.
 	 * @param string           $articles_url      Учебник предмета — ссылка «Все материалы».
 	 *
-	 * @return array Ключи: 'related' (по типу задания, иначе случайные),
-	 *               'recommended' (свежие),
+	 * @return array Ключи: 'related' (по типу задания),
+	 *               'recommended' (по тому же номеру),
 	 *               'archive_url' (ссылка «Все материалы»).
 	 */
 	private function buildArticles( string $subject_key, ?TermViewDTO $current_task_type, string $articles_url ): array {
 		$related = $this->article_service->getRelatedArticles( $subject_key, $current_task_type );
 
-		// По типу задания статей нет — показываем случайные статьи предмета,
-		// иначе блок сайдбара пустовал бы (тот же приём, что на «Всех заданиях»).
-		if ( empty( $related ) ) {
-			$related = $this->article_service->getSidebarArticles( $subject_key, array(), self::SIDEBAR_ARTICLES );
+		// Если номеру не соответствует ни одна статья, не подставляем материалы другой темы.
+		if ( ! empty( $related ) && $current_task_type && '' !== $articles_url ) {
+			$articles_url .= '#fs-articles-' . rawurlencode( $current_task_type->slug );
 		}
 
 		return array(
 			'related'     => $related,
-			'recommended' => $this->article_service->getLatestArticles( $subject_key ),
+			'recommended' => $this->article_service->getTopicArticles( $subject_key, $current_task_type ),
 			'archive_url' => $articles_url,
 		);
 	}

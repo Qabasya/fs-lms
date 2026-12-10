@@ -7,6 +7,9 @@ namespace Inc\Controllers\Builders;
 use Inc\DTO\Article\ArticlePageDTO;
 use Inc\DTO\Task\PostViewDTO;
 use Inc\Managers\Wp\PostManager;
+use Inc\Managers\Wp\TermManager;
+use Inc\DTO\Subject\TermViewDTO;
+use Inc\Services\Task\TaskFilterParser;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Course\PublicCourseService;
 use Inc\Services\Subject\ArticleContentService;
@@ -45,6 +48,8 @@ readonly class ArticleDataBuilder {
 		private PublicCourseService $course_service,
 		private BreadcrumbsBuilder $breadcrumbs,
 		private SubjectPagesService $subject_pages,
+		private TermManager $terms,
+		private TaskFilterParser $taskFilters,
 	) {}
 
 	/**
@@ -72,6 +77,10 @@ readonly class ArticleDataBuilder {
 
 		// «Учебник» в крошках и центр блока навигации — раздел статей предмета.
 		$links = $this->subject_pages->links( $subject_key );
+		$taxonomy = PostTypeResolver::getTaskTaxonomy( $subject_key );
+		$term = TermViewDTO::normalizeTerm( $this->terms->getPostTerms( $post_id, $taxonomy )[0] ?? null );
+		$trainer_url = $term ? $this->taskFilters->url( $links->trainer, $taxonomy, $term->slug ) : $links->trainer;
+		$topic_url = $term && '' !== $links->articles ? $links->articles . '#fs-articles-' . rawurlencode( $term->slug ) : '';
 
 		// Считаем банк только когда есть куда вести: у предмета без тренажёра
 		// блок сайдбара не выйдет в любом случае.
@@ -83,32 +92,14 @@ readonly class ArticleDataBuilder {
 			post:        $post_view,
 			subject_key: $subject_key,
 			content:     $this->content_service->build( $post->post_content ),
-			breadcrumbs: $this->breadcrumbs->forArticle( $subject_name, $links, $post_view->title ),
+			breadcrumbs: $this->breadcrumbs->forArticle( $subject_name, $links, $post_view->title, $term ? 'Задание №' . $term->name : '', $topic_url ),
 			courses:     $this->course_service->getSidebarCourses( $subject_key, $links->subject ),
-			recommended: $this->buildRecommended( $subject_key, $post_view->id ),
+			recommended: $this->article_service->getTopicArticles( $subject_key, $term, $post_view->id ),
 			thumbnail:   $this->post_manager->getThumbnailUrl( $post_view->id, 'large' ),
 			navigation:  $this->article_service->getNavigation( $subject_key, $post_view->id, $links->articles ),
-			trainer_url: $links->trainer,
+			trainer_url: $trainer_url,
 			tasks_total: $tasks_total,
 		);
 	}
 
-	/**
-	 * Статьи блока «Читать далее» — свежие статьи предмета, кроме текущей.
-	 *
-	 * @param string $subject_key Ключ предмета.
-	 * @param int    $current_id  ID открытой статьи.
-	 *
-	 * @return array<int, array<string, mixed>>
-	 */
-	private function buildRecommended( string $subject_key, int $current_id ): array {
-		$articles = $this->article_service->getLatestArticles( $subject_key );
-
-		return array_values(
-			array_filter(
-				$articles,
-				static fn( array $article ): bool => (int) $article['id'] !== $current_id
-			)
-		);
-	}
 }

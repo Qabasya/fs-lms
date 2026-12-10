@@ -24,6 +24,10 @@ class ContentSeoTextBuilder {
 	/** Предел длины `description`, символов (Яндекс и Google обрезают около 160). */
 	public const DESCRIPTION_LIMIT = 160;
 
+	/** Open Graph не задаёт универсального лимита; площадки сокращают превью сами. */
+	public const SOCIAL_DESCRIPTION_LIMIT  = 500;
+	public const TWITTER_DESCRIPTION_LIMIT = 200;
+
 	/** Слова-экзамены в конце названия предмета: «Информатика ЕГЭ» → «ЕГЭ информатика». */
 	private const EXAM_WORDS = array( 'ЕГЭ', 'ОГЭ' );
 
@@ -141,6 +145,28 @@ class ContentSeoTextBuilder {
 		$source = '' !== trim( $short_description ) ? $short_description : $content;
 
 		return $this->cut( $this->collapse( $source ), self::DESCRIPTION_LIMIT );
+	}
+
+	/**
+	 * Текст начала материала для соцсетей. Удаляем только теги блоков редактора,
+	 * сохраняя вложенный текст, без выполнения шорткодов и the_content.
+	 */
+	public function socialExcerpt( string $content, int $limit = self::SOCIAL_DESCRIPTION_LIMIT ): string {
+		$content = preg_replace_callback(
+			'~\[vc_raw_html(?:\s[^\]]*)?\](.*?)\[/vc_raw_html\]~is',
+			static function ( array $match ): string {
+				$decoded = base64_decode( trim( $match[1] ), true );
+				return false === $decoded ? ' ' : urldecode( $decoded );
+			},
+			$content
+		) ?? '';
+		$content = preg_replace( '~\[vc_raw_js(?:\s[^\]]*)?\].*?\[/vc_raw_js\]~is', ' ', $content ) ?? '';
+		$content = preg_replace( '~\[/?(?:vc_|fs_article_)[a-zA-Z0-9_]+(?:\s+(?:"[^"]*"|\x27[^\x27]*\x27|[^\]"\x27])*)?/?\]~u', ' ', $content ) ?? '';
+		$content = preg_replace( '~<(?:script|style)\b[^>]*>.*?</(?:script|style)>~is', ' ', $content ) ?? '';
+		$content = preg_replace( '~</?(?:p|div|br|li|h[1-6]|tr)\b[^>]*>~i', ' ', $content ) ?? '';
+		$content = html_entity_decode( strip_tags( $content ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+		return $this->cut( $this->collapse( $content ), $limit );
 	}
 
 	/**

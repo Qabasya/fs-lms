@@ -47,5 +47,6 @@ class Enqueue implements ServiceInterface {
 		add_action( 'admin_enqueue_scripts', array( $this->admin, 'enqueue' ) );
 		// 'wp_enqueue_scripts' — хук для подключения ресурсов на фронтенде
 		add_action( 'wp_enqueue_scripts', array( $this->frontend, 'enqueue' ) );
+		add_action( 'wp_enqueue_scripts', array( $this->frontend, 'optimizePublicContent' ), 1000 );
 	}
 }

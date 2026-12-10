@@ -91,9 +91,7 @@ use Inc\Services\Shared\Pluralizer;
 									<a class="fs-subject-card-link" href="<?php echo esc_url( $article->url ); ?>">
 										<?php // Нет обложки — заглушка на её месте: карточки ряда равны по высоте. ?>
 										<?php if ( '' !== $article->thumbnail ) : ?>
-											<img class="fs-subject-card-thumb"
-												src="<?php echo esc_url( $article->thumbnail ); ?>"
-												alt="" loading="lazy" decoding="async" />
+											<?php echo \Inc\Services\Media\ArticleImageMarkup::render( (int) ($article->id ?? 0), (string) $article->thumbnail, 'card' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress image HTML. ?>
 										<?php else : ?>
 											<span class="fs-subject-card-thumb fs-subject-card-thumb--empty" aria-hidden="true"></span>
 										<?php endif; ?>

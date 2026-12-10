@@ -117,7 +117,7 @@ readonly class BreadcrumbsBuilder {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function forArticle( string $subject_name, SubjectLinksDTO $links, string $article_label ): array {
+	public function forArticle( string $subject_name, SubjectLinksDTO $links, string $article_label, string $type_label = '', string $type_url = '' ): array {
 		$crumbs = array();
 
 		if ( '' !== $subject_name ) {
@@ -125,6 +125,10 @@ readonly class BreadcrumbsBuilder {
 		}
 
 		$crumbs[] = $this->crumb( self::MATERIALS_LABEL, $links->articles );
+
+		if ( '' !== $type_label && '' !== $type_url ) {
+			$crumbs[] = $this->crumb( $type_label, $type_url );
+		}
 
 		if ( '' !== $article_label ) {
 			$crumbs[] = $this->crumb( $article_label, '', true );

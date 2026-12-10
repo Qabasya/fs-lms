@@ -14,7 +14,6 @@ use Inc\Managers\Wp\PostManager;
 use Inc\Managers\Wp\TermManager;
 use Inc\Managers\Wp\TransientManager;
 use Inc\Repositories\OptionsRepositories\ArticleRepository;
-use Inc\Services\Task\TaskFilterParser;
 
 /**
  * Class ArticleService
@@ -54,7 +53,6 @@ class ArticleService {
 		private readonly TermManager $term_manager,
 		private readonly PostManager $post_manager,
 		private readonly TransientManager $transients,
-		private readonly TaskFilterParser $task_filters,
 	) {}
 
 	/**
@@ -79,6 +77,18 @@ class ArticleService {
 		);
 
 		return $this->formatArticlePosts( $posts );
+	}
+
+	/** Связанные статьи по номеру задания, в порядке чтения, без текущей. */
+	public function getTopicArticles( string $subject_key, ?TermViewDTO $term, int $exclude = 0 ): array {
+		if ( '' === $subject_key || null === $term ) {
+			return array();
+		}
+
+		$posts = $this->article_repository->findAllInTerm( PostTypeResolver::articles( $subject_key ), $term->id, $term->taxonomy );
+		$posts = array_values( array_filter( $posts, static fn( \WP_Post $post ): bool => $post->ID !== $exclude ) );
+
+		return $this->formatArticlePosts( array_slice( $posts, 0, self::LATEST_LIMIT ) );
 	}
 
 	/**
@@ -348,7 +358,7 @@ class ArticleService {
 		return new ArticleNavigationDTO(
 			prev:         $this->adjacentArticle( $posts, $index - 1, $is_ring ? $total - 1 : null ),
 			next:         $this->adjacentArticle( $posts, $index + 1, $is_ring ? 0 : null ),
-			articles_url: $this->task_filters->url( $articles_url, $taxonomy, $term->slug ),
+			articles_url: '' !== $articles_url ? $articles_url . '#fs-articles-' . rawurlencode( $term->slug ) : '',
 			position:     $index + 1,
 			total:        $total,
 		);

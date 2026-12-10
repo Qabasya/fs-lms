@@ -36,9 +36,7 @@ $sidebar_articles_url   = (string) ( $sidebar_articles_url ?? '' );
 				<a href="<?php echo esc_url( $article['url'] ); ?>">
 					<?php // Нет обложки — на её месте заглушка: карточки остаются одного размера. ?>
 					<?php if ( ! empty( $article['thumbnail'] ) ) : ?>
-						<img class="fs-sidebar-article-thumb"
-							src="<?php echo esc_url( $article['thumbnail'] ); ?>"
-							alt="" loading="lazy" decoding="async" />
+						<?php echo \Inc\Services\Media\ArticleImageMarkup::render( (int) ($article['id'] ?? 0), (string) $article['thumbnail'], 'sidebar' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- WordPress image HTML. ?>
 					<?php else : ?>
 						<span class="fs-sidebar-article-thumb fs-sidebar-article-thumb--empty" aria-hidden="true"></span>
 					<?php endif; ?>

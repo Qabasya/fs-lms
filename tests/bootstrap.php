@@ -658,6 +658,19 @@ if (!function_exists('attachment_url_to_postid')) {
         return (int) ($GLOBALS['_fs_test_url_to_attachment'][$url] ?? 0);
     }
 }
+if (!function_exists('wp_get_original_image_path')) {
+    function wp_get_original_image_path(int $postId): string|false {
+        return $GLOBALS['_fs_test_original_image_paths'][$postId] ?? false;
+    }
+}
+if (!function_exists('wp_get_original_image_url')) {
+    function wp_get_original_image_url(int $postId): string|false {
+        return $GLOBALS['_fs_test_original_image_urls'][$postId] ?? false;
+    }
+}
+if (!function_exists('wp_getimagesize')) {
+    function wp_getimagesize(string $path): array|false { return getimagesize($path); }
+}
 if (!function_exists('wp_get_attachment_metadata')) {
     function wp_get_attachment_metadata(int $postId): array|false {
         return $GLOBALS['_fs_test_attachment_meta'][$postId] ?? false;

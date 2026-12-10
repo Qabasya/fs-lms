@@ -92,4 +92,29 @@ class ContentSeoTextBuilderTest extends TestCase {
 		$this->assertLessThanOrEqual( ContentSeoTextBuilder::DESCRIPTION_LIMIT, mb_strlen( $text ) );
 		$this->assertStringEndsWith( 'слово…', $text );
 	}
+
+	public function test_social_excerpt_retains_nested_visual_composer_text(): void {
+		$content = '[vc_row][vc_column][vc_column_text css=".foo { color: red; }"]<p>Первый абзац &amp; детали.</p><p>Второй абзац [1, 2].</p>[/vc_column_text][/vc_column][/vc_row]';
+
+		$this->assertSame( 'Первый абзац & детали. Второй абзац [1, 2].', $this->texts->socialExcerpt( $content ) );
+	}
+
+	public function test_social_excerpt_decodes_raw_html_and_skips_scripts(): void {
+		$html = rawurlencode( '<p>Начало статьи.</p><script>alert(1)</script><p>Продолжение.</p>' );
+		$content = '[vc_raw_html]' . base64_encode( $html ) . '[/vc_raw_html][vc_raw_js]dGVzdA==[/vc_raw_js]';
+
+		$this->assertSame( 'Начало статьи. Продолжение.', $this->texts->socialExcerpt( $content ) );
+	}
+
+	public function test_social_excerpt_uses_separate_limit_and_never_includes_markup(): void {
+		$content = '<p>' . str_repeat( 'Начало условия ', 55 ) . '</p>';
+		$og = $this->texts->socialExcerpt( $content );
+		$twitter = $this->texts->socialExcerpt( $content, ContentSeoTextBuilder::TWITTER_DESCRIPTION_LIMIT );
+
+		$this->assertGreaterThan( ContentSeoTextBuilder::DESCRIPTION_LIMIT, mb_strlen( $og ) );
+		$this->assertLessThanOrEqual( 500, mb_strlen( $og ) );
+		$this->assertLessThanOrEqual( 200, mb_strlen( $twitter ) );
+		$this->assertStringEndsWith( '…', $og );
+		$this->assertStringNotContainsString( '<p>', $og );
+	}
 }

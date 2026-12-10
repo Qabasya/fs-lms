@@ -41,6 +41,7 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 
 	private ?AllTasksPageDTO $trainer_page = null;
 	private bool $trainer_not_found = false;
+	private array $seo_collection = array();
 
 	public function __construct(
 		private readonly SubjectRepository      $subjects,
@@ -69,6 +70,7 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 		add_filter( 'get_canonical_url', array( $this, 'filterCoreCanonical' ), 10, 2 );
 		add_filter( 'rank_math/frontend/canonical', array( $this, 'filterTrainerCanonical' ) );
 		add_filter( 'template_include', array( $this, 'loadSectionTemplate' ) );
+		add_filter( 'fs_lms_seo_collection_items', array( $this, 'seoCollectionItems' ) );
 	}
 
 	/**
@@ -174,7 +176,9 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 			return $template;
 		}
 
-		set_query_var( 'fs_subject_section', $this->renderType( $type, $subject ) );
+		$data = $this->sectionData( $type, $subject );
+		$this->prepareSeoCollection( $type, $data );
+		set_query_var( 'fs_subject_section', $this->renderType( $type, $subject, $data ) );
 
 		return $section_template;
 	}
@@ -208,9 +212,9 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 	 *
 	 * @return string
 	 */
-	private function renderType( SubjectPageType $type, SubjectDTO $subject ): string {
+	private function renderType( SubjectPageType $type, SubjectDTO $subject, ?array $data = null ): string {
 		ob_start();
-		$this->render( "frontend/subject/{$type->value}", $this->sectionData( $type, $subject ) );
+		$this->render( "frontend/subject/{$type->value}", $data ?? $this->sectionData( $type, $subject ) );
 
 		return (string) ob_get_clean();
 	}
@@ -242,6 +246,32 @@ class SubjectLandingController extends BaseController implements ServiceInterfac
 	 *
 	 * @return array<string, mixed>
 	 */
+	public function seoCollectionItems( array $items ): array {
+		return $this->seo_collection ?: $items;
+	}
+
+	/** Список совпадает с карточками, которые уже подготовлены для текущего HTML. */
+	private function prepareSeoCollection( SubjectPageType $type, array $data ): void {
+		$cards = array();
+		$page = $data['page_data'] ?? null;
+		if ( SubjectPageType::Trainer === $type && $page instanceof AllTasksPageDTO ) {
+			$cards = $page->tasks;
+			$this->seo_collection['canonical'] = $page->canonical;
+		} elseif ( SubjectPageType::Articles === $type && $page instanceof \Inc\DTO\Article\ArticlesPageDTO ) {
+			foreach ( $page->sections as $section ) {
+				foreach ( $section->articles as $card ) {
+					$cards[ $card->id ] = $card;
+				}
+			}
+		} elseif ( SubjectPageType::Courses === $type ) {
+			$cards = $data['courses'] ?? array();
+		}
+		$this->seo_collection['items'] = array_values( array_map(
+			static fn( $card ): array => array( 'title' => $card->title, 'url' => $card->url ),
+			$cards
+		) );
+	}
+
 	private function sectionData( SubjectPageType $type, SubjectDTO $subject ): array {
 		return match ( $type ) {
 			SubjectPageType::Trainer  => array(

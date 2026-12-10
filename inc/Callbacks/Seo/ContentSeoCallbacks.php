@@ -6,9 +6,13 @@ namespace Inc\Callbacks\Seo;
 
 use Inc\Core\BaseController;
 use Inc\Enums\Wp\PostMetaName;
+use Inc\Enums\Wp\SubjectPageType;
 use Inc\Managers\Wp\PostManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
+use Inc\Repositories\OptionsRepositories\SubjectPagesRepository;
 use Inc\Services\Seo\ContentSeoService;
+use Inc\Services\Seo\ContentSeoTextBuilder;
+use Inc\Services\Seo\SocialImageService;
 use Inc\Services\Subject\PostTypeResolver;
 
 /**
@@ -45,6 +49,8 @@ class ContentSeoCallbacks extends BaseController {
 	/** Постмета Rank Math: описание, заданное редактором вручную. */
 	private const MANUAL_DESCRIPTION_META = 'rank_math_description';
 
+	private bool $schema_handled = false;
+
 	/**
 	 * @param ContentSeoService $seo   Сервис данных поисковых тегов.
 	 * @param PostManager       $posts Менеджер записей.
@@ -54,6 +60,8 @@ class ContentSeoCallbacks extends BaseController {
 		private readonly ContentSeoService $seo,
 		private readonly PostManager $posts,
 		private readonly SubjectRepository $subjects,
+		private readonly SubjectPagesRepository $subjectPages,
+		private readonly SocialImageService $socialImages,
 	) {
 		parent::__construct();
 	}
@@ -101,6 +109,201 @@ class ContentSeoCallbacks extends BaseController {
 		}
 
 		return '' === $own ? $description : $own;
+	}
+
+
+	/** Социальное описание независимо от поискового сниппета. */
+	public function filterOpenGraphDescription( string $description ): string {
+		return $this->socialDescription( $description, ContentSeoTextBuilder::SOCIAL_DESCRIPTION_LIMIT );
+	}
+
+	public function filterTwitterDescription( string $description ): string {
+		return $this->socialDescription( $description, ContentSeoTextBuilder::TWITTER_DESCRIPTION_LIMIT );
+	}
+
+	private function socialDescription( string $description, int $limit ): string {
+		$post = $this->currentPost();
+		if ( null === $post ) {
+			if ( '' !== trim( $description ) || ! is_page() ) {
+				return $description;
+			}
+			$location = $this->subjectPages->locate( (int) get_queried_object_id() );
+			$subject = $this->subjects->getByKey( $location['key'] ?? '' );
+			if ( null === $subject ) {
+				return $description;
+			}
+			return match ( $location['type'] ?? null ) {
+				SubjectPageType::Articles => $subject->name . ' — учебник: теория, статьи и разборы заданий.',
+				SubjectPageType::Trainer  => $subject->name . ' — тренажёр: задания для практики и подготовки.',
+				SubjectPageType::Courses  => $subject->name . ' — каталог курсов.',
+				default                   => $description,
+			};
+		}
+
+		return $this->seo->socialDescription( $post, $limit ) ?: $description;
+	}
+
+	public function filterSocialTitle( string $title ): string {
+		$post = $this->currentPost();
+		if ( null === $post || '' !== trim( $title ) ) {
+			return $title;
+		}
+
+		return $this->seo->taskTitle( $post ) ?: $post->post_title;
+	}
+
+	/** Rank Math обычно передаёт обложку записи или общую картинку. */
+	public function filterSocialImage( string $url ): string {
+		if ( '' !== $url || ! is_singular() ) {
+			return $url;
+		}
+		$post = get_queried_object();
+		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+			return $url;
+		}
+
+		$image = $this->posts->getThumbnailUrl( $post->ID, 'large' ) ?: (string) get_site_icon_url( 512 );
+		if ( '' === $image && function_exists( 'fs_lms_theme_seo_image' ) ) {
+			return (string) fs_lms_theme_seo_image();
+		}
+
+		return $image;
+	}
+
+	/** Для OG и Twitter берём оригинал, сохранённый TheDock, если он совместим. */
+	public function filterSocialImageData( array $image ): array {
+		return $this->socialImages->preferOriginal( $image );
+	}
+
+	public function filterSocialType( string $type ): string {
+		return is_page() ? 'website' : $type;
+	}
+
+	/** Единая цепочка крошек в Rank Math и резервном JSON-LD. */
+	public function filterSchema( array $data ): array {
+		$post = $this->currentPost();
+		if ( null !== $post ) {
+			$isTask        = PostTypeResolver::isTaskPostType( $post->post_type );
+			$articleFound  = false;
+			$resourceFound = false;
+			$resourceId    = '';
+			$breadcrumbId  = '';
+			foreach ( $data as $key => $node ) {
+				$types = (array) ( $node['@type'] ?? array() );
+				if ( in_array( 'BreadcrumbList', $types, true ) ) {
+					unset( $data[ $key ] );
+				} elseif ( array_intersect( array( 'Article', 'BlogPosting', 'NewsArticle' ), $types ) ) {
+					if ( $isTask ) {
+						unset( $data[ $key ] );
+					} else {
+						$data[ $key ] = $this->seo->enrichArticle( $node, $post );
+						$articleFound = true;
+						$resourceId   = $node['@id'] ?? '';
+					}
+				} elseif ( $isTask && in_array( 'LearningResource', $types, true ) ) {
+					$data[ $key ]['about'] = $this->seo->topics( $post );
+					$resourceFound         = true;
+					$resourceId            = $node['@id'] ?? '';
+				}
+			}
+
+			foreach ( $this->seo->schemaGraph( $post, true ) as $node ) {
+				if ( ( 'Article' === $node['@type'] && $articleFound ) || ( 'LearningResource' === $node['@type'] && $resourceFound ) ) {
+					continue;
+				}
+				$data[] = $node;
+				if ( 'BreadcrumbList' === $node['@type'] ) {
+					$breadcrumbId = $node['@id'];
+				} else {
+					$resourceId = $node['@id'];
+				}
+			}
+
+			foreach ( $data as $key => $node ) {
+				if ( ! in_array( 'WebPage', (array) ( $node['@type'] ?? array() ), true ) ) {
+					continue;
+				}
+				if ( '' !== $breadcrumbId ) {
+					$data[ $key ]['breadcrumb'] = array( '@id' => $breadcrumbId );
+				}
+				if ( '' !== $resourceId ) {
+					$data[ $key ]['mainEntity'] = array( '@id' => $resourceId );
+				}
+			}
+
+			$this->schema_handled = true;
+			return $data;
+		}
+
+		$collection = $this->collectionSchema();
+		if ( array() === $collection ) {
+			return $data;
+		}
+
+		$articleIds = array();
+		foreach ( $data as $key => $node ) {
+			$types = (array) ( $node['@type'] ?? array() );
+			if ( array_intersect( array( 'Article', 'BlogPosting', 'NewsArticle' ), $types ) ) {
+				$articleIds[] = $node['@id'] ?? '';
+				unset( $data[ $key ] );
+			}
+		}
+
+		foreach ( $data as $key => $node ) {
+			if ( ( $node['@id'] ?? '' ) === $collection[0]['@id'] || array_intersect( array( 'WebPage', 'CollectionPage' ), (array) ( $node['@type'] ?? array() ) ) ) {
+				if ( in_array( $node['mainEntity']['@id'] ?? null, $articleIds, true ) ) {
+					unset( $node['mainEntity'] );
+				}
+				$collection[0] = array_merge( $node, $collection[0] );
+				unset( $data[ $key ] );
+				break;
+			}
+		}
+
+		$this->schema_handled = true;
+		return array_merge( $data, $collection );
+	}
+
+	/** Схема каталога; карточки передаёт рендер текущего раздела. */
+	private function collectionSchema(): array {
+		if ( ! is_page() ) {
+			return array();
+		}
+		$post = get_queried_object();
+		if ( ! $post instanceof \WP_Post ) {
+			return array();
+		}
+		$location = $this->subjectPages->locate( $post->ID );
+		if ( ! in_array( $location['type'] ?? null, array( SubjectPageType::Trainer, SubjectPageType::Articles, SubjectPageType::Courses ), true ) ) {
+			return array();
+		}
+		$payload = $this->isFilteredRequest() ? array() : (array) apply_filters( 'fs_lms_seo_collection_items', array() );
+		$url     = (string) ( $payload['canonical'] ?? get_permalink( $post ) );
+		$page    = array(
+			'@type' => 'CollectionPage',
+			'@id'   => $url . '#webpage',
+			'url'   => $url,
+			'name'  => $post->post_title,
+		);
+		$items   = array();
+		foreach ( $payload['items'] ?? array() as $item ) {
+			$items[] = array(
+				'@type'    => 'ListItem',
+				'position' => count( $items ) + 1,
+				'name'     => $item['title'],
+				'url'      => $item['url'],
+			);
+		}
+		if ( array() === $items ) {
+			return array( $page );
+		}
+		$list               = array(
+			'@type'           => 'ItemList',
+			'@id'             => $url . '#items',
+			'itemListElement' => $items,
+		);
+		$page['mainEntity'] = array( '@id' => $list['@id'] );
+		return array( $page, $list );
 	}
 
 	/**
@@ -157,11 +360,11 @@ class ContentSeoCallbacks extends BaseController {
 	public function printSchema(): void {
 		$post = $this->currentPost();
 
-		if ( null === $post ) {
+		if ( $this->schema_handled ) {
 			return;
 		}
 
-		$graph = $this->seo->schemaGraph( $post, ! $this->pluginHasBreadcrumbs() );
+		$graph = null === $post ? $this->collectionSchema() : $this->seo->schemaGraph( $post, true );
 
 		if ( array() === $graph ) {
 			return;
@@ -207,7 +410,7 @@ class ContentSeoCallbacks extends BaseController {
 
 		$post = get_queried_object();
 
-		return $post instanceof \WP_Post && $this->seo->isManaged( $post ) ? $post : null;
+		return $post instanceof \WP_Post && 'publish' === $post->post_status && '' === $post->post_password && $this->seo->isManaged( $post ) ? $post : null;
 	}
 
 	/**
@@ -239,15 +442,6 @@ class ContentSeoCallbacks extends BaseController {
 		}
 
 		return '-';
-	}
-
-	/**
-	 * Выводит ли SEO-плагин свои хлебные крошки (тогда свой `BreadcrumbList` не нужен).
-	 *
-	 * @return bool
-	 */
-	private function pluginHasBreadcrumbs(): bool {
-		return class_exists( '\RankMath\Helper' ) && (bool) \RankMath\Helper::get_settings( 'general.breadcrumbs' );
 	}
 
 	/**

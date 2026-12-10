@@ -30,6 +30,7 @@ class FrontendAssets extends BaseController {
 	public function __construct(
 		private readonly BundleLoader     $bundles,
 		private readonly FormGuardService $formGuard,
+		private readonly PublicContentAssets $contentAssets,
 	) {
 		parent::__construct();
 	}
@@ -52,6 +53,7 @@ class FrontendAssets extends BaseController {
 		foreach ( $isolated as $filter => $enqueue ) {
 			if ( apply_filters( $filter, false ) ) {
 				$enqueue();
+				$this->contentAssets->enqueueKatex();
 				return;
 			}
 		}
@@ -59,6 +61,7 @@ class FrontendAssets extends BaseController {
 		// Личный кабинет — тоже изолированный полноэкранный SPA.
 		if ( is_user_logged_in() && PageRoutes::UserProfile->isCurrent() ) {
 			$this->bundles->enqueueProfile();
+			$this->contentAssets->enqueueKatex();
 			return;
 		}
 
@@ -72,9 +75,15 @@ class FrontendAssets extends BaseController {
 
 		// MathJax v3 — рендеринг LaTeX-формул на публичной странице задания.
 		// Плеер урока грузит MathJax своим бандлом (BundleLoader::enqueuePlayer).
-		if ( is_singular() && PostTypeResolver::isTaskPostType( (string) get_post_type() ) ) {
+		$html = $this->contentAssets->renderedContent();
+		if ( ( null !== $html && $this->contentAssets->needsMathJax( $html ) )
+			|| ( null === $html && is_singular() && PostTypeResolver::isTaskPostType( (string) get_post_type() ) ) ) {
 			$this->bundles->enqueueMathJax();
 		}
+	}
+
+	public function optimizePublicContent(): void {
+		$this->contentAssets->optimize();
 	}
 
 	/**
@@ -86,7 +95,17 @@ class FrontendAssets extends BaseController {
 	 * @return void
 	 */
 	private function enqueueFrontendBase(): void {
-		$this->bundles->enqueueUiFont();
+		// Тема уже содержит Ubuntu и JetBrains Mono. Изолированные SPA
+		// сохраняют собственный набор шрифтов, включая Roboto для КЕГЭ.
+		if ( 'fs-lms-theme' !== get_template() || ! is_file( get_template_directory() . '/assets/css/fonts.min.css' ) ) {
+			$this->bundles->enqueueUiFont();
+		}
+
+		$deps = array( 'fs-lms-common-style' );
+		$html = $this->contentAssets->renderedContent();
+		if ( null === $html || str_contains( $html, 'dashicons' ) ) {
+			$deps[] = 'dashicons';
+		}
 
 		wp_enqueue_style(
 			'fs-lms-common-style',
@@ -98,7 +117,7 @@ class FrontendAssets extends BaseController {
 		wp_enqueue_style(
 			'fs-lms-frontend-style',
 			$this->url( 'assets/css/frontend.min.css' ),
-			array( 'fs-lms-common-style', 'dashicons' ),
+			$deps,
 			filemtime( $this->path( 'assets/css/frontend.min.css' ) )
 		);
 

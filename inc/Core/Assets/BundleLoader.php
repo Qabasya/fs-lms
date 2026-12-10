@@ -108,13 +108,14 @@ class BundleLoader extends BaseController {
 	/**
 	 * Подключение изолированного бандла личного кабинета (/profile/).
 	 *
-	 * Грузит только profile.min.css/js и локализует window.fsProfile
+	 * Грузит profile.min.css/js, MathJax и локализует window.fsProfile
 	 * (роль → состав кабинета + режим доступа) через ProfileViewResolver.
 	 *
 	 * @return void
 	 */
 	public function enqueueProfile(): void {
 		$this->enqueueBundle( 'profile', 'fsProfile', $this->profileResolver->jsConfig( get_current_user_id() ) );
+		$this->enqueueMathJax();
 	}
 
 	/**

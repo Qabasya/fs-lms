@@ -36,6 +36,16 @@ class ContentSeoController extends BaseController implements ServiceInterface {
 		add_filter( 'rank_math/frontend/title', array( $this->callbacks, 'filterTitle' ) );
 		add_filter( 'rank_math/frontend/description', array( $this->callbacks, 'filterDescription' ) );
 		add_filter( 'rank_math/frontend/robots', array( $this->callbacks, 'filterRobots' ) );
+		add_filter( 'rank_math/opengraph/facebook/og_description', array( $this->callbacks, 'filterOpenGraphDescription' ) );
+		add_filter( 'rank_math/opengraph/twitter/twitter_description', array( $this->callbacks, 'filterTwitterDescription' ) );
+		add_filter( 'rank_math/opengraph/facebook/og_title', array( $this->callbacks, 'filterSocialTitle' ) );
+		add_filter( 'rank_math/opengraph/twitter/twitter_title', array( $this->callbacks, 'filterSocialTitle' ) );
+		add_filter( 'rank_math/opengraph/facebook/image', array( $this->callbacks, 'filterSocialImage' ) );
+		add_filter( 'rank_math/opengraph/twitter/image', array( $this->callbacks, 'filterSocialImage' ) );
+		add_filter( 'rank_math/opengraph/facebook/image_array', array( $this->callbacks, 'filterSocialImageData' ), 99 );
+		add_filter( 'rank_math/opengraph/twitter/image_array', array( $this->callbacks, 'filterSocialImageData' ), 99 );
+		add_filter( 'rank_math/opengraph/type', array( $this->callbacks, 'filterSocialType' ) );
+		add_filter( 'rank_math/schema/validated_data', array( $this->callbacks, 'filterSchema' ), 99 );
 
 		add_filter( 'rank_math/sitemap/post_count/where', array( $this->callbacks, 'filterTaskSitemapWhere' ), 10, 2 );
 		add_filter( 'rank_math/sitemap/get_posts/where', array( $this->callbacks, 'filterTaskSitemapWhere' ), 10, 2 );

@@ -10,6 +10,8 @@ use Inc\Managers\Wp\TermManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Subject\SubjectPagesService;
+use Inc\Services\Task\TaskFilterParser;
+use Inc\Services\Task\TaskMetaService;
 
 /**
  * Class ContentSeoService
@@ -48,6 +50,7 @@ readonly class ContentSeoService {
 		private TermManager $terms,
 		private SubjectPagesService $pages,
 		private ContentSeoTextBuilder $texts,
+		private TaskFilterParser $filters,
 	) {}
 
 	/**
@@ -114,6 +117,93 @@ readonly class ContentSeoService {
 		return $this->texts->articleDescription( is_string( $short ) ? $short : '', $text );
 	}
 
+	/** Длинное описание из начала статьи или условия, отдельно от SEO Description. */
+	public function socialDescription( \WP_Post $post, int $limit ): string {
+		if ( PostTypeResolver::isTaskPostType( $post->post_type ) ) {
+			$meta = $this->posts->taskMeta( $post->ID );
+			ksort( $meta );
+			$common = $meta[ TaskMetaService::COMMON_KEY ] ?? '';
+			unset( $meta[ TaskMetaService::COMMON_KEY ] );
+			$parts = array( is_string( $common ) ? $common : '' );
+			foreach ( $meta as $key => $value ) {
+				if ( is_string( $value ) && str_contains( (string) $key, '_condition' ) ) {
+					$parts[] = $value;
+				}
+			}
+			return $this->texts->socialExcerpt( implode( ' ', $parts ), $limit );
+		}
+
+		$text = $this->texts->socialExcerpt( $post->post_content, $limit );
+
+		return '' !== $text ? $text : $this->articleDescription( $post );
+	}
+
+	private function subjectKey( \WP_Post $post ): string {
+		return PostTypeResolver::isTaskPostType( $post->post_type )
+			? PostTypeResolver::subjectFromTaskPostType( $post->post_type )
+			: PostTypeResolver::subjectFromArticlePostType( $post->post_type );
+	}
+
+	/** Действительные темы материала из общей таксономии номеров (возможны несколько). */
+	public function topics( \WP_Post $post ): array {
+		$key     = $this->subjectKey( $post );
+		$subject = $this->subjects->getByKey( $key );
+		$exam    = $subject?->name ?? $key;
+		$result  = array(
+			array(
+				'@type' => 'Thing',
+				'name'  => $exam,
+			),
+		);
+		foreach ( $this->terms->getPostTerms( $post->ID, PostTypeResolver::getTaskTaxonomy( $key ) ) as $term ) {
+			$number = $this->texts->taskNumber( $term->name );
+			if ( '' !== $number ) {
+				$result[] = array(
+					'@type'    => 'DefinedTerm',
+					'name'     => $exam . ' — задание №' . $term->name,
+					'termCode' => $term->name,
+				);
+			}
+		}
+		return $result;
+	}
+
+	/** Дополняем готовую Article-схему Rank Math, не меняя заголовок, автора и даты. */
+	public function enrichArticle( array $node, \WP_Post $post ): array {
+		$node['about'] = $this->topics( $post );
+		$section       = $this->pages->links( $this->subjectKey( $post ) )->articles;
+		if ( '' !== $section ) {
+			$node['isPartOf'] = array( '@id' => $section . '#webpage' );
+		}
+		return $node;
+	}
+
+	/** Схема статьи, если модуль Rank Math не выводит Article. */
+	private function articleResource( \WP_Post $post, string $url ): array {
+		$node   = array(
+			'@type'         => 'Article',
+			'@id'           => $url . '#article',
+			'url'           => $url,
+			'headline'      => wp_strip_all_tags( $post->post_title ),
+			'description'   => $this->articleDescription( $post ),
+			'inLanguage'    => 'ru',
+			'datePublished' => get_the_date( 'c', $post ),
+			'dateModified'  => get_the_modified_date( 'c', $post ),
+		);
+		$author = (string) get_the_author_meta( 'display_name', (int) $post->post_author );
+		if ( '' !== $author ) {
+			$node['author'] = array(
+				'@type' => 'Person',
+				'name'  => $author,
+			);
+		}
+		$image = $this->posts->getThumbnailUrl( $post->ID, 'large' );
+		if ( '' !== $image ) {
+			$node['image'] = $image;
+		}
+		return $this->enrichArticle( $node, $post );
+	}
+
 	/**
 	 * Граф микроразметки страницы банка: крошки и, для задания, учебный материал.
 	 *
@@ -132,6 +222,8 @@ readonly class ContentSeoService {
 
 		if ( PostTypeResolver::isTaskPostType( $post->post_type ) ) {
 			$graph[] = $this->learningResource( $post, $url );
+		} else {
+			$graph[] = $this->articleResource( $post, $url );
 		}
 
 		if ( $with_breadcrumbs ) {
@@ -198,9 +290,10 @@ readonly class ContentSeoService {
 	 * @return array<string, mixed>
 	 */
 	private function learningResource( \WP_Post $post, string $url ): array {
-		$ctx = $this->taskContext( $post );
+		$ctx     = $this->taskContext( $post );
+		$section = $this->pages->links( $this->subjectKey( $post ) )->trainer;
 
-		return array(
+		$node = array(
 			'@type'                => 'LearningResource',
 			'@id'                  => $url . '#task',
 			'url'                  => $url,
@@ -208,11 +301,15 @@ readonly class ContentSeoService {
 			'description'          => $this->taskDescription( $post ),
 			'learningResourceType' => 'Задача с решением',
 			'educationalUse'       => 'practice',
-			'about'                => $ctx['exam'],
+			'about'                => $this->topics( $post ),
 			'inLanguage'           => 'ru',
 			'datePublished'        => get_the_date( 'c', $post ),
 			'dateModified'         => get_the_modified_date( 'c', $post ),
 		);
+		if ( '' !== $section ) {
+			$node['isPartOf'] = array( '@id' => $section . '#webpage' );
+		}
+		return $node;
 	}
 
 	/**
@@ -246,6 +343,21 @@ readonly class ContentSeoService {
 				'name' => $is_task ? 'Тренажёр' : 'Учебник',
 				'url'  => $section_url,
 			);
+		}
+
+		$taxonomy = PostTypeResolver::getTaskTaxonomy( $key );
+		$term     = $this->terms->getPostTerms( $post->ID, $taxonomy )[0] ?? null;
+		if ( $term instanceof \WP_Term ) {
+			$number   = $this->texts->taskNumber( $term->name );
+			$term_url = $is_task
+				? $this->filters->url( $section_url, $taxonomy, $term->slug )
+				: ( '' !== $section_url ? $section_url . '#fs-articles-' . rawurlencode( $term->slug ) : '' );
+			if ( '' !== $number && '' !== $term_url ) {
+				$crumbs[] = array(
+					'name' => 'Задание №' . $term->name,
+					'url'  => $term_url,
+				);
+			}
 		}
 
 		$crumbs[] = array(
