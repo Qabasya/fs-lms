@@ -171,8 +171,9 @@ class ContentSeoCallbacks extends BaseController {
 	}
 
 	/** Для OG и Twitter берём оригинал, сохранённый TheDock, если он совместим. */
-	public function filterSocialImageData( array $image ): array {
-		return $this->socialImages->preferOriginal( $image );
+	public function filterSocialImageData( mixed $image ): mixed {
+		// Rank Math passes an empty string when no image has been selected.
+		return is_array( $image ) ? $this->socialImages->preferOriginal( $image ) : $image;
 	}
 
 	public function filterSocialType( string $type ): string {
