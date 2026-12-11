@@ -40,6 +40,7 @@ class HomeLayoutStatisticsServiceTest extends TestCase {
 		) );
 		self::assertSame( 2, $report['users'] );
 		self::assertSame( 1, $report['automatic'] );
+		self::assertArrayNotHasKey( 'homework', $report['tiles'] );
 		self::assertArrayNotHasKey( 'attendance', $report['tiles'] );
 	}
 

@@ -488,6 +488,7 @@ a.prof-stat-tile:hover { box-shadow: var(--shadow-md); }
   > [data-home-courses] { grid-area: courses; }
 
   #profSchedBody { display: flex; flex-direction: column; flex: 1; }
+
   .prof-lesson-row, .prof-home-course-row {
     flex: 1;
     min-height: rem(62);

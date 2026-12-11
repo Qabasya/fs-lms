@@ -78,13 +78,22 @@ class HomeLayoutStatisticsService {
 			if ( ! is_array( $raw ) || ! isset( $raw['sections'] ) || ! is_array( $raw['sections'] ) ) {
 				continue;
 			}
-			$layout = $this->layouts->normalize( $raw, $role );
-			// Повреждённые/устаревшие секции не превращаем в статистику порядка по умолчанию.
-			if ( array_values( $raw['sections'] ) !== $layout['sections'] ) {
+			// Проверяем сохранённый порядок отдельно: у ученика нормализация теперь фиксирует
+			// порядок секций, поэтому корректная старая перестановка тоже отличается от результата.
+			$savedSections = array_values( $raw['sections'] );
+			$sorted = $savedSections;
+			$known = $this->layouts->sectionIds( $role );
+			if ( count( array_filter( $sorted, 'is_string' ) ) !== count( $sorted ) ) {
 				continue;
 			}
+			sort( $sorted );
+			sort( $known );
+			if ( $sorted !== $known ) {
+				continue;
+			}
+			$layout = $this->layouts->normalize( $raw, $role );
 			++$total;
-			foreach ( $layout['sections'] as $position => $id ) {
+			foreach ( $savedSections as $position => $id ) {
 				++$sections[ $id ]['positions'][ $position ];
 			}
 			if ( null === $layout['tiles'] ) {
@@ -92,6 +101,10 @@ class HomeLayoutStatisticsService {
 				continue;
 			}
 			foreach ( $layout['tiles'] as $id ) {
+				// ДЗ закреплено у всех учеников и больше не является выбором пользователя.
+				if ( UserRole::FSStudent === $role && 'homework' === $id ) {
+					continue;
+				}
 				if ( ! isset( $tiles[ $id ] ) ) {
 					$tiles[ $id ] = array(
 						'label' => $id,
