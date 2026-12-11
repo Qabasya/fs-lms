@@ -139,7 +139,7 @@ class LearnerScheduleSection {
 	}
 
 	/** Последнее доступное ДЗ, затем долги от новых занятий к старым; дедлайн не ограничивает решение. */
-	public function homework( LearnerContextDTO $ctx, int $personId ): array {
+	public function workOverview( LearnerContextDTO $ctx, int $personId, int $limit = 4 ): array {
 		$rows = array_filter( $ctx->rawRows, static function ( GroupLessonDTO $row ) use ( $ctx ): bool {
 			$card = $ctx->lessonMap[ $row->id ] ?? array();
 			// Тот же запасной час, что в GroupLessonDTO::isOver(), но факт/запись не выдают ДЗ раньше расписания.
@@ -150,13 +150,15 @@ class LearnerScheduleSection {
 				&& ! empty( $card['player_url'] );
 		} );
 		if ( array() === $rows ) {
-			return array( 'status' => 'empty' );
+			return array( 'homework' => array( 'status' => 'empty' ), 'works' => array() );
 		}
 		usort( $rows, static fn( GroupLessonDTO $a, GroupLessonDTO $b ): int => strcmp( $b->scheduledAt, $a->scheduledAt ) ?: ( $b->id <=> $a->id ) );
 		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $row ): int => $row->progressId(), $rows ) ) );
 		$submissions = $this->submissions->listByGroupLessons( $ids, $personId );
 		$seen = array();
 		$result = array( 'status' => 'empty' );
+		$homeworks = array();
+		$practices = array();
 		foreach ( $rows as $row ) {
 			$aggregates = array();
 			foreach ( $submissions[ $row->progressId() ] ?? array() as $sub ) {
@@ -165,7 +167,7 @@ class LearnerScheduleSection {
 				}
 			}
 			foreach ( $this->worksResolver->resolve( $row ) as $work ) {
-				if ( WorkType::Homework !== $work->workType || $work->isEmpty() || isset( $seen[ $row->progressId() ][ $work->id ] ) ) {
+				if ( ! in_array( $work->workType, array( WorkType::Homework, WorkType::Practice ), true ) || $work->isEmpty() || isset( $seen[ $row->progressId() ][ $work->id ] ) ) {
 					continue;
 				}
 				$url = $this->workLink->forRow( $row, $work->id, $ctx->lessonMap[ $row->id ]['player_url'], true );
@@ -200,12 +202,26 @@ class LearnerScheduleSection {
 					}
 				}
 				if ( null !== $unsolved ) {
-					return array(
+					$item = array(
 						'status' => 'active',
+						'title' => $work->title,
+						'kind' => $work->workType->label(),
 						'topic' => ( $ctx->lessonMap[ $row->id ]['topic'] ?? '' ) ?: $work->title,
 						'subject' => $ctx->groups[ $row->groupId ]['subject'] ?? '',
 						'player_url' => (string) add_query_arg( array( 'task' => $unsolved['first_task_id'] ), $url ),
 					) + $unsolved;
+					if ( WorkType::Homework === $work->workType ) {
+						$homeworks[] = $item;
+						if ( count( $homeworks ) >= $limit ) {
+							break 2;
+						}
+					} elseif ( count( $practices ) < $limit ) {
+						$practices[] = $item;
+					}
+					continue;
+				}
+				if ( WorkType::Practice === $work->workType ) {
+					continue;
 				}
 				$status = $correct ? 'completed' : ( $pending ? 'pending' : 'exhausted' );
 				// Действия ученика важнее ожидания проверки; успех — только если верны ВСЕ работы.
@@ -215,7 +231,7 @@ class LearnerScheduleSection {
 				}
 			}
 		}
-		return $result;
+		return array( 'homework' => $homeworks[0] ?? $result, 'works' => array_slice( array_merge( $homeworks, $practices ), 0, $limit ) );
 	}
 
 	/**

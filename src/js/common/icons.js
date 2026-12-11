@@ -24,6 +24,10 @@ export const PATH_CROSS = 'M5 5l10 10M15 5 5 15';
 const stroke20 = ( body, s, c = 'currentColor' ) =>
 	`<svg width="${ s }" height="${ s }" viewBox="0 0 20 20" fill="none">${ body.split( '{c}' ).join( c ) }</svg>`;
 
+/** Меню выбора. */
+export const icoMenu = ( s = 18 ) =>
+	stroke20( '<path d="M4 5h12M4 10h12M4 15h12" stroke="{c}" stroke-width="1.8" stroke-linecap="round"/>', s );
+
 /** Ручка перетаскивания: две горизонтальные черты. */
 export const icoHandle = ( s = 16 ) =>
 	stroke20( '<path d="M4 7.5h12M4 12.5h12" stroke="{c}" stroke-width="1.8" stroke-linecap="round"/>', s );

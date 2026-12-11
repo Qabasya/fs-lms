@@ -41,7 +41,7 @@ class LearnerHomeworkTest extends TestCase {
 		) );
 	}
 
-	private function select( array $rows, array $works, array $facts = array(), array $cards = array(), array $missingSteps = array(), int $historyAttempts = 0 ): array {
+	private function select( array $rows, array $works, array $facts = array(), array $cards = array(), array $missingSteps = array(), int $historyAttempts = 0, bool $list = false, int $limit = 4 ): array {
 		$repo = $this->createMock( SubmissionRepository::class );
 		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $r ): int => $r->progressId(), $rows ) ) );
 		$repo->expects( self::never() )->method( 'findAggregate' );
@@ -87,8 +87,23 @@ class LearnerHomeworkTest extends TestCase {
 			$this->createStub( \Inc\Repositories\WPDBRepositories\WorkTaskCheckRepository::class ),
 			$this->createStub( \Inc\Services\Assessment\ExamLockService::class ),
 		);
-		return ( new LearnerScheduleSection( $repo, $resolver, new LessonWorkLink( $lessons ), $deadline, $submissions ) )->homework( $ctx, 9001 );
+		return ( new LearnerScheduleSection( $repo, $resolver, new LessonWorkLink( $lessons ), $deadline, $submissions ) )->workOverview( $ctx, 9001, $limit )[ $list ? 'works' : 'homework' ];
 	}
+
+	public function test_list_prioritizes_recent_homework_and_fills_four_slots_with_practice(): void {
+		$rows = array( $this->row( 10 ), $this->row( 11, array( 'scheduled_at' => '2026-11-11 10:00:00', 'ends_at' => '2026-11-11 11:00:00' ) ) );
+		$works = array(
+			10 => array( $this->work( 501 ), $this->work( 502, type: WorkType::Practice ) ),
+			11 => array( $this->work( 507, type: WorkType::Survey ), $this->work( 503, type: WorkType::Practice ), $this->work( 504 ), $this->work( 505, type: WorkType::Practice ), $this->work( 506, type: WorkType::Practice ) ),
+		);
+		$list = $this->select( $rows, $works, list: true );
+		self::assertSame( array( 'Домашняя работа', 'Домашняя работа', 'Практика', 'Практика' ), array_column( $list, 'kind' ) );
+		self::assertSame( array( 'Тема 11', 'Тема 10', 'Тема 11', 'Тема 11' ), array_column( $list, 'topic' ) );
+		$expanded = $this->select( $rows, $works, list: true, limit: 5 );
+		self::assertCount( 5, $expanded );
+		self::assertSame( $list, array_slice( $expanded, 0, 4 ) );
+	}
+
 
 	public static function states(): array {
 		return array(

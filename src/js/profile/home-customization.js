@@ -81,26 +81,28 @@ export function homeTile(label, val, tone, ico, href = '', opts = {}) {
 }
 
 
-export function editBarHtml() {
-    return `<div class="prof-home-editbar"><span>Режим кастомизации: меняйте порядок секций и выбирайте плитки</span>
+export function editBarHtml(fixedSections = false) {
+    return `<div class="prof-home-editbar"><span>${fixedSections ? 'Настройка плиток' : 'Режим кастомизации: меняйте порядок секций и выбирайте плитки'}</span>
         <button type="button" class="prof-btn prof-btn-sm" data-home-reset>Сбросить</button>
         <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-home-done>Готово</button></div>`;
 }
 
-export function tilesHtml(catalog, defaults, layout, editing, learner = true) {
+export function tilesHtml(catalog, defaults, layout, editing, learner = true, fixedSections = false) {
     const ids = layout.tiles ?? defaults;
     const tiles = ids.map(id => catalog.find(t => t.id === id)).filter(Boolean).slice(0, MAX_TILES);
-    const items = tiles.map(t => homeTile(t.label, t.value, t.tone, t.ico, editing ? '' : (t.href || ''), { ...t, removable: editing })).join('');
+    const items = tiles.map(t => homeTile(t.label, t.value, t.tone, t.ico, editing ? '' : (t.href || ''), { ...t, removable: editing && t.id !== 'homework' })).join('');
     const room = editing && ids.length < MAX_TILES && catalog.some(t => !ids.includes(t.id));
     const add = room ? `<button type="button" class="prof-stat-tile prof-stat-tile--add" data-home-add aria-label="Добавить плитку">${icoPlus(26)}</button>` : '';
-    return `<div class="prof-stat-tiles${learner ? ' prof-stat-tiles--learner' : ''}" data-home-section="tiles">${editing ? arrowsHtml() : ''}${items}${add}</div>`;
+    return `<div class="prof-stat-tiles${learner ? ' prof-stat-tiles--learner' : ''}" data-home-section="tiles">${editing && !fixedSections ? arrowsHtml() : ''}${items}${add}</div>`;
 }
 
 /** Сохранение всегда получает полную раскладку; замена сохраняет позицию плитки. */
-export function wireHomeEditor(root, { layout, catalog, defaultTiles, defaultSections, save, redraw, done }) {
+export function wireHomeEditor(root, { layout, catalog, defaultTiles, defaultSections, save, redraw, done, fixedSections = false }) {
     const effectiveTiles = () => layout.tiles ?? defaultTiles;
-    const commit = change => { Object.assign(layout, change); save(); redraw(); };
-    root.querySelector('.prof-sched-card .prof-card-head')?.insertAdjacentHTML('beforeend', arrowsHtml());
+    const commit = change => {
+        if (change.tiles && effectiveTiles()[0] === 'homework' && change.tiles[0] !== 'homework') return;
+        Object.assign(layout, change); save(); redraw(); };
+    if (!fixedSections) root.querySelector('.prof-sched-card .prof-card-head')?.insertAdjacentHTML('beforeend', arrowsHtml());
     root.querySelectorAll('[data-home-shift]').forEach(btn => btn.addEventListener('click', e => {
         e.stopPropagation();
         const tile = btn.closest('[data-tile-id]');
@@ -108,7 +110,7 @@ export function wireHomeEditor(root, { layout, catalog, defaultTiles, defaultSec
         commit(tile ? { tiles: shiftItem(effectiveTiles(), tile.dataset.tileId, delta) }
             : { sections: shiftItem(layout.sections, btn.closest('[data-home-section]').dataset.homeSection, delta) });
     }));
-    wireSortable(root.querySelector('.prof-dash-grid2'), '[data-home-section]', order => {
+    if (!fixedSections) wireSortable(root.querySelector('.prof-dash-grid2'), '[data-home-section]', order => {
         const sections = order.map(el => el.dataset.homeSection);
         if (sections.join() !== layout.sections.join()) commit({ sections });
     });

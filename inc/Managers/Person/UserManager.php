@@ -246,6 +246,14 @@ class UserManager {
 		update_user_meta( $userId, MetaKeys::UserStatus->value, $status );
 	}
 
+	public function lastOpenedLesson( int $userId, int $groupId ): int {
+		return (int) get_user_meta( $userId, MetaKeys::LastOpenedLessonPrefix->value . $groupId, true );
+	}
+
+	public function rememberOpenedLesson( int $userId, int $groupId, int $lessonId ): void {
+		update_user_meta( $userId, MetaKeys::LastOpenedLessonPrefix->value . $groupId, $lessonId );
+	}
+
 	/** Время последнего запроса пользователя к сайту ('Y-m-d H:i:s', местное) или null. */
 	public function getLastSeenAt( int $userId ): ?string {
 		$value = get_user_meta( $userId, MetaKeys::LastSeenAt->value, true );

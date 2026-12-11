@@ -38,7 +38,7 @@ namespace Unit\Controllers\Course {
 			$player->expects( self::never() )->method( 'buildRouteView' );
 			$groups = $this->createMock( GroupsRepository::class );
 			$groups->method( 'findById' )->willReturn( (object) array( 'self_paced_course_id' => 10 ) );
-			$controller = new LessonPlayerController( $persons, $guard, $lessons, $player, $this->createMock( PlayerModeSwitchService::class ), $this->createMock( StudentActivityLogger::class ), $groups );
+			$controller = new LessonPlayerController( $persons, $guard, $lessons, $player, $this->createMock( PlayerModeSwitchService::class ), $this->createMock( StudentActivityLogger::class ), $groups, $this->createMock( \Inc\Managers\Person\UserManager::class ) );
 			self::assertSame( '404.php', $controller->loadTemplate( 'theme.php' ) );
 			self::assertSame( 404, $GLOBALS['_self_paced_status'] );
 			unset( $_GET['gl'], $GLOBALS['_fs_test_page_slug'], $GLOBALS['wp_query'], $GLOBALS['_self_paced_status'] );

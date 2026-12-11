@@ -13,6 +13,8 @@ test('schedule card has the title, the three-mode toggle and the body container'
         assert.ok(html.includes(`data-mode="${mode}"`), mode);
     }
     assert.match(html, /id="profSchedBody"/);
+    assert.match(html, /prof-compact-seg ch-act/);
+    assert.match(html, /aria-label="Выбрать режим расписания \(Сегодня\)"/);
 });
 
 test('schedule card toggle sits in the head so it wraps only when it does not fit', () => {

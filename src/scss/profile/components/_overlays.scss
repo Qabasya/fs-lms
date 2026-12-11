@@ -34,6 +34,15 @@
 .ctx-item .ctx-check { width: rem(16); flex-shrink: 0; display: inline-flex; align-items: center; color: var(--accent); }
 .ctx-item .ctx-sw { width: rem(22); height: rem(20); border-radius: rem(5); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: rem(10); font-weight: 700; color: var(--ink-inverse); }
 .ctx-item .ctx-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prof-compact-option {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+
+  .ctx-lbl { white-space: normal; overflow-wrap: anywhere; }
+}
 .ctx-item--empty { color: var(--muted); pointer-events: none; }
 .ctx-title { font-size: rem(11); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-2); padding: rem(6) rem(10) rem(4); }
 

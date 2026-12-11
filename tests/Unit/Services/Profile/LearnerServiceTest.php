@@ -119,6 +119,8 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 				$this->courses, $this->lessons, $this->progress, $this->examLock, $contextBuilder, $this->createStub( \Inc\Managers\Assessment\AssessmentManager::class ),
 				$this->createStub( \Inc\Services\Profile\Learner\SelfPacedCourseCatalog::class ),
 				$this->createStub( \Inc\Services\Enrollment\SelfPacedAccessPolicy::class ),
+				$this->createStub( \Inc\Managers\Person\UserManager::class ),
+				$this->createStub( \Inc\Repositories\WPDBRepositories\PersonRepository::class ),
 			),
 			$this->examsService,
 			new \Inc\Services\Profile\Learner\ExamCountdownSection( $this->examConfig ),
@@ -581,8 +583,14 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 			array( 'subject_key' => 'inf_oge', 'subject' => 'Информатика ОГЭ' ),
 			array( 'subject_key' => 'python', 'subject' => 'Python' ),
 		);
-		$context->method( 'build' )->willReturn( new \Inc\DTO\Profile\LearnerContextDTO( $groups, array(), array(), array(), array(), '2026-10-31 12:00:00' ) );
-		$schedule = $this->createStub( \Inc\Services\Profile\Learner\LearnerScheduleSection::class );
+		$lessons = array(
+			array( 'group_id' => 0, 'date' => '2026-10-31', 'scheduled_at' => '2026-10-31 10:00:00' ),
+			array( 'group_id' => 1, 'date' => '2026-10-31', 'scheduled_at' => '2026-10-31 18:00:00' ),
+			array( 'group_id' => 2, 'date' => '2026-11-01', 'scheduled_at' => '2026-11-01 10:00:00' ),
+		);
+		$context->method( 'build' )->willReturn( new \Inc\DTO\Profile\LearnerContextDTO( $groups, array(), $lessons, array(), array(), '2026-10-31 12:00:00' ) );
+		$schedule = $this->createMock( \Inc\Services\Profile\Learner\LearnerScheduleSection::class );
+		$schedule->expects( self::once() )->method( 'workOverview' )->with( self::anything(), 9001, 5 )->willReturn( array( 'homework' => array( 'status' => 'empty' ), 'works' => array() ) );
 		$schedule->method( 'deadlines' )->willReturn( array_fill( 0, 8, array( 'remaining' => 2 ) ) );
 		$performance = $this->createStub( \Inc\Services\Profile\Learner\LearnerPerformanceSection::class );
 		$performance->method( 'attendance' )->willReturn( array( 'rows' => array() ) );

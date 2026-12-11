@@ -12,7 +12,7 @@ const pilot = { ...base, highlights: { streak: 4, to_fix: 2, last_result: { valu
 const ids = ( tiles ) => tiles.map( ( t ) => t.id );
 
 test( 'у плиток есть стабильные id: дедлайны, экзамен по предмету, посещаемость, пилотные', () => {
-	assert.deepEqual( ids( tileCatalog( pilot, { parent: false } ) ), [ 'homework', 'deadlines', 'exam:inf_ege', 'exam:rus_ege', 'streak', 'to_fix', 'last_result' ] );
+	assert.deepEqual( ids( tileCatalog( pilot, { parent: false } ) ), [ 'homework', 'exam:inf_ege', 'exam:rus_ege', 'streak', 'to_fix', 'last_result' ] );
 	assert.deepEqual( ids( homeTileModels( base, { parent: true } ) ), [ 'deadlines' ] );
 	assert.deepEqual( ids( homeTileModels( { ...base, exam_countdown: [] }, { parent: false } ) ), [ 'homework', 'to_fix' ] );
 } );
@@ -26,11 +26,11 @@ test( 'по умолчанию — ДЗ и один счётчик; без да�
 test( 'сохранённый набор определяет, что показано и в каком порядке; недоступные плитки (нет данных) пропускаются', () => {
 	const tiles = homeTileModels( base, { parent: false }, { tiles: [ 'attendance', 'streak', 'exam:rus_ege', 'deadlines' ] } );
 
-	assert.deepEqual( ids( tiles ), [ 'exam:rus_ege', 'deadlines' ] );
+	assert.deepEqual( ids( tiles ), [ 'homework', 'exam:rus_ege' ] );
 } );
 
-test( 'пустой сохранённый набор — плиток нет (остаётся «+»); null — по умолчанию', () => {
-	assert.deepEqual( homeTileModels( base, { parent: false }, { tiles: [] } ), [] );
+test( 'пустой сохранённый набор — остаётся ДЗ; null — по умолчанию', () => {
+	assert.deepEqual( ids(homeTileModels( base, { parent: false }, { tiles: [] } )), ['homework'] );
 	assert.deepEqual( ids( homeTileModels( base, { parent: false }, { tiles: null } ) ), [ 'homework', 'exam:inf_ege' ] );
 } );
 
@@ -86,7 +86,7 @@ test( 'рейтинг входит в defaults ученика, родителю 
         assert.equal( ranking.ico, 'star' );
         assert.match( ranking.note, /^89 баллов/ );
         assert.equal( defaultTileIds( data, { parent } ).includes('ranking:python'), !parent );
-        assert.deepEqual( homeTileModels( { ...data, rankings: [] }, { parent }, { tiles: ['ranking:python'] } ), [] );
+        assert.deepEqual( ids(homeTileModels( { ...data, rankings: [] }, { parent }, { tiles: ['ranking:python'] } )), parent ? [] : ['homework'] );
     }
 } );
 
@@ -104,7 +104,7 @@ test( 'обычный ученик Python получает ДЗ, рейтинг 
 test( 'смешанные предметы дают ДЗ, первый рейтинг и один счётчик в порядке предметов', () => {
     const data = { ...base, home_subjects: [subject('inf_ege', true), subject('python'), subject('python')], rankings: [rank('inf_ege'), rank('python')] };
     assert.deepEqual(defaultTileIds(data, {parent: false}), ['homework', 'ranking:inf_ege', 'exam:inf_ege']);
-    assert.deepEqual(ids(homeTileModels(data, {parent: false}, {tiles: ['attendance', 'ranking:python']})), ['ranking:python']);
+    assert.deepEqual(ids(homeTileModels(data, {parent: false}, {tiles: ['attendance', 'ranking:python']})), ['homework', 'ranking:python']);
 } );
 
 test( 'лимит шести сохраняет все основные виды, не использует неподдерживаемый счётчик и скрывает летние рейтинги', () => {

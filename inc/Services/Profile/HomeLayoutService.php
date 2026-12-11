@@ -89,6 +89,9 @@ class HomeLayoutService {
 		$known = $sectionIds;
 		sort( $known );
 
+		if ( UserRole::FSStudent === $role ) {
+			return $sectionIds;
+		}
 		return $sorted === $known ? $list : $sectionIds;
 	}
 
@@ -98,7 +101,7 @@ class HomeLayoutService {
 			return null;
 		}
 
-		$tiles = array();
+		$tiles = UserRole::FSStudent === $role ? array( 'homework' ) : array();
 		foreach ( $value as $id ) {
 			$id = is_string( $id ) ? $id : '';
 			if ( $this->allowedTile( $id, $role ) && ! in_array( $id, $tiles, true ) ) {
@@ -132,6 +135,9 @@ class HomeLayoutService {
 	 * @return list<string>
 	 */
 	public function sectionIds( ?UserRole $role = null ): array {
+		if ( UserRole::FSStudent === $role ) {
+			return array( 'tiles', 'deadlines', 'schedule' );
+		}
 		return in_array( $role, array( UserRole::FSTeacher, UserRole::FSOffice ), true ) ? self::STAFF_SECTIONS : self::SECTIONS;
 	}
 
@@ -139,6 +145,9 @@ class HomeLayoutService {
 	private function allowedTile( string $id, ?UserRole $role ): bool {
 		if ( in_array( $role, array( UserRole::FSTeacher, UserRole::FSOffice ), true ) ) {
 			return in_array( $id, array( 'lessons_today', 'to_review' ), true );
+		}
+		if ( UserRole::FSStudent === $role && 'deadlines' === $id ) {
+			return false;
 		}
 		if ( UserRole::FSParent === $role && ( 'homework' === $id || str_starts_with( $id, 'exam:' ) ) ) {
 			return false;

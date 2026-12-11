@@ -9,6 +9,53 @@
    переключателя, поэтому анимация идёт и через перерисовку экрана.
    ══════════════════════════════════════════════════════════════════════ */
 
+import { esc, openCtxMenuRaw, closeCtxMenu } from './utils.js';
+import { icoMenu, icoCheck } from '../common/icons.js';
+
+/** На узком экране вместо сегментов показываем кнопку меню с текущим выбором. */
+export function compactSegmentHtml(label, selected) {
+    return `<button type="button" class="prof-btn prof-btn-sm prof-compact-seg ch-act" data-compact-label="${esc(label)}" aria-label="${esc(label)} (${esc(selected)})" aria-expanded="false">
+        <span class="prof-compact-seg-label">${esc(selected)}</span>${icoMenu(18)}
+    </button>`;
+}
+
+export function syncCompactSegment(seg, trigger) {
+    if (!trigger) return;
+    const active = seg.querySelector('button.on');
+    if (active) {
+        trigger.querySelector('.prof-compact-seg-label').textContent = active.textContent;
+        trigger.title = active.textContent;
+        trigger.setAttribute('aria-label', `${trigger.dataset.compactLabel} (${active.textContent})`);
+    }
+}
+
+/** Меню использует те же кнопки и обработчики, что и обычный переключатель. */
+export function bindCompactSegment(seg, trigger) {
+    if (!trigger) return;
+    trigger.addEventListener('click', () => {
+        const options = [...seg.querySelectorAll('button')];
+        const html = options.map((button, index) => {
+            const active = button.classList.contains('on');
+            return `<button type="button" class="ctx-item prof-compact-option${active ? ' on' : ''}" data-compact-index="${index}" aria-pressed="${active}">
+                <span class="ctx-check">${active ? icoCheck(15) : ''}</span><span class="ctx-lbl">${esc(button.textContent)}</span>
+            </button>`;
+        }).join('');
+        openCtxMenuRaw(html, trigger, () => {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (document.getElementById('profCtxMenu')?.contains(document.activeElement)) trigger.focus();
+        }, { alignRight: true });
+        const menu = document.getElementById('profCtxMenu');
+        if (!menu) return;
+        trigger.setAttribute('aria-expanded', 'true');
+        menu.querySelectorAll('[data-compact-index]').forEach(option => option.addEventListener('click', () => {
+            closeCtxMenu();
+            trigger.focus();
+            options[Number(option.dataset.compactIndex)].click();
+        }));
+        menu.querySelector('.prof-compact-option.on')?.focus();
+    });
+}
+
 const ACTIVE = 'button.on, button[aria-selected="true"]';
 
 /**

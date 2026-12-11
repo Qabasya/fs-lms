@@ -47,6 +47,7 @@ readonly class LearnerDashboardDTO {
 		public array $homeSubjects = array(),
 		/** @var array<string, mixed> Актуальное ДЗ или общее состояние домашних работ. */
 		public array $homework = array(),
+		public array $works = array(),
 	) {}
 
 	/**
@@ -71,6 +72,7 @@ readonly class LearnerDashboardDTO {
 			'to_fix'         => $this->toFix,
 			'home_subjects'  => $this->homeSubjects,
 			'homework'       => $this->homework,
+			'works'          => $this->works,
 		);
 	}
 }

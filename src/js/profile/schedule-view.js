@@ -10,6 +10,7 @@
 
 import { esc, fmtDayMonth, todayIso } from './utils.js';
 import { DOW_JS, DOW_RU } from './constants.js';
+import { compactSegmentHtml, bindCompactSegment, syncCompactSegment } from './segmented.js';
 
 /**
  * Карточка «Расписание» с переключателем режимов в шапке и пустым телом, которое
@@ -22,10 +23,11 @@ export function scheduleCardHtml(attrs = '') {
         <div class="prof-card-head">
             <h3>Расписание</h3>
             <div class="prof-seg ch-act" id="profSchedToggle">
-                <button class="on" data-mode="today">Сегодня</button>
-                <button data-mode="week">Неделя</button>
-                <button data-mode="month">Месяц</button>
+                <button type="button" class="on" data-mode="today" aria-pressed="true">Сегодня</button>
+                <button type="button" data-mode="week" aria-pressed="false">Неделя</button>
+                <button type="button" data-mode="month" aria-pressed="false">Месяц</button>
             </div>
+            ${compactSegmentHtml('Выбрать режим расписания', 'Сегодня')}
         </div>
         <div id="profSchedBody" class="prof-swap"></div>
     </div>`;
@@ -43,6 +45,44 @@ export function scheduleCardHtml(attrs = '') {
  */
 export function initSchedule({ toggle, body, items, todayHtml, cardHtml }) {
     const state = { weekOffset: 0, monthOffset: 0 };
+    const compact = toggle.parentElement?.querySelector('.prof-compact-seg');
+    const layout = toggle.closest('.prof-home-columns');
+    const animations = new Map();
+    let activeMode = 'today';
+
+    bindCompactSegment(toggle, compact);
+
+    function changeMode(mode) {
+        const resize = layout && (activeMode === 'today') !== (mode === 'today')
+            && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const cards = resize ? [...layout.children] : [];
+        const before = cards.map(card => card.getBoundingClientRect());
+
+        animations.forEach(animation => animation.cancel());
+        animations.clear();
+        toggle.querySelectorAll('button').forEach(button => {
+            const active = button.dataset.mode === mode;
+            button.classList.toggle('on', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        syncCompactSegment(toggle, compact);
+        render(mode);
+        activeMode = mode;
+
+        // FLIP: карточки начинают движение из прежнего положения, включая ширину и высоту.
+        cards.forEach((card, index) => {
+            const from = before[index];
+            const to = card.getBoundingClientRect();
+            if (!to.width || !to.height || !card.animate) return;
+            const dx = from.left - to.left;
+            const dy = from.top - to.top;
+            if (!dx && !dy && from.width === to.width && from.height === to.height) return;
+            animations.set(card, card.animate([
+                { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+                { transformOrigin: 'top left', transform: 'none' },
+            ], { duration: 360, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' }));
+        });
+    }
 
     const byDate = () => {
         const map = {};
@@ -133,16 +173,13 @@ export function initSchedule({ toggle, body, items, todayHtml, cardHtml }) {
         const days = (new Date(date + 'T00:00:00') - mondayOf(0)) / 86400000;
         state.weekOffset = Math.floor(Math.round(days) / 7);
 
-        toggle.querySelectorAll('button').forEach((x) => x.classList.toggle('on', 'week' === x.dataset.mode));
-        render('week');
+        changeMode('week');
     }
 
     toggle.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-        toggle.querySelectorAll('button').forEach((x) => x.classList.remove('on'));
-        b.classList.add('on');
         state.weekOffset  = 0; // каждый вход в режим — текущая неделя / текущий месяц
         state.monthOffset = 0;
-        render(b.dataset.mode);
+        changeMode(b.dataset.mode);
     }));
 
     render('today');

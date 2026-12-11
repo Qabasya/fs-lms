@@ -5,11 +5,11 @@
    ══════════════════════════════════════════════════════════════════════ */
 
 import { persistHomeLayout } from './home-layout-preferences.js';
-import { defaultTileIds, tileCatalog } from './learner-home-tiles.js';
+import { defaultTileIds, pinnedHomeworkTiles, tileCatalog } from './learner-home-tiles.js';
 import { homeTile, arrowsHtml, tilesHtml, editBarHtml, wireHomeEditor } from './home-customization.js';
 import { esc, toast, fmtDayMonth, fmtDate, emptyState, chipBg, chipHtml, chipText, chipSoft, scheduleTone, shortName, todayIso, roomLabel } from './utils.js';
 import { toggleVisible, applyProgress } from '../common/utils.js';
-import { icoCalendar, icoCheck, icoAlert, icoSearch, icoChevronRight, icoChevronDown, icoClock, icoHome, icoLock } from '../common/icons.js';
+import { icoBook, icoCalendar, icoCheck, icoAlert, icoSearch, icoChevronRight, icoChevronDown, icoClock, icoHome, icoLock } from '../common/icons.js';
 import { createApi } from './api.js';
 import { workCardHtml, workChipHtml, workStatusText } from './work-card.js';
 import { learnerLayout, learnerFlat } from './program-window.js';
@@ -17,6 +17,7 @@ import { courseTabsShell, syncCourseTabs } from './course-tabs.js';
 import { courseKey, isCourseOffer, canStartCourse, initialCourseKey, previewLessons, createCourseStarter } from './learner-course-state.js';
 import { isParent, getChildId, childBar, childPickHtml, wireChild, onChildChange } from './learner-child.js';
 import { initSchedule, todayRowsHtml, scheduleCardHtml } from './schedule-view.js';
+import { compactSegmentHtml, bindCompactSegment } from './segmented.js';
 
 // Экраны ученика и родителя одни: ключ несёт роль (student-* / parent-*), рендер общий.
 const RENDERERS = {};
@@ -109,6 +110,7 @@ export function greetingHtml() {
 
 /* ── «Кастомизация» главной: порядок секций и набор плиток (до шести) — настройка смотрящего, хранится на сервере ── */
 const DEFAULT_SECTIONS = ['tiles', 'schedule', 'deadlines'];
+const studentSections = ['tiles', 'deadlines', 'schedule'];
 let homeEdit = false;   // режим «Кастомизация»
 let homeLayout = null;  // { sections: string[], tiles: string[]|null } — раскладка смотрящего
 
@@ -120,9 +122,10 @@ export function enterHomeCustomize() {
 
 function layoutOf(d) {
     homeLayout ??= {
-        sections: [...(d.home_layout?.sections || DEFAULT_SECTIONS)],
+        sections: [...(d.home_layout?.sections || (isParent() ? DEFAULT_SECTIONS : studentSections))],
         tiles: Array.isArray(d.home_layout?.tiles) ? [...d.home_layout.tiles] : null,
     };
+    if (!isParent() && homeLayout.tiles) homeLayout.tiles = pinnedHomeworkTiles(homeLayout.tiles);
     return homeLayout;
 }
 
@@ -133,6 +136,17 @@ function saveLayout() {
 }
 
 function deadlinesSectionHtml(d) {
+    if (!isParent()) {
+        const works = d.works || [];
+        return `<section class="prof-card" data-home-section="deadlines">
+            <div class="prof-card-head"><h3>Работы</h3></div>
+            ${works.map(work => `<a class="prof-work-item prof-lesson-go is-clickable" href="${esc(work.player_url)}">
+                <div class="prof-work-ico att">${icoBook(18)}</div>
+                <div class="prof-work-main"><div class="prof-work-title">${esc(work.title || work.topic)}</div>
+                <div class="prof-work-sub">${[work.kind, work.subject, work.topic !== work.title && work.topic, `Осталось ${work.remaining} из ${work.total}`].filter(Boolean).map(esc).join(' · ')}</div></div>
+            </a>`).join('') || empty('Все работы выполнены или пока не заданы.')}
+        </section>`;
+    }
     return `<div class="prof-card" data-home-section="deadlines">
         <div class="prof-card-head"><h3>Дедлайны</h3>${homeEdit ? arrowsHtml() : ''}</div>
         <div>
@@ -142,11 +156,38 @@ function deadlinesSectionHtml(d) {
     </div>`;
 }
 
+let homeCourseKey = '';
+
+function mountHomeCourses(root, courses) {
+    const card = root.querySelector('[data-home-courses]');
+    if (!card) return;
+    const enrolled = courses.filter(course => !isCourseOffer(course));
+    const selected = enrolled.find(course => courseKey(course) === homeCourseKey) || enrolled[0];
+    const tabs = enrolled.map(course => {
+        const active = course === selected;
+        return `<button type="button" class="${active ? 'on' : ''}" aria-pressed="${active}" title="${esc(course.title)}" data-course-key="${esc(courseKey(course))}">${esc(course.title)}</button>`;
+    }).join('');
+    const lessons = selected?.modules?.flatMap(module => module.lessons) || selected?.lessons || [];
+    const lesson = lessons.find(item => item.group_lesson_id === selected.last_opened_id && item.status !== 'locked' && item.player_url);
+    card.innerHTML = `<div class="prof-card-head"><h3>Мои курсы</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
+        ${lesson ? `<a class="sc-row open click prof-home-course-row" href="${esc(lesson.player_url)}">
+            <span class="sc-num">${esc(lesson.num)}</span>${scLessonText(lesson)}
+            <span class="sc-go">Открыть →</span></a>` : empty(selected ? 'Пока нет открытых вами уроков для продолжения.' : 'Пока нет курсов.')}`;
+    const compact = card.querySelector('.prof-compact-seg');
+    if (compact) bindCompactSegment(card.querySelector('.prof-seg'), compact);
+    card.querySelectorAll('[data-course-key]').forEach(button => button.addEventListener('click', () => {
+        const fromMenu = document.activeElement === compact;
+        homeCourseKey = button.dataset.courseKey;
+        mountHomeCourses(root, courses);
+        card.querySelector(fromMenu ? '.prof-compact-seg' : '[aria-pressed="true"]')?.focus();
+    }));
+}
+
 function renderHome(root, d) {
     const who = { parent: isParent() };
     const layout = layoutOf(d);
     const sections = {
-        tiles: tilesHtml(tileCatalog(d, who), defaultTileIds(d, who), layout, homeEdit),
+        tiles: tilesHtml(tileCatalog(d, who), defaultTileIds(d, who), layout, homeEdit, true, !who.parent),
         schedule: scheduleCardHtml('data-home-section="schedule"'),
         deadlines: deadlinesSectionHtml(d),
     };
@@ -159,14 +200,17 @@ function renderHome(root, d) {
             <p>${d.groups.map(g => esc(g.name) + ' · ' + esc(g.subject)).join(' · ') || 'Нет активных групп'}</p>
             ${childPickHtml()}
         </div>
-        ${homeEdit ? editBarHtml() : ''}
-        <div class="prof-dash-grid2${homeEdit ? ' is-editing' : ''}">${layout.sections.map(id => sections[id] || '').join('')}</div>
+        ${homeEdit ? editBarHtml(!who.parent) : ''}
+        <div class="prof-dash-grid2${homeEdit ? ' is-editing' : ''}">${who.parent ? layout.sections.map(id => sections[id] || '').join('') : `${sections.tiles}
+            <div class="prof-home-columns">${sections.deadlines}${sections.schedule}
+                <section class="prof-card" data-home-courses></section></div>`}</div>
     </div>`;
     wireChild(root);
     mountSchedule(root, d);
+    if (!who.parent) mountHomeCourses(root, d.courses || []);
     if (homeEdit) {
-        wireHomeEditor(root, { layout, catalog: tileCatalog(d, who), defaultTiles: defaultTileIds(d, who), defaultSections: DEFAULT_SECTIONS,
-            save: saveLayout, redraw: () => renderHome(root, d), done: () => { homeEdit = false; renderHome(root, d); } });
+        wireHomeEditor(root, { layout, catalog: tileCatalog(d, who), defaultTiles: defaultTileIds(d, who), defaultSections: who.parent ? DEFAULT_SECTIONS : studentSections,
+            fixedSections: !who.parent, save: saveLayout, redraw: () => renderHome(root, d), done: () => { homeEdit = false; renderHome(root, d); } });
     }
 }
 
@@ -347,13 +391,17 @@ function scRenderHero(courses) {
     });
 }
 
+function scLessonText(l) {
+    const sub = [l.date ? fmtDayMonth(l.date) : '', l.room].filter(Boolean).map(esc).join(' · ');
+    return `<span class="sc-lb"><span class="sc-ltitle">${esc(l.title)}</span>${sub ? `<span class="sc-lsub">${sub}</span>` : ''}</span>`;
+}
+
 function scRowHtml(l) {
     const clickable = 'locked' !== l.status && !!l.player_url;
     const cls = 'sc-row ' + ({ done: 'done', available: 'open', locked: 'lock' }[l.status] || 'lock') + (clickable ? ' click' : '');
-    const sub = [l.date ? fmtDayMonth(l.date) : '', l.room].filter(Boolean).map(esc).join(' · ');
     return `<div class="${cls}"${clickable ? ` data-url="${esc(l.player_url)}"` : ''}>
         <span class="sc-num">${l.num}</span>
-        <span class="sc-lb"><span class="sc-ltitle">${esc(l.title)}</span>${sub ? `<span class="sc-lsub">${sub}</span>` : ''}</span>
+        ${scLessonText(l)}
         ${clickable ? `<span class="sc-go">${l.status === 'done' ? 'Пересмотреть' : 'Открыть'} →</span>` : ''}
         ${SC_PILL[l.status] || ''}
     </div>`;

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 const windowEvents = {};
 const documentEvents = {};
-const element = {innerHTML: '', addEventListener() {}, querySelectorAll: () => []};
+const element = {innerHTML: '', addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, closest: () => null};
 const root = { innerHTML: '', querySelector: selector => selector === '#learnerChild' ? null : element };
 const pending = [];
 let requests = 0;

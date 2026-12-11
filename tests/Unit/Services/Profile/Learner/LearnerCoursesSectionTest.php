@@ -53,6 +53,8 @@ class LearnerCoursesSectionTest extends TestCase {
 			$this->assessments,
 			$this->catalog,
 			$this->access,
+			$this->createMock( \Inc\Managers\Person\UserManager::class ),
+			$this->createMock( \Inc\Repositories\WPDBRepositories\PersonRepository::class ),
 		);
 	}
 
@@ -99,7 +101,7 @@ class LearnerCoursesSectionTest extends TestCase {
 			'id' => $id, 'group_id' => 8, 'lesson_id' => 3744, 'position' => $id, 'scheduled_at' => $at,
 		) );
 		$item = static fn ( int $id, string $date ): array => array(
-			'topic' => 'Тема', 'date' => $date, 'room' => '', 'status' => '' === $date ? 'done' : 'done',
+			'group_lesson_id' => $id, 'topic' => 'Тема', 'date' => $date, 'room' => '', 'status' => '' === $date ? 'done' : 'done',
 			'player_url' => '' === $date ? '' : "https://site.test/lesson/?gl={$id}",
 		);
 
@@ -132,7 +134,7 @@ class LearnerCoursesSectionTest extends TestCase {
 		$this->courses->method( 'get' )->willReturn( CourseDTO::fromArray( array( 'id' => 1, 'modules' => array( array( 'title' => 'Модуль', 'lesson_ids' => array( 17 ) ) ) ) ) );
 		$this->access->expects( self::once() )->method( 'canAccessGroup' )->with( 8, 10 )->willReturn( false );
 		$row = GroupLessonDTO::fromArray( array( 'id' => 20, 'group_id' => 8, 'lesson_id' => 17, 'position' => 1 ) );
-		$item = array( 'topic' => 'Тема', 'date' => '', 'room' => '', 'status' => 'done', 'player_url' => 'https://private/player' );
+		$item = array( 'group_lesson_id' => 20, 'topic' => 'Тема', 'date' => '', 'room' => '', 'status' => 'done', 'player_url' => 'https://private/player' );
 		$card = $this->section->buildCourses( array( 8 => $this->group( 1 ) ), array( 20 => $row ), array( 20 => $item ), array(), 10 )[0];
 		self::assertTrue( $card['access_paused'] );
 		self::assertSame( 1, $card['passed'] );

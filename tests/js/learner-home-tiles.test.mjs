@@ -70,7 +70,7 @@ test( 'у пилота серия и «осталось исправить» д�
 	const highlights = { streak: 0, to_fix: 0, last_result: null };
 	const tiles = homeTileModels( { deadlines, attendance, exam_countdown: [], highlights }, { parent: false }, { tiles: [ 'streak', 'to_fix', 'last_result' ] } );
 
-	assert.deepEqual( tiles.map( ( t ) => [ t.label, t.value ] ), [ [ 'Серия без пропусков', '0' ], [ 'Осталось исправить', '0' ] ] );
+	assert.deepEqual( tiles.slice(1).map( ( t ) => [ t.label, t.value ] ), [ [ 'Серия без пропусков', '0' ], [ 'Осталось исправить', '0' ] ] );
 } );
 
 test( 'рейтинг с неполными баллами отмечается на плитке', () => {

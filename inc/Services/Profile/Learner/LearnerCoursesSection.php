@@ -33,6 +33,8 @@ class LearnerCoursesSection {
 		private readonly AssessmentManager     $assessments,
 		private readonly SelfPacedCourseCatalog $catalog,
 		private readonly \Inc\Services\Enrollment\SelfPacedAccessPolicy $selfPacedAccess,
+		private readonly \Inc\Managers\Person\UserManager $users,
+		private readonly \Inc\Repositories\WPDBRepositories\PersonRepository $persons,
 	) {}
 
 	/**
@@ -93,6 +95,7 @@ class LearnerCoursesSection {
 			$byLesson[ $row->groupId ][ (int) $row->lessonId ] = $lessonMap[ $glid ] ?? null;
 		}
 
+		$userId = $this->persons->find( $personId )?->wpUserId;
 		$result = array();
 		foreach ( $groups as $gid => $g ) {
 			$course   = $g['course_id'] > 0 ? $this->courses->get( $g['course_id'] ) : null;
@@ -123,6 +126,7 @@ class LearnerCoursesSection {
 				usort( $rows, static fn( $a, $b ) => strcmp( (string) $a['scheduled_at'], (string) $b['scheduled_at'] ) );
 				foreach ( $rows as $i => $it ) {
 					$flatLessons[] = array(
+						'group_lesson_id' => $it['group_lesson_id'],
 						'num'        => $i + 1,
 						'title'      => '' !== (string) $it['topic'] ? $it['topic'] : 'Занятие ' . ( $i + 1 ),
 						'date'       => $it['date'],
@@ -153,6 +157,7 @@ class LearnerCoursesSection {
 				'id'           => $gid,
 				'key' => 'group:' . $gid,
 				'group_id' => $gid,
+				'last_opened_id' => $userId ? $this->users->lastOpenedLesson( $userId, $gid ) : 0,
 				'course_id' => (int) $g['course_id'],
 				'enrolled' => true,
 				'can_start' => false,
@@ -221,6 +226,7 @@ class LearnerCoursesSection {
 	private function courseLessonItem( int $num, int $lessonId, ?array $item, string $roomName, int $modIdx ): array {
 		if ( null !== $item ) {
 			return array(
+				'group_lesson_id' => $item['group_lesson_id'],
 				'num'        => $num,
 				'title'      => '' !== (string) $item['topic'] ? $item['topic'] : ( $this->lessons->get( $lessonId )?->topic ?? 'Урок ' . $num ),
 				'date'       => $item['date'],

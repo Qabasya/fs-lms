@@ -70,17 +70,27 @@ class LearnerService {
 			static fn ( array $a, array $b ): int => strcmp( ( $a['date'] ?? '' ) . ' ' . ( $a['start'] ?? '' ), ( $b['date'] ?? '' ) . ' ' . ( $b['start'] ?? '' ) )
 		);
 
+		$upcoming = array_slice( $upcomingEvents, 0, 6 );
+		$lessons = array_values( array_filter( $ctx->allLessons, static fn( array $lesson ): bool => empty( $ctx->groups[ $lesson['group_id'] ?? 0 ]['self_paced_course_id'] ) ) );
+		$scheduleItems = array_merge(
+			array_filter( $lessons, static fn( array $lesson ): bool => ! empty( $lesson['scheduled_at'] ) ),
+			array_filter( $upcoming, static fn( array $event ): bool => 'exam' === ( $event['kind'] ?? '' ) )
+		);
+		$today = substr( $ctx->now, 0, 10 );
+		$todayCount = count( array_filter( $scheduleItems, static fn( array $item ): bool => ( $item['date'] ?? '' ) === $today ) );
+
 		$deadlines  = $this->schedule->deadlines( $ctx, $personId );
+		$workOverview = $this->schedule->workOverview( $ctx, $personId, max( 4, 3 + $todayCount ) );
 		$attendance = $this->performance->attendance( $ctx, $personId, $grades );
 
 		return new LearnerDashboardDTO(
 			examLock:   $this->coursesSection->examLock( $personId ),
 			groups:     $visibleGroups,
 			courses:    $this->coursesSection->buildCourses( $ctx->groups, $ctx->rawRows, $ctx->lessonMap, $ctx->roomNames, $personId, $canStartCourses ),
-			upcoming:   array_slice( $upcomingEvents, 0, 6 ),
+			upcoming:   $upcoming,
 			deadlines:  array_slice( $deadlines, 0, 6 ),
 			recent:     array_slice( $this->performance->recentGrades( $grades ), 0, 5 ),
-			lessons:    array_values( array_filter( $ctx->allLessons, static fn( array $lesson ): bool => empty( $ctx->groups[ $lesson['group_id'] ?? 0 ]['self_paced_course_id'] ) ) ),
+			lessons:    $lessons,
 			grades:     $grades,
 			attendance: $attendance,
 			examCountdown: $this->examCountdown->forGroups( $mainGroups, $ctx->now ),
@@ -88,7 +98,8 @@ class LearnerService {
 			rankings: $this->ranking->forGroups( $personId, $mainGroups, $ctx->now ),
 			toFix: $this->highlights->toFix( $deadlines ),
 			homeSubjects: $this->homeSubjects( $mainGroups ),
-			homework: $this->schedule->homework( $ctx, $personId ),
+			homework: $workOverview['homework'],
+			works: $workOverview['works'],
 		);
 	}
 

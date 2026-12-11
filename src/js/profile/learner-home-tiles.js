@@ -33,7 +33,7 @@ export function examCountdownValue( item ) {
 export function tileCatalog( d, { parent } ) {
     const last = ( d.deadlines || [] ).filter( ( x ) => x.player_url )
         .reduce( ( best, x ) => ( !best || String( x.due_at ) > String( best.due_at ) ? x : best ), null );
-    const tiles = [ { id: 'deadlines', label: 'Дедлайнов', value: String( d.deadlines.length ), tone: 'warning', ico: 'alert', href: last?.player_url } ];
+    const tiles = parent ? [ { id: 'deadlines', label: 'Дедлайнов', value: String( d.deadlines.length ), tone: 'warning', ico: 'alert', href: last?.player_url } ] : [];
 
     if ( !parent ) {
         const hw = d.homework || {};
@@ -105,11 +105,15 @@ export function defaultTileIds( d, who ) {
  * @param {{parent: boolean}} who
  * @param {{tiles?: string[]|null}|null} [layout]
  */
+export function pinnedHomeworkTiles(ids) {
+    return ['homework', ...ids.filter(id => id !== 'homework' && id !== 'deadlines')].slice(0, MAX_TILES);
+}
+
 export function homeTileModels( d, who, layout = null ) {
     const catalog = tileCatalog( d, who );
     const chosen  = Array.isArray( layout?.tiles ) ? layout.tiles : defaultTileIds( d, who );
 
-    return chosen.map( ( id ) => catalog.find( ( t ) => t.id === id ) ).filter( Boolean ).slice( 0, MAX_TILES );
+    return (who.parent ? chosen : pinnedHomeworkTiles(chosen)).map( ( id ) => catalog.find( ( t ) => t.id === id ) ).filter( Boolean ).slice( 0, MAX_TILES );
 }
 
 /** Плитки, которые можно добавить в «+»: доступные и ещё не стоящие в наборе. */
