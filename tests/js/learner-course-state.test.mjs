@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { courseKey, initialCourseKey, canStartCourse, previewLessons, createCourseStarter } from '../../src/js/profile/learner-course-state.js';
+import { courseKey, initialCourseKey, canStartCourse, latestAvailableLesson, previewLessons, createCourseStarter } from '../../src/js/profile/learner-course-state.js';
 const offer = { id: null, key: 'course:12', course_id: 12, group_id: null, enrolled: false, can_start: true };
 
 test('course/group numeric collisions and two groups of one course have distinct keys', () => {
@@ -17,6 +17,20 @@ test('parent, exam lock, enrolled card, unavailable offer never start', () => {
     assert.equal(canStartCourse(offer, { examLock: {} }), false);
     assert.equal(canStartCourse({ ...offer, enrolled: true }), false);
     assert.equal(canStartCourse({ ...offer, can_start: false }), false);
+});
+
+test('home card shows the last available lesson even if it has never been opened', () => {
+    const lessons = [
+        { num: 1, status: 'available', player_url: '/1' },
+        { num: 2, status: 'available', player_url: '/2' },
+        { num: 3, status: 'done', player_url: '/3' },
+        { num: 4, status: 'locked', player_url: '/4' },
+        { num: 5, status: 'available', player_url: '' },
+    ];
+    assert.equal(latestAvailableLesson({ lessons }), lessons[1]);
+    assert.equal(latestAvailableLesson({ modules: [{ lessons: lessons.slice(0, 1) }, { lessons: lessons.slice(1) }] }), lessons[1]);
+    assert.equal(latestAvailableLesson({ lessons: lessons.slice(2) }), undefined);
+    assert.equal(latestAvailableLesson(undefined), undefined);
 });
 
 test('preview preserves all names but strips content, identifiers and playable links', () => {

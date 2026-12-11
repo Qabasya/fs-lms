@@ -38,7 +38,6 @@ class LessonPlayerController extends BaseController implements ServiceInterface 
 		private readonly PlayerModeSwitchService $modeSwitch,
 		private readonly StudentActivityLogger   $activity,
 		private readonly GroupsRepository $groups,
-		private readonly \Inc\Managers\Person\UserManager $users,
 	) {
 		parent::__construct();
 	}
@@ -122,9 +121,6 @@ class LessonPlayerController extends BaseController implements ServiceInterface 
 		// рендерятся (см. player.php) — контент не утекает раньше даты.
 		$view             = $data['view'];
 		$locked           = $data['locked'] || $isParent;
-		if ( $personId > 0 && ! $locked && ! $row->kind->isIndividual() ) {
-			$this->users->rememberOpenedLesson( $userId, $row->groupId, $row->id );
-		}
 		$locked_scheduled = $data['locked_scheduled'];
 		$locked_seconds   = $isParent ? null : $data['locked_seconds'];
 		$locked_soon      = ! $isParent && $data['locked_soon'];

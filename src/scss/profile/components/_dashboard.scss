@@ -538,14 +538,6 @@ a.prof-stat-tile:hover { box-shadow: var(--shadow-md); }
   }
 }
 
-[data-home-courses] .prof-seg button {
-  min-width: 0;
-  max-width: rem(170);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .prof-compact-seg.prof-btn {
   display: none;
   min-width: 0;
@@ -562,8 +554,13 @@ a.prof-stat-tile:hover { box-shadow: var(--shadow-md); }
   text-overflow: ellipsis;
 }
 
+[data-home-courses] > .prof-card-head {
+  > .prof-seg { display: none; }
+  > .prof-compact-seg { display: inline-flex; }
+}
+
 @media (max-width: $breakpoint-tablet) {
-  .prof-home-columns [data-home-courses], .prof-sched-card {
+  .prof-sched-card {
     > .prof-card-head {
       flex-wrap: nowrap;
 

@@ -119,8 +119,6 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 				$this->courses, $this->lessons, $this->progress, $this->examLock, $contextBuilder, $this->createStub( \Inc\Managers\Assessment\AssessmentManager::class ),
 				$this->createStub( \Inc\Services\Profile\Learner\SelfPacedCourseCatalog::class ),
 				$this->createStub( \Inc\Services\Enrollment\SelfPacedAccessPolicy::class ),
-				$this->createStub( \Inc\Managers\Person\UserManager::class ),
-				$this->createStub( \Inc\Repositories\WPDBRepositories\PersonRepository::class ),
 			),
 			$this->examsService,
 			new \Inc\Services\Profile\Learner\ExamCountdownSection( $this->examConfig ),

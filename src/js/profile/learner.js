@@ -14,7 +14,7 @@ import { createApi } from './api.js';
 import { workCardHtml, workChipHtml, workStatusText } from './work-card.js';
 import { learnerLayout, learnerFlat } from './program-window.js';
 import { courseTabsShell, syncCourseTabs } from './course-tabs.js';
-import { courseKey, isCourseOffer, canStartCourse, initialCourseKey, previewLessons, createCourseStarter } from './learner-course-state.js';
+import { courseKey, isCourseOffer, canStartCourse, initialCourseKey, latestAvailableLesson, previewLessons, createCourseStarter } from './learner-course-state.js';
 import { isParent, getChildId, childBar, childPickHtml, wireChild, onChildChange } from './learner-child.js';
 import { initSchedule, todayRowsHtml, scheduleCardHtml } from './schedule-view.js';
 import { compactSegmentHtml, bindCompactSegment } from './segmented.js';
@@ -167,12 +167,11 @@ function mountHomeCourses(root, courses) {
         const active = course === selected;
         return `<button type="button" class="${active ? 'on' : ''}" aria-pressed="${active}" title="${esc(course.title)}" data-course-key="${esc(courseKey(course))}">${esc(course.title)}</button>`;
     }).join('');
-    const lessons = selected?.modules?.flatMap(module => module.lessons) || selected?.lessons || [];
-    const lesson = lessons.find(item => item.group_lesson_id === selected.last_opened_id && item.status !== 'locked' && item.player_url);
+    const lesson = latestAvailableLesson(selected);
     card.innerHTML = `<div class="prof-card-head"><h3>Мои курсы</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
         ${lesson ? `<a class="sc-row open click prof-home-course-row" href="${esc(lesson.player_url)}">
             <span class="sc-num">${esc(lesson.num)}</span>${scLessonText(lesson)}
-            <span class="sc-go">Открыть →</span></a>` : empty(selected ? 'Пока нет открытых вами уроков для продолжения.' : 'Пока нет курсов.')}`;
+            <span class="sc-go">Открыть →</span></a>` : empty(selected ? 'Пока нет доступных уроков.' : 'Пока нет курсов.')}`;
     const compact = card.querySelector('.prof-compact-seg');
     if (compact) bindCompactSegment(card.querySelector('.prof-seg'), compact);
     card.querySelectorAll('[data-course-key]').forEach(button => button.addEventListener('click', () => {

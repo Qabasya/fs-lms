@@ -53,8 +53,6 @@ class LearnerCoursesSectionTest extends TestCase {
 			$this->assessments,
 			$this->catalog,
 			$this->access,
-			$this->createMock( \Inc\Managers\Person\UserManager::class ),
-			$this->createMock( \Inc\Repositories\WPDBRepositories\PersonRepository::class ),
 		);
 	}
 

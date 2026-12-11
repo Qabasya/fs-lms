@@ -10,6 +10,14 @@ export function initialCourseKey(courses, active, wantedGroup) {
     return courseKey(wanted || courses[0]);
 }
 
+/** Последний доступный урок в порядке программы курса. */
+export function latestAvailableLesson(course) {
+    const lessons = course?.modules?.length
+        ? course.modules.flatMap(module => module.lessons)
+        : course?.lessons || [];
+    return lessons.findLast(lesson => lesson.status === 'available' && lesson.player_url);
+}
+
 /** Preview never carries a playable link, even if a stale response includes one. */
 export const previewLessons = (lessons) => lessons.map(lesson => ({
     num: lesson.num, title: lesson.title, date: '', room: '', status: 'locked', player_url: '', mod: lesson.mod,
