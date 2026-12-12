@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Callbacks\Enrollment;
 
+use Inc\Enums\Person\ConsentType;
 use Inc\Core\BaseController;
 use Inc\DTO\Application\ApplicationInputDTO;
 use Inc\DTO\Application\ApplyTrackInputDTO;
@@ -13,6 +14,7 @@ use Inc\DTO\Person\ParentSubmissionInputDTO;
 use Inc\Enums\Enrollment\ApplicationStatus;
 use Inc\Enums\Enrollment\ApplyFormEvent;
 use Inc\Enums\Enrollment\JoinFormEvent;
+use Inc\Enums\Enrollment\JoinFormType;
 use Inc\Enums\Log\ErrorCode;
 use Inc\Enums\Auth\AuthAction;
 use Inc\Enums\Auth\AuthResult;
@@ -150,6 +152,17 @@ class ApplicationCallbacks extends BaseController {
 			return false;
 		}
 
+		$offer = JoinFormType::Offer === $app->joinFormType;
+		set_query_var( 'fs_lms_join_offer', $offer );
+		if ( $offer ) {
+			try {
+				set_query_var( 'fs_lms_offer_version', $this->applicationService->offerVersion() );
+				set_query_var( 'fs_lms_offer_url', $this->resolveConsentUrl( ConsentType::PublicOffer->value ) );
+				set_query_var( 'fs_lms_join_subject', $this->subjects->getByKey( $app->subjectKey ?? '' )?->name ?? '' );
+			} catch ( \RuntimeException $e ) {
+				return false;
+			}
+		}
 
 		try {
 			// Расшифровка и декодирование данных ученика
@@ -158,10 +171,13 @@ class ApplicationCallbacks extends BaseController {
 			// Для восстановленных заявок (привязан существующий ученик) накладываем
 			// актуальные PII из person_documents поверх снапшота: снапшот мог быть
 			// сделан до того, как админ дозаполнил данные (например, паспорт).
-			if ( null !== $app->studentPersonId ) {
+			if ( ! $offer && null !== $app->studentPersonId ) {
 				$decoded = $this->overlayLiveStudentDocs( $app->studentPersonId, $decoded );
 			}
 
+			if ( $offer ) {
+				unset( $decoded['doc_type'], $decoded['doc_number'], $decoded['inn'] );
+			}
 			$studentData = StudentDataDTO::fromArray( $decoded );
 		} catch ( \Throwable $e ) {
 			return false;
@@ -178,6 +194,9 @@ class ApplicationCallbacks extends BaseController {
 			try {
 				$parentData   = json_decode( $this->crypto->decrypt( $app->parentDataEnc ), true ) ?? array();
 				$parentLocked = true;
+				if ( $offer ) {
+					unset( $parentData['doc_type'], $parentData['doc_number'], $parentData['doc_issued_by'], $parentData['doc_issued_date'], $parentData['inn'], $parentData['birth_date'] );
+				}
 			} catch ( \Throwable ) {
 				$parentData = null;
 			}
@@ -515,34 +534,42 @@ class ApplicationCallbacks extends BaseController {
 			$parentLocked = true;
 		}
 
+		$offer = $app?->joinFormType === JoinFormType::Offer;
+		if ( ! $this->sanitizeBool( 'consent_parent' ) || ( $offer && ! $this->sanitizeBool( 'consent_offer' ) ) ) {
+			$this->error( 'Подтвердите обязательные согласия.' );
+			return;
+		}
+
 		// Сбор данных формы родителя
 		$dto = new ParentSubmissionInputDTO(
 			joinCode:           $joinCode,
 			parentLastName:     $parentLocked ? $this->sanitizeText( 'parent_last_name' ) : $this->requireText( 'parent_last_name' ),
 			parentFirstName:    $parentLocked ? $this->sanitizeText( 'parent_first_name' ) : $this->requireText( 'parent_first_name' ),
 			parentMiddleName:   $this->sanitizeText( 'parent_middle_name' ),
-			parentBirthDate:    $parentLocked ? $this->sanitizeText( 'parent_birth_date' ) : $this->requireText( 'parent_birth_date' ),
-			docType:            $parentLocked ? $this->sanitizeKey( 'doc_type' ) : $this->requireKey( 'doc_type' ),
-			docNumber:          $parentLocked ? $this->sanitizeText( 'doc_number' ) : $this->requireText( 'doc_number' ),
-			docIssuedBy:        $this->sanitizeText( 'doc_issued_by' ),
-			docIssuedDate:      $this->sanitizeText( 'doc_issued_date' ),
-			inn:                $this->sanitizeText( 'inn' ),
-			address:            $this->sanitizeText( 'address' ),
-			phone:              $this->sanitizeText( 'phone' ),
+			parentBirthDate:    $offer ? '' : ( $parentLocked ? $this->sanitizeText( 'parent_birth_date' ) : $this->requireText( 'parent_birth_date' ) ),
+			docType:            $offer ? '' : ( $parentLocked ? $this->sanitizeKey( 'doc_type' ) : $this->requireKey( 'doc_type' ) ),
+			docNumber:          $offer ? '' : ( $parentLocked ? $this->sanitizeText( 'doc_number' ) : $this->requireText( 'doc_number' ) ),
+			docIssuedBy:        $offer ? '' : ( $this->sanitizeText( 'doc_issued_by' ) ),
+			docIssuedDate:      $offer ? '' : ( $this->sanitizeText( 'doc_issued_date' ) ),
+			inn:                $offer ? '' : ( $this->sanitizeText( 'inn' ) ),
+			address:            $offer && ! $parentLocked ? $this->requireText( 'address' ) : $this->sanitizeText( 'address' ),
+			phone:              $offer && ! $parentLocked ? $this->requireText( 'phone' ) : $this->sanitizeText( 'phone' ),
 			email:              $parentLocked ? $this->sanitizeText( 'email' ) : $this->requireText( 'email' ),
 			studentLastName:    $this->requireText( 'student_last_name' ),
 			studentFirstName:   $this->requireText( 'student_first_name' ),
 			studentMiddleName:  $this->sanitizeText( 'student_middle_name' ),
 			studentBirthDate:   $this->requireText( 'student_birth_date' ),
-			studentDocType:     $this->requireKey( 'student_doc_type' ),
-			studentDocNumber:   $this->requireText( 'student_doc_number' ),
-			studentInn:         $this->sanitizeText( 'student_inn' ),
+			studentDocType:     $offer ? '' : ( $this->requireKey( 'student_doc_type' ) ),
+			studentDocNumber:   $offer ? '' : ( $this->requireText( 'student_doc_number' ) ),
+			studentInn:         $offer ? '' : ( $this->sanitizeText( 'student_inn' ) ),
+			offerVersion:       $offer ? $this->sanitizeText( 'offer_version' ) : '',
 		);
 
 		try {
 			$this->applicationService->submitParentData( $dto );
-		} catch ( \DomainException $e ) {
+		} catch ( \DomainException | \RuntimeException $e ) {
 			$this->error( $e->getMessage() );
+			return;
 		}
 
 		$this->success( array( 'message' => 'Заявка принята к рассмотрению.' ) );

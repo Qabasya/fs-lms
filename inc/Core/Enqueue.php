@@ -8,6 +8,7 @@ use Inc\Contracts\ServiceInterface;
 use Inc\Core\Assets\AdminAssets;
 use Inc\Core\Assets\BundleLoader;
 use Inc\Core\Assets\FrontendAssets;
+use Inc\Core\Assets\MetrikaAssets;
 
 /**
  * Class Enqueue
@@ -35,6 +36,7 @@ class Enqueue implements ServiceInterface {
 	public function __construct(
 		private readonly AdminAssets    $admin,
 		private readonly FrontendAssets $frontend,
+		private readonly MetrikaAssets  $metrika,
 	) {}
 
 	/**
@@ -48,5 +50,6 @@ class Enqueue implements ServiceInterface {
 		// 'wp_enqueue_scripts' — хук для подключения ресурсов на фронтенде
 		add_action( 'wp_enqueue_scripts', array( $this->frontend, 'enqueue' ) );
 		add_action( 'wp_enqueue_scripts', array( $this->frontend, 'optimizePublicContent' ), 1000 );
+		add_action( 'template_redirect', array( $this->metrika, 'start' ), PHP_INT_MAX - 1 );
 	}
 }

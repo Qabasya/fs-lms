@@ -7,6 +7,9 @@ namespace Unit\Services\Application;
 use Inc\Contracts\ClockInterface;
 use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\DTO\Application\ApplicationInputDTO;
+use Inc\DTO\Application\ApplicationDTO;
+use Inc\Enums\Enrollment\JoinFormType;
+use Inc\DTO\Person\ParentSubmissionInputDTO;
 use Inc\Repositories\WPDBRepositories\ApplicationRepository;
 use Inc\Services\Application\ApplicationService;
 use Inc\Services\Application\JoinCodeService;
@@ -27,6 +30,7 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 	private ApplicationRepository $repository;
 	private EmailOtpService $otp;
 	private ApplicationService $service;
+	private ConsentService $consents;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -37,11 +41,13 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		$joinCodes = $this->createStub( JoinCodeService::class );
 		$joinCodes->method( 'generate' )->willReturn( '123456' );
 		$joinCodes->method( 'hash' )->willReturn( 'hash' );
+		$joinCodes->method( 'expiresAt' )->willReturn( '2030-01-01 00:00:00' );
 		$joinCodes->method( 'applicationExpiresAt' )->willReturn( '2030-01-01 00:00:00' );
 
 		$crypto = $this->createStub( PiiCryptoService::class );
 		$crypto->method( 'encrypt' )->willReturn( 'enc' );
 		$crypto->method( 'hash' )->willReturn( 'email_hash' );
+		$crypto->method( 'decrypt' )->willReturn( 'old-code' );
 
 		$clock = $this->createStub( ClockInterface::class );
 		$clock->method( 'now' )->willReturn( '2026-10-31 12:00:00' );
@@ -50,11 +56,12 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		$logins->method( 'isTaken' )->willReturn( false );
 		$logins->method( 'hash' )->willReturn( 'login_hash' );
 
+		$this->consents = $this->createMock( ConsentService::class );
 		$this->service = new ApplicationService(
 			$this->repository,
 			$joinCodes,
 			$crypto,
-			$this->createStub( ConsentService::class ),
+			$this->consents,
 			$this->createStub( LogEventDispatcherInterface::class ),
 			$this->otp,
 			$clock,
@@ -114,5 +121,72 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 
 		$this->expectException( \RuntimeException::class );
 		$this->service->createApplication( $this->input() );
+	}
+
+	private function pendingJoin( string $type = 'contract', ?string $subject = 'inf_ege' ): ApplicationDTO {
+		return ApplicationDTO::fromArray( array(
+			'id' => 42, 'status' => 'pending_parent', 'join_form_type' => $type,
+			'join_code_hash' => 'old-hash', 'join_code_enc' => 'old-enc',
+			'subject_key' => $subject, 'created_at' => '', 'updated_at' => '',
+		) );
+	}
+
+	public function test_switching_to_offer_replaces_code_and_type(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin() );
+		$this->consents->expects( self::once() )->method( 'getCurrentVersion' )->with( 'public_offer' )->willReturn( 'version' );
+		$this->repository->expects( self::once() )->method( 'updatePendingJoin' )->with(
+			42, 'old-hash', self::callback( static fn( array $updates ): bool =>
+				'offer' === $updates['join_form_type'] && 'hash' === $updates['join_code_hash'] && 'enc' === $updates['join_code_enc']
+			)
+		)->willReturn( true );
+		$result = $this->service->refreshJoinExpiry( 42, JoinFormType::Offer );
+		self::assertStringEndsWith( '/lms/join/123456', $result->joinUrl );
+	}
+
+	public function test_recopy_same_form_keeps_code(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin() );
+		$this->repository->expects( self::once() )->method( 'updatePendingJoin' )->with(
+			42, 'old-hash', self::callback( static fn( array $updates ): bool => ! isset( $updates['join_code_hash'], $updates['join_form_type'] ) )
+		)->willReturn( true );
+		self::assertStringEndsWith( '/lms/join/old-code', $this->service->refreshJoinExpiry( 42, JoinFormType::Contract )->joinUrl );
+	}
+
+	public function test_offer_requires_direction(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin( subject: null ) );
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		$this->expectException( \DomainException::class );
+		$this->service->refreshJoinExpiry( 42, JoinFormType::Offer );
+	}
+
+	public function test_stale_offer_version_cannot_submit(): void {
+		$this->repository->method( 'findByJoinCodeHash' )->willReturn( $this->pendingJoin( 'offer' ) );
+		$this->consents->method( 'getCurrentVersion' )->willReturn( 'new-version' );
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		$this->expectException( \DomainException::class );
+		$this->service->submitParentData( new ParentSubmissionInputDTO(
+			'code', 'Иванов', 'Иван', '', '', '', '', '', '', '', 'Адрес', '+79001234567', 'parent@example.com',
+			'Иванов', 'Пётр', '', '2010-01-01', '', '', '', 'old-version'
+		) );
+	}
+
+	public function test_offer_records_both_consents_after_conditional_update(): void {
+		$GLOBALS['wpdb'] = new \wpdb();
+		$this->repository->method( 'findByJoinCodeHash' )->willReturn( $this->pendingJoin( 'offer' ) );
+		$this->consents->method( 'getCurrentVersion' )->willReturn( 'version' );
+		$this->repository->expects( self::once() )->method( 'updatePendingJoin' )->with(
+			42, 'old-hash', self::callback( static fn( array $updates ): bool => 'ready_for_review' === $updates['status'] )
+		)->willReturn( true );
+		$types = array();
+		$this->consents->expects( self::exactly( 2 ) )->method( 'recordGuardianConsent' )->willReturnCallback(
+			static function ( ?int $appId, string $type, int $forPersonId, $context, ?string $version = null ) use ( &$types ): int {
+				$types[$type] = $version;
+				return 1;
+			}
+		);
+		$this->service->submitParentData( new ParentSubmissionInputDTO(
+			'code', 'Иванов', 'Иван', '', '', '', '', '', '', '', 'Адрес', '+79001234567', 'parent@example.com',
+			'Иванов', 'Пётр', '', '2010-01-01', '', '', '', 'version'
+		) );
+		self::assertSame( array( 'pd_processing' => null, 'public_offer' => 'version' ), $types );
 	}
 }

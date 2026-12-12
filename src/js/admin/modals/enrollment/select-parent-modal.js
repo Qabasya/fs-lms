@@ -330,35 +330,9 @@ export const SelectParentModal = {
         // Метод .eq(1) выбирает элемент по индексу из набора найденных td
         $row.find( 'td' ).eq( 1 ).text( parentName );
 
-        // Обновляем JOIN-ссылку и кнопки действий (четвертая колонка, индекс 3)
         const $joinCell = $row.find( 'td' ).eq( 3 );
-        const $joinBtn  = $joinCell.find( '.fs-lms-join-code' );
-
-        // ОБНОВЛЕНИЕ JOIN-КНОПКИ:
-        // Если в ячейке уже есть кнопка с JOIN-кодом, обновляем её атрибуты.
-        if ( $joinBtn.length ) {
-            // ИЗВЛЕЧЕНИЕ КОДА ИЗ URL:
-            // joinUrl имеет формат "https://example.com/join/abc123", 
-            // где "abc123" — это сам код приглашения.
-            // split('/') разбивает строку по символу '/', а pop() берет последний элемент.
-            // Это простой и эффективный способ извлечь код без регулярных выражений.
-            const code = joinUrl.split( '/' ).pop();
-            $joinBtn.attr( 'data-url', joinUrl ).text( code );
-        }
-
-        // УДАЛЕНИЕ СТАРЫХ КНОПОК ДЕЙСТВИЙ:
-        // Перед добавлением новых кнопок удаляем старые, чтобы избежать дублирования.
-        // Это важно, так как _updateRow() может вызываться многократно для одной строки.
-        $joinCell.find( '.js-select-existing-parent' ).remove();
+        $joinCell.find( '.fs-lms-join-code' ).attr( 'data-url', joinUrl );
+        $joinCell.find( '.js-select-existing-parent' ).text( 'Назначить' );
         $joinCell.find( '.js-remove-parent-assignment' ).remove();
-
-        // Родитель снят: остаётся только кнопка "Назначить".
-        $joinCell.append(
-            `<br><button type="button"
-                class="button-link js-select-existing-parent fs-parent-action"
-                data-application-id="${ appId }">
-                + Назначить родителя
-            </button>`
-        );
     },
 };

@@ -279,6 +279,14 @@ class ApplicationRepository {
 	 *
 	 * @return bool
 	 */
+	public function updatePendingJoin( int $id, string $hash, array $data ): bool {
+		return 1 === $this->wpdb->update( $this->table, $data, array(
+			'id' => $id,
+			'status' => ApplicationStatus::PendingParent->value,
+			'join_code_hash' => $hash,
+		) );
+	}
+
 	public function update( int $id, array $data ): bool {
 		// update() — обновляет строки, возвращает количество обновлённых строк или false
 		$result = $this->wpdb->update( $this->table, $data, array( 'id' => $id ) );

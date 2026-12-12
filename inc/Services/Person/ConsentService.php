@@ -161,8 +161,11 @@ readonly class ConsentService {
 	 *
 	 * @return int ID записи согласия
 	 */
-	public function recordGuardianConsent( ?int $appId, string $typeKey, int $forPersonId, RequestContextDTO $ctx ): int {
+	public function recordGuardianConsent( ?int $appId, string $typeKey, int $forPersonId, RequestContextDTO $ctx, ?string $expectedVersion = null ): int {
 		$version = $this->getCurrentVersion( $typeKey );
+		if ( null !== $expectedVersion && $expectedVersion !== $version ) {
+			throw new RuntimeException( 'Редакция документа изменилась. Обновите страницу.' );
+		}
 
 		$id = $this->consentRepository->create( new ConsentInputDTO(
 			applicationId:     $appId,

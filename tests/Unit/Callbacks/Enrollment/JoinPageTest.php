@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Unit\Callbacks\Enrollment;
 
 use Inc\Callbacks\Enrollment\ApplicationCallbacks;
+use Inc\Controllers\Enrollment\ApplicationController;
 use Inc\DTO\Application\ApplicationDTO;
 use Inc\Enums\Enrollment\ApplicationStatus;
 use Inc\Repositories\WPDBRepositories\ApplicationRepository;
@@ -68,5 +69,13 @@ class JoinPageTest extends TestCase {
 	public function test_unknown_link_gives_help_without_application_details(): void {
 		self::assertFalse( $this->callbacks( null )->prepareJoinPage() );
 		self::assertStringContainsString( 'недействительна', get_query_var( 'fs_lms_link_message' ) );
+	}
+
+	public function test_join_document_title_is_scoped_to_join_route(): void {
+		$controller = new ApplicationController( $this->callbacks( null ) );
+		set_query_var( 'fs_lms_page', 'join' );
+		self::assertSame( 'Зачисление: данные родителя', $controller->filterJoinTitle( 'Сайт' ) );
+		set_query_var( 'fs_lms_page', 'apply' );
+		self::assertSame( 'Исходный заголовок', $controller->filterJoinTitle( 'Исходный заголовок' ) );
 	}
 }

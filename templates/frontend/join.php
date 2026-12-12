@@ -25,6 +25,7 @@ $join_code     = (string) get_query_var( 'fs_lms_join_code', '' );
 $app_id        = (int) get_query_var( 'fs_lms_app_id', 0 );
 $parent_data   = get_query_var( 'fs_lms_parent_data', null );
 $parent_locked = (bool) get_query_var( 'fs_lms_parent_locked', false );
+$offer = (bool) get_query_var( 'fs_lms_join_offer', false );
 
 // Текущая дата для ограничения выбора дат рождения и выдачи документов
 $max_date = gmdate( 'Y-m-d' );
@@ -35,9 +36,16 @@ ThemeCompatService::header();
     <main class="fs-lms-join-page">
         <div class="fs-join-card">
             <h2 class="fs-join-card__title"><?php esc_html_e( 'Завершение регистрации', 'fs-lms' ); ?></h2>
-            <p class="fs-join-card__subtitle"><?php esc_html_e( 'Пожалуйста, проверьте данные ученика и заполните анкету законного представителя для формирования договора.', 'fs-lms' ); ?></p>
+            <p class="fs-join-card__subtitle"><?php echo esc_html( $offer ? __( 'Проверьте данные ученика и заполните анкету законного представителя для оформления по оферте.', 'fs-lms' ) : __( 'Пожалуйста, проверьте данные ученика и заполните анкету законного представителя для формирования договора.', 'fs-lms' ) ); ?></p>
 
             <!-- Убран autocomplete="off", чтобы браузер мог предлагать автозаполнение -->
+            <?php if ( $offer ) : ?>
+                <p><?php esc_html_e( 'Направление:', 'fs-lms' ); ?> <strong><?php echo esc_html( get_query_var( 'fs_lms_join_subject', '' ) ); ?></strong></p>
+                <p><a href="https://future-step.ru/shop/" target="_blank" rel="noopener"><?php esc_html_e( 'Стоимость и расписание', 'fs-lms' ); ?></a>
+                <?php if ( get_privacy_policy_url() ) : ?>
+                    <a href="<?php echo esc_url( get_privacy_policy_url() ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Политика обработки персональных данных', 'fs-lms' ); ?></a>
+                <?php endif; ?></p>
+            <?php endif; ?>
             <form name="fs_lms_join_form" id="fs-lms-join-form" method="post" novalidate autocomplete="on">
 
                 <?php wp_nonce_field( Nonce::ParentSubmit->value, 'security' ); ?>
@@ -110,6 +118,7 @@ ThemeCompatService::header();
                         </div>
                     </div>
 
+                    <?php if ( ! $offer ) : ?>
                     <div class="fs-join-card__field-group fs-form-group">
                         <label for="fs_school"><?php esc_html_e( 'Школа', 'fs-lms' ); ?> <span aria-hidden="true">*</span></label>
                         <div class="fs-field-control">
@@ -155,6 +164,7 @@ ThemeCompatService::header();
                         </div>
                     </div>
 
+                    <?php endif; ?>
                     <div class="fs-join-card__field-group fs-form-group">
                         <label for="fs_birth_date"><?php esc_html_e( 'Дата рождения', 'fs-lms' ); ?> <span aria-hidden="true">*</span></label>
                         <div class="fs-field-control">
@@ -173,7 +183,7 @@ ThemeCompatService::header();
                     </div>
 
                     <div class="fs-join-card__field-group fs-form-group">
-                        <label for="fs_phone"><?php esc_html_e( 'Номер телефона', 'fs-lms' ); ?> <span aria-hidden="true">*</span></label>
+                        <label for="fs_phone"><?php esc_html_e( 'Номер телефона', 'fs-lms' ); ?> <?php if ( ! $offer ) : ?><span aria-hidden="true">*</span><?php endif; ?></label>
                         <div class="fs-field-control">
                             <span class="dashicons dashicons-phone" aria-hidden="true"></span>
                             <input
@@ -182,15 +192,15 @@ ThemeCompatService::header();
                                     id="fs_phone"
                                     value="<?php echo esc_attr( $student_data->phone ?? '' ); ?>"
                                     placeholder="<?php esc_attr_e( '+7 (999) 000-00-00', 'fs-lms' ); ?>"
-                                    required
-                                    aria-required="true"
+                                    <?php if ( ! $offer ) : ?>required aria-required="true"<?php endif; ?>
                                     autocomplete="tel"
                                     inputmode="tel"
-                                    data-validate="phone"
+                                    <?php if ( $offer ) : ?>readonly<?php else : ?>data-validate="phone"<?php endif; ?>
                             >
                         </div>
                     </div>
 
+                    <?php if ( ! $offer ) : ?>
                     <div class="fs-join-card__field-group fs-form-group">
                         <label for="fs_student_doc_type"><?php esc_html_e( 'Тип документа', 'fs-lms' ); ?> <span aria-hidden="true">*</span></label>
                         <div class="fs-field-control">
@@ -255,7 +265,8 @@ ThemeCompatService::header();
                             >
                         </div>
                     </div>
-                </fieldset>
+                <?php endif; ?>
+                    </fieldset>
 
                 <!-- ========================================== -->
                 <!-- БЛОК 2: Данные представителя               -->
@@ -344,6 +355,7 @@ ThemeCompatService::header();
                         </div>
                     </div>
 
+                    <?php if ( ! $offer ) : ?>
                     <div class="fs-join-card__field-group fs-form-group">
                         <label for="fs_parent_birth_date"><?php esc_html_e( 'Дата рождения', 'fs-lms' ); ?><?php if ( ! $p_locked ) : ?> <span aria-hidden="true">*</span><?php endif; ?></label>
                         <div class="fs-field-control">
@@ -464,8 +476,9 @@ ThemeCompatService::header();
                         </div>
                     </div>
 
+                    <?php endif; ?>
                     <div class="fs-join-card__field-group fs-form-group">
-                        <label for="fs_address"><?php esc_html_e( 'Адрес регистрации', 'fs-lms' ); ?><?php if ( ! $p_locked ) : ?> <span aria-hidden="true">*</span><?php endif; ?></label>
+                        <label for="fs_address"><?php echo esc_html( $offer ? __( 'Адрес места жительства', 'fs-lms' ) : __( 'Адрес регистрации', 'fs-lms' ) ); ?><?php if ( ! $p_locked ) : ?> <span aria-hidden="true">*</span><?php endif; ?></label>
                         <div class="fs-field-control">
                             <span class="dashicons dashicons-location" aria-hidden="true"></span>
                             <input
@@ -473,7 +486,7 @@ ThemeCompatService::header();
                                     name="address"
                                     id="fs_address"
                                     value="<?php echo esc_attr( $p_address ); ?>"
-                                    placeholder="<?php esc_attr_e( 'Адрес регистрации (по паспорту)', 'fs-lms' ); ?>"
+                                    placeholder="<?php echo esc_attr( $offer ? __( 'Адрес места жительства', 'fs-lms' ) : __( 'Адрес регистрации (по паспорту)', 'fs-lms' ) ); ?>"
                                     <?php if ( ! $p_locked ) : ?>required aria-required="true" minlength="5" data-validate="address"<?php endif; ?>
                                     autocomplete="off"
                                     autocapitalize="sentences"
@@ -524,6 +537,17 @@ ThemeCompatService::header();
                 <!-- ========================================== -->
                 <fieldset class="fs-join-card__section fs-join-card__section--consents">
                     <legend class="screen-reader-text"><?php esc_html_e( 'Согласия и подтверждения', 'fs-lms' ); ?></legend>
+                    <?php if ( $offer ) : ?>
+                        <input type="hidden" name="offer_version" value="<?php echo esc_attr( get_query_var( 'fs_lms_offer_version', '' ) ); ?>">
+                        <div class="fs-join-card__consent">
+                            <label for="fs_consent_offer">
+                                <input type="checkbox" name="consent_offer" id="fs_consent_offer" value="1" required>
+                                <span><?php esc_html_e( 'Я ознакомился(-ась) и принимаю условия публичной оферты.', 'fs-lms' ); ?>
+                                    <a href="<?php echo esc_url( get_query_var( 'fs_lms_offer_url', '' ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Прочитать', 'fs-lms' ); ?></a>
+                                </span>
+                            </label>
+                        </div>
+                    <?php endif; ?>
 
                     <div class="fs-join-card__consent">
                         <label for="fs_consent_parent">
@@ -543,7 +567,7 @@ ThemeCompatService::header();
                 </fieldset>
 
                 <button type="submit" id="fs-join-submit" class="fs-join-card__submit">
-                    <?php esc_html_e( 'Заключить договор', 'fs-lms' ); ?>
+                    <?php echo esc_html( $offer ? __( 'Отправить заявку', 'fs-lms' ) : __( 'Заключить договор', 'fs-lms' ) ); ?>
                 </button>
             </form>
 

@@ -174,6 +174,9 @@ function collectFormData() {
     return {
         security:            vars.nonces.parent_submit,
         join_code:           get( 'join_code' ),
+        consent_parent:      document.getElementById('fs_consent_parent')?.checked ? '1' : '0',
+        consent_offer:       document.getElementById('fs_consent_offer')?.checked ? '1' : '0',
+        offer_version:       get( 'offer_version' ),
         student_last_name:   get( 'student_last_name' ),
         student_first_name:  get( 'student_first_name' ),
         student_middle_name: get( 'student_middle_name' ),

@@ -232,13 +232,6 @@
     font-size: $font-size-base;
   }
 
-  .fs-lms-join-code {
-    font-family: $font-mono;
-    font-size: $font-size-base;
-    color: var(--color-primary);
-    text-decoration: underline;
-  }
-
   .fs-table__empty-value {
     color: $color-secondary;
   }
@@ -342,6 +335,12 @@
     cursor: pointer;
 
     &:hover { text-decoration: underline; }
+
+    &.fs-text-danger {
+      color: $color-danger;
+
+      &:hover, &:focus-visible { color: $color-danger-hover; }
+    }
   }
 
   .fs-row-actions__more { min-width: 1.4em; text-align: center; }

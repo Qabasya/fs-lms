@@ -109,70 +109,30 @@ export const ApplicationsTable = {
      *                           Должен иметь data-атрибут data-url с ссылкой для копирования.
      */
     async copyJoinLink(btn) {
-        const ok = await copyToClipboard(btn.dataset.url);
-
-        if (!ok) {
-            showNotice('Не удалось скопировать ссылку. Скопируйте вручную.', 'error', $(btn).closest('.wrap'));
-            return;
-        }
-
-        // Сохраняем оригинальный текст кнопки, чтобы вернуть его после анимации успеха.
-        const originalText = btn.textContent;
-        btn.textContent = 'Скопировано ✓';
-
-        setTimeout(() => {
-            btn.textContent = originalText;
-        }, 2000);
-
-        this.touchJoinLink(btn);
-    },
-
-    /**
-     * Перезапуск счётчика жизни JOIN-ссылки: срок отсчитывается от момента,
-     * когда ссылку отдали родителю, а не от подачи заявки. Повторное копирование
-     * сбрасывает таймер заново — поэтому запрос идёт на каждое копирование.
-     *
-     * Ошибку сервера показываем, но копирование уже состоялось и не отменяется:
-     * ссылка в буфере рабочая, просто её срок остался прежним.
-     *
-     * @param {HTMLElement} btn - DOM-элемент кнопки копирования.
-     */
-    touchJoinLink(btn) {
-        const applicationId = $(btn).closest('tr').data('appId');
-
-        if (!applicationId) {
-            return;
-        }
-
-        $.post(vars.ajaxurl, {
-            action: vars.ajax_actions.touchJoinLink,
-            security: appVars.nonces.manager,
-            application_id: applicationId,
-        })
-            .done((response) => {
-                if (response.success) {
-                    // Колонка «Срок» нарисована сервером до копирования — обновляем строку ссылки.
-                    $(btn).closest('tr').find('.column-term .fs-lms-term').first()
-                        .removeClass('fs-text-danger fs-text-warning')
-                        .text(`Ссылка: до ${response.data.expires_at_local}`);
-
-                    showNotice(
-                        `Ссылка скопирована · действует до ${response.data.expires_at_local}`,
-                        'success',
-                        $(btn).closest('.wrap')
-                    );
-                    return;
-                }
-
-                showNotice(
-                    response.data?.message || response.data || 'Не удалось обновить срок ссылки.',
-                    'error',
-                    $(btn).closest('.wrap')
-                );
-            })
-            .fail(() => {
-                showNotice('Не удалось обновить срок ссылки — проверьте соединение.', 'error', $(btn).closest('.wrap'));
+        const row = $(btn).closest('tr');
+        const buttons = row.find('.fs-lms-copy-join');
+        buttons.prop('disabled', true);
+        try {
+            const response = await $.post(vars.ajaxurl, {
+                action: vars.ajax_actions.touchJoinLink,
+                security: appVars.nonces.manager,
+                application_id: row.data('appId'),
+                join_form_type: btn.dataset.joinFormType,
             });
+            if (!response.success) {
+                showNotice(response.data?.message || response.data || 'Не удалось выдать ссылку.', 'error', $(btn).closest('.wrap'));
+                return;
+            }
+            const ok = await copyToClipboard(response.data.join_url);
+            row.find('.column-term .fs-lms-term').first()
+                .removeClass('fs-text-danger fs-text-warning')
+                .text(`Ссылка: до ${response.data.expires_at_local}`);
+            showNotice(ok ? `Ссылка скопирована · действует до ${response.data.expires_at_local}` : `Скопируйте ссылку вручную: ${response.data.join_url}`, ok ? 'success' : 'error', $(btn).closest('.wrap'));
+        } catch {
+            showNotice('Не удалось выдать ссылку — проверьте соединение.', 'error', $(btn).closest('.wrap'));
+        } finally {
+            buttons.prop('disabled', false);
+        }
     },
 
     /**

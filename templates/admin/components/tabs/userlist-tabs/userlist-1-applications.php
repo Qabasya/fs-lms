@@ -320,7 +320,6 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 					}
 				}
 				$joinUrl     = $joinCode ? home_url( '/lms/join/' . $joinCode ) : null;
-				$joinDisplay = $joinCode ?? '—';
 
 				$statusVal   = $app->status->value;
 				$statusLabel = $statusLabels[ $statusVal ] ?? $statusVal;
@@ -380,38 +379,18 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 				</td>
 
 				<td>
-					<?php // Ссылка нужна, только пока заявка ждёт родителя: после анкеты она не действует. ?>
-					<?php if ( $joinUrl && $isPending ) : ?>
-						<button type="button"
-							class="button-link fs-lms-copy-join fs-lms-join-code"
-							data-url="<?php echo esc_attr( $joinUrl ); ?>"
-							title="<?php esc_attr_e( 'Нажмите, чтобы скопировать ссылку', 'fs-lms' ); ?>">
-							<?php echo esc_html( $joinDisplay ); ?>
-						</button>
-					<?php else : ?>
-						<span class="fs-table__empty-value">—</span>
-					<?php endif; ?>
-					<?php if ( $app->status === ApplicationStatus::PendingParent ) : ?>
-						<br>
-						<?php if ( $app->parentPersonId !== null ) : ?>
-							<button type="button"
-								class="button-link js-select-existing-parent fs-btn fs-btn--link-sm"
-								data-application-id="<?php echo esc_attr( (string) $app->id ); ?>">
-								<?php esc_html_e( '✎ Сменить родителя', 'fs-lms' ); ?>
-							</button>
-							<button type="button"
-								class="button-link js-remove-parent-assignment fs-btn fs-btn--link-sm fs-text-danger"
-								data-application-id="<?php echo esc_attr( (string) $app->id ); ?>">
-								<?php esc_html_e( '✕ Снять назначение', 'fs-lms' ); ?>
-							</button>
-						<?php else : ?>
-							<button type="button"
-								class="button-link js-select-existing-parent fs-btn fs-btn--link-sm"
-								data-application-id="<?php echo esc_attr( (string) $app->id ); ?>">
-								<?php esc_html_e( '+ Назначить родителя', 'fs-lms' ); ?>
-							</button>
-						<?php endif; ?>
-					<?php endif; ?>
+					<?php
+					if ( $joinUrl && $isPending ) {
+						render_fs_row_actions( array(
+							array( 'label' => __( 'Договор', 'fs-lms' ), 'class' => 'fs-lms-copy-join fs-lms-join-code', 'data-join-form-type' => 'contract' ),
+							array( 'label' => __( 'Оферта', 'fs-lms' ), 'class' => 'fs-lms-copy-join', 'data-join-form-type' => 'offer' ),
+							array( 'label' => $app->parentPersonId ? __( 'Сменить родителя', 'fs-lms' ) : __( 'Назначить', 'fs-lms' ), 'class' => 'js-select-existing-parent', 'data-application-id' => (string) $app->id ),
+							$app->parentPersonId ? array( 'label' => __( 'Снять назначение', 'fs-lms' ), 'class' => 'js-remove-parent-assignment fs-text-danger', 'data-application-id' => (string) $app->id ) : null,
+						) );
+					} else {
+						echo '<span class="fs-table__empty-value">—</span>';
+					}
+					?>
 				</td>
 
 				<td class="column-term">

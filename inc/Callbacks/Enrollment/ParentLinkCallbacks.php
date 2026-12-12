@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Callbacks\Enrollment;
 
 use Inc\Core\BaseController;
+use Inc\Enums\Enrollment\JoinFormType;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\MetaKeys;
 use Inc\Enums\Wp\Nonce;
@@ -79,14 +80,20 @@ class ParentLinkCallbacks extends BaseController {
 		$applicationId = $this->requireInt( 'application_id', error: 'Не указан ID заявки.' );
 
 		try {
-			$expiresAt = $this->applications->refreshJoinExpiry( $applicationId );
-		} catch ( \InvalidArgumentException | \DomainException $e ) {
+			$type = JoinFormType::tryFrom( $this->sanitizeKey( 'join_form_type' ) ?: 'contract' );
+			if ( null === $type ) {
+				throw new \DomainException( 'Неизвестный тип анкеты.' );
+			}
+			$result = $this->applications->refreshJoinExpiry( $applicationId, $type );
+			$expiresAt = $result->expiresAt;
+		} catch ( \InvalidArgumentException | \DomainException | \RuntimeException $e ) {
 			$this->error( $e->getMessage() );
 			return;
 		}
 
 		$this->success( array(
 			'expires_at' => $expiresAt,
+			'join_url' => $result->joinUrl,
 			// Локальное время для подписи под кнопкой: срок хранится в UTC.
 			'expires_at_local' => get_date_from_gmt( $expiresAt, 'j F, H:i' ),
 		) );

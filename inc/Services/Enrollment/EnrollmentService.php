@@ -16,6 +16,7 @@ use Inc\DTO\Person\ParentDataDTO;
 use Inc\DTO\Person\UserInputDTO;
 use Inc\DTO\Enrollment\StudentDataDTO;
 use Inc\Enums\Enrollment\ApplicationStatus;
+use Inc\Enums\Enrollment\JoinFormType;
 use Inc\Enums\Log\AuditAction;
 use Inc\Enums\Access\UserRole;
 use Inc\Managers\Person\UserManager;
@@ -166,7 +167,7 @@ readonly class EnrollmentService {
 			$this->notifications->retract( array( $student->userId ), TrialAccessService::noticeKey( $studentPersonId ) );
 
 			// Письмо — только при создании учётки родителя: перезачисление данные для входа не меняет.
-			if ( $input->sendEmailAuto && $guardian->created ) {
+			if ( $input->sendEmailAuto && $guardian->created && $app->joinFormType !== JoinFormType::Offer ) {
 				// Письмо с данными для входа уходит только родителю — учётные данные ученика
 				// родитель передаёт ему сам (учитель/офис видят их в карточке зачисления).
 				$this->emailService->sendWelcomeWithCredentials( $guardian->userId, $guardian->password, array(
@@ -379,6 +380,7 @@ readonly class EnrollmentService {
 		// унаследовала бы остаток срока старой (вплоть до уже истёкшего).
 		$this->applicationRepository->update( $applicationId, array(
 			'status'               => ApplicationStatus::ReadyForReview->value,
+			'join_form_type'       => JoinFormType::Contract->value,
 			'parent_person_id'     => $parentPersonId,
 			'parent_data_enc'      => $parentDataEnc,
 			'join_code_hash'       => $newHash,

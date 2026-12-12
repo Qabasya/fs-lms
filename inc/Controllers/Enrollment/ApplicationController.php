@@ -58,6 +58,8 @@ class ApplicationController extends AjaxController {
 		add_filter( 'query_vars', array( $this, 'addQueryVars' ) );
 		// 'template_include' — фильтр для подмены шаблона темы
 		add_filter( 'template_include', array( $this, 'loadTemplate' ) );
+		add_filter( 'pre_get_document_title', array( $this, 'filterJoinTitle' ), 20 );
+		add_filter( 'rank_math/frontend/title', array( $this, 'filterJoinTitle' ), 20 );
 
 		// Регистрация AJAX-обработчиков (унаследовано из AjaxController)
 		parent::register();
@@ -120,6 +122,10 @@ class ApplicationController extends AjaxController {
 		$vars[] = 'fs_lms_join_code';
 
 		return $vars;
+	}
+
+	public function filterJoinTitle( string $title ): string {
+		return 'join' === get_query_var( 'fs_lms_page' ) ? __( 'Зачисление: данные родителя', 'fs-lms' ) : $title;
 	}
 
 	/**

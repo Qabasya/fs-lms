@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Application;
 
 use DomainException;
+use Inc\Enums\Person\ConsentType;
 use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\DTO\Application\ApplicationCreatedDTO;
 use Inc\DTO\Application\ApplicationInputDTO;
@@ -14,6 +15,7 @@ use Inc\DTO\Person\ParentDataDTO;
 use Inc\DTO\Person\ParentSubmissionInputDTO;
 use Inc\DTO\Enrollment\StudentDataDTO;
 use Inc\Enums\Enrollment\ApplicationStatus;
+use Inc\Enums\Enrollment\JoinFormType;
 use Inc\Enums\Log\AuditAction;
 use Inc\Enums\Log\LogEvent;
 use Inc\Repositories\WPDBRepositories\ApplicationRepository;
@@ -222,8 +224,16 @@ readonly class ApplicationService {
 			throw new DomainException( 'Срок заявки истёк. Подайте заявку заново.' );
 		}
 
+		$offer = JoinFormType::Offer === $app->joinFormType;
+		if ( $offer && ( '' === $input->offerVersion || $input->offerVersion !== $this->offerVersion() ) ) {
+			throw new DomainException( 'Редакция оферты изменилась. Обновите страницу и ознакомьтесь с ней повторно.' );
+		}
+
 		$ctx          = $this->requestContext();
 		$hasPreParent = null !== $app->parentPersonId;
+		if ( $offer && ! $hasPreParent && ! filter_var( $input->email, FILTER_VALIDATE_EMAIL ) ) {
+			throw new DomainException( 'Укажите корректный email родителя.' );
+		}
 
 		// Шифрование данных родителя
 		$parentDto = new ParentDataDTO(
@@ -268,9 +278,9 @@ readonly class ApplicationService {
 			school:        $existingStudentDto->school,
 			grade:         $existingStudentDto->grade,
 			birthDate:     $input->studentBirthDate,
-			docType:       $input->studentDocType,
-			docNumber:     $input->studentDocNumber,
-			inn:           $input->studentInn,
+			docType:       $offer ? $existingStudentDto->docType : $input->studentDocType,
+			docNumber:     $offer ? $existingStudentDto->docNumber : $input->studentDocNumber,
+			inn:           $offer ? $existingStudentDto->inn : $input->studentInn,
 			username:      $existingStudentDto->username,
 			loginPassword: $existingStudentDto->loginPassword,
 		);
@@ -278,7 +288,7 @@ readonly class ApplicationService {
 
 		$appId = $app->id;
 
-		$this->inTransaction( function () use ( $appId, $parentDataEnc, $studentDataEnc, $ctx, $hasPreParent ): void {
+		$this->inTransaction( function () use ( $appId, $parentDataEnc, $studentDataEnc, $ctx, $hasPreParent, $app, $offer, $input ): void {
 			$updates = array(
 				'status'              => ApplicationStatus::ReadyForReview->value,
 				'student_data_enc'    => $studentDataEnc,
@@ -293,13 +303,14 @@ readonly class ApplicationService {
 			}
 
 			// Обновление заявки: переход в статус ReadyForReview
-			$this->applicationRepository->update( $appId, $updates );
-
-			// Фиксация согласия родителя на обработку ПД
-			try {
-				$this->consentService->recordGuardianConsent( $appId, 'pd_processing', 0, $ctx );
-			} catch ( \RuntimeException $e ) {
-				PluginLogger::warning( 'ConsentSkipped', $e->getMessage(), array( 'operation' => 'submitParentData' ) );
+			if ( ! $this->applicationRepository->updatePendingJoin( $appId, (string) $app->joinCodeHash, $updates ) ) {
+				throw new DomainException( 'Заявка уже отправлена или ссылка была заменена.' );
+			}
+			if ( ! $this->consentService->recordGuardianConsent( $appId, 'pd_processing', 0, $ctx ) ) {
+				throw new RuntimeException( 'Не удалось сохранить согласие.' );
+			}
+			if ( $offer && ! $this->consentService->recordGuardianConsent( $appId, ConsentType::PublicOffer->value, 0, $ctx, $input->offerVersion ) ) {
+				throw new RuntimeException( 'Не удалось сохранить принятие оферты.' );
 			}
 		} );
 
@@ -310,6 +321,10 @@ readonly class ApplicationService {
 
 		// Триггер для внешних действий (например, уведомление администратора)
 		do_action( 'fs_lms_application_ready', $appId );
+	}
+
+	public function offerVersion(): string {
+		return $this->consentService->getCurrentVersion( ConsentType::PublicOffer->value );
 	}
 
 	/**
@@ -326,9 +341,9 @@ readonly class ApplicationService {
 	 * @throws \InvalidArgumentException Заявка не найдена
 	 * @throws DomainException           Заявка уже не ждёт родителя (ссылка неактуальна)
 	 *
-	 * @return string Новый срок 'Y-m-d H:i:s' (UTC)
+	 * @return ApplicationCreatedDTO Ссылка и новый срок действия.
 	 */
-	public function refreshJoinExpiry( int $applicationId ): string {
+	public function refreshJoinExpiry( int $applicationId, JoinFormType $type ): ApplicationCreatedDTO {
 		$app = $this->applicationRepository->find( $applicationId );
 		if ( null === $app ) {
 			throw new \InvalidArgumentException( 'Заявка не найдена.' );
@@ -339,14 +354,33 @@ readonly class ApplicationService {
 			throw new DomainException( 'По этой заявке ссылка уже не действует.' );
 		}
 
+		if ( $this->joinCodeService->isExpired( $app->expiresAt ) ) {
+			throw new DomainException( 'Срок заявки истёк.' );
+		}
+		if ( JoinFormType::Offer === $type ) {
+			if ( empty( $app->subjectKey ) ) {
+				throw new DomainException( 'В заявке не указано направление.' );
+			}
+			$this->offerVersion();
+		}
+		$code = $type === $app->joinFormType ? $this->crypto->decrypt( (string) $app->joinCodeEnc ) : $this->joinCodeService->generate();
 		$expiresAt = $this->joinCodeService->expiresAt( $app->expiresAt );
-
-		$this->applicationRepository->update( $applicationId, array(
+		$updates = array(
 			'join_code_expires_at' => $expiresAt,
-			'updated_at'           => $this->clock->now( 'mysql', true ),
-		) );
-
-		return $expiresAt;
+			'updated_at' => $this->clock->now( 'mysql', true ),
+		);
+		if ( $type !== $app->joinFormType ) {
+			$updates['join_form_type'] = $type->value;
+			$updates['join_code_hash'] = $this->joinCodeService->hash( $code );
+			$updates['join_code_enc'] = $this->crypto->encrypt( $code );
+		}
+		if ( ! $this->applicationRepository->updatePendingJoin( $applicationId, (string) $app->joinCodeHash, $updates ) ) {
+			$current = $this->applicationRepository->find( $applicationId );
+			if ( null === $current || ApplicationStatus::PendingParent !== $current->status || $current->joinCodeHash !== $this->joinCodeService->hash( $code ) || $current->joinCodeExpiresAt !== $expiresAt ) {
+				throw new DomainException( 'Заявка изменилась. Обновите страницу.' );
+			}
+		}
+		return new ApplicationCreatedDTO( $applicationId, home_url( '/lms/join/' . $code ), $expiresAt );
 	}
 
 	/**
