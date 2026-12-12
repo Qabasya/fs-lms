@@ -32,12 +32,14 @@ readonly class ApplicationDTO {
 		public ?int              $examParticipantId = null,
 		public ?int              $promoGuestId = null,
 		public JoinFormType       $joinFormType = JoinFormType::Contract,
+		public bool               $joinIssued = false,
 	) {}
 
 	public static function fromArray( array $row ): static {
 		return new static(
 			id:                (int) $row['id'],
 			joinFormType:      JoinFormType::from( $row['join_form_type'] ?? 'contract' ),
+			joinIssued:        ! empty( $row['join_issued'] ),
 			studentPersonId:   isset( $row['student_person_id'] ) ? (int) $row['student_person_id'] : null,
 			parentPersonId:    isset( $row['parent_person_id'] ) ? (int) $row['parent_person_id'] : null,
 			status:            ApplicationStatus::from( (string) $row['status'] ),
@@ -65,6 +67,7 @@ readonly class ApplicationDTO {
 		return array(
 			'id'                  => $this->id,
 			'join_form_type'       => $this->joinFormType->value,
+			'join_issued'          => (int) $this->joinIssued,
 			'student_person_id'   => $this->studentPersonId,
 			'parent_person_id'    => $this->parentPersonId,
 			'status'              => $this->status->value,

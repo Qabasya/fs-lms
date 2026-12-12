@@ -383,6 +383,7 @@ readonly class EnrollmentService {
 			'join_form_type'       => JoinFormType::Contract->value,
 			'parent_person_id'     => $parentPersonId,
 			'parent_data_enc'      => $parentDataEnc,
+			'join_issued'          => 0,
 			'join_code_hash'       => $newHash,
 			'join_code_enc'        => $newEnc,
 			'join_code_expires_at' => $this->joinCodeService->expiresAt(),
@@ -429,6 +430,7 @@ readonly class EnrollmentService {
 		$this->applicationRepository->update( $applicationId, array(
 			'parent_person_id'     => null,
 			'parent_data_enc'      => null,
+			'join_issued'          => 0,
 			'join_code_hash'       => $newHash,
 			'join_code_enc'        => $newEnc,
 			'join_code_expires_at' => $this->joinCodeService->expiresAt(),

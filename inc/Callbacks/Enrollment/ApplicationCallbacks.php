@@ -21,7 +21,6 @@ use Inc\Enums\Auth\AuthResult;
 use Inc\Enums\Auth\CaptchaFailure;
 use Inc\Enums\Auth\CaptchaScope;
 use Inc\Enums\Wp\Nonce;
-use Inc\Repositories\OptionsRepositories\ConsentDefinitionsRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\WPDBRepositories\ApplicationRepository;
 use Inc\Repositories\WPDBRepositories\PersonDocumentsRepository;
@@ -85,7 +84,6 @@ class ApplicationCallbacks extends BaseController {
 		private readonly JoinCodeService              $joinCodeService,
 		private readonly ApplicationRepository        $applicationRepository,
 		private readonly PiiCryptoService             $crypto,
-		private readonly ConsentDefinitionsRepository $consentDefinitions,
 		private readonly AuthLogWriter                $authLog,
 		private readonly PluginConfig                 $pluginConfig,
 		private readonly FormGuardService             $formGuard,
@@ -122,7 +120,9 @@ class ApplicationCallbacks extends BaseController {
 			) ) );
 			set_query_var( 'fs_lms_join_code',     $code );
 			set_query_var( 'fs_lms_app_id',        0 );
-			set_query_var( 'fs_lms_consent_url',   $this->resolveConsentUrl( 'pd_processing' ) );
+			if ( ! $this->prepareParentConsent() ) {
+				return false;
+			}
 			set_query_var( 'fs_lms_parent_data',   null );
 			set_query_var( 'fs_lms_parent_locked', false );
 			set_query_var( 'fs_lms_join_visit',    '' );
@@ -156,8 +156,9 @@ class ApplicationCallbacks extends BaseController {
 		set_query_var( 'fs_lms_join_offer', $offer );
 		if ( $offer ) {
 			try {
-				set_query_var( 'fs_lms_offer_version', $this->applicationService->offerVersion() );
-				set_query_var( 'fs_lms_offer_url', $this->resolveConsentUrl( ConsentType::PublicOffer->value ) );
+				$version = $this->applicationService->offerVersion();
+				set_query_var( 'fs_lms_offer_version', $version );
+				set_query_var( 'fs_lms_offer_url', $this->resolveConsentUrl( ConsentType::PublicOffer->value, $version ) );
 				set_query_var( 'fs_lms_join_subject', $this->subjects->getByKey( $app->subjectKey ?? '' )?->name ?? '' );
 			} catch ( \RuntimeException $e ) {
 				return false;
@@ -202,11 +203,14 @@ class ApplicationCallbacks extends BaseController {
 			}
 		}
 
+		if ( ! $this->prepareParentConsent() ) {
+			return false;
+		}
+
 		// Передаём данные в шаблон через query vars
 		set_query_var( 'fs_lms_student_data',  $studentData );
 		set_query_var( 'fs_lms_join_code',     $code );
 		set_query_var( 'fs_lms_app_id',        $app->id );
-		set_query_var( 'fs_lms_consent_url',   $this->resolveConsentUrl( 'pd_processing' ) );
 		set_query_var( 'fs_lms_parent_data',   $parentData );
 		set_query_var( 'fs_lms_parent_locked', $parentLocked );
 		set_query_var( 'fs_lms_join_visit',    $visit );
@@ -329,15 +333,21 @@ class ApplicationCallbacks extends BaseController {
 	 * Возвращает URL текущей версии согласия для отображения в форме.
 	 * Если страница не опубликована — возвращает пустую строку.
 	 */
-	private function resolveConsentUrl( string $typeKey ): string {
-		$def    = $this->consentDefinitions->findByKey( $typeKey );
-		$pageId = (int) ( $def['page_id'] ?? 0 );
-		if ( $pageId <= 0 ) {
-			return '';
+	private function prepareParentConsent(): bool {
+		try {
+			$version = $this->applicationService->parentConsentVersion();
+		} catch ( \RuntimeException $e ) {
+			set_query_var( 'fs_lms_link_message', 'Согласие на обработку персональных данных временно недоступно. Обратитесь к администратору.' );
+			return false;
 		}
 
-		$url = get_permalink( $pageId );
-		return $url ?: '';
+		set_query_var( 'fs_lms_consent_version', $version );
+		set_query_var( 'fs_lms_consent_url', $this->resolveConsentUrl( ConsentType::PdProcessing->value, $version ) );
+		return true;
+	}
+
+	private function resolveConsentUrl( string $typeKey, string $version ): string {
+		return home_url( '/lms/consent/' . $typeKey . '/' . $version . '/' );
 	}
 
 	/** Свежая метка формы и nonce вне кеша страниц; персональных данных в ответе нет. */
@@ -535,8 +545,13 @@ class ApplicationCallbacks extends BaseController {
 		}
 
 		$offer = $app?->joinFormType === JoinFormType::Offer;
-		if ( ! $this->sanitizeBool( 'consent_parent' ) || ( $offer && ! $this->sanitizeBool( 'consent_offer' ) ) ) {
+		if ( ! $this->sanitizeBool( 'consent_parent' ) ) {
 			$this->error( 'Подтвердите обязательные согласия.' );
+			return;
+		}
+
+		if ( $offer && ! $this->sanitizeBool( 'offer_read' ) ) {
+			$this->error( 'Подтвердите ознакомление с публичной офертой.' );
 			return;
 		}
 
@@ -563,6 +578,7 @@ class ApplicationCallbacks extends BaseController {
 			studentDocNumber:   $offer ? '' : ( $this->requireText( 'student_doc_number' ) ),
 			studentInn:         $offer ? '' : ( $this->sanitizeText( 'student_inn' ) ),
 			offerVersion:       $offer ? $this->sanitizeText( 'offer_version' ) : '',
+			consentVersion:     $this->sanitizeText( 'consent_version' ),
 		);
 
 		try {

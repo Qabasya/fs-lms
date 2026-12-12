@@ -13,6 +13,7 @@ enum AuditAction: string {
 
 	/** Отправка данных родителя */
 	case SubmitParentData = 'submit_parent_data';
+	case SubmitOfferForm  = 'submit_offer_form';
 
 	/** Администратор скопировал ссылку на вступление */
 	case CopyJoinLink = 'copy_join_link';
@@ -133,6 +134,7 @@ enum AuditAction: string {
 		return match ( $this ) {
 			self::CreateApplication      => 'Создана заявка',
 			self::SubmitParentData       => 'Подписано родителем',
+			self::SubmitOfferForm        => 'Родитель отправил анкету по оферте',
 			self::CopyJoinLink           => 'Ссылка для родителя скопирована',
 			self::AddParent              => 'Назначен родитель',
 			self::ViewApplication        => 'Просмотр заявки',

@@ -381,10 +381,13 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 				<td>
 					<?php
 					if ( $joinUrl && $isPending ) {
+						$primaryType = $app->joinIssued ? $app->joinFormType->value : 'contract';
+						$otherType = 'offer' === $primaryType ? 'contract' : 'offer';
+						$labels = array( 'contract' => __( 'Договор', 'fs-lms' ), 'offer' => __( 'Оферта', 'fs-lms' ) );
 						render_fs_row_actions( array(
-							array( 'label' => __( 'Договор', 'fs-lms' ), 'class' => 'fs-lms-copy-join fs-lms-join-code', 'data-join-form-type' => 'contract' ),
-							array( 'label' => __( 'Оферта', 'fs-lms' ), 'class' => 'fs-lms-copy-join', 'data-join-form-type' => 'offer' ),
-							array( 'label' => $app->parentPersonId ? __( 'Сменить родителя', 'fs-lms' ) : __( 'Назначить', 'fs-lms' ), 'class' => 'js-select-existing-parent', 'data-application-id' => (string) $app->id ),
+							array( 'label' => $app->joinIssued ? sprintf( __( 'Продлить (%s)', 'fs-lms' ), $labels[ $primaryType ] ) : $labels[ $primaryType ], 'class' => 'fs-lms-copy-join fs-lms-join-code', 'data-join-form-type' => $primaryType, 'data-renew' => $app->joinIssued ? '1' : '0' ),
+							array( 'label' => $app->joinIssued ? sprintf( __( 'Заменить на %s', 'fs-lms' ), $labels[ $otherType ] ) : $labels[ $otherType ], 'class' => 'fs-lms-copy-join', 'data-join-form-type' => $otherType ),
+							array( 'label' => $app->parentPersonId ? __( 'Сменить родителя', 'fs-lms' ) : __( 'Назначить родителя', 'fs-lms' ), 'class' => 'js-select-existing-parent', 'data-application-id' => (string) $app->id ),
 							$app->parentPersonId ? array( 'label' => __( 'Снять назначение', 'fs-lms' ), 'class' => 'js-remove-parent-assignment fs-text-danger', 'data-application-id' => (string) $app->id ) : null,
 						) );
 					} else {

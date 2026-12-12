@@ -123,9 +123,9 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		$this->service->createApplication( $this->input() );
 	}
 
-	private function pendingJoin( string $type = 'contract', ?string $subject = 'inf_ege' ): ApplicationDTO {
+	private function pendingJoin( string $type = 'contract', ?string $subject = 'inf_ege', bool $issued = false ): ApplicationDTO {
 		return ApplicationDTO::fromArray( array(
-			'id' => 42, 'status' => 'pending_parent', 'join_form_type' => $type,
+			'id' => 42, 'status' => 'pending_parent', 'join_form_type' => $type, 'join_issued' => (int) $issued,
 			'join_code_hash' => 'old-hash', 'join_code_enc' => 'old-enc',
 			'subject_key' => $subject, 'created_at' => '', 'updated_at' => '',
 		) );
@@ -136,7 +136,7 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		$this->consents->expects( self::once() )->method( 'getCurrentVersion' )->with( 'public_offer' )->willReturn( 'version' );
 		$this->repository->expects( self::once() )->method( 'updatePendingJoin' )->with(
 			42, 'old-hash', self::callback( static fn( array $updates ): bool =>
-				'offer' === $updates['join_form_type'] && 'hash' === $updates['join_code_hash'] && 'enc' === $updates['join_code_enc']
+				1 === $updates['join_issued'] && 'offer' === $updates['join_form_type'] && 'hash' === $updates['join_code_hash'] && 'enc' === $updates['join_code_enc']
 			)
 		)->willReturn( true );
 		$result = $this->service->refreshJoinExpiry( 42, JoinFormType::Offer );
@@ -149,6 +149,24 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 			42, 'old-hash', self::callback( static fn( array $updates ): bool => ! isset( $updates['join_code_hash'], $updates['join_form_type'] ) )
 		)->willReturn( true );
 		self::assertStringEndsWith( '/lms/join/old-code', $this->service->refreshJoinExpiry( 42, JoinFormType::Contract )->joinUrl );
+	}
+
+	public function test_renew_offer_keeps_code_and_type(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin( 'offer', issued: true ) );
+		$this->consents->method( 'getCurrentVersion' )->willReturn( 'version' );
+		$this->repository->expects( self::once() )->method( 'updatePendingJoin' )->with(
+			42, 'old-hash', self::callback( static fn( array $updates ): bool =>
+				1 === $updates['join_issued'] && ! isset( $updates['join_code_hash'], $updates['join_form_type'] )
+			)
+		)->willReturn( true );
+		self::assertStringEndsWith( '/lms/join/old-code', $this->service->refreshJoinExpiry( 42, JoinFormType::Offer, true )->joinUrl );
+	}
+
+	public function test_stale_renew_cannot_switch_form_type(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin( 'offer', issued: true ) );
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		$this->expectException( \DomainException::class );
+		$this->service->refreshJoinExpiry( 42, JoinFormType::Contract, true );
 	}
 
 	public function test_offer_requires_direction(): void {
@@ -169,7 +187,33 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		) );
 	}
 
-	public function test_offer_records_both_consents_after_conditional_update(): void {
+	public function test_stale_parent_consent_cannot_submit_contract(): void {
+		$this->assertStaleParentConsentRejected( 'contract' );
+	}
+
+	public function test_stale_parent_consent_cannot_submit_offer(): void {
+		$this->assertStaleParentConsentRejected( 'offer' );
+	}
+
+	private function assertStaleParentConsentRejected( string $formType ): void {
+		$this->repository->method( 'findByJoinCodeHash' )->willReturn( $this->pendingJoin( $formType ) );
+		$this->consents->method( 'getCurrentVersion' )->willReturn( 'version' );
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		$this->consents->expects( self::never() )->method( 'recordGuardianConsent' );
+		foreach ( array( '', 'old-version' ) as $consentVersion ) {
+			try {
+				$this->service->submitParentData( new ParentSubmissionInputDTO(
+					'code', 'Иванов', 'Иван', '', '', '', '', '', '', '', 'Адрес', '+79001234567', 'parent@example.com',
+					'Иванов', 'Пётр', '', '2010-01-01', '', '', '', 'version', $consentVersion
+				) );
+				self::fail( 'Ожидался отказ при несовпадении редакции согласия.' );
+			} catch ( \DomainException $e ) {
+				self::assertStringContainsString( 'Редакция согласия', $e->getMessage() );
+			}
+		}
+	}
+
+	public function test_offer_records_consent_and_acknowledgement_after_conditional_update(): void {
 		$GLOBALS['wpdb'] = new \wpdb();
 		$this->repository->method( 'findByJoinCodeHash' )->willReturn( $this->pendingJoin( 'offer' ) );
 		$this->consents->method( 'getCurrentVersion' )->willReturn( 'version' );
@@ -185,8 +229,8 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		);
 		$this->service->submitParentData( new ParentSubmissionInputDTO(
 			'code', 'Иванов', 'Иван', '', '', '', '', '', '', '', 'Адрес', '+79001234567', 'parent@example.com',
-			'Иванов', 'Пётр', '', '2010-01-01', '', '', '', 'version'
+			'Иванов', 'Пётр', '', '2010-01-01', '', '', '', 'version', 'version'
 		) );
-		self::assertSame( array( 'pd_processing' => null, 'public_offer' => 'version' ), $types );
+		self::assertSame( array( 'pd_processing' => 'version', 'offer_read' => 'version' ), $types );
 	}
 }

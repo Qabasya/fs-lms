@@ -10,6 +10,8 @@ enum ConsentType: string {
 
 	case PublicOffer = 'public_offer';
 
+	case OfferRead = 'offer_read';
+
 	/** Согласие на обработку персональных данных ребёнка */
 	case PdChildProcessing = 'pd_child_processing';
 
@@ -28,6 +30,7 @@ enum ConsentType: string {
 		return match ( $this ) {
 			self::PdProcessing      => 'Обработка персональных данных',
 			self::PublicOffer       => 'Публичная оферта',
+			self::OfferRead         => 'Ознакомление с публичной офертой',
 			self::PdChildProcessing => 'Обработка ПД ребёнка',
 			self::PdTransfer        => 'Передача ПД третьим лицам',
 			self::Marketing         => 'Маркетинговые рассылки',

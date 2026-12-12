@@ -229,6 +229,10 @@ readonly class ApplicationService {
 			throw new DomainException( 'Редакция оферты изменилась. Обновите страницу и ознакомьтесь с ней повторно.' );
 		}
 
+		if ( '' === $input->consentVersion || $input->consentVersion !== $this->parentConsentVersion() ) {
+			throw new DomainException( 'Редакция согласия на обработку персональных данных изменилась. Обновите страницу и ознакомьтесь с ней повторно.' );
+		}
+
 		$ctx          = $this->requestContext();
 		$hasPreParent = null !== $app->parentPersonId;
 		if ( $offer && ! $hasPreParent && ! filter_var( $input->email, FILTER_VALIDATE_EMAIL ) ) {
@@ -306,21 +310,25 @@ readonly class ApplicationService {
 			if ( ! $this->applicationRepository->updatePendingJoin( $appId, (string) $app->joinCodeHash, $updates ) ) {
 				throw new DomainException( 'Заявка уже отправлена или ссылка была заменена.' );
 			}
-			if ( ! $this->consentService->recordGuardianConsent( $appId, 'pd_processing', 0, $ctx ) ) {
+			if ( ! $this->consentService->recordGuardianConsent( $appId, ConsentType::PdProcessing->value, 0, $ctx, $input->consentVersion ) ) {
 				throw new RuntimeException( 'Не удалось сохранить согласие.' );
 			}
-			if ( $offer && ! $this->consentService->recordGuardianConsent( $appId, ConsentType::PublicOffer->value, 0, $ctx, $input->offerVersion ) ) {
-				throw new RuntimeException( 'Не удалось сохранить принятие оферты.' );
+			if ( $offer && ! $this->consentService->recordGuardianConsent( $appId, ConsentType::OfferRead->value, 0, $ctx, $input->offerVersion ) ) {
+				throw new RuntimeException( 'Не удалось сохранить подтверждение ознакомления с офертой.' );
 			}
 		} );
 
 		$this->logEvents->dispatch(
-			LogEvent::ParentSigned,
-			new ApplicationStatusEvent( 0, AuditAction::SubmitParentData, $appId )
+			$offer ? LogEvent::ApplicationUpdated : LogEvent::ParentSigned,
+			new ApplicationStatusEvent( 0, $offer ? AuditAction::SubmitOfferForm : AuditAction::SubmitParentData, $appId )
 		);
 
 		// Триггер для внешних действий (например, уведомление администратора)
 		do_action( 'fs_lms_application_ready', $appId );
+	}
+
+	public function parentConsentVersion(): string {
+		return $this->consentService->getCurrentVersion( ConsentType::PdProcessing->value );
 	}
 
 	public function offerVersion(): string {
@@ -343,7 +351,7 @@ readonly class ApplicationService {
 	 *
 	 * @return ApplicationCreatedDTO Ссылка и новый срок действия.
 	 */
-	public function refreshJoinExpiry( int $applicationId, JoinFormType $type ): ApplicationCreatedDTO {
+	public function refreshJoinExpiry( int $applicationId, JoinFormType $type, bool $renew = false ): ApplicationCreatedDTO {
 		$app = $this->applicationRepository->find( $applicationId );
 		if ( null === $app ) {
 			throw new \InvalidArgumentException( 'Заявка не найдена.' );
@@ -357,6 +365,9 @@ readonly class ApplicationService {
 		if ( $this->joinCodeService->isExpired( $app->expiresAt ) ) {
 			throw new DomainException( 'Срок заявки истёк.' );
 		}
+		if ( $renew && ( ! $app->joinIssued || $type !== $app->joinFormType ) ) {
+			throw new DomainException( 'Тип выданной ссылки изменился. Обновите страницу.' );
+		}
 		if ( JoinFormType::Offer === $type ) {
 			if ( empty( $app->subjectKey ) ) {
 				throw new DomainException( 'В заявке не указано направление.' );
@@ -367,6 +378,7 @@ readonly class ApplicationService {
 		$expiresAt = $this->joinCodeService->expiresAt( $app->expiresAt );
 		$updates = array(
 			'join_code_expires_at' => $expiresAt,
+			'join_issued' => 1,
 			'updated_at' => $this->clock->now( 'mysql', true ),
 		);
 		if ( $type !== $app->joinFormType ) {
@@ -376,7 +388,7 @@ readonly class ApplicationService {
 		}
 		if ( ! $this->applicationRepository->updatePendingJoin( $applicationId, (string) $app->joinCodeHash, $updates ) ) {
 			$current = $this->applicationRepository->find( $applicationId );
-			if ( null === $current || ApplicationStatus::PendingParent !== $current->status || $current->joinCodeHash !== $this->joinCodeService->hash( $code ) || $current->joinCodeExpiresAt !== $expiresAt ) {
+			if ( null === $current || ApplicationStatus::PendingParent !== $current->status || $current->joinCodeHash !== $this->joinCodeService->hash( $code ) || $current->joinCodeExpiresAt !== $expiresAt || ! $current->joinIssued ) {
 				throw new DomainException( 'Заявка изменилась. Обновите страницу.' );
 			}
 		}

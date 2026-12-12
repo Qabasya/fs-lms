@@ -84,7 +84,7 @@ class ParentLinkCallbacks extends BaseController {
 			if ( null === $type ) {
 				throw new \DomainException( 'Неизвестный тип анкеты.' );
 			}
-			$result = $this->applications->refreshJoinExpiry( $applicationId, $type );
+			$result = $this->applications->refreshJoinExpiry( $applicationId, $type, $this->sanitizeBool( 'renew' ) );
 			$expiresAt = $result->expiresAt;
 		} catch ( \InvalidArgumentException | \DomainException | \RuntimeException $e ) {
 			$this->error( $e->getMessage() );

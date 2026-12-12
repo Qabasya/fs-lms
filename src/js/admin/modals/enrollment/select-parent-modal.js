@@ -85,7 +85,7 @@ export const SelectParentModal = {
         } );
 
         // ДЕЛЕГИРОВАНИЕ ДЛЯ КНОПКИ СНЯТИЯ НАЗНАЧЕНИЯ:
-        // Эта кнопка создается динамически в методе _updateRow(), поэтому прямая привязка невозможна.
+        // Кнопка находится в динамически обновляемой таблице.
         $( document ).on( 'click.spm', '.js-remove-parent-assignment', ( e ) => {
             e.preventDefault();
             const appId = $( e.currentTarget ).data( 'application-id' );
@@ -300,39 +300,11 @@ export const SelectParentModal = {
                     return;
                 }
 
-                // Обновляем строку таблицы: родитель снят, имя '—', новая JOIN-ссылка
-                this._updateRow( appId, '—', res.data.join_url ?? '' );
+                // Перезагружаем таблицу с новым состоянием JOIN-ссылки.
+                window.location.reload();
             },
             () => AlertModal.show( 'Сетевая ошибка.' )
         );
     },
 
-    /**
-     * Обновление строки таблицы заявок после снятия назначения родителя.
-     * Реализует паттерн "точечного обновления DOM": вместо перезагрузки всей страницы
-     * мы меняем только конкретные ячейки в нужной строке. Назначение родителя строку не
-     * обновляет, а перезагружает страницу — оно меняет статус заявки (см. _selectParent()).
-     *
-     * @private
-     * @param {string|number} appId - ID заявки.
-     * @param {string} parentName - Имя родителя ('—', если не назначен).
-     * @param {string} joinUrl - Новая JOIN-ссылка для приглашения родителя.
-     */
-    _updateRow( appId, parentName, joinUrl ) {
-        // ПОИСК СТРОКИ ПО DATA-АТРИБУТУ:
-        // Используем атрибут data-app-id для точного поиска нужной строки в таблице.
-        // Это надежнее, чем поиск по индексу строки, который может измениться 
-        // после сортировки или фильтрации таблицы.
-        const $row = $( `tr[data-app-id="${ appId }"]` );
-        if ( ! $row.length ) { return; } // Если строка не найдена, выходим
-
-        // Обновляем колонку ФИО родителя (вторая колонка, индекс 1)
-        // Метод .eq(1) выбирает элемент по индексу из набора найденных td
-        $row.find( 'td' ).eq( 1 ).text( parentName );
-
-        const $joinCell = $row.find( 'td' ).eq( 3 );
-        $joinCell.find( '.fs-lms-join-code' ).attr( 'data-url', joinUrl );
-        $joinCell.find( '.js-select-existing-parent' ).text( 'Назначить' );
-        $joinCell.find( '.js-remove-parent-assignment' ).remove();
-    },
 };

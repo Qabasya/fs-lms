@@ -81,6 +81,7 @@ readonly class ParentSubmissionInputDTO {
 		public string $studentDocNumber,
 		public string $studentInn,
 		public string $offerVersion = '',
+		public string $consentVersion = '',
 	) {}
 
 	public function parentFullName(): string {

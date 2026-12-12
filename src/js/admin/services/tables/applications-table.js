@@ -118,11 +118,19 @@ export const ApplicationsTable = {
                 security: appVars.nonces.manager,
                 application_id: row.data('appId'),
                 join_form_type: btn.dataset.joinFormType,
+                renew: btn.dataset.renew || '0',
             });
             if (!response.success) {
                 showNotice(response.data?.message || response.data || 'Не удалось выдать ссылку.', 'error', $(btn).closest('.wrap'));
                 return;
             }
+            const selectedType = btn.dataset.joinFormType;
+            const otherType = selectedType === 'offer' ? 'contract' : 'offer';
+            const labels = { contract: 'Договор', offer: 'Оферта' };
+            const primary = buttons.filter('.fs-lms-join-code');
+            primary.text(`Продлить (${labels[selectedType]})`)
+                .attr('data-join-form-type', selectedType).attr('data-renew', '1');
+            buttons.not(primary).text(`Заменить на ${labels[otherType]}`).attr('data-join-form-type', otherType);
             const ok = await copyToClipboard(response.data.join_url);
             row.find('.column-term .fs-lms-term').first()
                 .removeClass('fs-text-danger fs-text-warning')

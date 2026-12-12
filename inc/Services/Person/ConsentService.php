@@ -10,6 +10,7 @@ use Inc\DTO\ConsentInputDTO;
 use Inc\DTO\Log\Events\ConsentChangedEvent;
 use Inc\DTO\RequestContextDTO;
 use Inc\Enums\Log\LogEvent;
+use Inc\Enums\Person\ConsentType;
 use Inc\Repositories\OptionsRepositories\ConsentDefinitionsRepository;
 use Inc\Repositories\WPDBRepositories\ConsentRepository;
 use RuntimeException;
@@ -81,6 +82,10 @@ readonly class ConsentService {
 	 * @return string
 	 */
 	public function getDefinitionName( string $typeKey ): string {
+		if ( ConsentType::OfferRead->value === $typeKey ) {
+			return ConsentType::OfferRead->label();
+		}
+
 		$def = $this->consentDefinitions->findByKey( $typeKey );
 		return $def ? (string) ( $def['name'] ?? $typeKey ) : $typeKey;
 	}
@@ -254,6 +259,11 @@ readonly class ConsentService {
 	 * @return \WP_Post
 	 */
 	private function requirePage( string $typeKey ): \WP_Post {
+		// Ознакомление и прежние записи об акцепте используют одну историю редакций.
+		if ( ConsentType::OfferRead->value === $typeKey ) {
+			$typeKey = ConsentType::PublicOffer->value;
+		}
+
 		$def = $this->consentDefinitions->findByKey( $typeKey );
 		if ( ! $def ) {
 			throw new RuntimeException( "Согласие '{$typeKey}' не найдено. Создайте его в настройках." );
