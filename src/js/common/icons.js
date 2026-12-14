@@ -28,6 +28,10 @@ const stroke20 = ( body, s, c = 'currentColor' ) =>
 export const icoMenu = ( s = 18 ) =>
 	stroke20( '<path d="M4 5h12M4 10h12M4 15h12" stroke="{c}" stroke-width="1.8" stroke-linecap="round"/>', s );
 
+/** Сброс: круговая стрелка. */
+export const icoReset = ( s = 16 ) =>
+	stroke20( '<path d="M16 8a6.5 6.5 0 1 0 0 4M16 3v5h-5" stroke="{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>', s );
+
 /** Ручка перетаскивания: две горизонтальные черты. */
 export const icoHandle = ( s = 16 ) =>
 	stroke20( '<path d="M4 7.5h12M4 12.5h12" stroke="{c}" stroke-width="1.8" stroke-linecap="round"/>', s );

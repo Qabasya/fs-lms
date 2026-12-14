@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { scheduleCardHtml } from '../../src/js/profile/schedule-view.js';
+import { scheduleTone } from '../../src/js/profile/utils.js';
+import { initSchedule, scheduleCardHtml } from '../../src/js/profile/schedule-view.js';
 
 /* Карточка «Расписание» одна на кабинет преподавателя и ученика: заголовок, переключатель, тело. */
 test('schedule card has the title, the three-mode toggle and the body container', () => {
@@ -23,4 +24,60 @@ test('schedule card toggle sits in the head so it wraps only when it does not fi
 
     assert.ok(head.includes('profSchedToggle'));
     assert.ok(html.indexOf('profSchedBody') > html.indexOf('profSchedToggle'));
+});
+
+test('filters container is only rendered for employees', () => {
+    assert.doesNotMatch(scheduleCardHtml(), /prof-sched-filters/);
+    assert.match(scheduleCardHtml('', true), /prof-sched-filters" hidden/);
+});
+
+test('restored mode updates the toggle before the first render and selection persists', () => {
+    const storage = new Map([['fsProfScheduleMode:42', 'month']]);
+    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+        getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+    } });
+    globalThis.window = { fsProfile: { user: { id: 42 } } };
+    try {
+        const buttons = ['today', 'week', 'month'].map(mode => ({
+            dataset: { mode },
+            classList: { toggle: () => {} },
+            setAttribute(name, value) { this[name] = value; },
+            addEventListener(_name, handler) { this.click = handler; },
+        }));
+        const toggle = { parentElement: null, closest: () => null, querySelectorAll: () => buttons };
+        const day = { dataset: { day: '2027-01-15' }, addEventListener(_name, handler) { this.click = handler; } };
+        const body = { innerHTML: '', querySelectorAll: selector => selector === '[data-day]' ? [day] : [] };
+        let todayCalls = 0;
+        initSchedule({ toggle, body, items: [], matches: () => false, todayHtml: () => { todayCalls++; return 'Сегодня'; }, cardHtml: () => '' });
+        assert.match(body.innerHTML, /prof-month-grid/);
+        assert.equal(buttons[2]['aria-pressed'], 'true');
+        assert.equal(todayCalls, 0);
+        day.click();
+        assert.match(body.innerHTML, /prof-week-grid/);
+        assert.match(body.innerHTML, /15\.01/);
+        assert.equal(storage.get('fsProfScheduleMode:42'), 'week');
+        buttons[2].click();
+        buttons[1].click();
+        assert.match(body.innerHTML, /15\.01/);
+        buttons[0].click();
+        assert.equal(todayCalls, 1);
+        buttons[0].click();
+        assert.equal(todayCalls, 1);
+    } finally {
+        if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+        else delete globalThis.localStorage;
+        globalThis.window = originalWindow;
+    }
+});
+
+test('schedule tones use the same palette for all views and keep unassigned slots grey', () => {
+    assert.equal(scheduleTone('group', 'inf_oge'), 'tone-oge');
+    assert.equal(scheduleTone('group', 'python'), 'tone-python');
+    assert.equal(scheduleTone('group', 'robo'), 'tone-robo');
+    assert.equal(scheduleTone('group', 'inf_ege'), '');
+    assert.equal(scheduleTone('exam', 'inf_oge'), 'tone-exam');
+    assert.equal(scheduleTone('individual', 'python'), 'tone-indi');
+    assert.equal(scheduleTone('group', 'inf_oge', true), 'tone-unassigned');
 });

@@ -18,7 +18,7 @@ import { compactSegmentHtml, bindCompactSegment, syncCompactSegment } from './se
  *
  * @returns {string}
  */
-export function scheduleCardHtml(attrs = '') {
+export function scheduleCardHtml(attrs = '', filters = false) {
     return `<div class="prof-card prof-sched-card"${attrs ? ' ' + attrs : ''}>
         <div class="prof-card-head">
             <h3>Расписание</h3>
@@ -27,6 +27,7 @@ export function scheduleCardHtml(attrs = '') {
                 <button type="button" data-mode="week" aria-pressed="false">Неделя</button>
                 <button type="button" data-mode="month" aria-pressed="false">Месяц</button>
             </div>
+            ${filters ? '<div class="prof-sched-filters" hidden></div>' : ''}
             ${compactSegmentHtml('Выбрать режим расписания', 'Сегодня')}
         </div>
         <div id="profSchedBody" class="prof-swap"></div>
@@ -43,50 +44,82 @@ export function scheduleCardHtml(attrs = '') {
  * @param {Function} o.todayHtml () => HTML режима «Сегодня».
  * @param {Function} o.cardHtml  (item, cssClass) => HTML карточки занятия в неделе/месяце.
  */
-export function initSchedule({ toggle, body, items, todayHtml, cardHtml }) {
-    const state = { weekOffset: 0, monthOffset: 0 };
+const MODES = ['today', 'week', 'month'];
+
+export function readScheduleMode(userId) {
+    try {
+        const mode = localStorage.getItem(`fsProfScheduleMode:${userId}`);
+        if (MODES.includes(mode)) return mode;
+    } catch { /* Хранилище может быть недоступно. */ }
+    return 'today';
+}
+
+function saveScheduleMode(userId, mode) {
+    try { localStorage.setItem(`fsProfScheduleMode:${userId}`, mode); } catch { /* Без сохранения. */ }
+}
+
+export function initSchedule({ toggle, body, items, todayHtml, cardHtml, matches = () => true, onMode = () => {} }) {
+    if (!toggle || !body) return () => {};
+    const state = { weekOffset: 0, monthOffset: 0, date: new Date() };
     const compact = toggle.parentElement?.querySelector('.prof-compact-seg');
     const layout = toggle.closest('.prof-home-columns');
-    const animations = new Map();
-    let activeMode = 'today';
+    const animations = [];
+    const userId = window.fsProfile?.user?.id ?? '';
+    let activeMode = null;
 
     bindCompactSegment(toggle, compact);
 
-    function changeMode(mode) {
-        const resize = layout && (activeMode === 'today') !== (mode === 'today')
-            && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function changeMode(mode, animate = true) {
+        if (!MODES.includes(mode) || mode === activeMode) return;
+        const resize = animate && layout && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const cards = resize ? [...layout.children] : [];
         const before = cards.map(card => card.getBoundingClientRect());
+        const oldHeight = resize ? layout.getBoundingClientRect().height : 0;
 
-        animations.forEach(animation => animation.cancel());
-        animations.clear();
+        animations.splice(0).forEach(animation => animation.cancel());
         toggle.querySelectorAll('button').forEach(button => {
             const active = button.dataset.mode === mode;
             button.classList.toggle('on', active);
             button.setAttribute('aria-pressed', String(active));
         });
         syncCompactSegment(toggle, compact);
+        onMode(mode);
         render(mode);
         activeMode = mode;
+        if (animate) saveScheduleMode(userId, mode);
 
-        // FLIP: карточки начинают движение из прежнего положения, включая ширину и высоту.
+        if (!resize || !layout.animate) return;
+        const height = layout.getBoundingClientRect().height;
+        const timing = { duration: 360, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' };
+        // Высота сетки меняется плавно, текст карточек не масштабируется.
+        const after = cards.map(card => card.getBoundingClientRect());
+        if (height !== oldHeight) {
+            animations.push(layout.animate([
+                { height: `${oldHeight}px`, overflow: 'clip', alignContent: 'start' },
+                { height: `${height}px`, overflow: 'clip', alignContent: 'start' },
+            ], timing));
+        }
         cards.forEach((card, index) => {
             const from = before[index];
-            const to = card.getBoundingClientRect();
+            const to = after[index];
             if (!to.width || !to.height || !card.animate) return;
             const dx = from.left - to.left;
             const dy = from.top - to.top;
-            if (!dx && !dy && from.width === to.width && from.height === to.height) return;
-            animations.set(card, card.animate([
-                { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width}, ${from.height / to.height})` },
-                { transformOrigin: 'top left', transform: 'none' },
-            ], { duration: 360, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' }));
+            const widthChanged = from.width !== to.width;
+            if (!dx && !dy && !widthChanged) return;
+            const first = { transform: `translate(${dx}px, ${dy}px)` };
+            const last = { transform: 'none' };
+            if (widthChanged) {
+                Object.assign(first, { width: `${from.width}px`, boxSizing: 'border-box', overflow: 'clip' });
+                Object.assign(last, { width: `${to.width}px`, boxSizing: 'border-box', overflow: 'clip' });
+            }
+            animations.push(card.animate([first, last], timing));
         });
     }
 
     const byDate = () => {
         const map = {};
-        items.forEach((it) => { (map[it.date] = map[it.date] || []).push(it); });
+        items.filter(matches).forEach((it) => { (map[it.date] = map[it.date] || []).push(it); });
         return map;
     };
 
@@ -119,7 +152,11 @@ export function initSchedule({ toggle, body, items, todayHtml, cardHtml }) {
 
         body.innerHTML = schedNav('wnav', 'Предыдущая неделя', 'Следующая неделя', `${fmtDayMonth(weekDates[0])} – ${fmtDayMonth(weekDates[6])}`) + grid;
         body.querySelectorAll('.pwn-arrow[data-wnav]').forEach((btn) =>
-            btn.addEventListener('click', () => { state.weekOffset += +btn.dataset.wnav; render('week'); }));
+            btn.addEventListener('click', () => {
+                state.weekOffset += +btn.dataset.wnav;
+                state.date = mondayOf(state.weekOffset);
+                render('week');
+            }));
     }
 
     /**
@@ -164,25 +201,37 @@ export function initSchedule({ toggle, body, items, todayHtml, cardHtml }) {
         </div>`;
 
         body.querySelectorAll('.pwn-arrow[data-mnav]').forEach((btn) =>
-            btn.addEventListener('click', () => { state.monthOffset += +btn.dataset.mnav; render('month'); }));
+            btn.addEventListener('click', () => {
+                state.monthOffset += +btn.dataset.mnav;
+                state.date = new Date(year, month + Number(btn.dataset.mnav), 1);
+                render('month');
+            }));
         body.querySelectorAll('[data-day]').forEach((btn) => btn.addEventListener('click', () => openWeekOf(btn.dataset.day)));
     }
 
     /** Переключает расписание на «Неделю», в которой лежит дата. */
     function openWeekOf(date) {
-        const days = (new Date(date + 'T00:00:00') - mondayOf(0)) / 86400000;
+        state.date = new Date(date + 'T00:00:00');
+        const days = (state.date - mondayOf(0)) / 86400000;
         state.weekOffset = Math.floor(Math.round(days) / 7);
 
         changeMode('week');
     }
 
     toggle.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-        state.weekOffset  = 0; // каждый вход в режим — текущая неделя / текущий месяц
-        state.monthOffset = 0;
+        if (b.dataset.mode === activeMode) return;
+        if (b.dataset.mode === 'month') {
+            const now = new Date();
+            state.monthOffset = (state.date.getFullYear() - now.getFullYear()) * 12 + state.date.getMonth() - now.getMonth();
+        } else if (b.dataset.mode === 'week') {
+            const days = (new Date(state.date).setHours(0, 0, 0, 0) - mondayOf(0)) / 86400000;
+            state.weekOffset = Math.floor(Math.round(days) / 7);
+        }
         changeMode(b.dataset.mode);
     }));
 
-    render('today');
+    changeMode(readScheduleMode(userId), false);
+    return () => render(activeMode);
 }
 
 /**

@@ -20,6 +20,7 @@ use Inc\Repositories\WPDBRepositories\SubmissionRepository;
 use Inc\Repositories\WPDBRepositories\SubstitutionRepository;
 use Inc\Services\Exam\ExamAccessGuard;
 use Inc\Services\Exam\ExamTime;
+use Inc\Services\Group\SessionCalendarService;
 
 /**
  * Read-модель «Главной» кабинета преподавателя (Эпик 6): кросс-групповая
@@ -46,6 +47,7 @@ class DashboardService {
 		private readonly ExamSessionRepository   $examSessions,
 		private readonly ExamAccessGuard         $examGuard,
 		private readonly ExamTime                $examTime,
+		private readonly SessionCalendarService  $calendar,
 	) {}
 
 	/** @var array<int, string> Кэш коротких имён преподавателей: WP user id → «Фамилия И.О.». */
@@ -101,7 +103,11 @@ class DashboardService {
 
 			$rows = $this->groupLessons->listByGroup( $gid );
 			$markedSessions = array();
+			$usedSlots = array();
 			foreach ( $rows as $row ) {
+				if ( $row->scheduledAt && ! $row->kind->isIndividual() ) {
+					$usedSlots[ substr( $row->scheduledAt, 0, 16 ) ] = true;
+				}
 				if ( $row->hasAttendance ) {
 					$markedSessions[ $row->sessionHeadId ?? $row->id ] = true;
 				}
@@ -114,6 +120,7 @@ class DashboardService {
 				$item = $this->lessonItem( $row, $gid, $g, $isCovering, $roomNames, $studentNames );
 				$teacherId = $this->lessonTeacher( $row, $g, $groupSubs, $date );
 				$item['teacher'] = $this->teacherShortName( $teacherId );
+				$item['teacher_id'] = $teacherId;
 				$end = $row->endsAt ?? ( new \DateTimeImmutable( $row->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
 				if ( $teacherId === $userId && $row->scheduledAt <= $now && $now < $end
 					&& ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot()
@@ -149,6 +156,50 @@ class DashboardService {
 						'topic'           => $this->topicOf( $row ),
 						'missing'         => $activeCount,
 					);
+				}
+			}
+
+			// Пустые окна календаря — только read-модель, без фиктивных строк КТП.
+			$subjectKey = (string) $g->subject_key;
+			$subject = $this->subjectName( $subjectKey );
+			foreach ( $this->calendar->generate( $gid ) as $slot ) {
+				$start = $slot['scheduled_at'];
+				$date = substr( $start, 0, 10 );
+				$key = substr( $start, 0, 16 );
+				if ( isset( $usedSlots[ $key ] ) ) {
+					continue;
+				}
+				$teacherId = $this->lessonTeacher( null, $g, $groupSubs, $date );
+				// Для чужой группы показываем пустые окна только в даты замещения.
+				if ( ! $allGroups && (int) ( $g->teacher_id ?? 0 ) !== $userId && $teacherId !== $userId ) {
+					continue;
+				}
+				$usedSlots[ $key ] = true;
+				$roomId = (int) ( $slot['room'] ?: ( $g->room_id ?? 0 ) );
+				$item = array(
+					'group_lesson_id' => null,
+					'group_id'        => $gid,
+					'group_name'      => $g->name,
+					'subject_key'     => $subjectKey,
+					'subject'         => $subject,
+					'topic'           => '',
+					'no_topic'        => true,
+					'date'            => $date,
+					'start'           => substr( $start, 11, 5 ),
+					'end'             => substr( $slot['ends_at'], 11, 5 ),
+					'kind'            => \Inc\Enums\Course\LessonKind::Group->value,
+					'teacher_id'      => $teacherId,
+					'teacher'         => $this->teacherShortName( $teacherId ),
+					'is_substitute'   => $isCovering && $teacherId === $userId,
+					'room_id'         => $roomId,
+					'room'            => $roomNames[ $roomId ] ?? '',
+					'player_url'      => '',
+				);
+				$weekItems[] = $item;
+				if ( $date === $today ) {
+					$todayItems[] = $item;
+					++$lessonsTd;
+					$todayGroupIds[ $gid ] = true;
 				}
 			}
 
@@ -244,6 +295,11 @@ class DashboardService {
 				'time_start' => substr( $start, 11, 5 ),
 				'time_end'   => substr( $end, 11, 5 ),
 				'room'       => $roomNames[ (int) $row['room_id'] ] ?? '',
+				'room_id'    => (int) $row['room_id'],
+				'subject_key' => (string) ( $row['subject_key'] ?? '' ),
+				'subject'     => $this->subjectName( (string) ( $row['subject_key'] ?? '' ) ),
+				'teacher_id'  => (int) ( $row['responsible_user_id'] ?? 0 ),
+				'teacher'     => $this->teacherShortName( (int) ( $row['responsible_user_id'] ?? 0 ) ),
 				'occupied'   => (int) $row['occupied_count'],
 				'capacity'   => (int) $row['capacity'],
 				'state'      => $this->stateOf( $start, $end, $now ),
@@ -314,30 +370,29 @@ class DashboardService {
 		// Вход в плеер курса (Этап 2, ★): урок с контентом получает ссылку в
 		// teacher-режим плеера — тот же формат, что у ученика (LearnerService::playerUrl).
 		$hasContent = null !== $row->lessonId && 0 !== $row->lessonId;
+		$topic = $this->topicOf( $row );
+		$roomId = $row->roomId ?? (int) ( $g->room_id ?? 0 );
 
 		return array(
 			'group_lesson_id' => $row->id,
 			'group_id'        => $gid,
 			'group_name'      => $g->name,
 			'subject'         => $this->subjectName( (string) $g->subject_key ),
-			'topic'           => $this->topicOf( $row ),
+			'subject_key'     => (string) $g->subject_key,
+			'topic'           => $topic,
+			'no_topic'        => ! $row->kind->isIndividual() && '' === trim( $topic ),
 			'date'            => substr( (string) $row->scheduledAt, 0, 10 ),
 			'start'           => substr( (string) $row->scheduledAt, 11, 5 ),
 			'end'             => $row->endsAt ? substr( $row->endsAt, 11, 5 ) : '',
 			'kind'            => $row->kind->value,
 			'is_substitute'   => $isCovering,
-			'room'            => $this->roomName( $row, $g, $roomNames ),
+			'room_id'         => $roomId,
+			'room'            => $roomNames[ $roomId ] ?? '',
 			// НБ-9: ФИО ученика для индивидуального занятия (для группового — пусто).
 			'student_name'    => ( $row->kind->isIndividual() && null !== $row->studentPersonId )
 				? ( $studentNames[ $row->studentPersonId ] ?? '' ) : '',
 			'player_url'      => $hasContent ? PageRoutes::LessonPlayer->lessonUrl( $gid, $row->id ) : '',
 		);
-	}
-
-	/** @param array<int,string> $roomNames */
-	private function roomName( \Inc\DTO\Course\GroupLessonDTO $row, object $group, array $roomNames ): string {
-		$rid = $row->roomId ?? ( isset( $group->room_id ) && $group->room_id ? (int) $group->room_id : null );
-		return $rid ? ( $roomNames[ $rid ] ?? '' ) : '';
 	}
 
 	/**
@@ -347,8 +402,8 @@ class DashboardService {
 	 *
 	 * @param \Inc\DTO\Course\SubstitutionDTO[] $groupSubs
 	 */
-	private function lessonTeacher( \Inc\DTO\Course\GroupLessonDTO $row, object $group, array $groupSubs, string $date ): ?int {
-		if ( null !== $row->teacherUserId ) {
+	private function lessonTeacher( ?\Inc\DTO\Course\GroupLessonDTO $row, object $group, array $groupSubs, string $date ): ?int {
+		if ( null !== $row?->teacherUserId ) {
 			return $row->teacherUserId;
 		}
 		foreach ( $groupSubs as $sub ) {

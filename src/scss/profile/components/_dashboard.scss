@@ -129,14 +129,14 @@
 }
 
 .prof-month-dow {
-  background: var(--surface); padding: rem(8) 0;
+  background: var(--surface); padding: 1rem 0;
   font-size: rem(11); font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
   color: var(--muted-2); text-align: center;
 }
 
 .prof-month-cell {
-  background: var(--surface); padding: rem(6) rem(6) rem(8); min-height: rem(104);
-  display: flex; flex-direction: column; gap: rem(4); min-width: 0;
+  background: var(--surface); padding: 1rem rem(6); min-height: rem(104);
+  display: flex; flex-direction: column; gap: 1rem; min-width: 0;
 }
 .prof-month-cell.is-past { background: var(--surface-2); }
 .prof-month-cell.is-out { background: var(--surface-2); min-height: 0; }
@@ -164,7 +164,7 @@
 .prof-month-item .lc-topic { font-size: rem(11); }
 
 /* НБ-11: пагинатор недели (‹ диапазон ›) над сеткой расписания. */
-.prof-week-nav { display: flex; align-items: center; justify-content: center; gap: rem(10); padding: rem(10) 0 rem(14); }
+.prof-week-nav { display: flex; align-items: center; justify-content: center; gap: rem(10); padding: 1rem 0; }
 
 .prof-week-nav .pwn-arrow {
   width: rem(30); height: rem(30); display: inline-flex; align-items: center; justify-content: center;
@@ -183,17 +183,17 @@
 /* #18: пустой день недели («Занятий нет»). */
 .prof-week-empty {
   font-size: rem(11); color: var(--muted-2); text-align: center;
-  margin: auto 0; padding: rem(8) 0;
+  margin: auto 0; padding: 1rem 0;
 }
 
 .prof-week-col {
-  background: var(--surface); padding: rem(12) rem(6); min-height: rem(150); min-width: 0;
-  display: flex; flex-direction: column; gap: rem(8);
+  background: var(--surface); padding: 1rem rem(6); min-height: rem(150); min-width: 0;
+  display: flex; flex-direction: column; gap: 1rem;
 }
 
 .prof-week-dow {
   font-size: rem(11); font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-  color: var(--muted-2); text-align: center; padding-bottom: rem(8); border-bottom: 1px solid var(--line-2);
+  color: var(--muted-2); text-align: center; padding-bottom: 1rem; border-bottom: 1px solid var(--line-2);
 }
 
 .prof-week-card {
@@ -202,16 +202,21 @@
 }
 .prof-week-card:hover { background: var(--accent-soft); }
 
-/* Цвет левой полосы карточки по виду предмета; без класса — акцент (ЕГЭ и прочие предметы). */
-.lcard.tone-ege    { border-left-color: var(--tone-ege); }
-.lcard.tone-oge    { border-left-color: var(--tone-oge); }
-.lcard.tone-python { border-left-color: var(--tone-python); }
-.lcard.tone-robo   { border-left-color: var(--tone-robo); }
-.lcard.tone-exam   { border-left-color: var(--tone-exam); }
-.lcard.tone-indi   { border-left-color: var(--tone-indi); }
+/* Общий цвет полоски занятия для «Сегодня», «Недели» и «Месяца». */
+:is(.lcard, .prof-lesson-bar) {
+  --schedule-tone: var(--accent);
+
+  &.tone-ege { --schedule-tone: var(--tone-ege); }
+  &.tone-oge { --schedule-tone: var(--tone-oge); }
+  &.tone-python { --schedule-tone: var(--tone-python); }
+  &.tone-robo { --schedule-tone: var(--tone-robo); }
+  &.tone-exam { --schedule-tone: var(--tone-exam); }
+  &.tone-indi { --schedule-tone: var(--tone-indi); }
+  &.tone-unassigned { --schedule-tone: var(--muted-2); }
+}
 
 /* Карточка занятия «Недели»/«Месяца» (lessonCard() в dashboard.js). */
-.lcard { display: flex; flex-direction: column; gap: rem(2); min-width: 0; }
+.lcard { display: flex; flex-direction: column; gap: rem(2); min-width: 0; border-left-color: var(--schedule-tone); }
 
 /* Карточка занятия ученика — ссылка в урок: цвет и подчёркивание как у обычной карточки. */
 a.lcard { color: inherit; text-decoration: none; }
@@ -226,7 +231,7 @@ a.lcard { color: inherit; text-decoration: none; }
 .lc-topic { font-size: rem(11.5); color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .prof-lesson-row {
-  display: flex; align-items: stretch; gap: rem(12); padding: rem(12) rem(18);
+  display: flex; align-items: stretch; gap: rem(12); padding: 1rem rem(18);
   border-bottom: 1px solid var(--line-2); cursor: pointer; transition: background $tr;
 }
 .prof-lesson-row:last-child { border-bottom: none; }
@@ -234,7 +239,7 @@ a.lcard { color: inherit; text-decoration: none; }
 .prof-lesson-time { width: rem(50); flex-shrink: 0; text-align: right; }
 .prof-lesson-time .lt-start { font-size: rem(14); font-weight: 700; font-variant-numeric: tabular-nums; }
 .prof-lesson-time .lt-end { font-size: rem(12); color: var(--muted-2); font-variant-numeric: tabular-nums; }
-.prof-lesson-bar { width: rem(3); border-radius: rem(2); flex-shrink: 0; background: var(--accent); }
+.prof-lesson-bar { width: rem(3); border-radius: rem(2); flex-shrink: 0; background: var(--schedule-tone); }
 .prof-lesson-body { flex: 1; min-width: 0; }
 .prof-lesson-grp { font-size: rem(14); font-weight: 600; }
 
@@ -252,7 +257,6 @@ a.lcard { color: inherit; text-decoration: none; }
 .prof-state-wait { background: var(--wait-soft); color: var(--wait-text); }
 .prof-state-err { background: var(--err-soft); color: var(--err); }
 .prof-lesson-row.is-now { background: var(--good-bg-soft); }
-.prof-lesson-row.is-now .prof-lesson-bar { background: var(--ok); }
 
 .prof-work-item {
   display: flex; align-items: center; gap: rem(12); padding: rem(12) rem(18);
@@ -559,17 +563,89 @@ a.prof-stat-tile:hover { box-shadow: var(--shadow-md); }
   > .prof-compact-seg { display: inline-flex; }
 }
 
-@media (max-width: $breakpoint-tablet) {
-  .prof-sched-card {
-    > .prof-card-head {
-      flex-wrap: nowrap;
+.prof-sched-card > .prof-card-head {
+  row-gap: 1rem;
 
-      h3 { flex-shrink: 0; white-space: nowrap; }
-      > .prof-seg { display: none; }
-      > .prof-compact-seg { display: inline-flex; }
-    }
+  h3 { flex-shrink: 0; white-space: nowrap; }
+  > .prof-seg { display: none; }
+
+  > .prof-compact-seg {
+    display: inline-flex;
+    box-sizing: border-box;
+    flex: 0 0 rem(104);
+    justify-content: space-between;
+    margin-left: auto;
   }
 }
+
+.prof-sched-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 1rem rem(6);
+  margin-left: auto;
+  min-width: 0;
+
+  &[hidden] { display: none; }
+
+  .kp-btn {
+    box-sizing: border-box;
+    height: rem(34);
+    min-height: rem(34);
+    padding: rem(6) rem(10);
+    font-size: rem(12.5);
+    flex: none;
+    width: rem(184);
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .kp-txt {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .prof-sched-reset {
+    flex: none;
+    width: rem(34);
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+// Десктоп: одна правая группа с интервалом 6px, между ней и режимом — 12px.
+@media (min-width: ($breakpoint-mobile + 1px)) {
+  .prof-sched-card > .prof-card-head:has(> .prof-sched-filters:not([hidden])) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) rem(104);
+    column-gap: rem(12);
+
+    > .prof-sched-filters { margin-left: 0; }
+    > .prof-compact-seg { width: 100%; margin-left: 0; }
+  }
+}
+
+// На телефоне фильтры занимают отдельную строку, режим остаётся справа под ними.
+@media (max-width: $breakpoint-mobile) {
+  .prof-sched-filters:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) rem(34);
+    gap: 1rem;
+    flex: 0 0 100%;
+    margin-left: 0;
+
+    .kp-btn {
+      width: 100%;
+      max-width: none;
+      min-width: 0;
+    }
+
+    .kp-btn:nth-child(-n + 3) { grid-column: 1 / -1; }
+  }
+}
+
+.prof-sched-card:has(.prof-sched-filters) .prof-compact-seg { box-sizing: border-box; height: rem(34); }
 
 a.prof-home-course-row {
   color: inherit;

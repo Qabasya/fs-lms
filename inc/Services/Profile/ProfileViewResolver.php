@@ -215,6 +215,7 @@ class ProfileViewResolver {
 				'role'            => $ctx->role->value,
 				'readOnly'        => $ctx->readOnly,
 				'user'            => array(
+					'id'            => $wpUserId,
 					'name'          => $name,
 					'initials'      => $this->initials( $name ),
 					// Приветствие главной: имя/отчество смотрящего и его день рождения (по времени сайта).

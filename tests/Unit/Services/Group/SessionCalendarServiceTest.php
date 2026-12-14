@@ -39,6 +39,24 @@ class SessionCalendarServiceTest extends TestCase {
 		);
 	}
 
+	public function test_generate_respects_period_boundaries_and_holidays(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 5, 'academic_period_id' => 'p' ) );
+		$this->groups->method( 'getMeetings' )->willReturn( array(
+			array( 'weekday' => 6, 'time' => '09:00', 'duration_min' => 60, 'room' => 2 ),
+			array( 'weekday' => 6, 'time' => '11:00', 'duration_min' => 45, 'room' => 3 ),
+		) );
+		$this->periods->method( 'getById' )->willReturn( new AcademicPeriodDTO(
+			id: 'p', name: 'Test', start_date: '2026-05-02', end_date: '2026-05-16',
+			holidays: array( '2026-05-09' ),
+		) );
+		$slots = $this->service->generate( 5 );
+		self::assertSame(
+			array( '2026-05-02 09:00:00', '2026-05-02 11:00:00', '2026-05-16 09:00:00', '2026-05-16 11:00:00' ),
+			array_column( $slots, 'scheduled_at' )
+		);
+		self::assertSame( array( 2, 3, 2, 3 ), array_column( $slots, 'room' ) );
+	}
+
 	/** Группа без meetings/периода — generate() возвращает 0 слотов. */
 	private function stubEmptySchedule(): void {
 		$this->groups->method( 'findById' )->willReturn( null );

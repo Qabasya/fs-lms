@@ -137,8 +137,10 @@ export const chipSoft   = (key) => `chip-soft-c${chipIndex(key)}`;
  *
  * @param {string} kind       Вид занятия: 'exam' | 'individual' | другое.
  * @param {string} subjectKey Ключ предмета.
+ * @param {boolean} noTopic Плановая встреча без темы.
  */
-export function scheduleTone(kind, subjectKey) {
+export function scheduleTone(kind, subjectKey, noTopic = false) {
+    if (noTopic) { return 'tone-unassigned'; }
     if ('exam' === kind) { return 'tone-exam'; }
     if ('individual' === kind) { return 'tone-indi'; }
     const key = String(subjectKey || '').toLowerCase();

@@ -11,11 +11,12 @@
    сутки, серии пропусков и несданных ДЗ, работы без проверки 48 часов.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, plural, fmtDayMonth, todayIso, chipBg, scheduleTone, groupSubjectKey, shortName, emptyState, roomLabel } from './utils.js';
-import { icoCalendar, icoCheck, icoAlert, icoMapPin, icoBookmark, icoShield, icoChevronRight, icoChevronDown, icoHome, icoJournal, icoUsers, icoDocCheck } from '../common/icons.js';
+import { esc, plural, fmtDayMonth, todayIso, scheduleTone, groupSubjectKey, shortName, emptyState, roomLabel } from './utils.js';
+import { icoCalendar, icoCheck, icoAlert, icoMapPin, icoBookmark, icoShield, icoChevronRight, icoChevronDown, icoHome, icoJournal, icoUsers, icoDocCheck, icoReset } from '../common/icons.js';
 import { createApi } from './api.js';
 import { tilesHtml, arrowsHtml, editBarHtml, wireHomeEditor } from './home-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
+import { optionPickerBtnHtml, openOptionPicker } from './picker.js';
 import { initSchedule, todayRowsHtml, scheduleCardHtml } from './schedule-view.js';
 
 /** Ключ запомненной раскрытости аккордеонов главной. */
@@ -75,7 +76,7 @@ function render() {
     ];
     const sections = {
         tiles: tilesHtml(catalog, ['lessons_today', 'to_review'], homeLayout, homeEdit, false),
-        schedule: scheduleCardHtml('data-home-section="schedule"'),
+        schedule: scheduleCardHtml('data-home-section="schedule"', true),
         attention: `<div data-home-section="attention">${homeEdit ? arrowsHtml() : ''}${accordion('attention', 'Требует внимания', `${attnCount} ${plural(attnCount, 'задача', 'задачи', 'задач')}`, `
             ${alerts.map(alertRow).join('')}
             ${d.worklist.to_fill.map(fillRow).join('')}
@@ -100,11 +101,15 @@ function render() {
             save: saveLayout, redraw: render, done: () => { homeEdit = false; render(); } });
     }
 
-    initSchedule({
+    const items = [...d.week, ...examItems()];
+    const filters = scheduleFilters(root.querySelector('.prof-sched-filters'), items);
+    const refreshSchedule = initSchedule({
         toggle:    root.querySelector('#profSchedToggle'),
         body:      root.querySelector('#profSchedBody'),
         // Сеансы экзаменов — такие же события расписания: в «Сегодня», «Неделе» и «Месяце» рядом с занятиями.
-        items:     [...d.week, ...examItems()],
+        items,
+        matches: filters.matches,
+        onMode: filters.onMode,
         todayHtml: () => {
             const todayItems = [...d.today, ...examItems().filter(x => x.date === localToday())]
                 .sort((a, b) => String(a.start).localeCompare(String(b.start)));
@@ -114,6 +119,8 @@ function render() {
         },
         cardHtml:  lessonCard,
     });
+
+    filters.bind(refreshSchedule);
 
     root.querySelectorAll('.prof-acc[data-acc]').forEach(acc => {
         const head = acc.querySelector('.prof-acc-head');
@@ -151,6 +158,67 @@ function render() {
         }));
 }
 
+/** Фильтры применяются к полному календарю, включая сеансы экзаменов. */
+export function scheduleFilterOptions(items, field, label, subject = '') {
+    const options = new Map();
+    for (const item of items) {
+        if (subject && item.subject_key !== subject) continue;
+        if (item[field] && item[label]) options.set(String(item[field]), item[label]);
+    }
+    return [...options].map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+}
+
+export function matchesScheduleFilters(item, selected) {
+    return Object.entries(selected).every(([field, value]) => !value || String(item[field] ?? '') === value);
+}
+
+function scheduleFilters(container, items) {
+    const selected = { subject_key: '', group_id: '', teacher_id: '', room_id: '' };
+    const fields = [
+        ['subject_key', 'subject', 'Все направления', 'Направление'],
+        ['group_id', 'group_name', 'Все группы', 'Группа'],
+        ['teacher_id', 'teacher', 'Все преподаватели', 'Преподаватель'],
+        ['room_id', 'room', 'Все кабинеты', 'Кабинет'],
+    ];
+    let refresh = () => {};
+    function draw() {
+        if (!container) return;
+        container.innerHTML = fields.map(([field, label, all, title]) => {
+            const options = [{ value: '', label: all }, ...scheduleFilterOptions(items, field, label, field === 'group_id' ? selected.subject_key : '')];
+            const text = options.find(o => o.value === selected[field])?.label || all;
+            return optionPickerBtnHtml(text, `sched-filter-${field}`, `${title}: ${text}`);
+        }).join('') + `<button type="button" class="kp-btn prof-sched-reset" title="Сбросить фильтры" aria-label="Сбросить фильтры">${icoReset(16)}</button>`;
+        container.querySelector('.prof-sched-reset').addEventListener('click', () => {
+            if (!Object.values(selected).some(Boolean)) return;
+            fields.forEach(([field]) => { selected[field] = ''; });
+            draw();
+            refresh();
+            container.querySelector('.prof-sched-reset')?.focus();
+        });
+        fields.forEach(([field, label, all]) => {
+            const button = container.querySelector(`#sched-filter-${field}`);
+            button.disabled = field === 'group_id' && !selected.subject_key;
+            button.addEventListener('click', () => {
+                const options = [{ value: '', label: all }, ...scheduleFilterOptions(items, field, label, field === 'group_id' ? selected.subject_key : '')];
+                openOptionPicker(button, options, selected[field], value => {
+                    selected[field] = value;
+                    if (field === 'subject_key') selected.group_id = '';
+                    draw();
+                    refresh();
+                    container.querySelector(`#sched-filter-${field}`)?.focus();
+                });
+            });
+        });
+    }
+    draw();
+    return {
+        matches: item => matchesScheduleFilters(item, selected),
+        onMode: mode => { if (container) container.hidden = mode === 'today'; },
+        bind: callback => { refresh = callback; },
+    };
+}
+
 /**
  * Карточка занятия в «Неделе» и «Месяце»: 1) время, группа, кабинет;
  * 2) преподаватель («Сахаров Д.С.») и метки замены/инд.; 3) тема — сколько влезет.
@@ -158,13 +226,13 @@ function render() {
 function lessonCard(it, cls) {
     // Сеанс экзамена — самостоятельное событие, не занятие группы: своя метка и переход в «Проведение экзамена».
     if (it.kind === 'exam') {
+        const details = [it.subject, roomLabel(it.room)].filter(Boolean).join(' / ');
         return `<div class="${cls} lcard ${scheduleTone('exam')}" data-exam-session="${it.session_id}">
             <div class="lc-row">
                 <span class="lc-time">${esc(it.start)}</span>
-                <span class="lc-grp">${esc(it.title)}</span>
-                ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
+                <span class="lc-grp" title="${esc(it.title)}">${esc(it.title)}</span>
             </div>
-            <div class="lc-row lc-teacher"><span class="prof-chip">Экзамен</span></div>
+            <div class="lc-row lc-teacher"><span class="lc-name" title="${esc(details)}">${esc(details)}</span></div>
             <div class="lc-topic">записано ${it.occupied} из ${it.capacity}</div>
         </div>`;
     }
@@ -173,14 +241,14 @@ function lessonCard(it, cls) {
     const tags = (it.is_substitute ? '<span class="prof-sub-tag">замена</span>' : '')
         + (it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : '');
 
-    return `<div class="${cls} lcard ${scheduleTone(it.kind, groupSubjectKey(it.group_id))}" data-grp="${it.group_id}">
+    return `<div class="${cls} lcard ${scheduleTone(it.kind, it.subject_key || groupSubjectKey(it.group_id), it.no_topic)}" data-grp="${it.group_id}">
         <div class="lc-row">
             <span class="lc-time">${esc(it.start)}</span>
             <span class="lc-grp">${esc(who)}</span>
             ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
         </div>
         ${it.teacher || tags ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${tags}</div>` : ''}
-        <div class="lc-topic" title="${esc(it.topic || '')}">${esc(it.topic || '—')}</div>
+        ${it.no_topic ? '' : `<div class="lc-topic" title="${esc(it.topic || '')}">${esc(it.topic || '—')}</div>`}
     </div>`;
 }
 
@@ -235,19 +303,19 @@ function schedRow(l) {
             <div class="lt-start">${esc(l.start)}</div>
             <div class="lt-end">${esc(l.end || '')}</div>
         </div>
-        <div class="prof-lesson-bar ${l.kind === 'individual' ? 'chip-indi' : chipBg(groupSubjectKey(l.group_id))}"></div>
+        <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key || groupSubjectKey(l.group_id), l.no_topic)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.kind === 'individual' && l.student_name ? l.student_name : l.group_name)}${l.is_substitute ? ' <span class="prof-sub-tag">замена</span>' : ''}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
-            <div class="prof-lesson-topic">${esc(l.topic || '—')}</div>
-            <div class="prof-lesson-meta"><span class="lm">${esc(l.subject)}</span>${l.room ? `<span class="lm">${icoMapPin(13)}${esc(l.room)}</span>` : ''}</div>
+            ${l.no_topic ? '' : `<div class="prof-lesson-topic">${esc(l.topic || '—')}</div>`}
+            <div class="prof-lesson-meta"><span class="lm">${esc(l.subject)}</span>${l.teacher ? `<span class="lm">${esc(l.teacher)}</span>` : ''}${l.room ? `<span class="lm">${icoMapPin(13)}${esc(l.room)}</span>` : ''}</div>
         </div>
-        <div class="prof-lesson-state">${stateMap[l.state] || ''}</div>`;
+        <div class="prof-lesson-state">${l.no_topic ? '' : stateMap[l.state] || ''}</div>`;
     // Этап 2 (★): занятие с контентом ведёт в плеер курса (teacher-режим), как и у
     // ученика (learner.js); без контента — прежнее поведение (клик открывает журнал).
     if (l.player_url) {
-        return `<a class="prof-lesson-row prof-lesson-go ${l.state === 'now' ? 'is-now' : ''}" href="${esc(l.player_url)}">${inner}</a>`;
+        return `<a class="prof-lesson-row prof-lesson-go ${!l.no_topic && l.state === 'now' ? 'is-now' : ''}" href="${esc(l.player_url)}">${inner}</a>`;
     }
-    return `<div class="prof-lesson-row ${l.state === 'now' ? 'is-now' : ''}" data-grp="${l.group_id}">${inner}</div>`;
+    return `<div class="prof-lesson-row ${!l.no_topic && l.state === 'now' ? 'is-now' : ''}" data-grp="${l.group_id}">${inner}</div>`;
 }
 
 /* Строка сеанса экзамена в «Сегодня»: та же разметка, что у занятия, с пометкой «Экзамен»; клик — в «Проведение экзамена». */
@@ -262,7 +330,7 @@ function examRow(x) {
             <div class="lt-start">${esc(x.start)}</div>
             <div class="lt-end">${esc(x.end || '')}</div>
         </div>
-        <div class="prof-lesson-bar ${chipBg('exam')}"></div>
+        <div class="prof-lesson-bar ${scheduleTone('exam')}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(x.title)} <span class="prof-chip">Экзамен</span></div>
             <div class="prof-lesson-topic">записано ${x.occupied} из ${x.capacity}</div>

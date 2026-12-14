@@ -36,6 +36,7 @@ class DashboardServiceTest extends TestCase {
 	private $clock;
 	private $examSessions;
 	private $examGuard;
+	private $calendar;
 	private DashboardService $service;
 
 	public function test_schedule_groups_preserve_shared_and_filter_service_group_even_for_office(): void {
@@ -71,6 +72,7 @@ class DashboardServiceTest extends TestCase {
 		$this->rooms->method( 'findAll' )->willReturn( array() );
 		$this->clock         = $this->createMock( ClockInterface::class );
 		$this->examSessions  = $this->createMock( ExamSessionRepository::class );
+		$this->calendar      = $this->createMock( \Inc\Services\Group\SessionCalendarService::class );
 		$this->examGuard     = $this->createMock( ExamAccessGuard::class );
 		$GLOBALS['_fs_test_timezone'] = 'Europe/Moscow';
 		$GLOBALS['_test_user_can']     = array();
@@ -83,6 +85,7 @@ class DashboardServiceTest extends TestCase {
 			$this->examSessions,
 			$this->examGuard,
 			new ExamTime( $this->clock ),
+			$this->calendar,
 		);
 		$this->clock->method( 'now' )->willReturn( '2026-05-20 10:00:00' );
 	}
@@ -120,6 +123,65 @@ class DashboardServiceTest extends TestCase {
 		self::assertSame( 'done', $d['today'][0]['state'] );
 		self::assertCount( 6, $d['week'] );                 // НБ-11: week = всё расписание (окно недели режет клиент)
 		self::assertSame( 1, $d['worklist']['to_review'][0]['count'] );
+	}
+
+	public function test_regular_slots_complete_partial_program_without_creating_lessons(): void {
+		$this->groups->method( 'findByTeacherId' )->willReturn( array(
+			(object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99, 'room_id' => 3 ),
+		) );
+		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ),
+			$this->row( 11, '2026-05-20 09:00:00', '2026-05-20 09:45:00', sessionHeadId: 10 ),
+			$this->row( 12, '2026-05-27 09:00:00', '2026-05-27 09:45:00', status: 'cancelled' ),
+			$this->row( 13, '2026-05-20 11:00:00', '2026-05-20 12:00:00', individual: true ),
+		) );
+		$this->substitutions->method( 'listByGroup' )->willReturn( array(
+			new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 99, 55, '2026-06-01', '2026-06-30', null, 3, '2026-05-01 00:00:00' ),
+		) );
+		$this->calendar->expects( self::once() )->method( 'generate' )->with( 1 )->willReturn( array(
+			array( 'scheduled_at' => '2026-05-20 09:00:00', 'ends_at' => '2026-05-20 09:45:00', 'room' => 2 ),
+			array( 'scheduled_at' => '2026-05-20 11:00:00', 'ends_at' => '2026-05-20 12:00:00', 'room' => 2 ),
+			array( 'scheduled_at' => '2026-05-27 09:00:00', 'ends_at' => '2026-05-27 09:45:00', 'room' => 2 ),
+			array( 'scheduled_at' => '2026-06-03 09:00:00', 'ends_at' => '2026-06-03 09:45:00', 'room' => 0 ),
+		) );
+		$this->calendar->expects( self::never() )->method( 'reflow' );
+		$this->groupLessons->expects( self::never() )->method( 'applySlots' );
+
+		$d = $this->service->build( 99, false );
+		$planned = array_values( array_filter( $d['week'], static fn( $item ) => null === $item['group_lesson_id'] ) );
+		self::assertCount( 2, $planned );
+		self::assertSame( '11:00', $planned[0]['start'] );
+		self::assertTrue( $planned[0]['no_topic'] );
+		self::assertSame( 'inf', $planned[0]['subject_key'] );
+		self::assertSame( 2, $planned[0]['room_id'] );
+		self::assertSame( 55, $planned[1]['teacher_id'] );
+		self::assertSame( 3, $planned[1]['room_id'] );
+		self::assertSame( '', $planned[0]['player_url'] );
+		self::assertContains( $planned[0], $d['today'] );
+	}
+
+	public function test_empty_program_is_visible_only_during_substitution_for_other_teacher(): void {
+		$this->groups->method( 'findByTeacherId' )->willReturn( array() );
+		$this->groups->method( 'findById' )->with( 1 )->willReturn(
+			(object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 55 )
+		);
+		$sub = new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 55, 99, '2026-05-20', '2026-05-27', null, 3, '2026-05-01 00:00:00' );
+		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array( $sub ) );
+		$this->substitutions->method( 'listByGroup' )->willReturn( array( $sub ) );
+		$this->calendar->method( 'generate' )->willReturn( array(
+			array( 'scheduled_at' => '2026-05-13 09:00:00', 'ends_at' => '2026-05-13 10:00:00', 'room' => 0 ),
+			array( 'scheduled_at' => '2026-05-20 09:00:00', 'ends_at' => '2026-05-20 10:00:00', 'room' => 0 ),
+			array( 'scheduled_at' => '2026-06-03 09:00:00', 'ends_at' => '2026-06-03 10:00:00', 'room' => 0 ),
+		) );
+		$d = $this->service->build( 99, false );
+		self::assertCount( 1, $d['week'] );
+		self::assertSame( 99, $d['week'][0]['teacher_id'] );
+		self::assertTrue( $d['week'][0]['is_substitute'] );
+		self::assertSame( 1, $d['stats']['lessons_today'] );
+		self::assertSame( 1, $d['stats']['groups'] );
+		self::assertSame( array(), $d['worklist']['to_fill'] );
+		self::assertNull( $d['current_group_id'] );
 	}
 
 	/** Преподаватель занятия в расписании — «Фамилия И.О.»; в дни замены — заместитель. */
@@ -212,12 +274,13 @@ class DashboardServiceTest extends TestCase {
 		);
 	}
 
-	private function row( int $id, string $start, string $end, bool $marked = false, ?int $sessionHeadId = null ): GroupLessonDTO {
+	private function row( int $id, string $start, string $end, bool $marked = false, ?int $sessionHeadId = null, string $status = 'scheduled', bool $individual = false ): GroupLessonDTO {
 		return new GroupLessonDTO(
 			id: $id, groupId: 1, lessonId: 10, position: 0, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: $start, endsAt: $end, isPinned: false, teacherUserId: null, visibility: 'open',
 			openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
 			createdByUserId: null, updatedByUserId: null, hasAttendance: $marked, sessionHeadId: $sessionHeadId,
+			kind: $individual ? \Inc\Enums\Course\LessonKind::Individual : \Inc\Enums\Course\LessonKind::Group, status: $status,
 		);
 	}
 	// ---- сеансы экзаменов (4.7) -----------------------------------------------------------------------------------------------

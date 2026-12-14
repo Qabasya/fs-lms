@@ -161,7 +161,7 @@ class ExamSessionRepository extends AbstractExamRepository {
 	 */
 	public function listForTeacherBetween( int $userId, bool $all, string $fromUtc, string $toUtc ): array {
 		$events = TableName::ExamEvents->prefixed();
-		$sql    = 'SELECT s.*, e.title AS event_title, e.status AS event_status FROM %i s INNER JOIN %i e ON e.id = s.event_id
+		$sql    = 'SELECT s.*, e.title AS event_title, e.status AS event_status, e.subject_key FROM %i s INNER JOIN %i e ON e.id = s.event_id
 			 WHERE e.status = %s AND s.status <> %s AND s.scheduled_at >= %s AND s.scheduled_at < %s';
 		$args   = array( $this->table, $events, ExamEventStatus::Published->value, ExamSessionStatus::Cancelled->value, $fromUtc, $toUtc );
 		if ( ! $all ) {

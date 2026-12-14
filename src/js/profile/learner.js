@@ -674,7 +674,7 @@ function examSchedRow(l) {
     const until = l.deadline ? ` <span class="prof-sub-tag warn">до ${esc(l.deadline)}</span>` : '';
     return `<div class="prof-lesson-row" role="button" tabindex="0" data-exam-event="${Number(l.event_id)}">
         <div class="prof-lesson-time"><div class="lt-start">${esc(l.start || '')}</div><div class="lt-end">${fmtDayMonth(l.date)}</div></div>
-        <div class="prof-lesson-bar"></div>
+        <div class="prof-lesson-bar ${scheduleTone('exam')}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.topic || '—')} <span class="prof-sub-tag">${esc(l.group_name || 'Экзамен')}</span>${until}</div>
             <div class="prof-lesson-topic">${esc(l.start || '')}–${esc(l.end || '')}${roomTag(l)}</div>
@@ -714,7 +714,7 @@ function schedRow(l) {
     if (l.kind === 'exam') { return examSchedRow(l); }
     const inner = `
         <div class="prof-lesson-time"><div class="lt-start">${esc(l.start || '')}</div><div class="lt-end">${esc(l.end || fmtDayMonth(l.date))}</div></div>
-        <div class="prof-lesson-bar"></div>
+        <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.group_name)}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
             <div class="prof-lesson-topic">${esc(l.topic || '—')}${roomTag(l)}${teacherTag(l)}</div>
