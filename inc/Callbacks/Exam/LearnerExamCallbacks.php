@@ -39,6 +39,8 @@ class LearnerExamCallbacks extends BaseController {
 		private readonly LearnerExamsService $exams,
 		private readonly ExamRegistrationService $registration,
 		private readonly ExamReviewProjection $reviews,
+		private readonly ?\Inc\Services\Exam\ExamScanService $scans = null,
+		private readonly ?\Inc\Services\Exam\ExamScanResponder $scanResponder = null,
 	) {
 		parent::__construct();
 	}
@@ -140,7 +142,23 @@ class LearnerExamCallbacks extends BaseController {
 			return;
 		}
 
+		if ( ! empty( $review['scan']['id'] ) ) {
+			$url = add_query_arg( array(
+				'action' => \Inc\Enums\Wp\AjaxHook::DownloadLearnerExamScan->jsAction(),
+				'security' => Nonce::ExamLearner->create(), 'student_person_id' => $personId, 'event_id' => $eventId,
+				'scan' => $review['scan']['id'],
+			), admin_url( 'admin-ajax.php' ) );
+			$review['scan']['open_url'] = $url;
+			$review['scan']['download_url'] = add_query_arg( array( 'download' => '1' ), $url );
+		}
 		$this->success( $review );
+	}
+
+	public function ajaxDownloadLearnerExamScan(): void {
+		Nonce::ExamLearner->verify();
+		$person = is_user_logged_in() ? $this->resolver->context( get_current_user_id() )->resolveSubjectPersonId( $this->sanitizeGetInt( 'student_person_id' ) ) : null;
+		$file = null !== $person ? $this->scans->forLearner( $person, $this->sanitizeGetInt( 'event_id' ), $this->sanitizeGetKey( 'scan' ) ) : null;
+		$this->scanResponder->send( $file, 1 === $this->sanitizeGetInt( 'download' ) );
 	}
 
 	/**

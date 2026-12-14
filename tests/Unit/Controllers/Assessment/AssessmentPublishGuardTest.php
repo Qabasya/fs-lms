@@ -25,11 +25,17 @@ class AssessmentPublishGuardTest extends TestCase {
 
 	private AssessmentManager $assessments;
 	private AssessmentMetaBoxController $controller;
+	private \Inc\Services\Assessment\AssessmentKindGuard $kindGuard;
+	private PostManager $taskPosts;
+	private \Inc\Managers\Wp\TermManager $taskTerms;
 
 	protected function setUp(): void {
 		parent::setUp();
 		unset( $_POST['fs_lms_meta'] );
 		$this->assessments = $this->createMock( AssessmentManager::class );
+		$this->kindGuard = $this->createMock( \Inc\Services\Assessment\AssessmentKindGuard::class );
+		$this->taskPosts = $this->createStub( PostManager::class );
+		$this->taskTerms = $this->createStub( \Inc\Managers\Wp\TermManager::class );
 
 		$this->controller = new AssessmentMetaBoxController(
 			$this->createMock( SubjectRepository::class ),
@@ -42,13 +48,14 @@ class AssessmentPublishGuardTest extends TestCase {
 			$this->createMock( \Inc\Services\Task\TaskBundleService::class ),
 			$this->createMock( \Inc\Services\Assessment\AssessmentSlugService::class ),
 			new \Inc\Services\Exam\ExamFormatRegistry(),
-			$this->createMock( \Inc\Services\Assessment\AssessmentKindGuard::class ),
+			$this->kindGuard,
+			new \Inc\Services\Exam\HybridExamVariant( $this->taskPosts, $this->taskTerms ),
 		);
 	}
 
-	private function assessment( AssessmentKind $kind ): AssessmentDTO {
+	private function assessment( AssessmentKind $kind, string $subject = 'inf' ): AssessmentDTO {
 		return new AssessmentDTO(
-			id: 7, subjectKey: 'inf', title: 'ЕГЭ', taskIds: array( 1, 2 ),
+			id: 7, subjectKey: $subject, title: 'ЕГЭ', taskIds: array( 1, 2 ),
 			timeLimit: 0, attemptsAllowed: 0, passScore: 0.0,
 			scoringPolicy: ScoringPolicy::Highest, status: 'draft',
 			kind: $kind, taskPoints: array(), scoreMap: array(),
@@ -66,6 +73,39 @@ class AssessmentPublishGuardTest extends TestCase {
 		$out = $this->controller->validateAssessmentTitle( $this->publishData(), array( 'ID' => 7 ) );
 
 		$this->assertSame( 'publish', $out['post_status'] );
+	}
+
+	public function test_incomplete_hybrid_exam_cannot_be_published(): void {
+		$this->assessments->method( 'get' )->willReturn( $this->assessment( AssessmentKind::EgeMathPaper, 'math_ege' ) );
+		$data = array( 'post_type' => 'math_ege_assessments', 'post_status' => 'publish', 'post_title' => 'Пробник' );
+		$out = $this->controller->validateAssessmentTitle( $data, array( 'ID' => 7 ) );
+		self::assertSame( 'draft', $out['post_status'] );
+	}
+
+	public function test_hybrid_kind_selected_before_save_is_validated(): void {
+		$this->assessments->method( 'get' )->willReturn( $this->assessment( AssessmentKind::Control, 'math_ege' ) );
+		$this->kindGuard->method( 'allowedKind' )->with( 7, AssessmentKind::EgeMathPaper )->willReturn( AssessmentKind::EgeMathPaper );
+		$_POST['fs_lms_meta'] = array( 'kind' => AssessmentKind::EgeMathPaper->value );
+		$data = array( 'post_type' => 'math_ege_assessments', 'post_status' => 'publish', 'post_title' => 'Пробник' );
+		$out = $this->controller->validateAssessmentTitle( $data, array( 'ID' => 7 ) );
+		self::assertSame( 'draft', $out['post_status'] );
+	}
+
+	public function test_complete_hybrid_exam_with_text_answer_publishes(): void {
+		$maxima = ( new \Inc\Services\Exam\PaperMathExamConfig() )->unitMaxScores();
+		$this->taskPosts->method( 'get' )->willReturnCallback( static fn ( int $id ): \WP_Post => new \WP_Post( array( 'ID' => $id, 'post_type' => 'math_ege_tasks' ) ) );
+		$this->taskTerms->method( 'getPostTerms' )->willReturnCallback( static fn ( int $id ): array => array( (object) array( 'name' => (string) $id ) ) );
+		$this->taskPosts->method( 'getMeta' )->willReturnCallback( static fn ( int $id ): array => $id <= 12
+			? array( 'task_answer' => 4 === $id ? 'четыре' : '1' )
+			: array( 'task_criteria' => array( 'criteria' => array( array( 'label' => 'Решение', 'max_points' => $maxima[$id] ) ) ) )
+		);
+		$this->assessments->method( 'get' )->willReturn( new AssessmentDTO(
+			id: 7, subjectKey: 'math_ege', title: 'Пробник', taskIds: range( 1, 19 ),
+			timeLimit: 235, attemptsAllowed: 1, passScore: 0.0, scoringPolicy: ScoringPolicy::Highest,
+			status: 'draft', kind: AssessmentKind::EgeMathPaper, taskPoints: array(), scoreMap: array()
+		) );
+		$data = array( 'post_type' => 'math_ege_assessments', 'post_status' => 'publish', 'post_title' => 'Пробник' );
+		self::assertSame( 'publish', $this->controller->validateAssessmentTitle( $data, array( 'ID' => 7 ) )['post_status'] );
 	}
 
 	public function test_publish_without_title_reverts_to_draft(): void {

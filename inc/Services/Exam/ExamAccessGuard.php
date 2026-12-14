@@ -10,7 +10,6 @@ declare( strict_types=1 );
 namespace Inc\Services\Exam;
 
 use Inc\DTO\Exam\ExamEventDTO;
-use Inc\Enums\Exam\ExamSubject;
 use Inc\Enums\Access\Capability;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 
@@ -36,6 +35,7 @@ class ExamAccessGuard {
 	/** Проверяет область доступа сотрудника через существующее хранилище групп. */
 	public function __construct(
 		private readonly GroupsRepository $groups,
+		private readonly ExamFormatRegistry $formats = new ExamFormatRegistry(),
 	) {}
 
 	/**
@@ -92,8 +92,8 @@ class ExamAccessGuard {
 	 * @return bool
 	 */
 	public function canManageSubject( int $userId, string $subjectKey ): bool {
-		// Экзамены вне курса ведутся только по предметам из ExamSubject.
-		if ( ! ExamSubject::supports( $subjectKey ) ) {
+		// Экзамены вне курса доступны для предметов с настроенным форматом.
+		if ( ! $this->formats->supportsSubject( $subjectKey ) ) {
 			return false;
 		}
 
@@ -152,7 +152,7 @@ class ExamAccessGuard {
 	 * @return string[] Управляемые ключи (в исходном порядке)
 	 */
 	public function manageableSubjectKeys( int $userId, array $allSubjectKeys ): array {
-		$examSubjects = array_values( array_filter( $allSubjectKeys, static fn ( string $key ): bool => ExamSubject::supports( $key ) ) );
+		$examSubjects = array_values( array_filter( $allSubjectKeys, fn ( string $key ): bool => $this->formats->supportsSubject( $key ) ) );
 
 		if ( $this->isGlobal( $userId ) ) {
 			return $examSubjects;

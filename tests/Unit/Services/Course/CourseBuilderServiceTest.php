@@ -86,7 +86,7 @@ class CourseBuilderServiceTest extends TestCase {
 		self::assertTrue( $steps[0]['shared'] );                    // работа есть и в уроке 11
 		self::assertArrayNotHasKey( 'shared', $steps[1] );          // работа 98 — только здесь
 		self::assertTrue( $steps[2]['shared'] );                    // контрольная — так же, как работа
-		self::assertArrayNotHasKey( 'shared', $steps[3] );          // задание тренажёра общее всегда — не отмечается
+		self::assertCount( 3, $steps ); // Устаревший отдельный шаг задачи пропускается.
 	}
 
 	public function test_build_tree_does_not_mark_work_repeated_inside_one_lesson(): void {

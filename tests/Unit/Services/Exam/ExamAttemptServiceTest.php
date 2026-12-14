@@ -64,6 +64,8 @@ class ExamAttemptServiceTest extends TestCase {
 	private \Inc\Services\Exam\GuestSessionService&MockObject $guestSessions;
 	private GuestParticipantMaterializer&MockObject $guestData;
 	private ExamAttemptService $service;
+	private ExamFormatRegistry&MockObject $formats;
+	private \Inc\Services\Exam\HybridExamOnlineService&MockObject $paperOnline;
 
 	/** @var array{utc: string, local: string} Текущее время теста. */
 	private array $now = array( 'utc' => '2026-03-12 07:00:00', 'local' => '2026-03-12 10:00:00' );
@@ -88,11 +90,13 @@ class ExamAttemptServiceTest extends TestCase {
 		$clock = $this->createMock( ClockInterface::class );
 		$clock->method( 'now' )->willReturnCallback( fn ( string $type = 'mysql', bool $gmt = false ): string => $gmt ? $this->now['utc'] : $this->now['local'] );
 
+		$this->formats = $this->createMock( ExamFormatRegistry::class );
+		$this->paperOnline = $this->createMock( \Inc\Services\Exam\HybridExamOnlineService::class );
 		$this->service = new ExamAttemptService(
 			$this->participations, $this->participants, $this->registrations, $this->sessions, $this->events, $this->attempts,
 			$this->persons, $this->createMock( AssessmentManager::class ), $this->attemptService, $this->noShow,
-			$this->createMock( ExamFormatRegistry::class ), $this->accessGuard, $this->outbox, new ExamTime( $clock ),
-			$this->guestSessions, $this->guestData, $this->variantMutex(),
+			$this->formats, $this->accessGuard, $this->outbox, new ExamTime( $clock ),
+			$this->guestSessions, $this->guestData, $this->variantMutex(), $this->paperOnline,
 		);
 	}
 
@@ -132,12 +136,12 @@ class ExamAttemptServiceTest extends TestCase {
 		) );
 	}
 
-	private function event(): ExamEventDTO {
+	private function event( array $snapshot = array( 'duration_minutes' => 235 ) ): ExamEventDTO {
 		return ExamEventDTO::fromArray( array(
 			'id' => 1, 'subject_key' => 'inf', 'title' => 'Экзамен', 'owner_user_id' => 1, 'status' => 'published',
 			'period_from' => '2026-03-01', 'period_to' => '2026-03-31', 'guest_registration_enabled' => 0, 'version' => 1,
 			'created_at' => '2026-01-01 00:00:00', 'updated_at' => '2026-01-01 00:00:00',
-			'variant_snapshot' => json_encode( array( (string) self::ASSESSMENT => array( 'duration_minutes' => 235 ) ) ),
+			'variant_snapshot' => json_encode( array( (string) self::ASSESSMENT => $snapshot ) ),
 		) );
 	}
 
@@ -165,6 +169,28 @@ class ExamAttemptServiceTest extends TestCase {
 		$this->service->saveAnswer( $this->ctx(), 9, 3, 'ответ' );
 
 		self::assertSame( array( 'lock', 'write' ), $order );
+	}
+
+	public function test_hybrid_save_uses_frozen_variant_instead_of_generic_checker(): void {
+		$snapshot = array( 'kind' => 'ege_math_paper', 'paper_tasks' => array() );
+		$this->events->method( 'find' )->willReturn( $this->event( $snapshot ) );
+		$this->attempts->method( 'find' )->willReturn( $this->attempt() );
+		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation() );
+		$this->attemptService->expects( self::never() )->method( 'saveAnswerFor' );
+		$this->paperOnline->expects( self::once() )->method( 'save' )->with( $this->attempt(), $snapshot, 101, '0,5', '2026-03-12 10:00:00' );
+		$this->service->saveAnswer( $this->ctx(), 9, 101, '0,5' );
+	}
+
+	public function test_hybrid_expiration_does_not_use_generic_autograding(): void {
+		$snapshot = array( 'kind' => 'ege_math_paper', 'paper_tasks' => array() );
+		$this->events->method( 'find' )->willReturn( $this->event( $snapshot ) );
+		$this->setNow( '2026-03-12 11:00:00', '2026-03-12 14:00:00' );
+		$expired = $this->attempt();
+		$this->attempts->method( 'find' )->willReturn( $expired );
+		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation() );
+		$this->attemptService->expects( self::never() )->method( 'submitFor' );
+		$this->paperOnline->expects( self::once() )->method( 'submit' )->with( $expired, $snapshot, $expired->deadlineAt )->willReturn( $this->attempt( 'submitted' ) );
+		self::assertTrue( $this->service->finalizeExpired( 9 ) );
 	}
 
 	public function test_save_answer_is_refused_when_attempt_was_submitted_before_the_lock_was_taken(): void {
@@ -365,6 +391,35 @@ class ExamAttemptServiceTest extends TestCase {
 		$this->registrations->method( 'find' )->willReturn( $this->registration() );
 		$this->sessions->method( 'find' )->willReturn( $this->session() );
 		$this->events->method( 'find' )->willReturn( $this->event() );
+	}
+
+	public function test_hybrid_start_uses_standard_attempt_and_frozen_duration_in_test_environment(): void {
+		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation() );
+		$this->registrations->method( 'find' )->willReturn( $this->registration() );
+		$this->sessions->method( 'find' )->willReturn( $this->session() );
+		$snapshot = array( 'kind' => 'ege_math_paper', 'duration_minutes' => 235, 'scale_test' => true );
+		$this->events->method( 'find' )->willReturn( $this->event( $snapshot ) );
+		$this->formats->method( 'canConductHybrid' )->willReturn( true );
+		$this->formats->method( 'testMode' )->willReturn( true );
+		$this->paperOnline->expects( self::once() )->method( 'studentTasks' )->with( $snapshot );
+		$this->attempts->expects( self::once() )->method( 'create' )->with(
+			self::callback( static fn ( AttemptInputDTO $dto ): bool => $dto->assessmentId === self::ASSESSMENT && $dto->deadlineAt === '2026-03-12 13:55:00' )
+		)->willReturn( 9 );
+		$this->attempts->method( 'find' )->willReturn( $this->attempt() );
+		$this->attempts->method( 'nextAttemptNumber' )->willReturn( 1 );
+		$this->participations->expects( self::once() )->method( 'setCurrentAttempt' )->with( self::PARTICIPATION, 9 );
+		self::assertSame( 9, $this->service->start( $this->ctx() )->id );
+	}
+
+	public function test_hybrid_start_remains_closed_outside_test_environment(): void {
+		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation() );
+		$this->registrations->method( 'find' )->willReturn( $this->registration() );
+		$this->sessions->method( 'find' )->willReturn( $this->session() );
+		$this->events->method( 'find' )->willReturn( $this->event( array( 'kind' => 'ege_math_paper', 'duration_minutes' => 235 ) ) );
+		$this->formats->method( 'canConductHybrid' )->willReturn( false );
+		$this->attempts->expects( self::never() )->method( 'create' );
+		$this->expectException( CodedException::class );
+		$this->service->start( $this->ctx() );
 	}
 
 	public function test_start_denied_at_09_59(): void {
@@ -610,7 +665,7 @@ class ExamAttemptServiceTest extends TestCase {
 			$this->participations, $this->participants, $this->createMock( ExamRegistrationRepository::class ), $this->sessions, $this->events, $this->attempts,
 			$this->persons, $this->createMock( AssessmentManager::class ), $this->attemptService, $this->noShow,
 			$this->createMock( ExamFormatRegistry::class ), $this->accessGuard, $this->outbox, new ExamTime( $this->createMock( ClockInterface::class ) ),
-			$this->guestSessions, $this->guestData, $this->variantMutex(),
+			$this->guestSessions, $this->guestData, $this->variantMutex(), $this->createMock( \Inc\Services\Exam\HybridExamOnlineService::class ),
 		);
 		try {
 			$missing->contextForStudent( 42, 999 );

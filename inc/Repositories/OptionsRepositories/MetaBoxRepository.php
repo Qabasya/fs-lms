@@ -90,6 +90,12 @@ class MetaBoxRepository {
 		return new TaskTemplateAssignmentDTO( $subject, $task_number, $template_id );
 	}
 
+	/** Привязка по отображаемому номеру, включая старые ключи без префикса. */
+	public function getAssignmentForNumber( string $subject, string $number ): ?TaskTemplateAssignmentDTO {
+		return $this->getAssignment( $subject, sanitize_title( "{$subject}_{$number}" ) )
+			?? $this->getAssignment( $subject, $number );
+	}
+
 	/**
 	 * Сохраняет (создаёт или обновляет) привязку шаблона.
 	 *

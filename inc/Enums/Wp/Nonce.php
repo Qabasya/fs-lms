@@ -107,7 +107,6 @@ enum Nonce: string {
 	case MarkStepProgress = 'fs_lms_mark_step_progress';
 
 	// ==== Этап 6 — интерактивные задания ====
-	case SubmitTaskAnswer = 'fs_lms_submit_task_answer';
 	case UploadAnswerFile = 'fs_lms_upload_answer_file';
 	case PreviewSolve     = 'fs_lms_preview_solve';
 	case TaskContent      = 'fs_lms_task_content';

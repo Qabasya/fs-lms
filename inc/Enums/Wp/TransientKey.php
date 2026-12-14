@@ -23,6 +23,9 @@ enum TransientKey: string {
 	/** Причина отказа в правке замороженного варианта экзамена для нотиса (суффикс — ID пользователя). */
 	case ExamVariantBlocked = 'fs_lms_exam_variant_blocked_';
 
+	/** Ввод при ошибке проверки критериев (пользователь и задание). */
+	case TaskCriteriaDraft = 'fs_lms_criteria_draft_';
+
 	/** Предупреждения о файлах после сохранения задания (ID автора). */
 	case TaskFileNormalization = 'fs_lms_task_file_notice_';
 

@@ -17,6 +17,8 @@ import { endTime } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
 
 const DEFAULT_TIME = '10:00';
+import { variantAvailabilityHtml } from './exam-common.js';
+
 const STALE_CODE = 'X-STALE';
 const LOCKED_TEXT = 'Сеанс уже начат: время, вариант и кабинет менять нельзя, показ ученикам — можно.';
 const PEOPLE_TEXT = 'В сеансе есть участники: перенос и отмена — с причиной, участники получат уведомление.';
@@ -72,6 +74,8 @@ export function openSessionForm(o) {
             : `<label class="gp-field"><span>Дата</span><input type="date" id="esDate" value="${esc(initDate)}" min="${esc(event.period_from)}" max="${esc(event.period_to)}"${lockAttr}></label>`}
         <div class="gp-field"><span>Время</span><div class="gp-time"><input type="time" id="esTime" value="${esc(initTime)}" aria-label="Время начала"${lockAttr}><span class="gp-dash">–</span><b class="gp-fixed" id="esEnd" title="Окончание: по длительности варианта"></b></div></div>
         <label class="gp-field"><span>Вариант</span><select id="esVariant"${lockAttr}>${variantOptions(variants, initVariant)}</select></label>
+        ${variantAvailabilityHtml(o.unavailableVariants)}
+        <div class="gp-field" id="esAdditionalRow" hidden><span>Дополнительные варианты</span><div id="esAdditional"></div></div>
         <label class="gp-field"><span>Кабинет</span><select id="esRoom"${lockAttr}>${roomOptions(rooms, initRoom, edit)}</select></label>
         <label class="gp-field"><span>Отображать у учеников</span><input type="checkbox" id="esVisible" ${initVisible || !guestsOn ? 'checked' : ''}${!guestsOn || cancelled ? ' disabled' : ''}></label>
         ${guestsOn ? '' : '<div class="gp-hint">Скрыть сеанс от учеников можно, когда в настройках проведения включена запись гостей по ссылкам школ.</div>'}
@@ -89,6 +93,16 @@ export function openSessionForm(o) {
         const v = variants.find(x => String(x.id) === $('#esVariant').value);
         return v ? Number(v.duration_minutes) : NaN;
     };
+    let additional = new Set((edit?.additional_assessment_ids || []).map(String));
+    const refreshAdditional = () => {
+        const main = variants.find(v => String(v.id) === $('#esVariant').value);
+        const isHybrid = main?.hybrid === true;
+        $('#esAdditionalRow').hidden = !isHybrid;
+        const options = isHybrid ? variants.filter(v => v.kind === main.kind && String(v.id) !== String(main.id)) : [];
+        additional = new Set(options.filter(v => additional.has(String(v.id))).map(v => String(v.id)));
+        $('#esAdditional').innerHTML = options.map(v => `<label class="gp-field"><input type="checkbox" value="${esc(v.id)}" ${additional.has(String(v.id)) ? 'checked' : ''}${lockAttr}><span>${esc(v.title)}</span></label>`).join('');
+    };
+    $('#esAdditional').addEventListener('change', () => { additional = new Set(Array.from($('#esAdditional').querySelectorAll('input:checked'), input => input.value)); });
     const refreshDerived = () => {
         const end = endTime($('#esTime').value, durationOf());
         $('#esEnd').textContent = end || '—';
@@ -107,8 +121,9 @@ export function openSessionForm(o) {
     };
 
     $('#esTime').addEventListener('input', refreshDerived);
-    $('#esVariant').addEventListener('change', refreshDerived);
+    $('#esVariant').addEventListener('change', () => { refreshAdditional(); refreshDerived(); });
     $('#esRoom').addEventListener('change', refreshDerived);
+    refreshAdditional();
     refreshDerived();
 
     $('[data-es="cancel"]').addEventListener('click', closeGradePop);
@@ -131,6 +146,7 @@ export function openSessionForm(o) {
             if (!params.date || !params.time) { showError('Укажите дату и время начала.'); return; }
             if (!params.assessment_id) { showError('Выберите вариант.'); return; }
             if (!params.room_id) { showError('Выберите кабинет.'); return; }
+            if (!$('#esAdditionalRow').hidden) { params.additional_assessment_ids = additional.size ? [...additional] : [0]; }
             if (edit) { params.session_id = edit.id; params.version = edit.version; }
 
             setBusy(true);

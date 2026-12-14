@@ -50,6 +50,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	<?php
 	$columns = $table['columns'] ?? array();
+	$show_variant = ! empty( $table['show_variant'] );
 	$rows    = $table['rows'] ?? array();
 	$footer  = $table['footer'] ?? array( 'average_primary' => '', 'average_secondary' => '', 'attempts' => array(), 'correct' => array(), 'attempts_share' => array(), 'correct_share' => array() );
 	$share_class = static function ( $value ): string {
@@ -68,11 +69,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<thead>
 					<tr>
 						<th class="fs-exam-report__name"><?php esc_html_e( 'ФИО', 'fs-lms' ); ?></th>
+						<?php if ( $show_variant ) : ?><th>Вариант</th><?php endif; ?>
 						<?php foreach ( $columns as $number ) : ?>
 							<th class="fs-exam-report__task"><?php echo esc_html( $number ); ?></th>
 						<?php endforeach; ?>
 						<th class="fs-exam-report__sum"><?php esc_html_e( 'Первичный', 'fs-lms' ); ?></th>
-						<th class="fs-exam-report__sum"><?php esc_html_e( 'Тестовый', 'fs-lms' ); ?></th>
+						<th class="fs-exam-report__sum"><?php echo esc_html( ! empty( $table['test_scale'] ) ? 'Тестовый (условная шкала)' : 'Тестовый' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
@@ -83,6 +85,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 								data-row-url="<?php echo esc_url( add_query_arg( array( 'row' => (int) $row['n'] ), $page_url ) . '#fs-exam-report-review' ); ?>"
 							<?php endif; ?>>
 							<th class="fs-exam-report__name" scope="row"><?php if ( $row['open'] ) : ?><a href="<?php echo esc_url( add_query_arg( array( 'row' => (int) $row['n'] ), $page_url ) . '#fs-exam-report-review' ); ?>"><?php echo esc_html( $row['short_name'] ); ?></a><?php else : ?><?php echo esc_html( $row['short_name'] ); ?><?php endif; ?></th>
+							<?php if ( $show_variant ) : ?><td><?php echo esc_html( $row['variant'] ?? '' ); ?></td><?php endif; ?>
 							<?php foreach ( $columns as $number ) : ?>
 								<?php $cell = $row['cells'][ $number ] ?? null; ?>
 								<td class="fs-exam-report__cell<?php echo null !== $cell && '' !== $cell['class'] ? ' ' . esc_attr( (string) $cell['class'] ) : ''; ?>">
@@ -97,6 +100,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 				<tfoot>
 					<tr class="fs-exam-report__foot">
 						<th class="fs-exam-report__name" scope="row"><?php esc_html_e( 'Средний', 'fs-lms' ); ?></th>
+						<?php if ( $show_variant ) : ?><td></td><?php endif; ?>
 						<?php foreach ( $columns as $number ) : ?>
 							<td class="fs-exam-report__cell"></td>
 						<?php endforeach; ?>
@@ -105,6 +109,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 					</tr>
 					<tr class="fs-exam-report__foot">
 						<th class="fs-exam-report__name" scope="row"><?php esc_html_e( 'Попытки', 'fs-lms' ); ?></th>
+						<?php if ( $show_variant ) : ?><td></td><?php endif; ?>
 						<?php foreach ( $footer['attempts'] as $value ) : ?>
 							<td class="fs-exam-report__cell"><?php echo esc_html( (string) $value ); ?></td>
 						<?php endforeach; ?>
@@ -112,6 +117,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 					</tr>
 					<tr class="fs-exam-report__foot">
 						<th class="fs-exam-report__name" scope="row"><?php esc_html_e( 'Верные решения', 'fs-lms' ); ?></th>
+						<?php if ( $show_variant ) : ?><td></td><?php endif; ?>
 						<?php foreach ( $footer['correct'] as $value ) : ?>
 							<td class="fs-exam-report__cell"><?php echo esc_html( (string) $value ); ?></td>
 						<?php endforeach; ?>
@@ -119,6 +125,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 					</tr>
 					<tr class="fs-exam-report__foot">
 						<th class="fs-exam-report__name" scope="row"><?php esc_html_e( '% попыток', 'fs-lms' ); ?></th>
+						<?php if ( $show_variant ) : ?><td></td><?php endif; ?>
 						<?php foreach ( $footer['attempts_share'] as $value ) : ?>
 							<td class="fs-exam-report__cell<?php echo esc_attr( $share_class( $value ) ); ?>"><?php echo esc_html( (string) $value ); ?></td>
 						<?php endforeach; ?>
@@ -126,6 +133,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 					</tr>
 					<tr class="fs-exam-report__foot">
 						<th class="fs-exam-report__name" scope="row"><?php esc_html_e( '% верных', 'fs-lms' ); ?></th>
+						<?php if ( $show_variant ) : ?><td></td><?php endif; ?>
 						<?php foreach ( $footer['correct_share'] as $value ) : ?>
 							<td class="fs-exam-report__cell<?php echo esc_attr( $share_class( $value ) ); ?>"><?php echo esc_html( (string) $value ); ?></td>
 						<?php endforeach; ?>
@@ -147,6 +155,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 			$units  = $review['units'];
 			$counts = $review['counts'];
 			$tasks  = $review['tasks'];
+			$scan = $review['scan'] ?? null;
+			$variant = $review['variant'] ?? '';
 			// Отчёт читает школа: ответ принадлежит ученику, а не тому, кто смотрит.
 			$answer_label = __( 'Ответ ученика:', 'fs-lms' );
 			include __DIR__ . '/partials/exam-review.php';

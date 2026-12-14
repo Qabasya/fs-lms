@@ -122,12 +122,16 @@ class AssessmentPageController extends BaseController implements ServiceInterfac
 		// Гард доступа: контрольная остаётся publicly_queryable ради плеера, поэтому
 		// доступ закрываем здесь. Гость → логин с возвратом на эту же ссылку.
 		$userId   = get_current_user_id();
-		$isPublic = (bool) apply_filters( self::PUBLIC_ACCESS_FILTER, false, $assessment );
+		$isPublic = ! $assessment->kind->isHybridExam() && (bool) apply_filters( self::PUBLIC_ACCESS_FILTER, false, $assessment );
 		// Гость экзамена (11b.2.4): без входа в WordPress, но с `?exam_reg=` и гостевой сессией — станция вместо логина.
 		$examRegistrationId = $this->hasParam( AssessmentManager::EXAM_REGISTRATION_PARAM, 'GET' )
 			? $this->sanitizeGetInt( AssessmentManager::EXAM_REGISTRATION_PARAM )
 			: 0;
-		$isGuestExam        = ! $userId && $examRegistrationId > 0 && $assessment->kind->isStation();
+		$isHybridPreview = $assessment->kind->isHybridExam() && $examRegistrationId <= 0;
+		if ( $isHybridPreview && ( ! $userId || ! $this->access->canPreview( $userId, $assessment->id ) ) ) {
+			return $this->notFoundTemplate();
+		}
+		$isGuestExam        = ! $userId && $examRegistrationId > 0 && $assessment->kind->isExam();
 		if ( ! $userId && ! $isPublic && ! $isGuestExam ) {
 			// Логин-URL внутренний и доверенный — редиректим как в LessonPlayerController.
 			wp_redirect( wp_login_url( get_permalink( $post->ID ) ?: home_url( '/' ) ) );
@@ -143,15 +147,18 @@ class AssessmentPageController extends BaseController implements ServiceInterfac
 		// `?exam_reg=ID` — официальная попытка экзамена по записи ученика (минуя занятие курса). Запись
 		// чужая, закрыта или её вариант не эта работа — обычный 404, как для постороннего: на курсовой
 		// путь и предпросмотр такой адрес не откатывается.
-		$isExamPage = ( $userId || $isGuestExam ) && $examRegistrationId > 0 && $assessment->kind->isStation();
-		if ( $isExamPage ) {
+		$isExamPage = ( $userId || $isGuestExam ) && $examRegistrationId > 0 && $assessment->kind->isExam();
+		if ( $isHybridPreview ) {
+			$page = $this->pageService->buildPreview( $assessment );
+			nocache_headers();
+		} elseif ( $isExamPage ) {
 			$page = $isGuestExam
 				? $this->pageService->buildForGuestExam( $assessment, $examRegistrationId )
 				: $this->pageService->buildForExam( $assessment, $userId, $examRegistrationId );
 			if ( null === $page ) {
 				return $this->notFoundTemplate();
 			}
-			if ( $isGuestExam ) {
+			if ( $isGuestExam || $assessment->kind->isHybridExam() ) {
 				// Страница гостя не кешируется и не отдаёт адрес в Referer.
 				nocache_headers();
 				header( 'Referrer-Policy: no-referrer', true );
@@ -198,6 +205,7 @@ class AssessmentPageController extends BaseController implements ServiceInterfac
 		$canRetry       = $page->canRetry;
 		$now            = $page->now;
 		$previewMode    = $page->previewMode;
+		$previewDurationMinutes = $page->previewDurationMinutes;
 		$publicMode     = $page->publicMode;
 		$reviewMode     = $page->reviewMode;
 		$reviewReveal   = $page->reviewReveal;
@@ -212,18 +220,22 @@ class AssessmentPageController extends BaseController implements ServiceInterfac
 		}
 
 		$defaultTemplate = $this->path( 'templates/frontend/assessment/attempt.php' );
-		$template        = $this->resolveRenderer( $assessment, $defaultTemplate );
+		$template        = $assessment->kind->isHybridExam() ? $defaultTemplate : $this->resolveRenderer( $assessment, $defaultTemplate );
 		$introTemplate   = $this->resolveIntro( $assessment );
 		$backUrl       = $publicMode
 			? (string) apply_filters( self::PUBLIC_BACK_URL_FILTER, home_url( '/' ), $assessment )
-			: ( $isGuestExam ? ( null !== $page->lastAttempt ? PageRoutes::ExamResult->url() : PageRoutes::ExamEntry->url() ) : ( $isExamPage ? PageRoutes::UserProfile->screenUrl( 'learner-exams' ) : $this->resolveBackUrl( $reviewMode ) ) );
+			: ( $isGuestExam ? ( null !== $page->lastAttempt && ! $assessment->kind->isHybridExam() ? PageRoutes::ExamResult->url() : PageRoutes::ExamEntry->url() ) : ( $isExamPage ? PageRoutes::UserProfile->screenUrl( 'learner-exams' ) : $this->resolveBackUrl( $reviewMode ) ) );
+		// Финальный экран гибридного экзамена ведёт на главную, а не обратно на вход.
+		if ( $assessment->kind->isHybridExam() && null !== $page->lastAttempt ) {
+			$backUrl = home_url( '/' );
+		}
 
 		// T15.1: дефолтный рендерер получает générique bare-шелл плеера (см. ROUTE_FILTER).
 		if ( $defaultTemplate === $template ) {
 			add_filter( self::ROUTE_FILTER, '__return_true' );
 
 			include $this->path( 'templates/frontend/assessment/attempt-shell-header.php' );
-			include $template;
+			include $assessment->kind->isHybridExam() ? $this->path( 'templates/frontend/assessment/hybrid-exam.php' ) : $template;
 			include $this->path( 'templates/frontend/assessment/attempt-shell-footer.php' );
 			exit;
 		}

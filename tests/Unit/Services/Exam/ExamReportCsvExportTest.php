@@ -119,4 +119,17 @@ class ExamReportCsvExportTest extends TestCase {
 			trim( $csv, "\n" )
 		);
 	}
+	public function test_hybrid_csv_variant_column_and_test_scale_keep_footer_aligned(): void {
+		$table = $this->table();
+		$table['show_variant'] = true;
+		$table['test_scale'] = true;
+		$table['rows'][0]['variant'] = 'Вариант 2';
+		$table['rows'][0]['scan'] = array( 'open_url' => 'secret-scan' );
+		$csv = ( new ExamReportCsvExport( new \Inc\Services\Export\CsvExportService( $this->createStub( \Inc\Services\Export\OneTimeDownloadService::class ) ) ) )->build( $table );
+		self::assertStringContainsString( 'ФИО;Вариант;1;2;3', $csv );
+		self::assertStringContainsString( 'тестовая шкала', $csv );
+		self::assertStringContainsString( '"Вариант 2";1;0;;1;62', $csv );
+		self::assertStringContainsString( 'Средний;;;;;1;62', $csv );
+		self::assertStringNotContainsString( 'secret-scan', $csv );
+	}
 }

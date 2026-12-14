@@ -41,6 +41,7 @@ readonly class SubjectDTO
 		public string $name,
 		public bool   $archived = false,
 		public bool   $hasBank = true,
+		public ?array $examProfile = null,
 	) {}
 
 	/**
@@ -56,6 +57,7 @@ readonly class SubjectDTO
 			name:     (string) ( $data['name'] ?? '' ),
 			archived: (bool) ( $data['archived'] ?? false ),
 			hasBank:  (bool) ( $data['hasBank'] ?? true ),
+			examProfile: is_array( $data['examProfile'] ?? null ) ? $data['examProfile'] : null,
 		);
 	}
 
@@ -70,6 +72,7 @@ readonly class SubjectDTO
 			'name'     => $this->name,
 			'archived' => $this->archived,
 			'hasBank'  => $this->hasBank,
+			... ( null !== $this->examProfile ? array( 'examProfile' => $this->examProfile ) : array() ),
 		);
 	}
 }

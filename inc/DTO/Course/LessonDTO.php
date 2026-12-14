@@ -11,8 +11,8 @@ use Inc\Services\Subject\PostTypeResolver;
  * Class LessonDTO
  *
  * Данные урока предмета. Урок = упорядоченная последовательность ШАГОВ (Courses.md → ★):
- * text/video (инлайн) + task/work/assessment (ссылки). Ссылки на работы/контрольные —
- * производные от соответствующих шагов (см. workIds()/assessmentIds()/taskIds()).
+ * text/video (инлайн) + work/assessment (ссылки). Ссылки на работы/контрольные —
+ * производные от соответствующих шагов (см. workIds()/assessmentIds()).
  *
  * @package Inc\DTO\Course
  */
@@ -90,14 +90,6 @@ readonly class LessonDTO {
 		return $this->refsOf( StepType::Assessment );
 	}
 
-	/**
-	 * Ссылки на задачи-шаги урока (refs task-шагов).
-	 *
-	 * @return int[]
-	 */
-	public function taskIds(): array {
-		return $this->refsOf( StepType::Task );
-	}
 
 	/**
 	 * Ключ шага-работы по её id (для deep-link в плеер: ?step=<key>).

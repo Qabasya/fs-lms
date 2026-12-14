@@ -117,9 +117,6 @@ class SelfPacedContentGuard {
 				if ( StepType::Assessment === $step->type ) {
 					$affected   = $affected || $ref === $changedId;
 					$problems[] = 'Контрольные недоступны';
-				} elseif ( StepType::Task === $step->type ) {
-					$affected = $affected || $ref === $changedId;
-					$this->checkTask( $ref, $changedId, $key, $value, $problems, $candidateTerms );
 				} elseif ( StepType::Work === $step->type ) {
 					$affected = $affected || $ref === $changedId;
 					$work     = $this->posts->get( $ref );

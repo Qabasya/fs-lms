@@ -222,6 +222,12 @@
 	.fs-task-criteria__row {
 		@extend %task-field-row;
 
+		.js-criterion-label {
+			field-sizing: content;
+			resize: vertical;
+			min-height: v.rem(72);
+		}
+
 		.js-criterion-points {
 			flex-shrink: 0;
 		}

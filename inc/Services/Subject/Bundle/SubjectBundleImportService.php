@@ -97,6 +97,7 @@ class SubjectBundleImportService {
 		private readonly SubjectPagesService   $pages,
 		private readonly ?TaskFileNormalizationService $fileNormalization = null,
 		private readonly ?PostManager $postManager = null,
+		private readonly \Inc\Services\Exam\SubjectExamProfileService $examProfiles = new \Inc\Services\Exam\SubjectExamProfileService(),
 	) {}
 
 	/**
@@ -110,6 +111,7 @@ class SubjectBundleImportService {
 	 */
 	public function preview( array $manifest ): SubjectImportReportDTO {
 		[ $key, $name ] = $this->readHeader( $manifest );
+		$this->examProfiles->imported( $manifest['subject']['examProfile'] ?? null, $key );
 
 		$collisions = array();
 		$warnings   = array();
@@ -200,7 +202,8 @@ class SubjectBundleImportService {
 
 			// 2. Предмет и его option-структуры.
 			$hasBank = (bool) ( $manifest['subject']['hasBank'] ?? true );
-			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank );
+			$profile = $this->examProfiles->imported( $manifest['subject']['examProfile'] ?? null, $key );
+			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank, examProfile: $profile );
 			if ( ! $this->subjects->save( $subject ) ) {
 				throw new RuntimeException( 'Не удалось создать запись предмета в БД.' );
 			}

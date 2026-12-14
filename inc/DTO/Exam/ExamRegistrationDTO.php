@@ -29,6 +29,7 @@ readonly class ExamRegistrationDTO {
 		public ?string $cancelledAt,
 		public ?string $transferredAt,
 		public ?string $missedAt,
+		public ?int $assignedAssessmentId = null,
 	) {}
 
 	/** Восстанавливает типы полей из строки репозитория. */
@@ -49,6 +50,7 @@ readonly class ExamRegistrationDTO {
 			cancelledAt      : $row['cancelled_at'] ?? null,
 			transferredAt    : $row['transferred_at'] ?? null,
 			missedAt         : $row['missed_at'] ?? null,
+			assignedAssessmentId: isset( $row['assigned_assessment_id'] ) ? (int) $row['assigned_assessment_id'] : null,
 		);
 	}
 }

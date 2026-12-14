@@ -62,6 +62,15 @@ export const ProblemBankFields = {
 		const $number = $( '#fs_lms_bank_task_number' );
 		const numbersBySubject = JSON.parse( $number.attr( 'data-numbers' ) || '{}' );
 
+		const templatesByNumber = JSON.parse( $number.attr( 'data-templates' ) || '{}' );
+		const syncTemplate = () => {
+			const type = templatesByNumber[ $subject.val() ]?.[ $number.val() ];
+			const $template = $( '.fs-lms-template-select' );
+			if ( type && $template.val() !== type && $template.find( 'option' ).toArray().some( option => option.value === type ) ) {
+				$template.val( type ).trigger( 'change' );
+			}
+		};
+
 		const $bpRow = $( '.fs-bank-boilerplate-row' );
 		const $bp    = $( '#fs_lms_bank_task_boilerplate' );
 
@@ -107,9 +116,10 @@ export const ProblemBankFields = {
 			$number.val( options.includes( current ) ? current : '' );
 
 			loadBoilerplates();
+			syncTemplate();
 		} );
 
-		$number.on( 'change', loadBoilerplates );
+		$number.on( 'change', () => { syncTemplate(); loadBoilerplates(); } );
 
 		$bp.on( 'change', () => {
 			const uid = String( $bp.val() || '' );

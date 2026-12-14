@@ -23,6 +23,7 @@ readonly class AttemptAnswerDTO {
 		public ?string $firstAnsweredAt = null,
 		/** Момент последнего изменения ответа; равен первому, если ответ не менялся. */
 		public ?string $answeredAt = null,
+		public bool $notStarted = false,
 	) {}
 
 	public static function fromArray( array $row ): self {
@@ -49,6 +50,7 @@ readonly class AttemptAnswerDTO {
 			criteriaScores  : $criteria,
 			firstAnsweredAt : $row['first_answered_at'] ?? null,
 			answeredAt      : $row['answered_at'] ?? null,
+			notStarted      : (bool) ( $row['not_started'] ?? false ),
 		);
 	}
 }

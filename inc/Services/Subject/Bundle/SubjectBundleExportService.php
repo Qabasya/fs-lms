@@ -126,6 +126,7 @@ class SubjectBundleExportService {
 					'key'     => $subject->key,
 					'name'    => $subject->name,
 					'hasBank' => $subject->hasBank,
+					... ( null !== $subject->examProfile ? array( 'examProfile' => $subject->examProfile ) : array() ),
 				),
 			),
 			$structures,

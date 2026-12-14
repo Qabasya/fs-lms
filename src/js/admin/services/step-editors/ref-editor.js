@@ -2,7 +2,7 @@ import { icoReplace } from '../../../common/icons.js';
 import { escapeHtml as esc } from '../../../common/utils.js';
 import { showToast } from '../../modules/toast.js';
 import { ajax, acts } from '../step-ajax.js';
-import { loadRefPreview, loadTaskPreview } from '../step-preview.js';
+import { loadRefPreview } from '../step-preview.js';
 
 /**
  * ref-editor.js — тело ссылочного шага (task / work / assessment): выбор из
@@ -13,142 +13,11 @@ import { loadRefPreview, loadTaskPreview } from '../step-preview.js';
  */
 
 export function refEditor( ed, step, ctx ) {
-	const { stepMeta, adminBase, subjectKey, openLibraryPicker, renderStepsRow, renderStepBody, saveSteps, scheduleSave, expandStepToBundle, workTitle } = ctx;
+	const { stepMeta, adminBase, subjectKey, openLibraryPicker, renderStepsRow, renderStepBody, saveSteps, workTitle } = ctx;
 	const meta     = stepMeta( step );
 	const candKind = meta.candKind; // task | work | assessment
 	const refId    = parseInt( step.payload.ref || 0, 10 );
-	const isTask   = 'task' === candKind;
 	const isWork   = 'work' === candKind;
-
-	// ── Задача: отдельный UI ──────────────────────────────────────
-	if ( isTask ) {
-		if ( ! refId ) {
-			ed.innerHTML =
-				'<div class="fs-cb-task-pick">' +
-				'<button type="button" class="button" data-pick>Выбрать существующую</button>' +
-				'<button type="button" class="button" data-pick-public>Выбрать из публичных задач</button>' +
-				'<button type="button" class="button button-primary" data-create>Добавить новую</button>' +
-				'</div>';
-		} else {
-			const attVal  = parseInt( ( step.payload.settings || {} ).max_attempts ?? 0, 10 );
-			const hintVal = parseInt( ( step.payload.settings || {} ).hint_after_errors ?? 0, 10 );
-			ed.innerHTML =
-				'<div class="fs-cb-ref">' +
-				'<span class="fs-cb-ref-title">' + esc( step._title || step.title ) + '</span>' +
-				'<a class="button" href="' + adminBase + 'post.php?post=' + refId + '&action=edit" target="_blank" rel="noopener">Редактировать ↗</a>' +
-				'<button type="button" class="button fs-sb-btn-danger" data-pick>' + icoReplace( 13 ) + ' Заменить</button>' +
-				'<button type="button" class="button" data-pick-public>' + icoReplace( 13 ) + ' Из публичных</button>' +
-				'</div>' +
-				'<div class="fs-cb-task-preview" data-task-preview></div>' +
-				'<div class="fs-cb-step-attempts">' +
-				'<div class="fs-cb-ss-row">' +
-				'<label class="fs-cb-ss-label">Попыток (0 = ∞)' +
-				'<input type="number" min="0" class="fs-cb-ss-num" data-attempts value="' + attVal + '">' +
-				'</label>' +
-				'<label class="fs-cb-ss-label">Отображать подсказку после ошибок (0 = сразу)' +
-				'<input type="number" min="0" class="fs-cb-ss-num" data-hint value="' + hintVal + '">' +
-				'</label>' +
-				'</div>' +
-				'</div>';
-
-			const attInput  = ed.querySelector( '[data-attempts]' );
-			const hintInput = ed.querySelector( '[data-hint]' );
-			// Число ошибок для показа подсказки всегда меньше числа попыток
-			// (max_attempts = 0 = ∞ — ограничения нет).
-			const clampHint = () => {
-				const mx = parseInt( attInput.value, 10 ) || 0;
-				let h    = parseInt( hintInput.value, 10 ) || 0;
-				if ( h < 0 ) { h = 0; }
-				if ( mx > 0 && h >= mx ) { h = mx - 1; }
-				hintInput.value = h;
-				return h;
-			};
-			attInput.addEventListener( 'change', () => {
-				step.payload.settings                   = step.payload.settings || {};
-				step.payload.settings.max_attempts      = parseInt( attInput.value, 10 ) || 0;
-				step.payload.settings.hint_after_errors = clampHint();
-				scheduleSave();
-			} );
-			hintInput.addEventListener( 'change', () => {
-				step.payload.settings                   = step.payload.settings || {};
-				step.payload.settings.hint_after_errors = clampHint();
-				scheduleSave();
-			} );
-
-			loadTaskPreview( ed, refId );
-		}
-
-		// Один обработчик пика на оба пикера: выбранная задача ложится в шаг
-		// одинаково, различается только источник кандидатов.
-		const applyPick = ( id, title, source, item ) => {
-			// Связка 19-21: parent разворачивается в 3 отдельных шага вместо ref = parent.
-			if ( item && Array.isArray( item.bundle_children ) && item.bundle_children.length ) {
-				expandStepToBundle( step, item.bundle_children );
-				return;
-			}
-			step.payload.ref    = id;
-			step._title         = title;
-			step.title          = title;
-			step.work_type      = item && item.work_type ? item.work_type : '';
-			step.payload.source = 'bank' === source ? 'bank' : 'subject';
-			renderStepsRow(); renderStepBody(); saveSteps();
-		};
-
-		const pickBtn = ed.querySelector( '[data-pick]' );
-		if ( pickBtn ) {
-			pickBtn.addEventListener( 'click', ( e ) => openLibraryPicker( e, candKind, applyPick ) );
-		}
-
-		// Публичные задачи предмета — те, что опубликованы в тренажёре. Отдельная
-		// кнопка, а не пункт внутри общего списка: там они тонут в банке.
-		const pickPublicBtn = ed.querySelector( '[data-pick-public]' );
-		if ( pickPublicBtn ) {
-			pickPublicBtn.addEventListener( 'click', ( e ) => openLibraryPicker( e, candKind, applyPick, 'public' ) );
-		}
-
-		const createBtn = ed.querySelector( '[data-create]' );
-		if ( createBtn ) {
-			createBtn.addEventListener( 'click', () => {
-				const params = new URLSearchParams( { post_type: 'fs_lms_problems' } );
-				if ( subjectKey ) {
-					params.set( 'fs_lms_subject', subjectKey );
-				}
-				const newWin = window.open( adminBase + 'post-new.php?' + params.toString(), '_blank' );
-				let lastHref    = '';
-				const poll = setInterval( () => {
-					if ( newWin && ! newWin.closed ) {
-						try { lastHref = newWin.location.href; } catch ( e ) { /* навигация — ждём */ }
-					}
-					const urlSearch = lastHref.includes( '?' ) ? lastHref.split( '?' )[ 1 ] : '';
-					const params    = new URLSearchParams( urlSearch );
-					const postId    = params.get( 'post' );
-					if ( postId && params.get( 'action' ) === 'edit' ) {
-						clearInterval( poll );
-						ajax( acts().getTaskPreview, { task_id: postId } )
-							.then( ( data ) => {
-								step.payload.ref    = parseInt( postId, 10 );
-								step.payload.source = 'bank';
-								step._title         = data.title || ( 'Задача #' + postId );
-								step.title          = data.title || ( 'Задача #' + postId );
-								renderStepsRow(); renderStepBody(); saveSteps();
-								showToast( 'Задача добавлена в шаг', 'success' );
-							} )
-							.catch( () => {
-								step.payload.ref    = parseInt( postId, 10 );
-								step.payload.source = 'bank';
-								step._title         = 'Задача #' + postId;
-								step.title          = 'Задача #' + postId;
-								renderStepsRow(); renderStepBody(); saveSteps();
-								showToast( 'Задача добавлена в шаг', 'success' );
-							} );
-						return;
-					}
-					if ( newWin && newWin.closed ) { clearInterval( poll ); }
-				}, 800 );
-			} );
-		}
-		return;
-	}
 
 	// ── Работа / Контрольная: 2-кнопочный UI (аналог Задачи) ────
 	if ( ! refId ) {

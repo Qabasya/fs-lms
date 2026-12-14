@@ -199,7 +199,6 @@ $next_url    = null !== $next_lesson
 					<?php foreach ( $view['steps'] as $i => $step ) : ?>
 						<?php
 						// Ручное задание сдавать нечем — как инлайн-шаг, оно засчитывается при открытии (core.js).
-						$is_manual_task = 'task' === $step['type'] && empty( $step['render']['auto_grade'] );
 
 						// Кнопка «Редактировать» (Фаза 5, #15-E) — только в preview для роли с
 						// правом редактирования курса. Ссылочные шаги (task/work/assessment) —
@@ -224,7 +223,6 @@ $next_url    = null !== $next_lesson
 							data-title="<?php echo esc_attr( $step['title'] ); ?>"
 							data-gate="<?php echo esc_attr( $step['gate'] ); ?>"
 							data-status="<?php echo esc_attr( $step['status'] ); ?>"
-							<?php echo $is_manual_task ? 'data-manual="1"' : ''; ?>
 							<?php echo ! empty( $step['virtual'] ) ? 'data-virtual="1"' : ''; ?>
 							hidden
 						>
@@ -239,9 +237,6 @@ $next_url    = null !== $next_lesson
 									break;
 								case 'broadcast':
 									include __DIR__ . '/partials/step-broadcast.php';
-									break;
-								case 'task':
-									include __DIR__ . '/partials/step-task.php';
 									break;
 								case 'work':
 									include __DIR__ . '/partials/step-work.php';

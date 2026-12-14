@@ -144,13 +144,13 @@ class ExamLaunchChecklist {
 
 		$ids = array( (int) $event->defaultAssessmentId );
 		foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-			$ids[] = $session->assessmentId;
+			$ids = array_merge( $ids, $session->assessmentIds() );
 		}
 
 		$grades = array();
 		foreach ( array_unique( array_filter( $ids ) ) as $assessmentId ) {
 			$assessment = $this->assessments->get( $assessmentId );
-			$format     = null !== $assessment ? $this->formats->for( $assessment->kind ) : null;
+			$format     = null !== $assessment ? $this->formats->for( $assessment->kind, $assessment->subjectKey ) : null;
 			if ( null !== $format ) {
 				$grades[ $format->direction->grade() ] = true;
 			}

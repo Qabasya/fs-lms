@@ -56,6 +56,7 @@ class ExamRetentionServiceTest extends TestCase {
 	private ExamEventRepository&MockObject $events;
 	private ExamAccessGuard&MockObject $guard;
 	private ExamRetentionService $service;
+	private \Inc\Repositories\WPDBRepositories\ExamScanRepository&MockObject $scans;
 	private \wpdb $originalWpdb;
 
 	protected function setUp(): void {
@@ -87,10 +88,13 @@ class ExamRetentionServiceTest extends TestCase {
 		$time->method( 'nowUtc' )->willReturn( '2026-03-10 07:00:00' );
 		$time->method( 'addMinutes' )->willReturnCallback( static fn ( string $d, int $m ): string => gmdate( 'Y-m-d H:i:s', strtotime( $d . ' UTC' ) + $m * 60 ) );
 
+		$this->scans = $this->createMock( \Inc\Repositories\WPDBRepositories\ExamScanRepository::class );
+		$this->scans->method( 'deleteByAttempt' )->willReturn( true );
+
 		$this->service = new ExamRetentionService(
 			$this->participants, $this->participations, $this->applications, $this->answers,
 			$this->tokens, $this->tokenRows, $this->sessionRows, $this->sessions, $this->outbox, $this->media, $config, $this->log,
-			new ExamTickLock( $this->createMock( \Inc\Repositories\WPDBRepositories\ExamLockRepository::class ) ), $time, $this->events, $this->guard
+			new ExamTickLock( $this->createMock( \Inc\Repositories\WPDBRepositories\ExamLockRepository::class ) ), $time, $this->events, $this->guard, $this->scans
 		);
 	}
 
@@ -111,6 +115,7 @@ class ExamRetentionServiceTest extends TestCase {
 	}
 
 	public function test_guest_anonymized_after_retention_period(): void {
+		$this->scans->expects( self::once() )->method( 'deleteByAttempt' )->with( 55 );
 		// Срок — 365 дней: граница передаётся запросу как «сейчас − 365 дней».
 		$this->participants->expects( self::once() )->method( 'listGuestIdsDueForAnonymization' )->with( '2025-03-10 07:00:00', 200 )->willReturn( array( 9 ) );
 		$this->participants->method( 'findForUpdate' )->willReturn( $this->participant() );

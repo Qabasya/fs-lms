@@ -231,6 +231,7 @@ class ExamConductViewService {
 		}
 
 		return array(
+			'participation_id' => (int) $row['participation_id'],
 			'name'      => (string) $row['name'],
 			'source'    => (string) $row['source'],
 			'session'   => $session,
@@ -299,7 +300,9 @@ class ExamConductViewService {
 
 		// Ссылка результата — гостю со сданной работой (выдача и перевыпуск); отзыв — когда ссылка уже выдана (флаг в строке).
 		if ( null !== $participation && ExamAudience::Guest->value === $participation->audience && null !== $attempt && AttemptStatus::InProgress !== $attempt->status ) {
-			$actions[] = ExamConductAction::ResultLink->value;
+			if ( ! $this->resultStates->isAwaitingReview( $attempt ) && ( ! $this->resultStates->requiresApproval( $attempt ) || ( $attempt->isApproved() && null === $this->resultStates->readinessReason( $attempt ) ) ) ) {
+				$actions[] = ExamConductAction::ResultLink->value;
+			}
 			if ( $this->tokens->hasActive( ExamTokenPurpose::Result, $participation->id ) ) {
 				$actions[] = ExamConductAction::MarkResultPassed->value;
 				$actions[] = ExamConductAction::RevokeResultLink->value;
@@ -356,6 +359,22 @@ class ExamConductViewService {
 					'time_start' => substr( $start, 11, 5 ),
 					'capacity'   => $session->capacity,
 				);
+				if ( \Inc\Enums\Assessment\AssessmentKind::fromSnapshot( $event->snapshotFor( $session->assessmentId ) )?->isHybridExam() ) {
+					$options = array();
+					foreach ( $session->assessmentIds() as $index => $id ) {
+						$options[] = array( 'id' => $id, 'number' => $index + 1 );
+					}
+					$actual = $registration->assignedAssessmentId ?? $session->assessmentId;
+					$index = array_search( $actual, $session->assessmentIds(), true );
+					$row['variant_number'] = false === $index ? null : $index + 1;
+					$row['variant_assessment_id'] = $actual;
+					$row['variant_options'] = $options;
+					$row['actions'] = array_values( array_diff( $row['actions'], array( ExamConductAction::Seat->value ) ) );
+					if ( 1 === $registration->activeSlot && ExamRegistrationStatus::Confirmed->value === $registration->status
+						&& null === $row['attempt_id'] && ExamSessionStatus::Open->value === $session->status && count( $options ) > 1 ) {
+						$row['actions'][] = ExamConductAction::AssignVariant->value;
+					}
+				}
 				$rows[]      = $row;
 			}
 		}

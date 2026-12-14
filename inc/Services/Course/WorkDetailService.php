@@ -92,6 +92,7 @@ class WorkDetailService {
 		private readonly ExamParticipantRepository   $examParticipants,
 		private readonly GuestParticipantMaterializer $guestData,
 		private readonly StepContentRenderer         $stepContent,
+		private readonly ?\Inc\Services\Exam\HybridExamReviewService $hybridReview = null,
 	) {}
 
 	/**
@@ -461,7 +462,12 @@ class WorkDetailService {
 		}
 		$assessment = $this->assessments->get( $attempt->assessmentId );
 
-		$rows = $this->answers->listByAttempt( $attemptId );
+		$snapshot = $this->hybridReview?->snapshot( $attempt );
+		if ( null === $snapshot && $assessment?->kind->isHybridExam() ) {
+			return null;
+		}
+
+		$rows = null !== $snapshot ? array() : $this->answers->listByAttempt( $attemptId );
 
 		// ID заданий приходят из таблицы ответов и состава работы, не из WP_Query — прогреваем
 		// мета-кэш одним запросом (в цикле по два чтения меты на задание).
@@ -481,7 +487,7 @@ class WorkDetailService {
 			$byTaskId[ $ans->taskId ] = $ans;
 		}
 		$entries = array();
-		foreach ( $assessment?->taskIds ?? array() as $taskId ) {
+		foreach ( null !== $snapshot ? array() : ( $assessment?->taskIds ?? array() ) as $taskId ) {
 			$taskId    = (int) $taskId;
 			$entries[] = array( $taskId, $byTaskId[ $taskId ] ?? null );
 			unset( $byTaskId[ $taskId ] );
@@ -492,7 +498,7 @@ class WorkDetailService {
 			$entries[] = array( (int) $taskId, $ans );
 		}
 
-		$unitKeys = null !== $assessment ? $this->scoringUnits->keysFor( $assessment ) : array();
+		$unitKeys = null === $snapshot && null !== $assessment ? $this->scoringUnits->keysFor( $assessment ) : array();
 
 		$tasks = array();
 		$n     = 0;
@@ -577,7 +583,11 @@ class WorkDetailService {
 				'oge_rubric' => $assessment ? apply_filters( self::OGE_RUBRIC_FILTER, null, $assessment, $taskId ) : null,
 			);
 		}
+		if ( null !== $snapshot ) {
+			$tasks = $this->hybridReview->taskRows( $attempt, $snapshot );
+		}
 		return array(
+			'hybrid'        => null !== $snapshot,
 			'kind'          => 'exam',
 			'title'         => $assessment?->title ?? 'Экзамен',
 			'status'        => $attempt->status->value,
@@ -776,7 +786,7 @@ class WorkDetailService {
 	 * @return array<int, array{label: string, max_points: float, awarded: float|null}>
 	 */
 	private function criteriaFor( int $taskId, ?array $criteriaScores ): array {
-		return TaskCriteriaDTO::fromMeta( $this->posts->getMeta( $taskId, PostMetaName::Meta->value ) )->rows( $criteriaScores );
+		return TaskCriteriaDTO::fromMeta( $this->posts->getMeta( $taskId, PostMetaName::Meta->value ) )->additiveRows( $criteriaScores );
 	}
 
 	/** @return array<int|string,mixed> */

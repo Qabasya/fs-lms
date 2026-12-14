@@ -214,7 +214,7 @@ class ExamPlanServiceTest extends TestCase {
 	}
 
 	public function test_variants_come_from_policy_with_duration(): void {
-		$this->variants->method( 'listForSubject' )->with( 'inf_ege' )->willReturn( array( array( 'id' => 500, 'title' => 'Демоверсия', 'kind' => 'ege_computer', 'direction' => 'ege', 'duration_minutes' => 235 ) ) );
+		$this->variants->method( 'catalogForSubject' )->with( 'inf_ege' )->willReturn( array( 'variants' => array( array( 'id' => 500, 'title' => 'Демоверсия', 'kind' => 'ege_computer', 'direction' => 'ege', 'duration_minutes' => 235 ) ), 'unavailable_variants' => array() ) );
 
 		self::assertSame( 235, $this->service->build( 10, 'inf_ege' )['variants'][0]['duration_minutes'] );
 	}

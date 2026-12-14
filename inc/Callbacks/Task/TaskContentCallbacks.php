@@ -93,6 +93,16 @@ class TaskContentCallbacks extends BaseController {
 			return;
 		}
 
+		$fields = $template->get_fields();
+		if ( isset( $rawMeta['task_criteria'], $fields['task_criteria']['object'] ) ) {
+			try {
+				$fields['task_criteria']['object']->sanitize( $rawMeta['task_criteria'] );
+			} catch ( \InvalidArgumentException $error ) {
+				$this->error( $error->getMessage() );
+				return;
+			}
+		}
+
 		$postType = PostTypeResolver::tasks( $subjectKey );
 
 		if ( $postId > 0 ) {
@@ -118,7 +128,7 @@ class TaskContentCallbacks extends BaseController {
 			$postId,
 			PostMetaName::Meta->value,
 			$rawMeta,
-			$template->get_fields()
+			$fields
 		);
 		$warnings = array();
 		$savedPost = $this->posts->get( $postId );

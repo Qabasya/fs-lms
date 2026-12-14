@@ -36,6 +36,7 @@ enum TableName: string {
 	// ==== Этап 4 — контрольные и экзамены ====
 	case AssessmentAttempts = 'fs_lms_assessment_attempts';
 	case AssessmentAnswers  = 'fs_lms_assessment_answers';
+	case ExamScans = 'fs_lms_exam_scans';
 
 	// ==== Этап 1.5 — прогресс прохождения шагов (★) ====
 	case LessonProgress = 'fs_lms_lesson_progress';

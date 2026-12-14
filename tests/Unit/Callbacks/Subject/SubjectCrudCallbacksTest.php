@@ -24,6 +24,8 @@ class SubjectCrudCallbacksTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		fs_test_reset_ajax();
+		$GLOBALS['_fs_test_terms']['rus_ege_task_number'] = array( array( 'slug' => '1' ), array( 'slug' => '2' ) );
+		$GLOBALS['_test_options'][\Inc\Enums\Settings\OptionName::Metaboxes->value]['rus_ege'][2] = 'file_answer_task';
 		$this->subjects     = $this->createMock( SubjectRepository::class );
 		$this->dispatcher   = $this->createMock( DeletionEventDispatcher::class );
 		$this->groups       = $this->createMock( GroupsRepository::class );
@@ -39,6 +41,32 @@ class SubjectCrudCallbacksTest extends TestCase {
 			$this->createMock( \Inc\Services\Subject\SubjectPagesService::class ),
 			$this->createMock( \Inc\Services\Exam\ExamVariantGuard::class ),
 		);
+	}
+
+	public function test_configures_exam_for_new_subject_without_code(): void {
+		$this->subjects->method( 'getByKey' )->willReturn( new SubjectDTO( 'rus_ege', 'Русский язык' ) );
+		$this->subjects->expects( self::once() )->method( 'save' )->with( self::callback(
+			static fn ( SubjectDTO $dto ): bool => 'ege_hybrid' === $dto->examProfile['kind']
+				&& array( array( 'mode' => 'text', 'max' => 1 ), array( 'mode' => 'paper', 'max' => 2 ) ) === $dto->examProfile['units']
+				&& true === $dto->examProfile['enabled']
+		) )->willReturn( true );
+		$_POST = array(
+			'key' => 'rus_ege', 'name' => 'Русский язык', 'exam_type' => 'ege', 'exam_year' => '2027',
+			'exam_duration' => '210', 'exam_weights' => array( 1 => '1', 2 => '2' ), 'exam_modes' => array( 1 => 'text', 2 => 'numeric' ), 'exam_scale' => '0 30 60 100', 'exam_enabled' => '1',
+		);
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxSaveSubjectExam() );
+		self::assertTrue( $r->success );
+	}
+
+	public function test_invalid_scale_does_not_overwrite_subject(): void {
+		$this->subjects->method( 'getByKey' )->willReturn( new SubjectDTO( 'rus_ege', 'Русский язык' ) );
+		$this->subjects->expects( self::never() )->method( 'save' );
+		$_POST = array(
+			'key' => 'rus_ege', 'name' => 'Русский язык', 'exam_type' => 'ege', 'exam_year' => '2027',
+			'exam_duration' => '210', 'exam_weights' => array( 1 => '1', 2 => '1' ), 'exam_modes' => array( 1 => 'text' ), 'exam_scale' => '0 100',
+		);
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxSaveSubjectExam() );
+		self::assertFalse( $r->success );
 	}
 
 	public function test_delete_blocked_when_subject_has_groups(): void {

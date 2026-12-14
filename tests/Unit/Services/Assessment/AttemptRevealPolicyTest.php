@@ -32,7 +32,7 @@ class AttemptRevealPolicyTest extends TestCase {
 		parent::setUp();
 		$this->participations = $this->createMock( ExamParticipationRepository::class );
 		$this->tokens         = $this->createMock( ExamAccessTokenRepository::class );
-		$this->policy         = new AttemptRevealPolicy( $this->participations, $this->tokens );
+		$this->policy         = new AttemptRevealPolicy( $this->participations, $this->tokens, $this->createStub( \Inc\Services\Exam\ExamResultStatusService::class ) );
 	}
 
 	private function assessment( AssessmentKind $kind ): AssessmentDTO {

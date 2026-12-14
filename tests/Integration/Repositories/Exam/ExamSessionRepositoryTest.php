@@ -173,4 +173,15 @@ class ExamSessionRepositoryTest extends TestCase {
 		$this->repo->listForTeacherBetween( 10, true, '2026-03-01 00:00:00', '2026-04-01 00:00:00' );
 		self::assertStringNotContainsString( 'responsible_user_id', $this->wpdb->lastQuery() );
 	}
+	public function test_additional_variants_are_hydrated_and_frozen_with_the_main_variant(): void {
+		$this->wpdb->queueResults( array( $this->row( array(
+			'additional_assessment_ids' => '[502,501,500,502]', 'event_title' => 'Exam', 'subject_key' => 'math',
+		) ) ) );
+		$rows = $this->repo->listFrozenVariants( '2026-03-10 08:00:00' );
+		self::assertSame( array( 500, 502, 501 ), array_column( $rows, 'assessment_id' ) );
+		$this->wpdb->queueResults( array( array( 'event_id' => 3 ) ) );
+		self::assertSame( array( 3 ), $this->repo->publishedEventIdsForAssessment( 502 ) );
+		self::assertStringContainsString( 'JSON_CONTAINS', $this->wpdb->lastQuery() );
+	}
+
 }

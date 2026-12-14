@@ -77,6 +77,8 @@ class ExamApprovalService {
 		private readonly ExamTime $time,
 		private readonly AutoGradeService $autoGrade,
 		private readonly LogEventDispatcherInterface $logEvents,
+		private readonly ?HybridExamReviewService $hybridReview = null,
+		private readonly ?ExamResultStatusService $resultStates = null,
 	) {}
 
 	/**
@@ -102,7 +104,8 @@ class ExamApprovalService {
 		if ( ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
 			return $this->skipped( self::REASON_NO_ACCESS );
 		}
-		if ( ExamAudience::Guest->value === $participation->audience ) {
+		$snapshot = $this->hybridReview?->snapshot( $peek );
+		if ( ExamAudience::Guest->value === $participation->audience && empty( $snapshot['requires_approval'] ) ) {
 			return $this->skipped( self::REASON_GUEST );
 		}
 
@@ -120,7 +123,9 @@ class ExamApprovalService {
 				if ( $attempt->isApproved() ) {
 					return $this->skipped( self::REASON_ALREADY_APPROVED );
 				}
-				if ( $this->answers->hasPendingAnswers( $attempt->id ) ) {
+				$snapshot = $this->hybridReview?->snapshot( $attempt );
+				if ( ( null !== $snapshot && ( null === $this->resultStates || null !== $this->resultStates->readinessReason( $attempt ) ) )
+					|| $this->answers->hasPendingAnswers( $attempt->id ) ) {
 					return $this->skipped( self::REASON_PENDING_REVIEW );
 				}
 				if ( $attempt->resultVersion !== $expectedVersion ) {
@@ -256,15 +261,28 @@ class ExamApprovalService {
 
 				$now     = $this->time->nowLocal();
 				$journal = array();
+				$snapshot = $this->hybridReview?->snapshot( $attempt );
 				foreach ( $changes as $change ) {
 					$answer = $this->answers->findByAttemptAndTask( $attemptId, (int) $change['task_id'] );
 					if ( null === $answer ) {
 						throw new CodedException( ErrorCode::ExamNotFound, 'Задание не найдено в работе.' );
 					}
 
-					$max   = (float) ( $answer->maxScore ?? 0.0 );
+					$frozen = null;
+					if ( null !== $snapshot ) {
+						foreach ( $snapshot['paper_tasks'] as $task ) {
+							if ( (int) $task['task_id'] === $answer->taskId ) {
+								$frozen = $task;
+								break;
+							}
+						}
+						if ( null === $frozen ) {
+							throw new CodedException( ErrorCode::ExamInput, 'Задание не входит в выданный вариант.' );
+						}
+					}
+					$max   = (float) ( $frozen['max'] ?? $answer->maxScore ?? 0.0 );
 					$score = (float) $change['score'];
-					if ( $score < 0.0 || $score > $max ) {
+					if ( $score < 0.0 || $score > $max || ( null !== $frozen && floor( $score ) !== $score ) ) {
 						throw new CodedException( ErrorCode::ExamInput, sprintf( 'Балл должен быть от 0 до %s.', $this->num( $max ) ) );
 					}
 
@@ -282,17 +300,38 @@ class ExamApprovalService {
 						$row['criteria_scores'] = null;
 					}
 
+					if ( null !== $frozen && ! $frozen['online'] ) {
+						$manual = $this->hybridReview->manualGrade( $attempt, $snapshot, $answer->taskId, array(
+							'state' => ! empty( $change['not_started'] ) ? 'not_started' : 'graded',
+							'level' => $change['level'] ?? null,
+							'scores' => $change['criteria_scores'] ?? array(),
+						) );
+						$row = array_replace( $row, $manual );
+						if ( array_key_exists( 'feedback', $change ) ) {
+							$row['grader_note'] = trim( (string) $change['feedback'] );
+						}
+						$score = $manual['score'];
+					}
 					if ( ! $this->answers->upsert( $attemptId, (int) $change['task_id'], $row ) ) {
 						throw new \RuntimeException( 'Не удалось записать исправленный балл.' );
 					}
 					$journal[] = array(
 						'task_id' => (int) $change['task_id'],
 						'old'     => (float) ( $answer->score ?? 0.0 ),
-						'new'     => $score,
+						'new'     => (float) $score,
+						... ( null !== $frozen && ! $frozen['online'] ? array(
+							'old_criteria' => $answer->criteriaScores,
+							'new_criteria' => isset( $row['criteria_scores'] ) ? json_decode( $row['criteria_scores'], true ) : null,
+							'old_not_started' => $answer->notStarted,
+							'new_not_started' => (bool) $row['not_started'],
+						) : array() ),
 					);
 				}
 
-				$updated = $this->autoGrade->finalize( $attempt );
+				$updated = null !== $snapshot ? $this->hybridReview->finalize( $attempt, $snapshot ) : $this->autoGrade->finalize( $attempt );
+				if ( null !== $snapshot && null === $updated->totalScore ) {
+					throw new CodedException( ErrorCode::ExamInput, 'Исправление оставляет работу непроверенной.' );
+				}
 				$version = $expectedVersion + 1;
 				$this->outbox->add(
 					ExamOutboxEvent::ResultCorrected,

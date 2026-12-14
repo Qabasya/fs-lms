@@ -114,4 +114,38 @@ class ExamFormatRegistryTest extends TestCase {
 		$this->assertCount( 1, $egeFormats );
 		$this->assertSame( ExamDirection::Ege, $egeFormats[0]->direction );
 	}
+	public function test_paper_format_requires_confirmed_year_and_full_monotonic_scale(): void {
+		$kind = AssessmentKind::EgeMathPaper;
+		$filter = \Inc\Services\Exam\PaperMathExamConfig::SCALE_FILTER;
+		self::assertNull( $this->registry->for( $kind ) );
+		// Synthetic scale for testing only, not a real conversion table.
+		$scale = array_map( static fn ( int $score ): int => (int) floor( $score * 100 / 32 ), range( 0, 32 ) );
+		$GLOBALS['_fs_test_filter_returns'][$filter] = array( 'year' => 2026, 'scale' => $scale );
+		self::assertNull( $this->registry->for( $kind ) );
+		$broken = $scale;
+		unset( $broken[7] );
+		$GLOBALS['_fs_test_filter_returns'][$filter] = array( 'year' => 2027, 'scale' => $broken );
+		self::assertNull( $this->registry->for( $kind ) );
+		$GLOBALS['_fs_test_filter_returns'][$filter] = array( 'year' => 2027, 'scale' => $scale );
+		$format = $this->registry->for( $kind );
+		self::assertNotNull( $format );
+		self::assertSame( 19, $format->unitCount );
+		self::assertSame( 32, $format->primaryMax );
+		self::assertSame( 32, array_sum( $format->unitMaxScores ) );
+		self::assertSame( 235, $format->durationMinutes );
+		self::assertSame( 100, $format->translate( 32 ) );
+		unset( $GLOBALS['_fs_test_filter_returns'][$filter] );
+	}
+
+	public function test_test_environment_has_explicit_synthetic_scale_and_allows_hybrid_start(): void {
+		$config = $this->createStub( \Inc\Services\Shared\PluginConfig::class );
+		$config->method( 'isTestEnv' )->willReturn( true );
+		$registry = new ExamFormatRegistry( new \Inc\Services\Exam\PaperMathExamConfig( $config ) );
+		$format = $registry->for( AssessmentKind::EgeMathPaper );
+		self::assertTrue( $format->testScale );
+		self::assertSame( range( 0, 32 ), array_keys( $format->scale ) );
+		self::assertSame( 100, $format->translate( 32 ) );
+		self::assertTrue( $registry->canConductHybrid( AssessmentKind::EgeMathPaper ) );
+		self::assertFalse( $this->registry->canConductHybrid( AssessmentKind::EgeMathPaper ) );
+	}
 }

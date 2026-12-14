@@ -56,6 +56,7 @@ class ExamController extends AjaxController {
 			array( AjaxHook::ChangeExamRegistration, $this->learner ),
 			array( AjaxHook::CancelExamRegistration, $this->learner ),
 			array( AjaxHook::GetExamReview, $this->learner ),
+			array( AjaxHook::DownloadLearnerExamScan, $this->learner ),
 
 			array( AjaxHook::GetExamPlan, $this->events ),
 			array( AjaxHook::SaveExamSession, $this->events ),
@@ -73,6 +74,7 @@ class ExamController extends AjaxController {
 			array( AjaxHook::ExtendExamAttempt, $this->conduct ),
 			array( AjaxHook::MarkExamArrival, $this->conduct ),
 			array( AjaxHook::SetExamSeat, $this->conduct ),
+			array( AjaxHook::AssignExamPaperVariant, $this->conduct ),
 			array( AjaxHook::AddExamGuestOnSite, $this->conduct ),
 			array( AjaxHook::AddExamStudent, $this->conduct ),
 			array( AjaxHook::IssueExamGuestPayLink, $this->conduct ),

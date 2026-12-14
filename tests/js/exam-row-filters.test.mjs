@@ -50,3 +50,13 @@ test('смена предмета: служебные значения филь�
 	assert.equal(pruneView(view({ school: SELF_REGISTERED }), rows).school, SELF_REGISTERED);
 	assert.equal(pruneView(view({ school: SELF_REGISTERED }), rows.filter(r => r.school)).school, '', 'самозаписанных гостей в списке нет');
 });
+
+test('поиск по ID работы совпадает только с полным номером участия', () => {
+    const row = { audience: 'guest', name: 'Иванов', participation_id: 123 };
+    const view = { audience: 'all', search: '123', group: '', school: '' };
+    assert.equal(rowMatches(row, view), true);
+    assert.equal(rowMatches(row, { ...view, search: '#123' }), true);
+    assert.equal(rowMatches(row, { ...view, search: '12' }), false);
+    assert.equal(rowMatches(row, { ...view, audience: 'student' }), false);
+    assert.equal(rowMatches(row, { ...view, search: 'иванов' }), true);
+});

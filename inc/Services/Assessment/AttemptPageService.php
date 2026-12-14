@@ -14,6 +14,9 @@ use Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository;
 use Inc\Repositories\WPDBRepositories\PersonRepository;
 use Inc\Services\Course\GroupAccessGuard;
 use Inc\Services\Exam\ExamAttemptService;
+use Inc\Services\Exam\ExamFormatRegistry;
+use Inc\Managers\Assessment\AssessmentManager;
+use Inc\Enums\Exam\ExamAnswerMode;
 use Inc\Shared\CodedException;
 
 /**
@@ -56,6 +59,8 @@ readonly class AttemptPageService {
 		private AttemptService              $attemptService,
 		private ExamAttemptService          $examAttempts,
 		private readonly SelfPacedAccessPolicy $selfPacedAccess,
+		private ExamFormatRegistry $formats,
+		private AssessmentManager $assessmentManager,
 	) {}
 
 	/**
@@ -142,14 +147,16 @@ readonly class AttemptPageService {
 		$attempt = $state['attempt'];
 		$active  = null !== $attempt && AttemptStatus::InProgress === $attempt->status ? $attempt : null;
 		$last    = null !== $attempt && null === $active ? $attempt : null;
-		$result  = null !== $last ? $this->resultFor( $last, $assessment, $person->id, false ) : $this->emptyResult();
+		$result  = null !== $last && ! $assessment->kind->isHybridExam() ? $this->resultFor( $last, $assessment, $person->id, false ) : $this->emptyResult();
 
 		return new AttemptPageDTO(
 			person:         $person,
 			activeAttempt:  $active,
 			lastAttempt:    $last,
 			examInProgress: null !== $active && ! $active->isExpired( $now ),
-			taskViews:      $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind ),
+			taskViews:      $assessment->kind->isHybridExam()
+				? ( null !== $active ? $this->examAttempts->paperPageTasks( $ctx, $active ) : array() )
+				: $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind ),
 			resultPerTask:  $result['per_task'],
 			outcome:        $result['outcome'],
 			outcomeState:   $result['state'],
@@ -181,14 +188,16 @@ readonly class AttemptPageService {
 		$attempt = $state['attempt'];
 		$active  = null !== $attempt && AttemptStatus::InProgress === $attempt->status ? $attempt : null;
 		$last    = null !== $attempt && null === $active ? $attempt : null;
-		$result  = null !== $last ? $this->resultFor( $last, $assessment, null, false ) : $this->emptyResult();
+		$result  = null !== $last && ! $assessment->kind->isHybridExam() ? $this->resultFor( $last, $assessment, null, false ) : $this->emptyResult();
 
 		return new AttemptPageDTO(
 			person:         null,
 			activeAttempt:  $active,
 			lastAttempt:    $last,
 			examInProgress: null !== $active && ! $active->isExpired( $now ),
-			taskViews:      $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind ),
+			taskViews:      $assessment->kind->isHybridExam()
+				? ( null !== $active ? $this->examAttempts->paperPageTasks( $ctx, $active ) : array() )
+				: $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind ),
 			resultPerTask:  $result['per_task'],
 			outcome:        $result['outcome'],
 			outcomeState:   $result['state'],
@@ -328,14 +337,48 @@ readonly class AttemptPageService {
 			activeAttempt:  null,
 			lastAttempt:    null,
 			examInProgress: false,
-			taskViews:      $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind ),
+			taskViews:      $assessment->kind->isHybridExam()
+				? $this->hybridPreviewTasks( $assessment )
+				: $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind ),
 			resultPerTask:  array(),
 			outcome:        '',
 			outcomeState:   'fail',
 			canRetry:       false,
 			now:            $this->clock->now(),
 			previewMode:    true,
+			previewDurationMinutes: $assessment->kind->isHybridExam() ? (int) ( $this->formats->profile( $assessment->subjectKey )['duration'] ?? 0 ) : 0,
 		);
+	}
+
+	/** Preview saved slots without requiring a publishable variant or a participation. */
+	private function hybridPreviewTasks( AssessmentDTO $assessment ): array {
+		$views = $this->taskViews->build( $assessment->taskIds, $assessment->subjectKey, $assessment->kind );
+		try {
+			$modes = $this->formats->hybridStructure( $assessment->kind, $assessment->subjectKey )['modes'];
+		} catch ( \InvalidArgumentException ) {
+			$modes = array();
+		}
+		$slots = $this->assessmentManager->slotLayout( $assessment->id );
+		$rows = array();
+		foreach ( $slots ?: $assessment->taskIds as $index => $id ) {
+			if ( ! isset( $views[$id] ) ) {
+				continue;
+			}
+			$view = $views[$id];
+			$number = $slots ? $index + 1 : ( (int) ( $assessment->taskNumbers[$id] ?? $view['taskNumber'] ) ?: $index + 1 );
+			$rows[] = array(
+				'task_id' => $id,
+				'number' => $number,
+				'condition_html' => $view['condition'],
+				'files' => $view['materials'],
+				'max' => $assessment->taskPoints[$id] ?? 1,
+				'online' => isset( $modes[$number] )
+					? ExamAnswerMode::Paper->value !== $modes[$number]
+					: \Inc\Enums\Subject\TaskTemplate::FileAnswer->value !== $view['template'],
+				'input' => '',
+			);
+		}
+		return $rows;
 	}
 
 }

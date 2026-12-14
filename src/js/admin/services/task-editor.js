@@ -112,6 +112,7 @@ export const TaskEditor = {
 			$titleInput.removeClass( 'fs-te-input--error' );
 
 			// Поля сериализуются как fs_lms_meta[...] — тот же формат, что у метабокса.
+			if ( ! TaskFields.validateCriteria( $fieldsWrap[ 0 ] ) ) return;
 			const fieldParams = $fieldsWrap.find( 'input, select, textarea' ).serialize();
 			this._save(
 				{ subjectKey, postId, template: $select.val(), title: t, fieldParams },
@@ -184,7 +185,7 @@ export const TaskEditor = {
 					}
 				} else {
 					$btn.prop( 'disabled', false ).text( 'Сохранить' );
-					showToast( res?.data?.message || 'Ошибка сохранения', 'error' );
+					showToast( ( typeof res?.data === 'string' ? res.data : res?.data?.message ) || 'Ошибка сохранения', 'error' );
 				}
 			} )
 			.fail( () => {

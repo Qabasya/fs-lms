@@ -53,15 +53,7 @@ class SelfPacedContentGuardTest extends TestCase {
 		$this->guard( array( 10 => $this->post( 10, 'inf_lessons' ) ), array( 10 => array( PostMetaName::Meta->value => array( 'steps' => array( array( 'id' => 's', 'type' => 'assessment', 'payload' => array( 'ref' => 20 ) ) ) ) ) ) )->assertCourse( $this->course() );
 	}
 
-	public function test_manual_task_is_rejected(): void {
-		$this->expectException( \InvalidArgumentException::class );
-		$this->guard( array( 10 => $this->post( 10, 'inf_lessons' ), 20 => $this->post( 20, 'inf_tasks' ) ), array( 10 => array( PostMetaName::Meta->value => array( 'steps' => array( array( 'id' => 's', 'type' => 'task', 'payload' => array( 'ref' => 20 ) ) ) ) ) ), false )->assertCourse( $this->course() );
-	}
 
-	public function test_automatic_task_is_accepted(): void {
-		$this->guard( array( 10 => $this->post( 10, 'inf_lessons' ), 20 => $this->post( 20, 'inf_tasks' ) ), array( 10 => array( PostMetaName::Meta->value => array( 'steps' => array( array( 'id' => 's', 'type' => 'task', 'payload' => array( 'ref' => 20 ) ) ) ) ) ) )->assertCourse( $this->course() );
-		$this->addToAssertionCount( 1 );
-	}
 	public function test_lesson_candidate_is_checked_before_current_valid_state_is_overwritten(): void {
 		$meta = array(
 			1 => array( PostMetaName::CourseSelfPacedEnabled->value => true, PostMetaName::Meta->value => array( 'modules' => array( array( 'id' => 'm', 'title' => 'M', 'lesson_ids' => array( 10 ) ) ) ) ),

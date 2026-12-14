@@ -14,7 +14,8 @@ import { esc, fmtDateTime, fmtClock } from '../utils.js';
 import { icoChevronLeft } from '../../common/icons.js';
 import { createApi } from '../api.js';
 import { initCodeBlocks } from '../../frontend/components/code-block.js';
-import { renderTask } from '../task-render.js';
+import { renderTask, verdictKey, VERDICT_LABEL } from '../task-render.js';
+import { scanCard } from './exam-scan.js';
 import { getChildId } from '../learner-child.js';
 import { resultCaption } from './exam-result.js';
 
@@ -61,6 +62,16 @@ export async function openExamReview(eventId, anchor) {
     if (anchor) { scrollToTask(anchor); }
 }
 
+export function examTaskChips(review) {
+    const tasks = review.units?.length ? review.units : (review.tasks || []);
+    const chips = tasks.filter(t => t.anchor).map(t => {
+        const key = t.status || verdictKey(t);
+        const number = t.number || t.n;
+        return `<button type="button" class="wr-chip is-${esc(key)}" data-anchor="${esc(t.anchor)}" title="Задание ${esc(String(number))}: ${esc(VERDICT_LABEL[key] || key)}">${esc(String(number))}</button>`;
+    }).join('');
+    return chips ? `<nav class="wr-chips" aria-label="Задания">${chips}</nav>` : '';
+}
+
 function paint(review) {
     const revealed = true === review.revealed;
     const caption = revealed ? resultCaption(review.result) : '';
@@ -68,6 +79,7 @@ function paint(review) {
         review.submitted_at ? `Сдано ${fmtDateTime(review.submitted_at)}` : '',
         review.duration_sec != null ? `Затрачено ${fmtClock(review.duration_sec)}` : '',
         caption ? `Итог: ${caption}` : '',
+        revealed && review.variant ? review.variant : '',
     ].filter(Boolean).map(esc).join(' · ');
 
     // Режим read_only: задания без форм оценивания и зачёта. До утверждения заданий в ответе нет вовсе.
@@ -84,13 +96,16 @@ function paint(review) {
                     <div class="smh-title">${esc(review.title || 'Экзамен')}</div>
                     ${meta ? `<div class="smh-meta">${meta}</div>` : ''}
                 </div>
+                ${revealed ? examTaskChips(review) : ''}
             </div>
             <div class="wr-body">
                 <div class="wr-tasks" data-exam-tasks>${body}</div>
+                ${revealed ? scanCard(review.scan) : ''}
             </div>
         </div>`;
 
     rootEl.querySelector('.wr-back').addEventListener('click', () => onBackCb());
+    rootEl.querySelectorAll('.wr-chip').forEach(chip => chip.addEventListener('click', () => scrollToTask(chip.dataset.anchor)));
     // Листинги в условии и решении: подсветка синтаксиса и шапка блока кода, как в плеере и тренажёре.
     initCodeBlocks();
 }

@@ -179,6 +179,16 @@ class ExamConductCallbacks extends BaseController {
 		);
 	}
 
+	/** Assign the individual paper variant, or restore the main variant with zero. */
+	public function ajaxAssignExamPaperVariant(): void {
+		$this->authorize( Nonce::ExamManage, Capability::ManageExams );
+		$sessionId = $this->requireInt( 'session_id' );
+		$registrationId = $this->requireInt( 'registration_id' );
+		$assessmentId = $this->sanitizeInt( 'assessment_id' );
+		$registrationSession = $this->sanitizeInt( 'registration_session_id' ) ?: $sessionId;
+		$this->runOnBoard( $sessionId, fn() => $this->conduct->assignPaperVariant( get_current_user_id(), $registrationSession, $registrationId, $assessmentId > 0 ? $assessmentId : null ) );
+	}
+
 	/**
 	 * Массовое утверждение (8.5.3): каждая работа — в своей транзакции, частичный успех допустим.
 	 * Ответ — число утверждённых, список пропущенных с причинами и (если передан сеанс) обновлённая доска.
@@ -229,7 +239,10 @@ class ExamConductCallbacks extends BaseController {
 				$changes[] = array(
 					'task_id'  => $this->sanitizeIntValue( $change['task_id'] ?? 0 ),
 					'score'    => (float) str_replace( ',', '.', $this->sanitizeTextValue( $change['score'] ?? '0' ) ),
-					'feedback' => $this->sanitizeTextValue( $change['feedback'] ?? '' ),
+					'feedback' => $this->sanitizeMultilineTextValue( $change['feedback'] ?? '' ),
+					... ( isset( $change['level'] ) ? array( 'level' => $this->sanitizeTextValue( $change['level'] ) ) : array() ),
+					... ( isset( $change['not_started'] ) ? array( 'not_started' => 1 === $this->sanitizeIntValue( $change['not_started'] ) ) : array() ),
+					... ( isset( $change['criteria_scores'] ) ? array( 'criteria_scores' => $change['criteria_scores'] ) : array() ),
 				);
 			}
 		}
@@ -284,6 +297,7 @@ class ExamConductCallbacks extends BaseController {
 			fn (): array => array(
 				'rows' => array_map(
 					static fn ( array $r ): array => array(
+						'participation_id' => $r['participation_id'],
 						'name'    => $r['name'],
 						'source'  => $r['source'],
 						'session' => $r['session'],

@@ -28,11 +28,11 @@ export function audienceSegHtml(current) {
 }
 
 /** Поиск по ФИО: для учеников — по ученикам, для гостей — по гостям; при «Все» ищет по всем. */
-export function searchHtml(audience, value, id) {
+export function searchHtml(audience, value, id, withWorkId = false) {
     const placeholder = 'guest' === audience ? 'Поиск по гостям' : ('student' === audience ? 'Поиск по ученикам' : 'Поиск по ФИО');
     return `<div class="stu-search exam-stats-search">
         <span class="stu-search-ico">${icoSearch(15)}</span>
-        <input type="search" class="stu-search-input" id="${id}" placeholder="${esc(placeholder)}" value="${esc(value)}" autocomplete="off">
+        <input type="search" class="stu-search-input" id="${id}" placeholder="${esc(withWorkId ? 'Поиск по ФИО или ID работы' : placeholder)}" value="${esc(value)}" autocomplete="off">
     </div>`;
 }
 
@@ -88,7 +88,8 @@ export function pruneView(view, rows) {
 export function rowMatches(row, view) {
     if ('all' !== view.audience && row.audience !== view.audience) { return false; }
     const q = norm(view.search);
-    if (q && !norm(row.name).includes(q)) { return false; }
+    const workId = /^#?([1-9][0-9]*)$/.exec(q)?.[1];
+    if (q && (workId ? workId !== String(row.participation_id) : !norm(row.name).includes(q))) { return false; }
     if (view.group && !('student' === row.audience && row.group === view.group)) { return false; }
     if (view.school) {
         if ('guest' !== row.audience) { return false; }

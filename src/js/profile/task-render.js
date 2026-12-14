@@ -102,7 +102,7 @@ export function renderTask(t, ctx = {}) {
     // автопроверенной), пока она не засчитана; у задач с формой оценки кнопки нет —
     // балл ставится самой формой. Прошлые раунды сдачи task_submission_id
     // не отдают — там снимок, и кнопки не будет.
-    const creditable = manage && 'correct' !== t.verdict && (
+    const creditable = manage && !t.hybrid && 'correct' !== t.verdict && (
         (kind === 'work' && t.task_submission_id && canGradeBatch)
         || (kind === 'exam' && t.task_id && canGradeAttempt)
     );
@@ -111,24 +111,24 @@ export function renderTask(t, ctx = {}) {
     // holistic-рубрика ОГЭ (§3.4, .docs/Tasks.md) — один балл через dropdown с
     // полным текстом всех уровней рядом (НЕ сумма критериев);
     // иначе — балл, по которому определяется вердикт.
-    const grade = hasCriteria ? criteriaGradeBlock(t) : hasOgeRubric ? ogeRubricGradeBlock(t) : canGrade ? `
+    const grade = canGrade && t.hybrid ? hybridGradeBlock(t) : hasCriteria ? criteriaGradeBlock(t) : hasOgeRubric ? ogeRubricGradeBlock(t) : canGrade ? `
             <div class="sum-task-grade${gradedCls}" data-task-id="${t.task_id}" data-max="${t.max_score ?? ''}">
                 <input type="number" class="stg-score" step="1" min="0" max="${t.max_score ?? 1}" value="${gradeValue}" placeholder="балл"${dis}>
                 <span class="stg-of">/ ${t.max_score != null ? fmtNum(t.max_score) : '1'}</span>
-                <input type="text" class="stg-fb" placeholder="комментарий" value="${t.feedback ? esc(t.feedback) : ''}"${dis}>
+                <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
             </div>` : canGradeSubmissionTask ? `
             <div class="sum-task-grade sum-task-grade--batch${gradedCls}" data-submission-id="${t.task_submission_id}" data-max="${t.max_score ?? 1}">
                 <input type="number" class="stg-score" step="1" min="0" value="${gradeValue}" placeholder="балл"${dis}>
                 <span class="stg-of">/ ${t.max_score != null ? fmtNum(t.max_score) : '1'}</span>
-                <input type="text" class="stg-fb" placeholder="комментарий" value="${t.feedback ? esc(t.feedback) : ''}"${dis}>
+                <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
             </div>` : '';
     // Есть форма оценки («Оценить») — отдельный «Засчитать задание» не нужен: полный балл ставится там же.
     // Автопроверяемое задание, зачтённое преподавателем: для таких `graded_by_user_id` пишет только зачёт
     // (ручной балл автозаданию сервер не принимает) — поэтому «manually_graded» здесь и есть «засчитано».
     // Ошибочный зачёт отменяется: задание возвращается к автопроверке.
-    const credited = manage && t.manually_graded && !grade && (
+    const credited = manage && !t.hybrid && t.manually_graded && !grade && (
         (kind === 'exam' && t.task_id && !t.manual && canGradeAttempt)
         || (kind === 'work' && t.task_submission_id && !t.gradable && canGradeBatch)
     );
@@ -156,12 +156,13 @@ export function renderTask(t, ctx = {}) {
                 ${t.manually_graded ? '<span class="sum-manual-mark">Оценено преподавателем</span>' : ''}
             </div>
             <div class="sum-task-cond">${t.condition || '<i>условие недоступно</i>'}</div>
-            ${t.answer || !t.code ? `<div class="sum-task-ans"><span class="sta-label">Ответ ученика:</span> <span class="sta-val">${t.answer ? esc(t.answer) : '—'}</span></div>` : ''}
+            ${(!t.hybrid || !(t.paper_answer ?? t.manual)) && (t.answer || !t.code) ? `<div class="sum-task-ans"><span class="sta-label">Ответ ученика:</span> <span class="sta-val">${t.answer ? esc(t.answer) : '—'}</span></div>` : ''}
             ${t.code ? codeBlock(t.code, t.robo) : ''}
             ${t.task_files && t.task_files.length ? taskFilesBlock(t.task_files, 'Файлы задания:') : ''}
             ${t.files && t.files.length ? taskFilesBlock(t.files) : ''}
             ${showCorrect ? `<div class="sum-task-ans sum-task-correct"><span class="sta-label">Правильный ответ:</span> <span class="sta-val">${esc(t.correct)}</span></div>` : ''}
             ${solutionBlock(t.solution)}
+            ${t.hybrid && (t.paper_answer ?? t.manual) && !canGrade ? hybridReadOnlyRubric(t) : ''}
             ${grade}
             ${credit}
         </div>`;
@@ -193,6 +194,43 @@ export function taskFilesBlock(files, label = 'Файлы ученика:') {
 }
 
 /* Эпик 13 (D17): покритерийное оценивание — строка на критерий, балл задачи = сумма. */
+function hybridReadOnlyRubric(t) {
+    if (t.not_started) return '<p class="sum-task-ans">Не приступал</p>';
+    if (t.score == null) return '';
+    const levels = Object.entries(t.levels || {});
+    if (levels.length) {
+        const selected = levels.find(([score]) => +score === +t.score);
+        return selected ? `<p class="sum-task-ans">${esc(selected[1]).replace(/\n/g, '<br>')}</p>` : '';
+    }
+    return (t.criteria || []).map(c => `<p class="sum-task-ans">${esc(c.label).replace(/\n/g, '<br>')} — ${c.awarded == null ? '—' : fmtNum(c.awarded)} из ${fmtNum(c.max_points)}</p>`).join('');
+}
+
+export function hybridGradeBlock(t, correction = false) {
+    const locked = correction && !!t.manually_graded;
+    const dis = locked ? ' disabled' : '';
+    const levels = Object.entries(t.levels || {}).reverse();
+    const rubric = levels.length ? `
+        <div class="sum-task-rubric"><strong>Критерии оценивания</strong>
+            <table><tbody>${levels.map(([score, label]) => `<tr><td>${esc(label).replace(/\n/g, '<br>')}</td><td>${esc(score)}</td></tr>`).join('')}</tbody></table>
+        </div>` : '';
+    const fields = levels.length ? `
+        <fieldset class="stg-level-group"><legend>Балл преподавателя</legend>
+            ${levels.map(([score]) => `<label><input type="radio" class="stg-level" name="hybrid-level-${correction ? 'correct-' : ''}${t.task_id}" value="${esc(score)}"${t.score != null && !t.not_started && +t.score === +score ? ' checked' : ''}${dis}> ${esc(score)}</label>`).join('')}
+        </fieldset>` : (t.criteria || []).map((c, i) => `
+        <div class="stg-criterion" data-idx="${i}" data-max="${c.max_points}">
+            <span class="stgc-label">${esc(c.label).replace(/\n/g, '<br>')}</span>
+            <input type="number" class="stgc-points" min="0" max="${c.max_points}" step="1" value="${c.awarded ?? ''}"${dis}>
+            <span class="stgc-of">/ ${fmtNum(c.max_points)}</span>
+        </div>`).join('');
+    return `${rubric}
+        <div class="sum-task-grade sum-task-grade--hybrid${locked ? ' is-graded' : ''}" data-task-id="${t.task_id}" data-max="${t.max_score}">
+            ${fields}
+            <label><input type="checkbox" class="stg-not-started"${t.not_started ? ' checked' : ''}${dis}> Не приступал</label>
+            <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${esc(t.feedback || '')}</textarea>
+            ${correction ? '' : '<span class="stg-autosave-status" role="status"></span>'}
+        </div>`;
+}
+
 function criteriaGradeBlock(t) {
     const locked = !!t.manually_graded;
     const dis = locked ? ' disabled' : '';
@@ -205,7 +243,7 @@ function criteriaGradeBlock(t) {
     return `
             <div class="sum-task-grade sum-task-grade--criteria${locked ? ' is-graded' : ''}" data-task-id="${t.task_id}">
                 ${rows}
-                <input type="text" class="stg-fb" placeholder="комментарий" value="${t.feedback ? esc(t.feedback) : ''}"${dis}>
+                <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
             </div>`;
 }
@@ -224,7 +262,7 @@ function ogeRubricGradeBlock(t) {
             <div class="sum-task-rubric">${t.oge_rubric.html}</div>
             <div class="sum-task-grade sum-task-grade--oge-rubric${locked ? ' is-graded' : ''}" data-task-id="${t.task_id}" data-max="${max}">
                 <select class="stg-oge-score"${dis}>${options}</select>
-                <input type="text" class="stg-fb" placeholder="комментарий" value="${t.feedback ? esc(t.feedback) : ''}"${dis}>
+                <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
             </div>`;
 }

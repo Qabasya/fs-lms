@@ -128,7 +128,10 @@ function emptyEventsHtml() {
 
 function bannersHtml() {
     const items = [];
-    if (!plan.variants.length) { items.push('Нет опубликованных вариантов этого предмета.'); }
+    if (!plan.variants.length && !plan.unavailable_variants?.length) { items.push('Нет экзаменационных вариантов этого предмета.'); }
+    for (const variant of (plan.unavailable_variants || [])) {
+        items.push(variant.title + ': ' + variant.reason);
+    }
     if (!plan.rooms.length) { items.push('Укажите вместимость кабинетов в „Настройки → Кабинеты“.'); }
     return items.map(t => `<div class="ktp-overflow-banner">${icoAlert(16)}<span>${esc(t)}</span></div>`).join('');
 }
@@ -147,7 +150,7 @@ function sessionHtml(s) {
 
 function render() {
     const e = plan.event;
-    root.innerHTML = `<div class="prof-ktp">${headHtml()}${e ? bannersHtml() + boardHtml() : emptyEventsHtml()}</div>`;
+    root.innerHTML = `<div class="prof-ktp">${headHtml()}${bannersHtml()}${e ? boardHtml() : emptyEventsHtml()}</div>`;
 
     wireSubjectPicker('examPlanSubjectBtn', examSubjects(), currentSubject(), key => {
         setCurrentSubject(key);
@@ -245,20 +248,20 @@ function shiftBy(d) {
 
 function openSession(anchor, fixed, edit = null) {
     openSessionForm({
-        api, anchor, event: plan.event, variants: plan.variants, rooms: plan.rooms, fixed: fixed || {}, edit, onSaved: reload,
+        api, anchor, event: plan.event, variants: plan.variants, unavailableVariants: plan.unavailable_variants, rooms: plan.rooms, fixed: fixed || {}, edit, onSaved: reload,
     });
 }
 
 function openNewEventForm(anchor) {
     openEventForm({
-        api, anchor, subjectKey: currentSubject(), event: null, variants: plan.variants, canManageGuests: !!cfg.canManageGuests, launch: plan.launch_new,
+        api, anchor, subjectKey: currentSubject(), event: null, variants: plan.variants, unavailableVariants: plan.unavailable_variants, canManageGuests: !!cfg.canManageGuests, launch: plan.launch_new,
         onSaved: id => load(id),
     });
 }
 
 function openSettings(anchor) {
     openEventForm({
-        api, anchor, subjectKey: currentSubject(), event: plan.event, variants: plan.variants, canManageGuests: !!cfg.canManageGuests, launch: plan.launch,
+        api, anchor, subjectKey: currentSubject(), event: plan.event, variants: plan.variants, unavailableVariants: plan.unavailable_variants, canManageGuests: !!cfg.canManageGuests, launch: plan.launch,
         onSaved: id => load(id, true),
     });
 }

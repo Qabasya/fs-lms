@@ -33,7 +33,9 @@ function ajaxUrl() {
  * `URLSearchParams` из объекта склеил бы массив в строку «1,2», а объект превратил бы в «[object Object]».
  */
 export function appendParam(body, key, value) {
-    if (Array.isArray(value)) {
+    if (typeof Blob !== 'undefined' && value instanceof Blob) {
+        body.append(key, value);
+    } else if (Array.isArray(value)) {
         value.forEach((item, i) => appendParam(body, item !== null && typeof item === 'object' ? `${key}[${i}]` : `${key}[]`, item));
     } else if (value !== null && typeof value === 'object') {
         Object.entries(value).forEach(([field, item]) => appendParam(body, `${key}[${field}]`, item));
@@ -43,12 +45,13 @@ export function appendParam(body, key, value) {
 }
 
 async function request(action, nonce, params) {
-    const body = new URLSearchParams();
+    const multipart = typeof Blob !== 'undefined' && Object.values(params || {}).some(value => value instanceof Blob);
+    const body = multipart ? new FormData() : new URLSearchParams();
     Object.entries(Object.assign({ action, security: nonce }, params || {})).forEach(([key, value]) => appendParam(body, key, value));
     const res = await fetch(ajaxUrl(), {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: multipart ? {} : { 'Content-Type': 'application/x-www-form-urlencoded' },
         body,
     });
     const json = await res.json().catch(() => ({ success: false }));

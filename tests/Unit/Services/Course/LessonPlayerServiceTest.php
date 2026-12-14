@@ -15,9 +15,7 @@ use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Managers\Wp\PostManager;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
-use Inc\Repositories\WPDBRepositories\TaskAttemptRepository;
 use Inc\Services\Course\CourseNavService;
-use Inc\Services\Course\EffectiveStepSettingsResolver;
 use Inc\Services\Course\LessonGateResolver;
 use Inc\Services\Course\LessonPlayerService;
 use Inc\Services\Course\LessonProgressService;
@@ -40,11 +38,9 @@ class LessonPlayerServiceTest extends TestCase {
 	private LessonGateResolver            $gate;
 	private LessonProgressService         $progress;
 	private PostManager                   $posts;
-	private TaskAttemptRepository         $taskAttempts;
-	private EffectiveStepSettingsResolver $settingsResolver;
 	private TemplateResolver              $templateResolver;
 	private TaskCheckerRegistry           $checkerRegistry;
-	private CorrectAnswerResolver         $correctAnswers;
+	private CorrectAnswerResolver $correctAnswers;
 	private WorkManager                   $works;
 	private SubmissionService             $submissionService;
 	private AssessmentManager             $assessments;
@@ -62,11 +58,9 @@ class LessonPlayerServiceTest extends TestCase {
 		$this->gate             = $this->createMock( LessonGateResolver::class );
 		$this->progress         = $this->createMock( LessonProgressService::class );
 		$this->posts            = $this->createMock( PostManager::class );
-		$this->taskAttempts     = $this->createMock( TaskAttemptRepository::class );
-		$this->settingsResolver = $this->createMock( EffectiveStepSettingsResolver::class );
 		$this->templateResolver = $this->createMock( TemplateResolver::class );
 		$this->checkerRegistry  = $this->createMock( TaskCheckerRegistry::class );
-		$this->correctAnswers   = $this->createMock( CorrectAnswerResolver::class );
+		$this->correctAnswers = $this->createMock( CorrectAnswerResolver::class );
 		$this->works            = $this->createMock( WorkManager::class );
 		$this->submissionService = $this->createMock( SubmissionService::class );
 		$this->assessments      = $this->createMock( AssessmentManager::class );
@@ -88,12 +82,9 @@ class LessonPlayerServiceTest extends TestCase {
 			$this->lessons,
 			$this->gate,
 			$this->progress,
-			$this->taskAttempts,
-			$this->settingsResolver,
-			$this->correctAnswers,
+			new TaskSolutionService( $this->correctAnswers ),
 			// Эталон собирает отдельный сервис (общий с предпросмотром курса) —
 			// берём реальный поверх того же мока правильных ответов.
-			new TaskSolutionService( $this->correctAnswers ),
 			$this->works,
 			$this->submissionService,
 			$this->stepRenderer,
@@ -586,75 +577,6 @@ class LessonPlayerServiceTest extends TestCase {
 		);
 	}
 
-	// ── D20 (T14.8): эталон в render-данных task-шага после исчерпания ──────
-
-	/**
-	 * Контекст task-шага: задача 77 (choice, авто-проверка), лимит 2 попытки.
-	 *
-	 * @param \Inc\DTO\Task\TaskAttemptDTO[] $attempts
-	 */
-	private function arrangeTaskStep( array $attempts ): GroupLessonDTO {
-		$step   = new StepDTO( 's1', StepType::Task, array( 'ref' => 77 ) );
-		$lesson = $this->makeLesson( 10, array( $step ) );
-		$this->lessons->method( 'get' )->willReturn( $lesson );
-		$this->stubGateAndProgress( $step );
-
-		$this->posts->method( 'get' )->with( 77 )->willReturn( new \WP_Post( array( 'ID' => 77 ) ) );
-		$this->posts->method( 'getMeta' )->willReturn( array() );
-		$this->templateResolver->method( 'resolveEnum' )->willReturn( \Inc\Enums\Subject\TaskTemplate::Choice );
-		$this->checkerRegistry->method( 'has' )->willReturn( true );
-		$this->settingsResolver->method( 'resolve' )
-			->willReturn( new \Inc\DTO\Course\StepSettingsDTO( maxAttempts: 2 ) );
-		$this->taskAttempts->method( 'listByStep' )->willReturn( $attempts );
-
-		return $this->makeGroupLesson( lessonId: 10 );
-	}
-
-	private function attempt( int $number, bool $correct ): \Inc\DTO\Task\TaskAttemptDTO {
-		return \Inc\DTO\Task\TaskAttemptDTO::fromArray( array(
-			'id'                => $number,
-			'student_person_id' => 1,
-			'group_lesson_id'   => 1,
-			'step_key'          => 's1',
-			'task_id'           => 77,
-			'attempt_number'    => $number,
-			'is_correct'        => $correct ? 1 : 0,
-			'created_at'        => '2026-01-01 00:00:00',
-		) );
-	}
-
-	public function test_task_render_includes_correct_answer_when_exhausted_and_failed(): void {
-		$groupLesson = $this->arrangeTaskStep( array( $this->attempt( 1, false ), $this->attempt( 2, false ) ) );
-		$this->correctAnswers->method( 'resolve' )->with( 77 )->willReturn( 'Вариант Б' );
-		$this->correctAnswers->method( 'choiceCorrectIds' )->with( 77 )->willReturn( array( 'o2' ) );
-
-		$render = $this->service->buildView( 1, $groupLesson )['steps'][0]['render'];
-
-		self::assertSame( 'Вариант Б', $render['correct_answer'] );
-		self::assertSame( array( 'o2' ), $render['correct_answer_ids'] );
-	}
-
-	public function test_task_render_hides_correct_answer_while_attempts_remain(): void {
-		$groupLesson = $this->arrangeTaskStep( array( $this->attempt( 1, false ) ) );
-		$this->correctAnswers->expects( $this->never() )->method( 'resolve' );
-
-		$render = $this->service->buildView( 1, $groupLesson )['steps'][0]['render'];
-
-		self::assertArrayNotHasKey( 'correct_answer', $render );
-	}
-
-	public function test_task_render_hides_correct_answer_when_solved(): void {
-		// Попытки формально исчерпаны, но среди них есть верная — шаг completed, эталон не нужен.
-		$groupLesson = $this->arrangeTaskStep( array( $this->attempt( 1, false ), $this->attempt( 2, true ) ) );
-		$this->correctAnswers->expects( $this->never() )->method( 'resolve' );
-
-		$render = $this->service->buildView( 1, $groupLesson )['steps'][0]['render'];
-
-		self::assertArrayNotHasKey( 'correct_answer', $render );
-	}
-
-	// ── Teacher-режим (Этап 2, ★): без ученика — гейт открыт, прогресс не читается ──
-
 	public function test_build_teacher_view_returns_null_when_lesson_missing(): void {
 		$this->lessons->method( 'get' )->willReturn( null );
 
@@ -680,54 +602,6 @@ class LessonPlayerServiceTest extends TestCase {
 		self::assertSame( 'available', $view['steps'][0]['status'] );
 	}
 
-	public function test_build_teacher_view_task_step_has_no_attempts_for_person_zero(): void {
-		// arrangeTaskStep стабит taskAttempts->listByStep(...) пустым списком для
-		// любого вызова — для studentPersonId=0 реальных попыток и не существует.
-		$groupLesson = $this->arrangeTaskStep( array() );
-		$this->correctAnswers->method( 'resolve' )->willReturn( null );
-
-		$render = $this->service->buildTeacherView( $groupLesson )['steps'][1]['render']; // [0] — виртуальный шаг «Трансляция»
-
-		self::assertSame( 0, $render['attempts_used'] );
-		// Ученический канал эталона (D20) в teacher-режиме не используется —
-		// эталон приходит отдельным ключом `solution` (см. ниже).
-		self::assertArrayNotHasKey( 'correct_answer', $render );
-	}
-
-	// ── «Показать решение» (З1): эталон в teacher-режиме ────────────────────
-
-	public function test_teacher_view_task_step_includes_solution(): void {
-		$groupLesson = $this->arrangeTaskStep( array() );
-		$this->correctAnswers->method( 'resolve' )->with( 77 )->willReturn( 'Вариант Б' );
-
-		$render = $this->service->buildTeacherView( $groupLesson )['steps'][1]['render']; // [0] — виртуальный шаг «Трансляция»
-
-		self::assertSame( 'Вариант Б', $render['solution']['answer'] );
-		self::assertSame( '', $render['solution']['html'] );
-	}
-
-	public function test_teacher_view_task_solution_absent_when_manual_template_has_no_answer(): void {
-		// Ручной шаблон (код/файл/развёрнутый): эталона нет и поля «Решение» тоже.
-		$groupLesson = $this->arrangeTaskStep( array() );
-		$this->correctAnswers->method( 'resolve' )->willReturn( null );
-
-		$render = $this->service->buildTeacherView( $groupLesson )['steps'][1]['render']; // [0] — виртуальный шаг «Трансляция»
-
-		self::assertArrayNotHasKey( 'solution', $render );
-	}
-
-	public function test_student_view_task_step_never_includes_solution(): void {
-		$groupLesson = $this->arrangeTaskStep( array( $this->attempt( 1, false ), $this->attempt( 2, false ) ) );
-		$this->correctAnswers->method( 'resolve' )->willReturn( 'Вариант Б' );
-		$this->correctAnswers->method( 'choiceCorrectIds' )->willReturn( array( 'o2' ) );
-
-		$render = $this->service->buildView( 1, $groupLesson )['steps'][0]['render'];
-
-		// Ученику эталон приходит только штатным каналом D20 — ключа `solution` нет.
-		self::assertArrayNotHasKey( 'solution', $render );
-		self::assertSame( 'Вариант Б', $render['correct_answer'] );
-	}
-
 	public function test_teacher_view_work_step_includes_solution_per_task(): void {
 		$groupLesson = $this->arrangeWorkStep();
 		$this->correctAnswers->method( 'resolve' )->willReturn( 'Пять' );
@@ -741,8 +615,8 @@ class LessonPlayerServiceTest extends TestCase {
 
 	public function test_student_view_work_step_never_includes_solution(): void {
 		$groupLesson = $this->arrangeWorkStep();
-		$this->submissionService->method( 'getSubmissionsForView' )->willReturn( array() );
 		$this->correctAnswers->method( 'resolve' )->willReturn( 'Пять' );
+		$this->submissionService->method( 'getSubmissionsForView' )->willReturn( array() );
 
 		$render = $this->service->buildView( 1, $groupLesson )['steps'][0]['render'];
 

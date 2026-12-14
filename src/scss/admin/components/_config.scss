@@ -317,3 +317,102 @@
   background: transparent;
   cursor: pointer;
 }
+
+.fs-exam-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 0;
+
+  > label:first-child { flex: 1; }
+}
+
+.fs-exam-panel {
+  summary {
+    cursor: pointer;
+    justify-content: space-between;
+  }
+
+  fieldset { min-width: 0; }
+
+  .fs-card__body { overflow-x: auto; }
+
+  [role='status'] { margin-left: 12px; }
+}
+
+.fs-exam-panel[hidden],
+.fs-exam-panel fieldset[hidden],
+#fs-config-exam-dates [hidden] { display: none; }
+
+.fs-exam-help {
+  position: relative;
+
+  [role='tooltip'] {
+    display: none;
+    position: absolute;
+    bottom: 100%;
+    left: -100px;
+    width: min(280px, 60vw);
+    padding: 12px;
+    border-radius: 6px;
+    background: $color-text-primary;
+    color: $color-bg-modal;
+    font: 400 14px/1.5 sans-serif;
+    text-align: left;
+  }
+
+  &:hover [role='tooltip'],
+  &:focus [role='tooltip'] { display: block; }
+}
+
+.fs-exam-subject-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) 6.5rem;
+
+  > [data-exam-open] {
+    text-align: center;
+
+    &[hidden] { display: none; }
+  }
+}
+
+.fs-exam-select {
+  justify-content: flex-end;
+
+  select[hidden] { display: none; }
+
+  .fs-exam-select__trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $spacing-xs;
+    width: 100%;
+    padding: 4px 8px;
+    border: 1px solid $color-border-input;
+    border-radius: $border-radius-sm;
+    background: $color-bg-modal;
+    color: $color-text-primary;
+
+    &:hover { text-decoration: none; }
+  }
+
+  .fs-exam-select__arrow {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-right: 1px solid currentcolor;
+    border-bottom: 1px solid currentcolor;
+    transform: rotate(45deg);
+  }
+
+  [aria-pressed='true'] { font-weight: 600; }
+}
+
+@media (max-width: 480px) {
+  .fs-exam-subject-line {
+    grid-template-columns: minmax(0, 1fr) 6.5rem;
+
+    > label { grid-column: 1 / -1; }
+  }
+}

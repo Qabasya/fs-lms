@@ -17,6 +17,9 @@ use PHPUnit\Framework\TestCase;
 class ExamGuestPageControllerTest extends TestCase {
 
 	private ExamGuestPageController $controller;
+	private \Inc\Services\Exam\ExamScanService&\PHPUnit\Framework\MockObject\MockObject $scans;
+	private \Inc\Services\Exam\ExamScanResponder&\PHPUnit\Framework\MockObject\MockObject $scanResponder;
+	private \Inc\Services\Exam\GuestSessionService&\PHPUnit\Framework\MockObject\MockObject $sessions;
 	private \Inc\Services\Exam\GuestPageAccessService&\PHPUnit\Framework\MockObject\MockObject $access;
 	private GuestPageResponder&\PHPUnit\Framework\MockObject\MockObject $responder;
 
@@ -25,9 +28,12 @@ class ExamGuestPageControllerTest extends TestCase {
 		$_SERVER['REMOTE_ADDR'] = '10.0.0.7';
 		$this->access = $this->createMock( \Inc\Services\Exam\GuestPageAccessService::class );
 		$this->responder = $this->createMock( GuestPageResponder::class );
+		$this->scans = $this->createMock( \Inc\Services\Exam\ExamScanService::class );
+		$this->scanResponder = $this->createMock( \Inc\Services\Exam\ExamScanResponder::class );
+		$this->sessions = $this->createMock( \Inc\Services\Exam\GuestSessionService::class );
 		$this->controller = new \Inc\Controllers\Exam\ExamGuestPageController(
 			$this->access,
-			$this->createMock( \Inc\Services\Exam\GuestSessionService::class ),
+			$this->sessions,
 			$this->createMock( \Inc\Services\Exam\GuestSignupViewService::class ),
 			$this->createMock( \Inc\Services\Exam\GuestEntryViewService::class ),
 			$this->createMock( \Inc\Services\Exam\GuestResultViewService::class ),
@@ -35,7 +41,8 @@ class ExamGuestPageControllerTest extends TestCase {
 			$this->createMock( \Inc\Services\Exam\ExamReportViewService::class ),
 			$this->createMock( \Inc\Services\Exam\ExamReportCsvExport::class ),
 			$this->responder,
-			$this->createMock( \Inc\Managers\Wp\PostManager::class )
+			$this->createMock( \Inc\Managers\Wp\PostManager::class ),
+			$this->scans, $this->scanResponder
 		);
 	}
 
@@ -110,6 +117,38 @@ class ExamGuestPageControllerTest extends TestCase {
 		$this->access->expects( self::once() )->method( 'invitationPage' )->with( '', '', '', '10.0.0.7' )->willReturn( \Inc\DTO\Exam\GuestPageOutcome::notFound() );
 
 		$this->controller->handleSignupPage();
+	}
+
+	public function test_revoked_guest_link_cannot_request_scan(): void {
+		$GLOBALS['_fs_test_page_slug'] = PageRoutes::ExamResult->value;
+		$_GET = array( 'scan' => str_repeat( 'a', 32 ) );
+		$this->access->method( 'resultPage' )->willReturn( \Inc\DTO\Exam\GuestPageOutcome::notFound() );
+		$this->responder->method( 'apply' )->willReturn( true );
+		$this->scans->expects( self::never() )->method( 'forGuest' );
+		$this->scanResponder->expects( self::never() )->method( 'send' );
+		$this->controller->handleResultPage();
+	}
+
+	public function test_scan_uses_guest_session_instead_of_attempt_from_url(): void {
+		$GLOBALS['_fs_test_page_slug'] = PageRoutes::ExamResult->value;
+		$id = str_repeat( 'a', 32 );
+		$_GET = array( 'scan' => $id, 'attempt_id' => '999', 'download' => '1' );
+		$this->access->method( 'resultPage' )->willReturn( \Inc\DTO\Exam\GuestPageOutcome::render() );
+		$this->responder->method( 'apply' )->willReturn( false );
+		$this->sessions->method( 'viewableParticipationId' )->willReturn( 7 );
+		$this->scans->expects( self::once() )->method( 'forGuest' )->with( 7, $id )->willReturn( null );
+		$this->scanResponder->expects( self::once() )->method( 'send' )->with( null, true );
+		$this->controller->handleResultPage();
+	}
+
+	public function test_revoked_report_cannot_request_scan(): void {
+		$GLOBALS['_fs_test_page_slug'] = PageRoutes::ExamReport->value;
+		$_GET = array( 'scan' => str_repeat( 'a', 32 ), 'row' => '1' );
+		$this->access->method( 'reportPage' )->willReturn( \Inc\DTO\Exam\GuestPageOutcome::notFound() );
+		$this->responder->method( 'apply' )->willReturn( true );
+		$this->scans->expects( self::never() )->method( 'forReport' );
+		$this->scanResponder->expects( self::never() )->method( 'send' );
+		$this->controller->handleReportPage();
 	}
 
 	/** @return array{string, string} */

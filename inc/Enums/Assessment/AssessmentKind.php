@@ -9,26 +9,28 @@ enum AssessmentKind: string {
 	case Control     = 'control';
 	case EgeComputer = 'ege_computer';
 	case OgeComputer = 'oge_computer';
+	case EgeMathPaper = 'ege_math_paper'; // legacy execution key
+	case EgeHybrid = 'ege_hybrid';
+	case OgeHybrid = 'oge_hybrid';
 
 	public function label(): string {
 		return match ( $this ) {
 			self::Control     => 'Контрольная',
 			self::EgeComputer => 'Компьютерный ЕГЭ',
 			self::OgeComputer => 'Компьютерный ОГЭ',
+			self::EgeMathPaper, self::EgeHybrid => 'ЕГЭ',
+			self::OgeHybrid => 'ОГЭ',
 		};
 	}
 
 	/** Активная попытка блокирует весь контент ученика. */
 	public function locksContent(): bool {
-		return true;
+		return ! $this->isHybridExam();
 	}
 
 	/** Каждое задание имеет собственный балл (task_points); для Control вес = 1 имплицитно. */
 	public function usesWeightedScore(): bool {
-		return match ( $this ) {
-			self::EgeComputer, self::OgeComputer => true,
-			default                              => false,
-		};
+		return $this->isExam();
 	}
 
 	/**
@@ -41,6 +43,32 @@ enum AssessmentKind: string {
 			self::EgeComputer, self::OgeComputer => true,
 			default                              => false,
 		};
+	}
+
+	public static function fromSnapshot( ?array $snapshot ): ?self {
+		$kind = $snapshot['kind'] ?? null;
+		return is_string( $kind ) ? self::tryFrom( $kind ) : null;
+	}
+
+	public function isHybridExam(): bool {
+		return in_array( $this, array( self::EgeMathPaper, self::EgeHybrid, self::OgeHybrid ), true );
+	}
+
+	/** Тип экзамена независимо от механики проведения. */
+	public function examDirection(): ?\Inc\Enums\Exam\ExamDirection {
+		return match ( $this ) {
+			self::Control => null,
+			self::OgeComputer, self::OgeHybrid => \Inc\Enums\Exam\ExamDirection::Oge,
+			default => \Inc\Enums\Exam\ExamDirection::Ege,
+		};
+	}
+
+	public function publicLabel(): string {
+		return $this->examDirection()?->label() ?? $this->label();
+	}
+
+	public function isExam(): bool {
+		return $this->isStation() || $this->isHybridExam();
 	}
 
 	/**
@@ -57,10 +85,7 @@ enum AssessmentKind: string {
 
 	/** Первичный балл переводится во вторичный по score_map работы. */
 	public function needsSecondaryScore(): bool {
-		return match ( $this ) {
-			self::EgeComputer, self::OgeComputer => true,
-			default                      => false,
-		};
+		return $this->isExam();
 	}
 
 	/** Составные шаблоны (ThreeInOne) разворачиваются в отдельно оцениваемые элементы. */

@@ -12,6 +12,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 $groupsRepo = new GroupsRepository();
 
+
 $all_subjects  = $subjects ?? array();
 $active_list   = array_filter( $all_subjects, static fn( $s ) => empty( $s->archived ) );
 $archived_list = array_filter( $all_subjects, static fn( $s ) => ! empty( $s->archived ) );

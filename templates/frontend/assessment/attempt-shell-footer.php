@@ -18,6 +18,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 		</div>
 	</div>
 </div>
+<?php if ( $assessment->kind->isHybridExam() ) : ?>
+	<div class="toast fs-exam-toast" id="fsToast" role="alert" aria-atomic="true">
+		<?php echo \Inc\Enums\Ui\Icon::Cross->svg( 14 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+		<span></span>
+	</div>
+<?php endif; ?>
 <?php wp_footer(); ?>
 </body>
 </html>

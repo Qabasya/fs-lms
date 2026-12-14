@@ -76,6 +76,7 @@ class ExamStatsService {
 		private readonly ExamParticipantRepository $participants,
 		private readonly ExamParticipantNameService $names,
 		private readonly ExamParticipantProfileService $profiles,
+		private readonly ?HybridExamReviewService $hybridReview = null,
 	) {}
 
 	/**
@@ -182,6 +183,9 @@ class ExamStatsService {
 				$status = in_array( $unit['status'], self::BUCKETS, true ) ? $unit['status'] : 'incorrect';
 				++$row['total'];
 				++$row[ $status ];
+				if ( 'pending' === $status && ! empty( $unit['paper_answer'] ) ) {
+					$row['unknown'] = ( $row['unknown'] ?? 0 ) + 1;
+				}
 				$row['max'] = max( $row['max'], (float) $unit['max'] );
 				if ( 'pending' !== $status ) {
 					$row['sum'] += (float) $unit['score'];
@@ -192,7 +196,7 @@ class ExamStatsService {
 		}
 
 		// Номера формата без единой работы показываются нулями: таблица всегда полная.
-		$unitCount = $this->formatFor( $event, $attempts[0] ?? null )->unitCount ?? 0;
+		$unitCount = $this->unitCountFor( $event, $attempts[0] ?? null );
 		for ( $n = 1; $n <= $unitCount; $n++ ) {
 			$rows[ (string) $n ] ??= array(
 				'number'     => (string) $n,
@@ -220,6 +224,7 @@ class ExamStatsService {
 					'incorrect'  => $r['incorrect'],
 					'unanswered' => $r['unanswered'],
 					'pending'    => $r['pending'],
+					... ( ! empty( $r['unknown'] ) ? array( 'unknown' => $r['unknown'] ) : array() ),
 					'avg_score'  => $r['scored'] > 0 ? round( $r['sum'] / $r['scored'], 1 ) : null,
 					'full_share' => $r['total'] > 0 ? (int) round( 100 * $r['correct'] / $r['total'] ) : 0,
 				),
@@ -364,7 +369,7 @@ class ExamStatsService {
 	private function summary( array $tasks, int $works ): array {
 		$columns = array();
 		foreach ( $tasks as $task ) {
-			$attempts  = (int) $task['total'] - (int) $task['unanswered'];
+			$attempts  = (int) $task['total'] - (int) $task['unanswered'] - (int) ( $task['unknown'] ?? 0 );
 			$correct   = (int) $task['full'] + (int) $task['partial'];
 			$columns[] = array(
 				'number'         => (string) $task['number'],
@@ -525,7 +530,7 @@ class ExamStatsService {
 				'primary_max'   => $summary['primary_max'],
 				'secondary_max' => $summary['secondary_max'],
 				'grade_max'     => $summary['grade_max'],
-				'unit_count'    => $this->formatFor( $row['event'], $attempt )->unitCount ?? 0,
+				'unit_count'    => $this->unitCountFor( $row['event'], $attempt ),
 			);
 			$primary[] = (float) $summary['primary'];
 			if ( ExamDirection::Ege->value === $direction && null !== $summary['secondary'] ) {
@@ -583,6 +588,14 @@ class ExamStatsService {
 	/**
 	 * Определяет экзаменную шкалу попытки; без попытки возвращает null.
 	 */
+	private function unitCountFor( ExamEventDTO $event, ?AttemptDTO $attempt ): int {
+		if ( null === $attempt ) {
+			return 0;
+		}
+		$snapshot = $event->snapshotFor( $attempt->assessmentId );
+		return (int) ( $snapshot['unit_count'] ?? $this->formatFor( $event, $attempt )->unitCount ?? 0 );
+	}
+
 	private function formatFor( ExamEventDTO $event, ?AttemptDTO $attempt ): ?\Inc\DTO\Exam\ExamFormatDTO {
 		if ( null === $attempt ) {
 			return null;
@@ -590,7 +603,7 @@ class ExamStatsService {
 		$assessment = $this->assessments->get( $attempt->assessmentId );
 		$kind       = AssessmentKind::tryFrom( (string) ( $event->snapshotFor( $attempt->assessmentId )['kind'] ?? '' ) ) ?? $assessment?->kind;
 
-		return null !== $kind ? $this->formats->for( $kind ) : null;
+		return null !== $kind ? $this->formats->for( $kind, $event->subjectKey ) : null;
 	}
 
 	/**
@@ -605,6 +618,10 @@ class ExamStatsService {
 
 	/** @return list<array<string, mixed>> */
 	private function buildTaskRows( AttemptDTO $attempt ): array {
+		$snapshot = $this->hybridReview?->snapshot( $attempt );
+		if ( null !== $snapshot ) {
+			return $this->hybridReview->taskRows( $attempt, $snapshot );
+		}
 		$assessment = $this->assessments->get( $attempt->assessmentId );
 		if ( null === $assessment ) {
 			return array();

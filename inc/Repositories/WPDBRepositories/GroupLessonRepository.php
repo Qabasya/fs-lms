@@ -479,15 +479,6 @@ class GroupLessonRepository {
 		return false !== $result;
 	}
 
-	public function setStepSettingsOverrides( int $id, array $overrides ): bool {
-		$result = $this->wpdb->update(
-			$this->table,
-			array( 'step_settings_overrides' => wp_json_encode( $overrides ) ),
-			array( 'id' => $id )
-		);
-		return false !== $result;
-	}
-
 	/**
 	 * Дедлайны работ занятия (T12.2, D13): work_id => 'Y-m-d H:i:s'.
 	 *

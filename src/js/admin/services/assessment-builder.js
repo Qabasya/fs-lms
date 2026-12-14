@@ -28,6 +28,7 @@ function mount( el ) {
 	const egeSlots       = ( kind ) => parseInt( egeSlotsByKind[ kind ], 10 ) || 0;
 	const egeKinds      = JSON.parse( el.dataset.egeKinds || '[]' );
 	const taskPointsMap  = JSON.parse( el.dataset.taskPoints || '{}' );
+	const hybridMaxima = JSON.parse( el.dataset.hybridMaxima || '{}' );
 	const acts          = fs_lms_vars.ajax_actions;
 	const nonces        = fs_lms_vars.nonces;
 
@@ -117,8 +118,8 @@ function mount( el ) {
 
 	function buildTaskPoints( slots ) {
 		const map = {};
-		slots.forEach( ( s ) => {
-			if ( s.taskId > 0 ) { map[ s.taskId ] = s.points; }
+		slots.forEach( ( s, i ) => {
+			if ( s.taskId > 0 ) { map[ s.taskId ] = hybridMaxima[prevKind]?.[i + 1] ?? s.points; }
 		} );
 		return map;
 	}
@@ -142,6 +143,13 @@ function mount( el ) {
 			};
 		},
 		newSlot: blankSlot,
+		renderExtraBody: (container, slot, index) => {
+			const max = hybridMaxima[prevKind]?.[index + 1];
+			if (max === undefined) { return; }
+			const label = document.createElement('p');
+			label.textContent = 'Максимум: ' + max + ' балл(ов)';
+			container.appendChild(label);
+		},
 
 		// Пустые (ещё не заполненные) слоты — taskId=0 — в item_ids не идут: несколько
 		// нулей подряд задевают гард дублей на бэкенде (AssessmentManager::setItemIds)
@@ -160,7 +168,7 @@ function mount( el ) {
 			if ( data && data.completeness ) { renderCompleteness( data.completeness ); }
 		},
 
-		// Любое задание на любую позицию: список не сужается по номеру слота.
+		// В экзамене выбираются задания соответствующего номера позиции.
 		// Дропдаун по умолчанию (пустой поиск) — только задания предмета; «Все
 		// задания» (scope='all') или непустой поиск — предмет + глобальный банк
 		// (с бейджем источника).
@@ -169,6 +177,7 @@ function mount( el ) {
 			kind:        'task',
 			source:      candidateSource( q, scope ),
 			search:      q,
+			position:    isEge( prevKind ) ? String( index + 1 ) : '',
 		} ),
 
 		preview: ( taskId ) => post( acts.getTaskPreview, nonces.authorAssessment, {
@@ -177,6 +186,7 @@ function mount( el ) {
 		} ),
 
 		subjectKey: subject,
+		taskNumber: index => isEge( prevKind ) ? String( index + 1 ) : '',
 
 		// EGE/ОГЭ-позиционный слот: пик задания с bundle_siblings (ребёнок связки
 		// 19-21) сам расставляет все три номера по своим индексам (position - 1),

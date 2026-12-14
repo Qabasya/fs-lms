@@ -43,6 +43,7 @@ class GuestEntryViewService {
 		private readonly GuestParticipantMaterializer $guestData,
 		private readonly CenterContactsService $contacts,
 		private readonly ExamTime $time,
+		private readonly ?\Inc\Services\Assessment\AttemptService $attemptService = null,
 	) {}
 
 	/**
@@ -66,7 +67,8 @@ class GuestEntryViewService {
 
 		if ( null !== $attempt && AttemptStatus::InProgress !== $attempt->status ) {
 			$state = 'submitted';
-			$url   = PageRoutes::ExamResult->url();
+			$hybrid = \Inc\Enums\Assessment\AssessmentKind::fromSnapshot( $event->snapshotFor( $attempt->assessmentId ) )?->isHybridExam();
+			$url = ! $hybrid || $this->attemptService?->isRevealed( $attempt ) ? PageRoutes::ExamResult->url() : '';
 		} elseif ( null !== $attempt ) {
 			$state = 'in_progress';
 			$url   = $this->assessments->examStationUrl( $attempt->assessmentId, $registration->id );
@@ -76,7 +78,7 @@ class GuestEntryViewService {
 			$state = 'before';
 		} else {
 			$state = 'open';
-			$url   = $this->assessments->examStationUrl( $session->assessmentId, $registration->id );
+			$url   = $this->assessments->examStationUrl( $registration->assignedAssessmentId ?? $session->assessmentId, $registration->id );
 		}
 
 		$startsIn = $this->time->secondsUntil( $nowUtc, $session->scheduledAt );

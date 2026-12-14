@@ -137,59 +137,12 @@ class CoursePreviewService {
 	private function renderData( StepDTO $step ): array {
 		return match ( $step->type->value ) {
 			'text', 'video' => $this->stepRenderer->renderInlineData( $step ),
-			'task'       => $this->renderTaskData( $step ),
 			'work'       => $this->renderWorkData( $step ),
 			'assessment' => $this->renderAssessmentData( $step ),
 			default      => array( 'ref' => (int) ( $step->payload['ref'] ?? 0 ) ),
 		};
 	}
 
-	/**
-	 * @return array<string, mixed>
-	 */
-	private function renderTaskData( StepDTO $step ): array {
-		$taskId = (int) ( $step->payload['ref'] ?? 0 );
-		$bundle = $this->stepRenderer->taskBundle( $taskId, false, true );
-		if ( null === $bundle ) {
-			return array(
-				'ref'            => $taskId,
-				'auto_grade'     => false,
-				'template'       => '',
-				'condition_html' => '',
-				'widget_data'    => array(),
-				'files'          => array(),
-				'hint_html'      => '',
-				'settings'       => array(),
-				'attempts_used'  => 0,
-				'reveal_hint'    => false,
-			);
-		}
-
-		$data = array(
-			// #5: ref нужен клиенту для dry-run проверки (PreviewCheckTask).
-			'ref'            => $taskId,
-			'auto_grade'     => $bundle['auto_grade'],
-			'template'       => $bundle['template'],
-			'condition_html' => $bundle['condition_html'],
-			'widget_data'    => $bundle['widget_data'],
-			'files'          => $bundle['files'],
-			// D4: в preview нет попыток/сдач — подсказка-после-N-ошибок неприменима.
-			'hint_html'      => '',
-			'settings'       => array(),
-			'attempts_used'  => 0,
-			'reveal_hint'    => false,
-		);
-
-		// Эталон в предпросмотре («Показать решение», как в teacher-режиме занятия):
-		// сюда пускает только `CoursePreviewAccessGuard` — сотрудник или преподаватель
-		// курса, ученика на этом маршруте нет по построению.
-		$solution = $this->solutions->forTask( $taskId, $bundle['meta'] );
-		if ( null !== $solution ) {
-			$data['solution'] = $solution;
-		}
-
-		return $data;
-	}
 
 	/**
 	 * @return array<string, mixed>
@@ -203,7 +156,7 @@ class CoursePreviewService {
 			return $empty;
 		}
 
-		// Эталон каждой задачи работы — как у task-шага (см. renderTaskData()).
+		// Эталон каждой задачи работы в предпросмотре курса.
 		$tasks = array();
 		foreach ( $this->stepRenderer->workTaskBundles( $work ) as $bundle ) {
 			$tasks[] = $this->solutions->attachTo( $bundle, (int) $bundle['task_id'] );

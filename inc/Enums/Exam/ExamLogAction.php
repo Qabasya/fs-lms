@@ -32,6 +32,7 @@ enum ExamLogAction: string {
 	case NoShow = 'no_show';
 	case Arrival = 'arrival';
 	case Seat = 'seat';
+	case VariantAssigned = 'variant_assigned';
 	case ApplicationCaptured = 'application_captured';
 	case ApplicationConverted = 'application_converted';
 	case ApplicationAccepted = 'application_accepted';
@@ -68,6 +69,7 @@ enum ExamLogAction: string {
 	case AttemptGraded = 'attempt_graded';
 	case AttemptApproved = 'attempt_approved';
 	case AttemptCorrected = 'attempt_corrected';
+	case AttemptScanUploaded = 'attempt_scan_uploaded';
 	case ReportCreated = 'report_created';
 	case ReportMemberChanged = 'report_member_changed';
 	case ReportLinkIssued = 'report_link_issued';
@@ -121,6 +123,7 @@ enum ExamLogAction: string {
 			self::NoShow => 'Заявка: неявка',
 			self::Arrival => 'Заявка: отметка о прибытии',
 			self::Seat => 'Заявка: место за компьютером',
+			self::VariantAssigned => 'Назначение варианта экзамена',
 			self::ApplicationCaptured => 'Гость: бронь места',
 			self::ApplicationConverted => 'Гость: бронь превращена в запись',
 			self::ApplicationAccepted => 'Гость: запись без оплаты',
@@ -156,6 +159,7 @@ enum ExamLogAction: string {
 			self::AttemptTechError => 'Работа: технический сбой',
 			self::AttemptGraded => 'Проверка: работа проверена преподавателем',
 			self::AttemptApproved => 'Проверка: результат утверждён',
+			self::AttemptScanUploaded => 'Работа: скан сохранён',
 			self::AttemptCorrected => 'Проверка: результат исправлен',
 			self::ReportCreated => 'Отчёт: создан',
 			self::ReportMemberChanged => 'Отчёт: изменён состав',

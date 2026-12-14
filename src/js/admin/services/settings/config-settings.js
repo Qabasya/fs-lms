@@ -11,8 +11,68 @@ export const ConfigSettings = {
 			return;
 		}
 		this.bindEvents();
+		this.bindExamProfiles();
 	},
 
+	bindExamProfiles() {
+		document.querySelectorAll('[data-exam-target]').forEach(select => {
+			const panel = document.getElementById(select.dataset.examTarget);
+			const form = select.form;
+			const structure = form.querySelector('[data-exam-structure]');
+			const dropdown = select.closest('.fs-exam-select');
+			const link = dropdown.parentElement.querySelector('[data-exam-open]');
+			const selected = dropdown.querySelector('[data-exam-selected]');
+			const options = dropdown.querySelectorAll('[data-exam-option]');
+			options.forEach(option => option.addEventListener('click', () => {
+				select.value = option.dataset.examOption;
+				select.dispatchEvent(new Event('change'));
+			}));
+			let initial = select.value;
+			const date = document.getElementById('fs-config-exam-date-' + form.elements.key.value);
+			const update = () => {
+				const type = select.value;
+				const editable = ['ege', 'oge'].includes(type);
+				panel.hidden = !type && !initial;
+				link.hidden = panel.hidden;
+				structure.hidden = structure.disabled = !editable;
+				if (date) { date.closest('.fs-field').hidden = !type && !date.value; }
+				form.querySelector('[data-fixed-format]').textContent = editable ? '' :
+					(type ? 'Структуру, время и шкалу задаёт компьютерная станция информатики.' : 'После сохранения останутся только контрольные.');
+				const weights = Array.from(form.querySelectorAll('[data-weight]'));
+				const max = weights.reduce((sum, field) => sum + Number(field.value), 0);
+				const scale = form.elements.exam_scale.value.trim().split(/[\s,;]+/).filter(Boolean);
+				const label = select.selectedOptions[0].textContent;
+				selected.textContent = label;
+				options.forEach(option => option.setAttribute('aria-pressed', String(option.dataset.examOption === type)));
+				panel.querySelector('[data-exam-summary]').textContent = editable ?
+					label + ' · ' + form.elements.exam_year.value + ' · ' + weights.length + ' заданий · ' + max + ' балл.' : label;
+				form.querySelector('[data-scale-hint]').textContent = (type === 'oge' ? 'Отметки от 2 до 5' : 'Тестовые баллы от 0 до 100') +
+					' через пробел для 0–' + max + ' первичных баллов. Введено ' + scale.length + ' из ' + (max + 1) + '.';
+			};
+			const open = () => {
+				panel.open = true;
+				panel.scrollIntoView({block: 'start'});
+			};
+			link.addEventListener('click', event => { event.preventDefault(); open(); });
+			select.addEventListener('change', () => { update(); if (!panel.hidden) { open(); } });
+			form.addEventListener('input', update);
+			form.addEventListener('submit', event => {
+				event.preventDefault();
+				const status = form.querySelector('[role="status"]');
+				const button = form.querySelector('[type="submit"]');
+				button.disabled = true;
+				status.textContent = 'Сохранение…';
+				const payload = Object.fromEntries(new FormData(form));
+				payload.action = fs_lms_vars.ajax_actions.saveSubjectExam;
+				$.post(fs_lms_vars.ajaxurl, payload).done(res => {
+					if (res.success) { initial = payload.exam_type; }
+					status.textContent = res.success ? 'Сохранено' : (res.data?.message || res.data || 'Ошибка сохранения');
+				}).fail(() => { status.textContent = 'Не удалось сохранить формат'; })
+					.always(() => { button.disabled = false; });
+			});
+			update();
+		});
+	},
 	bindEvents() {
 		// Кнопка «Сохранить» есть в каждой карточке формы; сохраняется вся форма, статус показывается у нажатой кнопки.
 		$( '#fs-config-form' ).on( 'submit', ( e ) => {

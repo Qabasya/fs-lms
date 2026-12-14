@@ -15,6 +15,10 @@ use Inc\DTO\Log\Events\EntityChangedEvent;
 use Inc\DTO\Exam\ExamParticipationDTO;
 use Inc\DTO\Exam\ExamRegistrationDTO;
 use Inc\Enums\Assessment\AttemptStatus;
+use Inc\Enums\Assessment\AssessmentKind;
+use Inc\Enums\Exam\ExamEventStatus;
+use Inc\Enums\Exam\ExamSessionStatus;
+use Inc\Shared\Traits\TransactionRunner;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Exam\ExamAudience;
 use Inc\Enums\Exam\ExamResultStatus;
@@ -38,6 +42,7 @@ use Inc\Shared\CodedException;
 
 /** Команды сотрудника и допуск к проверке экзаменной попытки. */
 class ExamConductService {
+	use TransactionRunner;
 
 	/** Получает команды участия и общие правила состояния; доску и экспорт строит отдельный view-сервис. */
 	public function __construct(
@@ -96,6 +101,16 @@ class ExamConductService {
 		$status   = $this->resultStates->status( $attempt, $audience )->value;
 
 		unset( $view['group_id'] );
+		if ( ! empty( $view['scan']['id'] ) ) {
+			$url = add_query_arg( array(
+				'action' => \Inc\Enums\Wp\AjaxHook::DownloadExamScan->jsAction(),
+				'security' => \Inc\Enums\Wp\Nonce::GradeAttempt->create(),
+				'attempt_id' => $attempt->id, 'scan' => $view['scan']['id'],
+			), admin_url( 'admin-ajax.php' ) );
+			$view['scan']['open_url'] = $url;
+			$view['scan']['download_url'] = add_query_arg( array( 'download' => '1' ), $url );
+		}
+		$view['scan_max_bytes'] = ExamScanService::MAX_BYTES;
 
 		return $view + array(
 			'exam'                => true,
@@ -106,6 +121,7 @@ class ExamConductService {
 			'result'              => $this->scores->summarize( $attempt, $event ),
 			'result_status'       => $status,
 			'result_status_label' => $this->resultLabel( $status, $audience ),
+			'readiness_reason'    => $this->resultStates->readinessReason( $attempt ),
 			'approvable'          => ExamResultStatus::Ready->value === $status,
 			'correctable'         => $attempt->isApproved(),
 		);
@@ -243,6 +259,12 @@ class ExamConductService {
 		$attempt       = null !== $participation->currentAttemptId ? $this->attempts->find( $participation->currentAttemptId ) : null;
 		if ( null === $attempt || AttemptStatus::InProgress === $attempt->status ) {
 			throw new CodedException( ErrorCode::ExamState, 'Ссылку результата можно выдать после сдачи работы.' );
+		}
+		if ( null !== $this->resultStates->readinessReason( $attempt ) ) {
+			throw new CodedException( ErrorCode::ExamState, 'Ссылку результата можно выдать после завершения проверки.' );
+		}
+		if ( $this->resultStates->requiresApproval( $attempt ) && ! $attempt->isApproved() ) {
+			throw new CodedException( ErrorCode::ExamState, 'Результат ещё не утверждён.' );
 		}
 
 		$event   = $this->events->find( $participation->eventId );
@@ -421,6 +443,54 @@ class ExamConductService {
 				'context'          => array( 'seat_no' => $seatNo ),
 			)
 		);
+	}
+
+	/**
+	 * Assign a paper variant before issuing the work. Same participation/session locks as transfer and start.
+	 * Null means the session's main variant. A started work must never silently change its assessment.
+	 */
+	public function assignPaperVariant( int $actorUserId, int $sessionId, int $registrationId, ?int $assessmentId ): void {
+		$peek = $this->registrations->find( $registrationId );
+		$participation = null !== $peek ? $this->participations->find( $peek->participationId ) : null;
+		$event = null !== $participation ? $this->events->find( $participation->eventId ) : null;
+		if ( null === $peek || null === $participation || null === $event || $peek->sessionId !== $sessionId || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+			throw new CodedException( ErrorCode::ExamAccess, 'Запись не найдена.' );
+		}
+		$this->inTransactionWithRetry( function () use ( $actorUserId, $sessionId, $registrationId, $assessmentId, $participation ): void {
+			$current = $this->participations->findForUpdate( $participation->id );
+			$registration = $this->registrations->find( $registrationId );
+			$session = $this->sessions->findForUpdate( $sessionId );
+			$event = null !== $current ? $this->events->find( $current->eventId ) : null;
+			if ( null === $current || null === $registration || null === $session || null === $event
+				|| $current->activeRegistrationId !== $registrationId || 1 !== $registration->activeSlot
+				|| $registration->participationId !== $current->id || $registration->sessionId !== $sessionId || $session->eventId !== $event->id
+				|| ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+				throw new CodedException( ErrorCode::ExamState, 'Запись не действует.' );
+			}
+			if ( $current->hasAttempt() || null !== $this->attempts->findByParticipation( $current->id ) ) {
+				throw new CodedException( ErrorCode::ExamStarted, 'Бланк уже выдан: смена варианта запрещена.' );
+			}
+			if ( ExamEventStatus::Published->value !== $event->status || ExamSessionStatus::Open->value !== $session->status || $this->time->nowUtc() >= $session->plannedEndAt ) {
+				throw new CodedException( ErrorCode::ExamClosed, 'Сеанс завершён или недоступен.' );
+			}
+			$actual = $assessmentId ?? $session->assessmentId;
+			$kind = AssessmentKind::fromSnapshot( $event->snapshotFor( $session->assessmentId ) );
+			if ( ! $session->allowsAssessment( $actual )
+				|| ! $kind?->isHybridExam()
+				|| $kind !== AssessmentKind::fromSnapshot( $event->snapshotFor( $actual ) ) ) {
+				throw new CodedException( ErrorCode::ExamInput, 'Выберите бумажный вариант из списка сеанса.' );
+			}
+			$assigned = $actual === $session->assessmentId ? null : $actual;
+			if ( $assigned === $registration->assignedAssessmentId ) {
+				return;
+			}
+			$this->registrations->setAssignedAssessment( $registrationId, $assigned );
+			ExamLogAction::VariantAssigned->record( array(
+				'actor' => $actorUserId, 'event_id' => $event->id, 'session_id' => $sessionId,
+				'participation_id' => $current->id, 'registration_id' => $registrationId,
+				'context' => array( 'old_assessment_id' => $registration->assignedAssessmentId ?? $session->assessmentId, 'assessment_id' => $actual ),
+			) );
+		} );
 	}
 
 	/**

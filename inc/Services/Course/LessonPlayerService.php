@@ -12,14 +12,11 @@ use Inc\DTO\Course\StepDTO;
 use Inc\DTO\Course\SubmissionDTO;
 use Inc\Enums\Course\GateState;
 use Inc\Enums\Course\ProgressStatus;
-use Inc\Enums\Subject\TaskTemplate;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Enums\Course\StepType;
 use Inc\Enums\Course\SubmissionStatus;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
-use Inc\Repositories\WPDBRepositories\TaskAttemptRepository;
-use Inc\Services\Task\CorrectAnswerResolver;
 use Inc\Services\Task\TaskSolutionService;
 
 /**
@@ -43,9 +40,6 @@ class LessonPlayerService {
 		private readonly LessonManager                $lessons,
 		private readonly LessonGateResolver           $gate,
 		private readonly LessonProgressService        $progress,
-		private readonly TaskAttemptRepository        $taskAttempts,
-		private readonly EffectiveStepSettingsResolver $settingsResolver,
-		private readonly CorrectAnswerResolver        $correctAnswers,
 		private readonly TaskSolutionService          $solutions,
 		private readonly WorkManager                  $works,
 		private readonly SubmissionService            $submissionService,
@@ -271,7 +265,6 @@ class LessonPlayerService {
 	private function renderData( StepDTO $step, GroupLessonDTO $groupLesson, int $studentPersonId, bool $isTeacher ): array {
 		return match ( $step->type->value ) {
 			'text', 'video' => $this->stepRenderer->renderInlineData( $step ),
-			'task'       =>$this->renderTaskData( $step, $groupLesson, $studentPersonId, $isTeacher ),
 			'work'       => $this->renderWorkData( $step, $groupLesson, $studentPersonId, $isTeacher ),
 			'assessment' => $this->renderAssessmentData( $step, $isTeacher ),
 			default      => array( 'ref' => (int) ( $step->payload['ref'] ?? 0 ) ),
@@ -450,90 +443,4 @@ class LessonPlayerService {
 		);
 	}
 
-	/**
-	 * Данные task-шага: условие, виджет (без ответов), подсказка, настройки, прогресс.
-	 *
-	 * @param bool $isTeacher Teacher-режим: добавляется эталон («Показать решение»).
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function renderTaskData( StepDTO $step, GroupLessonDTO $groupLesson, int $studentPersonId, bool $isTeacher ): array {
-		$empty = array(
-			'auto_grade'     => false,
-			'template'       => '',
-			'condition_html' => '',
-			'widget_data'    => array(),
-			'files'          => array(),
-			'hint_html'      => '',
-			'settings'       => array(),
-			'attempts_used'  => 0,
-			'reveal_hint'    => false,
-		);
-
-		$taskId = (int) ( $step->payload['ref'] ?? 0 );
-		if ( ! $taskId ) {
-			return $empty;
-		}
-
-		$bundle = $this->stepRenderer->taskBundle( $taskId, false, true );
-		if ( null === $bundle ) {
-			return $empty;
-		}
-
-		$template  = TaskTemplate::from( $bundle['template'] );
-		$autoGrade = $bundle['auto_grade'];
-		$meta      = $bundle['meta'];
-
-		$settings   = $this->settingsResolver->resolve( $step, $groupLesson, $template );
-		// Шафл (если включён настройками шага) не зашит в bundle — считаем виджет заново
-		// с нужным shuffle, а не берём bundle['widget_data'] с shuffle=false по умолчанию.
-		$widgetData = $autoGrade ? $this->stepRenderer->buildWidgetData( $meta, $template, $settings->shuffle ) : array();
-		$attempts   = $this->taskAttempts->listByStep( $studentPersonId, $groupLesson->progressId(), $step->key );
-		$usedCount  = count( $attempts );
-		$wrongCount = count( array_filter( $attempts, static fn( $a ) => false === $a->isCorrect ) );
-		$hintHtml   = $this->stepRenderer->cleanHtml( (string) ( $meta['task_hint'] ?? '' ) );
-		$revealHint = '' !== $hintHtml && ( $settings->hintAfterErrors === 0 || $wrongCount >= $settings->hintAfterErrors );
-
-		$data = array(
-			'auto_grade'     => $autoGrade,
-			'template'       => $bundle['template'],
-			'condition_html' => $bundle['condition_html'],
-			'widget_data'    => $widgetData,
-			'files'          => $bundle['files'],
-			'hint_html'      => $hintHtml,
-			'settings'       => $settings->toArray(),
-			'attempts_used'  => $usedCount,
-			'reveal_hint'    => $revealHint,
-		);
-
-		// Teacher-режим: эталон доступен всегда, но за кнопкой «Показать решение» —
-		// преподаватель демонстрирует урок классу, ответ не должен светиться сразу.
-		if ( $isTeacher ) {
-			// Ref задачи нужен клиенту для dry-run проверки (PreviewCheckTask):
-			// «Ответить» у преподавателя проверяет ответ, ничего не сохраняя.
-			$data['ref'] = $taskId;
-
-			$solution = $this->solutions->forTask( $taskId, $meta );
-			if ( null !== $solution ) {
-				$data['solution'] = $solution;
-			}
-
-			return $data;
-		}
-
-		// D20 (T14.8): шаг провален с исчерпанием попыток — эталон виден и после
-		// перезагрузки страницы (в submit-ответе его отдаёт SubmitTaskAnswerCallbacks).
-		$exhausted  = $settings->maxAttempts > 0 && $usedCount >= $settings->maxAttempts;
-		$hasCorrect = array() !== array_filter( $attempts, static fn( $a ) => true === $a->isCorrect );
-		if ( $autoGrade && $exhausted && ! $hasCorrect ) {
-			$data['correct_answer'] = $this->correctAnswers->resolve( $taskId );
-
-			$correctIds = $this->correctAnswers->choiceCorrectIds( $taskId );
-			if ( array() !== $correctIds ) {
-				$data['correct_answer_ids'] = $correctIds;
-			}
-		}
-
-		return $data;
-	}
 }

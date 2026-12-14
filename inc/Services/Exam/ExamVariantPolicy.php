@@ -27,6 +27,7 @@ class ExamVariantPolicy {
 	public function __construct(
 		private readonly AssessmentManager $assessments,
 		private readonly ExamFormatRegistry $formats,
+		private readonly HybridExamVariant $hybridExam,
 	) {}
 
 	/**
@@ -48,11 +49,25 @@ class ExamVariantPolicy {
 			return 'Вариант относится к другому предмету.';
 		}
 
+		if ( $assessment->kind->isHybridExam() ) {
+			if ( 'publish' !== $assessment->status ) {
+				return 'Вариант не опубликован.';
+			}
+			try {
+				$this->hybridExam->tasks( $assessment );
+			} catch ( \InvalidArgumentException $exception ) {
+				return $exception->getMessage();
+			}
+			return null === $this->formats->for( $assessment->kind, $assessment->subjectKey )
+				? 'Не настроена шкала перевода баллов. Укажите её в «Настройки → Экзамены» либо включите тестовое окружение для проверки.'
+				: ( $this->formats->canConductHybrid( $assessment->kind, $assessment->subjectKey ) ? null : 'Гибридный экзамен не разрешён для проведения: проверьте настройки предмета и шкалу.' );
+		}
+
 		if ( ! $assessment->kind->isStation() ) {
 			return 'Для проведения подходит только работа формата экзамена.';
 		}
 
-		if ( null === $this->formats->for( $assessment->kind ) ) {
+		if ( null === $this->formats->for( $assessment->kind, $assessment->subjectKey ) ) {
 			return 'Формат экзамена недоступен: модуль экзаменов выключен.';
 		}
 
@@ -67,6 +82,11 @@ class ExamVariantPolicy {
 		}
 
 		return null;
+	}
+
+	/** Internal snapshot payload for paper variants; never expose it in event or session view DTOs. */
+	public function paperTasksForSnapshot( \Inc\DTO\Assessment\AssessmentDTO $assessment ): array {
+		return $assessment->kind->isHybridExam() ? $this->hybridExam->tasks( $assessment, true ) : array();
 	}
 
 	/**
@@ -95,24 +115,32 @@ class ExamVariantPolicy {
 	 * @return array[] Массив вариантов: `{id: int, title: string, kind: string, direction: string, duration_minutes: int, public: bool}`
 	 */
 	public function listForSubject( string $subjectKey ): array {
-		$assessments = $this->assessments->getBankBySubject( $subjectKey, array( 'status' => 'publish' ) );
+		return $this->catalogForSubject( $subjectKey )['variants'];
+	}
+
+	/** Доступные варианты и причины отказа для остальных экзаменационных работ. */
+	public function catalogForSubject( string $subjectKey ): array {
+		$assessments = $this->assessments->getBankBySubject( $subjectKey );
 		$variants    = array();
+		$unavailable = array();
 
 		foreach ( $assessments as $assessment ) {
-			if ( ! $assessment->kind->isStation() ) {
+			if ( ! $assessment->kind->isExam() ) {
 				continue;
 			}
 
 			$reason = $this->check( $assessment->id, $subjectKey );
 			if ( null !== $reason ) {
+				$unavailable[] = array( 'id' => $assessment->id, 'title' => $assessment->title, 'reason' => $reason );
 				continue;
 			}
 
-			$format     = $this->formats->for( $assessment->kind );
+			$format     = $this->formats->for( $assessment->kind, $assessment->subjectKey );
 			$variants[] = array(
 				'id'               => $assessment->id,
 				'title'            => $assessment->title,
 				'kind'             => $assessment->kind->value,
+				'hybrid'           => $assessment->kind->isHybridExam(),
 				'direction'        => $format?->direction->value ?? '',
 				'duration_minutes' => $format->durationMinutes ?? 0,
 				// Вариант уже открыт свободно (публичный экзамен с решениями): форма сеанса предупреждает. Модуль ядру не известен — только фильтр.
@@ -120,6 +148,6 @@ class ExamVariantPolicy {
 			);
 		}
 
-		return $variants;
+		return array( 'variants' => $variants, 'unavailable_variants' => $unavailable );
 	}
 }

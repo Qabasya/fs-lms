@@ -42,6 +42,9 @@ class AttemptPageServiceReviewTest extends TestCase {
 	private AttemptService&MockObject $attemptService;
 	private ExamAttemptService&MockObject $examAttempts;
 	private AttemptPageService $service;
+	private AttemptTaskViewBuilder&MockObject $taskViews;
+	private \Inc\Services\Exam\ExamFormatRegistry&MockObject $formats;
+	private \Inc\Managers\Assessment\AssessmentManager&MockObject $assessmentManager;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -59,19 +62,46 @@ class AttemptPageServiceReviewTest extends TestCase {
 
 		$selfPaced = $this->createMock( \Inc\Services\Enrollment\SelfPacedAccessPolicy::class );
 		$selfPaced->method( 'canAccessGroup' )->willReturnCallback( fn() => ! $this->paused );
+		$this->taskViews = $this->createMock( AttemptTaskViewBuilder::class );
+		$this->formats = $this->createMock( \Inc\Services\Exam\ExamFormatRegistry::class );
+		$this->assessmentManager = $this->createMock( \Inc\Managers\Assessment\AssessmentManager::class );
 		$this->service = new AttemptPageService(
 			$this->attempts,
 			$this->persons,
 			$this->access,
 			$this->results,
 			$this->outcome,
-			$this->createMock( AttemptTaskViewBuilder::class ),
+			$this->taskViews,
 			$clock,
 			$this->guard,
 			$this->attemptService,
 			$this->examAttempts,
 			$selfPaced,
+			$this->formats,
+			$this->assessmentManager,
 		);
+	}
+
+	public function test_hybrid_preview_uses_saved_slots_without_registration_or_attempt(): void {
+		$assessment = new AssessmentDTO(
+			id: 9, subjectKey: 'math_ege', title: 'Пробник', taskIds: array( 101, 103 ), timeLimit: 0,
+			attemptsAllowed: 0, passScore: 0.0, scoringPolicy: ScoringPolicy::Highest, status: 'draft',
+			kind: AssessmentKind::EgeHybrid, taskPoints: array(), scoreMap: array(),
+		);
+		$this->taskViews->method( 'build' )->willReturn( array(
+			101 => array( 'condition' => 'Первое', 'materials' => array(), 'template' => 'standard_task', 'taskNumber' => 1 ),
+			103 => array( 'condition' => 'Третье', 'materials' => array(), 'template' => 'file_answer_task', 'taskNumber' => 3 ),
+		) );
+		$this->formats->method( 'hybridStructure' )->willReturn( array( 'modes' => array( 1 => 'text', 2 => 'text', 3 => 'paper' ) ) );
+		$this->assessmentManager->method( 'slotLayout' )->with( 9 )->willReturn( array( 101, 0, 103 ) );
+		$this->examAttempts->expects( self::never() )->method( 'contextForStudent' );
+		$this->persons->expects( self::never() )->method( 'findByWpUserId' );
+		$page = $this->service->buildPreview( $assessment );
+		self::assertTrue( $page->previewMode );
+		self::assertNull( $page->activeAttempt );
+		self::assertSame( array( 1, 3 ), array_column( $page->taskViews, 'number' ) );
+		self::assertSame( array( true, false ), array_column( $page->taskViews, 'online' ) );
+		self::assertSame( array( '', '' ), array_column( $page->taskViews, 'input' ) );
 	}
 
 	private bool $paused = false;

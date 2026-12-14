@@ -211,9 +211,25 @@ class ExamEventService {
 
 		$this->variants->assert( $assessmentId, $early->subjectKey );
 		$assessment = $this->assessments->get( $assessmentId );
-		$format     = null !== $assessment ? $this->formats->for( $assessment->kind ) : null;
+		$format     = null !== $assessment ? $this->formats->for( $assessment->kind, $assessment->subjectKey ) : null;
 		if ( null === $format ) {
 			throw new CodedException( ErrorCode::ExamState, 'Формат экзамена недоступен: модуль экзаменов выключен.' );
+		}
+
+		$rawAdditional = $input['additional_assessment_ids'] ?? ( $current->additionalAssessmentIds ?? array() );
+		if ( ! is_array( $rawAdditional ) || count( $rawAdditional ) > 20 ) {
+			throw new CodedException( ErrorCode::ExamInput, 'Некорректный список дополнительных вариантов.' );
+		}
+		$additional = ExamSessionDTO::decodeAdditionalIds( $rawAdditional, $assessmentId );
+		if ( $additional && ! $assessment->kind->isHybridExam() ) {
+			throw new CodedException( ErrorCode::ExamState, 'Несколько вариантов доступны только для бумажного экзамена.' );
+		}
+		foreach ( $additional as $id ) {
+			$this->variants->assert( $id, $early->subjectKey );
+			$other = $this->assessments->get( $id );
+			if ( null === $other || $other->kind !== $assessment->kind ) {
+				throw new CodedException( ErrorCode::ExamState, 'Все варианты сеанса должны иметь одинаковый формат.' );
+			}
 		}
 
 		$startUtc = $this->time->toUtc( $date . ' ' . $time . ':00' );
@@ -222,10 +238,10 @@ class ExamEventService {
 		// Меняется только показ (вариант, начало и кабинет те же): время, вместимость и кабинет не пересчитываются и не проверяются,
 		// иначе начатый или прошедший сеанс нельзя было бы скрыть, а смена длительности формата считалась бы переносом.
 		$peek        = null !== $sessionId ? $this->sessions->find( $sessionId ) : null;
-		$visibleOnly = null !== $visible && null !== $peek && $peek->assessmentId === $assessmentId && $peek->scheduledAt === $startUtc && $peek->roomId === $roomId;
+		$visibleOnly = null !== $visible && null !== $peek && $peek->assessmentId === $assessmentId && $peek->additionalAssessmentIds === $additional && $peek->scheduledAt === $startUtc && $peek->roomId === $roomId;
 
 		$saved = $this->inTransactionWithRetry(
-			function () use ( $eventId, $sessionId, $expectedVersion, $assessmentId, $roomId, $startUtc, $endUtc, $visible, $visibleOnly ): ExamSessionDTO {
+			function () use ( $eventId, $sessionId, $expectedVersion, $assessmentId, $additional, $roomId, $startUtc, $endUtc, $visible, $visibleOnly ): ExamSessionDTO {
 				$event = $this->lockEvent( $eventId );
 				$this->assertEditable( $event );
 
@@ -246,11 +262,11 @@ class ExamEventService {
 						if ( ExamSessionStatus::Cancelled->value === $current->status ) {
 							throw new CodedException( ErrorCode::ExamState, 'Сеанс отменён: изменить его нельзя.' );
 						}
-						if ( $current->assessmentId !== $assessmentId || $current->scheduledAt !== $startUtc || $current->roomId !== $roomId ) {
+						if ( $current->assessmentId !== $assessmentId || $current->additionalAssessmentIds !== $additional || $current->scheduledAt !== $startUtc || $current->roomId !== $roomId ) {
 							throw $this->stale();
 						}
 					} else {
-						$this->assertSessionEditable( $current, $assessmentId, $startUtc, $endUtc, $roomId, $room->seats );
+						$this->assertSessionEditable( $current, $assessmentId, $startUtc, $endUtc, $roomId, $room->seats, $additional );
 					}
 				}
 
@@ -267,6 +283,9 @@ class ExamEventService {
 						'capacity'            => $room->seats,
 						'responsible_user_id' => $event->ownerUserId,
 					);
+				}
+				if ( ! $visibleOnly && ( $additional || ( $current?->additionalAssessmentIds ?? array() ) ) ) {
+					$fields['additional_assessment_ids'] = (string) wp_json_encode( $additional );
 				}
 				if ( null !== $visible ) {
 					$fields['visible_to_students'] = $visible ? 1 : 0;
@@ -294,7 +313,7 @@ class ExamEventService {
 					}
 				}
 
-				$this->addVariantToPublishedSnapshot( $event, $assessmentId );
+				$this->addVariantsToPublishedSnapshot( $event, array_merge( array( $assessmentId ), $additional ) );
 
 				$saved = $this->sessions->find( $id );
 				if ( null === $saved ) {
@@ -452,7 +471,7 @@ class ExamEventService {
 				}
 
 				$snapshot = array();
-				foreach ( array_unique( array_map( static fn ( ExamSessionDTO $s ): int => $s->assessmentId, $sessions ) ) as $assessmentId ) {
+				foreach ( array_unique( array_merge( ...array_map( static fn ( ExamSessionDTO $s ): array => $s->assessmentIds(), $sessions ) ) ) as $assessmentId ) {
 					$this->variants->assert( $assessmentId, $event->subjectKey );
 					$snapshot[ (string) $assessmentId ] = $this->buildSnapshot( $assessmentId );
 				}
@@ -491,7 +510,7 @@ class ExamEventService {
 	 */
 	public function buildSnapshot( int $assessmentId ): array {
 		$assessment = $this->assessments->get( $assessmentId );
-		$format     = null !== $assessment ? $this->formats->for( $assessment->kind ) : null;
+		$format     = null !== $assessment ? $this->formats->for( $assessment->kind, $assessment->subjectKey ) : null;
 		if ( null === $assessment || null === $format ) {
 			throw new CodedException( ErrorCode::ExamNotFound, 'Вариант не найден или формат экзамена недоступен.' );
 		}
@@ -507,7 +526,7 @@ class ExamEventService {
 			}
 		}
 
-		return array(
+		$snapshot = array(
 			'assessment_id'    => $assessmentId,
 			'kind'             => $assessment->kind->value,
 			'task_ids'         => $assessment->taskIds,
@@ -519,6 +538,26 @@ class ExamEventService {
 			'scale'            => $format->scale,
 			'built_at'         => $this->time->nowUtc(),
 		);
+		if ( $assessment->kind->isHybridExam() ) {
+			$paper = $this->variants->paperTasksForSnapshot( $assessment );
+			$snapshot['paper_tasks'] = $paper;
+			$structure = $this->formats->hybridStructure( $assessment->kind, $assessment->subjectKey );
+			$snapshot['scale_year'] = $structure['year'];
+			$snapshot['scale_test'] = $format->testScale;
+			$snapshot['direction'] = $format->direction->value;
+			$snapshot['assessment_title'] = $assessment->title;
+			$snapshot['requires_pdf'] = $structure['requires_pdf'];
+			$snapshot['requires_approval'] = $structure['requires_approval'];
+			$snapshot['unit_count'] = $format->unitCount;
+			$snapshot['task_ids'] = array_column( $paper, 'task_id' );
+			$snapshot['task_numbers'] = array();
+			$snapshot['task_points'] = array();
+			foreach ( $paper as $number => $task ) {
+				$snapshot['task_numbers'][ $task['task_id'] ] = (string) $number;
+				$snapshot['task_points'][ $task['task_id'] ] = $task['max'];
+			}
+		}
+		return $snapshot;
 	}
 
 	/**
@@ -541,7 +580,7 @@ class ExamEventService {
 		$now  = $this->time->nowUtc();
 		$used = false;
 		foreach ( $this->sessions->findByEvent( $eventId ) as $session ) {
-			if ( $session->assessmentId !== $assessmentId || ( ExamSessionStatus::Cancelled->value === $session->status && null === $session->firstStartedAt ) ) {
+			if ( ! $session->allowsAssessment( $assessmentId ) || ( ExamSessionStatus::Cancelled->value === $session->status && null === $session->firstStartedAt ) ) {
 				continue;
 			}
 			$used = true;
@@ -1032,12 +1071,12 @@ class ExamEventService {
 	 *
 	 * @throws CodedException Сеанс отменён, изменение затрагивает начатый сеанс или записи либо мест в новом кабинете недостаточно.
 	 */
-	private function assertSessionEditable( ExamSessionDTO $current, int $assessmentId, string $startUtc, string $endUtc, int $roomId, int $newSeats ): void {
+	private function assertSessionEditable( ExamSessionDTO $current, int $assessmentId, string $startUtc, string $endUtc, int $roomId, int $newSeats, array $additional = array() ): void {
 		if ( ExamSessionStatus::Cancelled->value === $current->status ) {
 			throw new CodedException( ErrorCode::ExamState, 'Сеанс отменён: изменить его нельзя.' );
 		}
 
-		$changed = $current->assessmentId !== $assessmentId || $current->scheduledAt !== $startUtc
+		$changed = $current->assessmentId !== $assessmentId || $current->additionalAssessmentIds !== $additional || $current->scheduledAt !== $startUtc
 			|| $current->plannedEndAt !== $endUtc || $current->roomId !== $roomId;
 
 		if ( $changed && $current->isLocked() ) {
@@ -1057,15 +1096,19 @@ class ExamEventService {
 	 *
 	 * @throws CodedException Версия проведения изменилась до сохранения снимка.
 	 */
-	private function addVariantToPublishedSnapshot( ExamEventDTO $event, int $assessmentId ): void {
-		if ( ExamEventStatus::Published->value !== $event->status || null !== $event->snapshotFor( $assessmentId ) ) {
+	private function addVariantsToPublishedSnapshot( ExamEventDTO $event, array $assessmentIds ): void {
+		if ( ExamEventStatus::Published->value !== $event->status ) {
 			return;
 		}
-
-		$snapshot                           = $this->snapshotOf( $event );
-		$snapshot[ (string) $assessmentId ] = $this->buildSnapshot( $assessmentId );
-
-		if ( ! $this->events->update( $event->id, array( 'variant_snapshot' => (string) wp_json_encode( $snapshot ) ), $event->version ) ) {
+		$snapshot = $this->snapshotOf( $event );
+		$changed = false;
+		foreach ( $assessmentIds as $assessmentId ) {
+			if ( null === $event->snapshotFor( $assessmentId ) ) {
+				$snapshot[(string) $assessmentId] = $this->buildSnapshot( $assessmentId );
+				$changed = true;
+			}
+		}
+		if ( $changed && ! $this->events->update( $event->id, array( 'variant_snapshot' => (string) wp_json_encode( $snapshot ) ), $event->version ) ) {
 			throw $this->stale();
 		}
 	}

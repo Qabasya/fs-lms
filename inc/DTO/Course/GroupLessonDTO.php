@@ -47,8 +47,6 @@ readonly class GroupLessonDTO {
 		public ?int    $createdByUserId,
 		public ?int    $updatedByUserId,
 		public ?string $label = null,
-		/** @var array<string, array{max_attempts:int,shuffle:bool,hint_after_errors:int}>|null */
-		public ?array  $stepSettingsOverrides = null,
 		/** Тип занятия (D3): групповое или индивидуальное. */
 		public LessonKind $kind = LessonKind::Group,
 		/** scheduled|held|cancelled|moved — план/факт (D3). */
@@ -117,9 +115,6 @@ readonly class GroupLessonDTO {
 			createdByUserId : isset( $row['created_by_user_id'] ) ? (int) $row['created_by_user_id'] : null,
 			updatedByUserId : isset( $row['updated_by_user_id'] ) ? (int) $row['updated_by_user_id'] : null,
 			label                : isset( $row['label'] ) && '' !== $row['label'] ? (string) $row['label'] : null,
-			stepSettingsOverrides: isset( $row['step_settings_overrides'] )
-				? json_decode( (string) $row['step_settings_overrides'], true )
-				: null,
 			kind            : LessonKind::fromValueOrDefault( (string) ( $row['kind'] ?? '' ) ),
 			status          : (string) ( $row['status'] ?? 'scheduled' ),
 			studentPersonId : isset( $row['student_person_id'] ) ? (int) $row['student_person_id'] : null,

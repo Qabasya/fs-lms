@@ -451,7 +451,7 @@ class ExamSourceService {
 	 */
 	private function directionOf( ExamEventDTO $event ): ExamDirection {
 		$assessment = null !== $event->defaultAssessmentId ? $this->assessments->get( $event->defaultAssessmentId ) : null;
-		$format     = null !== $assessment ? $this->formats->for( $assessment->kind ) : null;
+		$format     = null !== $assessment ? $this->formats->for( $assessment->kind, $assessment->subjectKey ) : null;
 		if ( null === $format ) {
 			throw new CodedException( ErrorCode::ExamInput, 'Выберите основной вариант проведения: от него зависит класс.' );
 		}

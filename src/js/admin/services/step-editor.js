@@ -4,7 +4,7 @@ import { stepIcon, icoPlus, icoX } from '../../common/icons.js';
 import { escapeHtml as esc } from '../../common/utils.js';
 import { showToast } from '../modules/toast.js';
 import { ConfirmModal } from '../modals/confirm-modal.js';
-import { openPicker, candidateSource } from '../modules/picker.js';
+import { openPicker } from '../modules/picker.js';
 import { ajax, acts, tmpKey } from './step-ajax.js';
 import { inlineEditor, destroyTiny } from './step-editors/inline-editor.js';
 import { refEditor } from './step-editors/ref-editor.js';
@@ -39,7 +39,6 @@ import { refEditor } from './step-editors/ref-editor.js';
 const TYPE_UI = {
 	text:       { ui: 'lecture',  name: 'Лекция',       inline: true },
 	video:      { ui: 'video',    name: 'Видео',       inline: true },
-	task:       { ui: 'task',       name: 'Задача',      inline: false, candKind: 'task' },
 	work:       { ui: 'practice',  name: 'Работа',      inline: false, candKind: 'work' },
 	assessment: { ui: 'assessment', name: 'Экзамен', inline: false, candKind: 'assessment' },
 };
@@ -55,7 +54,6 @@ const ADD_TYPES = [
 	{ type: 'work',  workType: 'practice',    desc: 'Классная работа из библиотеки' },
 	{ type: 'work',  workType: 'homework',    desc: 'Домашняя работа из библиотеки' },
 	{ type: 'video', desc: 'YouTube, Vimeo, файл' },
-	{ type: 'task',  desc: 'Задача из предмета или банка — любого типа' },
 ];
 
 /** Максимум шагов в одном уроке (зеркалит серверный LessonAuthoringService::MAX_STEPS_PER_LESSON). */
@@ -64,7 +62,7 @@ const MAX_STEPS = 20;
 const uiMeta = ( ourType ) => TYPE_UI[ ourType ] || TYPE_UI.text;
 const icon   = ( ourType ) => stepIcon( uiMeta( ourType ).ui );
 
-/** UI-меты шага по его типу (Задача сама подстраивается под любую задачу). */
+/** UI-меты шага по его типу. */
 const stepMeta = ( step ) => uiMeta( step ? step.type : 'text' );
 // У работы глиф зависит от её типа (практика / самостоятельная / домашняя / опрос) — совпадает со значком в рейке плеера.
 const WORK_GLYPHS = [ 'practice', 'independent', 'homework', 'survey' ];
@@ -80,8 +78,8 @@ const iconForStep = ( step ) => stepIcon( glyphForStep( step ) );
  * @param {string}      opts.subjectKey
  * @param {Function}   [opts.onChange]     () => void — после любой правки шагов (хост обновляет дерево/счётчики)
  * @param {Function}   [opts.setStatus]    (text) => void — внешний индикатор; иначе модуль рисует свой
- * @param {string[]}   [opts.allowedTypes] фильтр пунктов меню «Добавить шаг» (напр. ['task'] — только задачи)
- * @param {number}     [opts.initialStepRef] deep-link на ссылочный шаг (task/work/assessment) по ref (post id)
+ * @param {string[]}   [opts.allowedTypes] фильтр пунктов меню «Добавить шаг»
+ * @param {number}     [opts.initialStepRef] deep-link на ссылочный шаг (work/assessment) по ref (post id)
  * @param {string}     [opts.initialStepKey] deep-link на text/video-шаг по стабильному step.key (#15-E)
  * @returns {{ destroy: Function }}
  */
@@ -233,7 +231,6 @@ export function createStepEditor( opts ) {
 				renderStepBody,
 				saveSteps,
 				scheduleSave,
-				expandStepToBundle,
 				// Название новой работы: «Тема. Тип работы» (см. work-title.js).
 				workTitle: ( workType ) => suggestWorkTitle( workType, String( lesson.title || '' ), previousTitle() ),
 			} );
@@ -246,7 +243,7 @@ export function createStepEditor( opts ) {
 		const p = step.payload || {};
 		if ( 'text' === step.type ) { return !! String( p.content || '' ).trim(); }
 		if ( 'video' === step.type ) { return !! String( p.url || '' ).trim(); }
-		return parseInt( p.ref || 0, 10 ) > 0; // task / work / assessment — прикреплена сущность
+		return parseInt( p.ref || 0, 10 ) > 0; // work / assessment — прикреплена сущность
 	}
 
 	function delStep( step ) {
@@ -268,35 +265,6 @@ export function createStepEditor( opts ) {
 		renderStepsRow(); renderStepBody(); onChange();
 		saveSteps();
 		showToast( 'Шаг удалён', 'success' );
-	}
-
-	/**
-	 * Связка 19-21: вместо ref = parent разворачивает ТЕКУЩИЙ шаг «Задача» в 3
-	 * отдельных шага подряд (ref = каждый child), см. .docs/Tasks.md, §3.4.
-	 *
-	 * @param {Object} step     Текущий шаг (заменяется).
-	 * @param {Array<{id:number,title:string}>} children Дети связки, порядок 19/20/21.
-	 */
-	function expandStepToBundle( step, children ) {
-		const i = lesson.steps.indexOf( step );
-		if ( i < 0 || ! children.length ) { return; }
-		if ( lesson.steps.length - 1 + children.length > MAX_STEPS ) {
-			showToast( `В уроке не может быть больше ${ MAX_STEPS } шагов`, 'error' );
-			return;
-		}
-
-		const newSteps = children.map( ( c ) => ( {
-			key:     tmpKey( 's' ),
-			type:    step.type,
-			title:   c.title,
-			payload: { ref: c.id },
-		} ) );
-
-		lesson.steps.splice( i, 1, ...newSteps );
-		activeKey = newSteps[ 0 ].key;
-		renderStepsRow(); renderStepBody(); onChange();
-		saveSteps();
-		showToast( 'Связка разложена на ' + newSteps.length + ' отдельных шага', 'success' );
 	}
 
 	function addStep( menuType, workType = '' ) {
@@ -346,26 +314,19 @@ export function createStepEditor( opts ) {
 	// ── library picker (reuse GetStepCandidates) ──
 	/**
 	 * @param {Event}    e
-	 * @param {string}   kind   task | work | assessment
+	 * @param {string}   kind   work | assessment
 	 * @param {Function} onPick
-	 * @param {string}   [scope='subject'] 'public' — пикер «Выбрать из публичных задач»:
-	 *                                     только опубликованные задачи предмета, без банка.
 	 */
-	function openLibraryPicker( e, kind, onPick, scope = 'subject' ) {
+	function openLibraryPicker( e, kind, onPick ) {
 		e.stopPropagation();
 		closePopover();
-		const isPublic = 'public' === scope;
-		// Дропдаун по умолчанию сужен до предмета (как в билдерах работы/контрольной) —
-		// «Все задания» переключает на предмет + весь банк; непустой поиск — тоже без сужения.
-		// В публичном пикере переключателя нет: он на то и отдельный, чтобы не смешивать.
 		openPicker( e.currentTarget, {
-			placeholder:     isPublic ? 'Поиск по публичным задачам…' : 'Поиск в библиотеке…',
-			emptyText:       isPublic ? 'Публичные задачи не найдены' : 'Ничего не найдено',
-			scope,
-			browseAllLabel:  ( 'task' === kind && ! isPublic ) ? 'Все задания' : '',
-			fetchFn:         ( search, pickerScope ) => ajax(
+			placeholder:     'Поиск в библиотеке…',
+			emptyText:       'Ничего не найдено',
+			scope: 'subject',
+			fetchFn:         ( search ) => ajax(
 				acts().getStepCandidates,
-				{ subject_key: subjectKey, kind, source: candidateSource( search, pickerScope ), search }
+				{ subject_key: subjectKey, kind, source: 'subject', search }
 			),
 			onPick,
 		} );
@@ -395,7 +356,7 @@ export function createStepEditor( opts ) {
  * @param {HTMLElement} el
  * @returns {Array<{key:string,type:string,payload:object,title:string,_title:string}>}
  */
-export function readSteps( el ) {
+export function readSteps( el, allowedTypes = Object.keys( TYPE_UI ) ) {
 	const node = el.querySelector( '.fs-sb-data' );
 	const raw  = node ? node.textContent : '';
 	if ( ! raw ) { return []; }
@@ -410,7 +371,7 @@ export function readSteps( el ) {
 				_title:  s._title || '',
 				work_type: s.work_type || '',
 				points: s.points,
-			} ) ).filter( ( s ) => TYPE_UI[ s.type ] )
+			} ) ).filter( ( s ) => allowedTypes.includes( s.type ) )
 			: [];
 	} catch ( e ) {
 		return [];

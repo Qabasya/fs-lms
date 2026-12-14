@@ -22,6 +22,7 @@ use Inc\Repositories\WPDBRepositories\ExamSourceRepository;
 use Inc\Services\Exam\ExamAccessGuard;
 use Inc\Services\Exam\ExamAccessTokenService;
 use Inc\Services\Exam\ExamReportService;
+use Inc\Services\Exam\ExamResultStatusService;
 use Inc\Services\Exam\ExamTime;
 use Inc\Services\Shared\PluginConfig;
 use Inc\Shared\CodedException;
@@ -96,7 +97,7 @@ class ExamReportServiceTest extends TestCase {
 
 		$this->service = new ExamReportService(
 			$this->reports, $this->members, $this->participations, $this->events, $this->sources, $this->attempts, $this->consents,
-			$this->guard, $this->tokens, $this->log, $this->config, $time
+			$this->guard, $this->tokens, $this->log, $this->config, $time, $this->createStub( ExamResultStatusService::class )
 		);
 		$this->attempt = $this->attempt( 'submitted', true );
 	}
@@ -115,6 +116,20 @@ class ExamReportServiceTest extends TestCase {
 		$this->byId[ $id ] = $p;
 
 		return $p;
+	}
+
+	public function test_report_blocks_guest_while_review_is_pending(): void {
+		$states = $this->createStub( ExamResultStatusService::class );
+		$states->method( 'isAwaitingReview' )->willReturn( true );
+		$service = new ExamReportService(
+			$this->reports, $this->members, $this->participations, $this->events, $this->sources, $this->attempts, $this->consents,
+			$this->guard, $this->tokens, $this->log, $this->config, $this->createStub( ExamTime::class ), $states
+		);
+
+		self::assertSame(
+			'Проверка работы не завершена.',
+			$service->canInclude( $this->participation( 1, array( 'audience' => 'guest', 'transfer_allowed' => 1 ) ), self::EVENT )
+		);
 	}
 
 	private function attempt( string $status, bool $approved ): AttemptDTO {
@@ -166,7 +181,7 @@ class ExamReportServiceTest extends TestCase {
 		$GLOBALS['_test_user_can'][ self::ACTOR ]['share_lms_exam_results'] = true;
 		$guard = $this->createMock( ExamAccessGuard::class );
 		$guard->method( 'canManageEvent' )->willReturn( false );
-		$svc = new ExamReportService( $this->reports, $this->members, $this->participations, $this->events, $this->sources, $this->attempts, $this->consents, $guard, $this->tokens, $this->log, $this->config, $this->createStub( ExamTime::class ) );
+		$svc = new ExamReportService( $this->reports, $this->members, $this->participations, $this->events, $this->sources, $this->attempts, $this->consents, $guard, $this->tokens, $this->log, $this->config, $this->createStub( ExamTime::class ), $this->createStub( ExamResultStatusService::class ) );
 		self::assertSame( ErrorCode::ExamAccess, $this->refusal( fn () => $svc->create( self::ACTOR, self::EVENT, 'Отчёт', array( 1 ), null, null ) )->errorCode );
 	}
 
@@ -293,7 +308,7 @@ class ExamReportServiceTest extends TestCase {
 	public function test_revoked_report_cannot_issue_link_or_change_members(): void {
 		$revoked = $this->createMock( ExamReportRepository::class );
 		$revoked->method( 'find' )->willReturn( $this->report( array( 'revoked_at' => '2026-03-10 08:00:00' ) ) );
-		$svc = new ExamReportService( $revoked, $this->members, $this->participations, $this->events, $this->sources, $this->attempts, $this->consents, $this->guard, $this->tokens, $this->log, $this->config, $this->createStub( ExamTime::class ) );
+		$svc = new ExamReportService( $revoked, $this->members, $this->participations, $this->events, $this->sources, $this->attempts, $this->consents, $this->guard, $this->tokens, $this->log, $this->config, $this->createStub( ExamTime::class ), $this->createStub( ExamResultStatusService::class ) );
 		$this->tokens->expects( self::never() )->method( 'issue' );
 
 		self::assertSame( ErrorCode::ExamClosed, $this->refusal( fn () => $svc->issueLink( self::ACTOR, 7 ) )->errorCode );

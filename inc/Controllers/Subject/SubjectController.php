@@ -218,6 +218,7 @@ class SubjectController extends AjaxController {
 		return array(
 			// CRUD-операции с предметами
 			array( AjaxHook::StoreSubject, $this->crud_callbacks ),
+			array( AjaxHook::SaveSubjectExam, $this->crud_callbacks ),
 			array( AjaxHook::UpdateSubject, $this->crud_callbacks ),
 			array( AjaxHook::DeleteSubject, $this->crud_callbacks ),
 			array( AjaxHook::ToggleSubjectArchive, $this->crud_callbacks ),

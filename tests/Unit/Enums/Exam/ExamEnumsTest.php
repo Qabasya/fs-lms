@@ -90,7 +90,7 @@ class ExamEnumsTest extends TestCase {
 	public function test_table_names_have_plugin_prefix(): void {
 		$exam = array_filter( TableName::cases(), static fn ( TableName $t ): bool => str_starts_with( $t->name, 'Exam' ) );
 
-		self::assertCount( 16, $exam );
+		self::assertCount( 17, $exam );
 		foreach ( $exam as $table ) {
 			self::assertStringStartsWith( 'fs_lms_exam_', $table->value, $table->name );
 		}

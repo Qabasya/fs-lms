@@ -8,7 +8,6 @@
 import { initShell } from './shell.js';
 import { initCore } from './core.js';
 import { initRail } from './rail.js';
-import { initStepTask } from './step-task.js';
 import { initStepWork } from './step-work.js';
 import { initStepVideo } from './step-video.js';
 import { initStepBroadcast } from './step-broadcast.js';
@@ -34,7 +33,6 @@ document.addEventListener( 'DOMContentLoaded', () => {
 
 	initCore();
 	initRail();
-	initStepTask();
 	initStepWork();
 	initStepVideo();
 	initStepBroadcast();

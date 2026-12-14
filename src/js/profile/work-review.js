@@ -11,10 +11,12 @@ import { esc, toast, fmtNum, fmtDateTime, fmtDuration } from './utils.js';
 import { icoChevronLeft } from '../common/icons.js';
 import { createApi } from './api.js';
 import { confirmDialog } from '../common/components/confirm-dialog.js';
-import { renderTask, VERDICT_LABEL, verdictKey } from './task-render.js';
+import { renderTask, hybridGradeBlock, VERDICT_LABEL, verdictKey } from './task-render.js';
+import { scanCard, wireScanUpload } from './exams/exam-scan.js';
 import { resultCaption } from './exams/exam-result.js';
 import { ajaxErrorText, copyToClipboard } from '../common/utils.js';
 import { initCodeBlocks } from '../frontend/components/code-block.js';
+import { bindHybridGradeAutosave } from './hybrid-grade-autosave.js';
 
 const STATUS_LABEL  = { submitted: 'Сдано', pending: 'На проверке', graded: 'Оценено', returned: 'Возвращено', in_progress: 'В процессе', expired: 'Просрочено' };
 /* D18: ответы/баллы скрыты от ученика до подтверждения — у ЕГЭ (без ручной
@@ -143,9 +145,10 @@ function render(d, history = []) {
 
     // Гость: лист результатов открывается его собственной ссылкой (у гостя нет входа в WordPress), её выдаёт сотрудник.
     const guestResultLink = isExam && 'guest' === d.audience && d.participation_id && examApi && window.fsProfile?.exams?.canShareResults;
-    // Явный итог проверки внизу экрана: кнопка «Утвердить работу», пока проверка не закончена — неактивная с пояснением,
-    // после утверждения — отметка «утверждена». Гостю утверждение не требуется.
-    const showApproveFoot = (isExam && 'guest' !== d.audience && !!attemptGradeApi) || canApprove;
+    // Итог проверки в шапке: активная кнопка, неактивная с пояснением или статус утверждения.
+    const showApproval = (isExam && (d.hybrid || 'guest' !== d.audience) && !!attemptGradeApi) || canApprove;
+    const approvalReason = showApproval && !isApproved && !canApprove
+        ? (d.readiness_reason || 'Утвердить можно, когда проверены все задания') : '';
 
     const grading = d.gradable ? `
         <div class="wr-foot">
@@ -169,14 +172,15 @@ function render(d, history = []) {
             <div class="wr-head">
                 <button class="wr-back">${icoChevronLeft(16)} Назад</button>
                 <div class="wr-head-main">
-                    <div class="smh-title">${esc(d.title)}${isExam && d.participant_name ? ' · ' + esc(d.participant_name) : ''}</div>
+                    <div class="smh-title">${esc(d.title)}${isExam && d.participant_name ? ' · ' + esc(d.participant_name) : ''}${isExam && d.participation_id ? ' · ID работы ' + esc(d.participation_id) : ''}</div>
                     <div class="smh-meta" id="smhMeta">${d.kind === 'exam' ? 'Экзамен' : 'Работа'} · ${esc(isExam ? (d.result_status_label || d.status) : (STATUS_LABEL[d.status] || d.status))} · ${esc(scoreLine)}${durationMeta(d.duration_sec)}${d.is_late ? ' · <span class="smh-late">Просрочено</span>' : ''}</div>
+                    ${showApproval ? `<div class="smh-meta" id="wrApprovalReason"${approvalReason ? '' : ' hidden'}>${esc(approvalReason)}</div>` : ''}
                 </div>
                 <div class="smh-actions">
                     ${d.review_url ? `<a class="prof-btn prof-btn-sm" href="${esc(d.review_url)}" target="_blank" rel="noopener">Лист результатов</a>` : ''}
                     ${guestResultLink ? '<button class="prof-btn prof-btn-sm sum-result-link" title="Выдать ссылку на лист результатов и скопировать её">Лист результатов</button>' : ''}
-                    ${canApprove ? '<button class="prof-btn prof-btn-sm prof-btn-primary sum-approve">Утвердить работу</button>' : ''}
                     ${isApproved ? '<span class="sum-approved-badge" title="Ответы открыты ученику">Утверждена</span>' : ''}
+                    ${showApproval && !isApproved ? `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary sum-approve"${canApprove ? '' : ' disabled aria-describedby="wrApprovalReason"'}>Утвердить работу</button>` : ''}
                     ${isExam && d.correctable && examApi && !correcting ? '<button class="prof-btn prof-btn-sm sum-correct">Исправить результат</button>' : ''}
                     ${creditableTasks.length ? '<button class="prof-btn prof-btn-sm sum-credit-work">Засчитать работу</button>' : ''}
                     ${canComplete ? '<button class="prof-btn prof-btn-sm prof-btn-primary sum-complete">Проверка завершена</button>' : ''}
@@ -189,18 +193,22 @@ function render(d, history = []) {
             <div class="wr-body">
                 <div class="wr-tasks prof-swap" data-wr-tasks>${liveTasksHtml}</div>
                 ${d.attachment_url ? attachmentBlock(d) : ''}
+                ${d.scan_required ? scanCard(d.scan, { editable: !!attemptGradeApi && ['submitted', 'graded'].includes(d.status), approved: isApproved, maxBytes: d.scan_max_bytes }) : ''}
                 ${d.feedback ? `<div class="sum-fb"><b>Комментарий:</b> ${esc(d.feedback)}</div>` : ''}
             </div>
             ${grading}
-            ${showApproveFoot ? approveFootHtml(d, canApprove, isApproved) : ''}
         </div>`;
 
     wrRoot.querySelector('.wr-back').addEventListener('click', () => onBackCb());
     wireTaskChips(wrRoot);
+    if (d.scan_required && attemptGradeApi) wireScanUpload(wrRoot, d, attemptGradeApi, reload, reportFailure);
     if (guestResultLink) { wireGuestResultLink(wrRoot, d); }
 
     const wireLiveTaskControls = () => {
-        if (d.kind === 'exam' && d.attempt_id && attemptGradeApi) { wireAttemptGrading(wrRoot, d); }
+        if (d.kind === 'exam' && d.attempt_id && attemptGradeApi) {
+            if (d.hybrid && !isApproved) wireHybridGrading(wrRoot, d);
+            else wireAttemptGrading(wrRoot, d);
+        }
         if (d.kind === 'work' && batchGradeApi) { wireSubmissionTaskGrading(wrRoot); }
         wireTaskCredit(wrRoot, d);
     };
@@ -208,7 +216,7 @@ function render(d, history = []) {
     initCodeBlocks();
 
     if (d.gradable) { wireGrading(wrRoot, d.submission_id); }
-    if (canApprove) { wireApprove(wrRoot, d); }
+    if (showApproval && !isApproved) { wireApprove(wrRoot, d); }
     if (canComplete) { wireComplete(wrRoot, d); }
     if (creditableTasks.length) { wireWorkCredit(wrRoot, d, creditableTasks, canComplete); }
     if (!isExam) { wireReset(wrRoot); }
@@ -233,18 +241,6 @@ function wireTaskChips(root) {
     root.querySelectorAll('.wr-chip').forEach(chip => chip.addEventListener('click', () => {
         root.querySelector(`#${CSS.escape(chip.dataset.anchor)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
-}
-
-/** Низ экрана проверки экзамена: итог проверки — «Утвердить работу» / неактивная кнопка с причиной / отметка об утверждении. */
-function approveFootHtml(d, canApprove, isApproved) {
-    if (isApproved) {
-        return '<div class="wr-foot wr-foot--approve"><span class="sum-approved-badge">Работа утверждена — результат открыт ученику</span></div>';
-    }
-    if (canApprove) {
-        return '<div class="wr-foot wr-foot--approve"><button class="prof-btn prof-btn-primary sum-approve">Утвердить работу</button></div>';
-    }
-
-    return '<div class="wr-foot wr-foot--approve"><span class="wr-foot-hint">Утвердить можно, когда проверены все задания</span><button class="prof-btn prof-btn-primary" disabled>Утвердить работу</button></div>';
 }
 
 /** Лист результатов гостя: выдаёт новую ссылку (прежняя перестаёт работать) и копирует её. */
@@ -327,7 +323,11 @@ function examScoreLine(d) {
 /* 8.6: панель исправления утверждённого результата — поле балла у каждого задания и обязательная причина. */
 function correctionPanel(d) {
     // Исправлять можно только задания с записанным баллом: у задания без ответа в работе нет строки, которую можно поправить.
-    const rows = (d.tasks || []).filter(t => t.task_id && t.score !== null && t.score !== undefined).map(t => `
+    const rows = (d.tasks || []).filter(t => t.task_id && t.score !== null && t.score !== undefined).map(t => t.hybrid && t.manual ? `
+        <div class="wr-correct-hybrid" data-task-id="${t.task_id}">
+            <strong>№ ${esc(String(t.number ?? t.n))}</strong>
+            ${hybridGradeBlock({...t, manually_graded: false}, true)}
+        </div>` : `
         <label class="wr-correct-row" data-task-id="${t.task_id}" data-max="${t.max_score ?? 0}">
             <span>№ ${esc(String(t.number ?? t.n ?? t.task_id))}</span>
             <input type="number" class="wr-correct-score" step="1" min="0" max="${t.max_score ?? ''}" value="${t.score}" data-old="${t.score}">
@@ -336,7 +336,7 @@ function correctionPanel(d) {
     return `<div class="wr-correct">
         <div class="wr-correct-title">Исправление результата</div>
         <div class="wr-correct-rows">${rows}</div>
-        <label class="wr-correct-reason"><span>Причина</span><textarea id="wrCorrectReason" rows="2" maxlength="500" placeholder="Что сообщить ученику"></textarea></label>
+        <label class="wr-correct-reason"><span>Причина</span><textarea id="wrCorrectReason" rows="1" maxlength="500" placeholder="Что сообщить ученику"></textarea></label>
         <div class="smf-actions">
             <button class="prof-btn prof-btn-sm prof-btn-primary" data-correct="save">Сохранить исправление</button>
             <button class="prof-btn prof-btn-sm" data-correct="cancel">Отмена</button>
@@ -362,6 +362,24 @@ function wireCorrection(root, d) {
                 changes.push({ task_id: +row.dataset.taskId, score: input.value || '0' });
             }
         });
+        for (const row of root.querySelectorAll('.wr-correct-hybrid')) {
+            const t = d.tasks.find(task => +task.task_id === +row.dataset.taskId);
+            const omitted = row.querySelector('.stg-not-started').checked;
+            const level = row.querySelector('.stg-level:checked');
+            const hasLevels = !!row.querySelector('.stg-level');
+            const scores = {};
+            if (!omitted) {
+                if (hasLevels && !level) { toast('Выберите балл', 'error'); return; }
+                for (const criterion of row.querySelectorAll('.stg-criterion')) {
+                    const input = criterion.querySelector('.stgc-points');
+                    if (!input.value || !input.reportValidity()) { toast('Заполните все критерии', 'error'); return; }
+                    scores[criterion.dataset.idx] = input.value;
+                }
+            }
+            const feedback = row.querySelector('.stg-fb').value.trim();
+            const changed = omitted !== !!t.not_started || feedback !== (t.feedback || '') || (!omitted && (level ? +level.value !== +t.score : t.criteria.some((c, i) => c.awarded == null || +scores[i] !== +c.awarded)));
+            if (changed) changes.push({ task_id: +row.dataset.taskId, score: 0, not_started: omitted ? 1 : 0, level: level?.value ?? '', criteria_scores: scores, feedback });
+        }
         if (!changes.length) { toast('Нет изменений баллов', 'error'); return; }
 
         if (!await confirmDialog('Исправить результат? Ученик получит уведомление с причиной.', 'Исправить', 'Отмена')) { return; }
@@ -395,22 +413,22 @@ function durationMeta(sec) {
 
 /* Контекст общего renderer'а задач: режим manage; оценивать можно, только если для источника подключён транспорт. */
 function taskContext(d) {
-    return { mode: 'manage', kind: d.kind, canGradeAttempt: !!attemptGradeApi, canGradeBatch: !!batchGradeApi };
+    return { mode: 'manage', kind: d.kind, canGradeAttempt: !!attemptGradeApi && (!d.hybrid || !d.approved_at), canGradeBatch: !!batchGradeApi };
 }
 
 /* D18: «Утвердить работу» — единственное явное действие учителя для ЕГЭ (без
    ручной проверки заданий), открывает ответы/баллы ученику. */
 function wireApprove(root, d) {
-    // Кнопка есть в шапке и внизу работы: действие одно, блокируются обе.
-    const buttons = root.querySelectorAll('.sum-approve');
-    buttons.forEach(btn => btn.addEventListener('click', async () => {
-        buttons.forEach(b => { b.disabled = true; });
+    const btn = root.querySelector('.sum-approve');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+        btn.disabled = true;
         try {
             await attemptGradeApi('approveAttempt', { attempt_id: d.attempt_id, ...versionParams(d) });
             toast('Работа утверждена — ответы открыты ученику');
             reload();
-        } catch (e) { reportFailure(e); buttons.forEach(b => { b.disabled = false; }); }
-    }));
+        } catch (e) { reportFailure(e); btn.disabled = false; }
+    });
 }
 
 /* Tasks.md п. 6: «Проверка завершена» — снимает сдачу с проверки (статус «оценена»).
@@ -485,7 +503,7 @@ function attachmentBlock(d) {
  */
 function setGradeLocked(box, locked) {
     box.classList.toggle('is-graded', locked);
-    box.querySelectorAll('input, select').forEach(el => { el.disabled = locked; });
+    box.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = locked; });
     const old = box.querySelector('.stg-save');
     old.classList.toggle('prof-btn-danger', locked);
     old.classList.toggle('prof-btn-primary', !locked);
@@ -494,12 +512,68 @@ function setGradeLocked(box, locked) {
     return old;
 }
 
+/** Автосохранение гибридной работы — без замены DOM и потери частично заполненных критериев. */
+function wireHybridGrading(root, d) {
+    const boxes = root.querySelectorAll('[data-wr-tasks] .sum-task-grade--hybrid');
+    if (!boxes.length) return;
+    const approve = root.querySelector('.sum-approve');
+    const reason = root.querySelector('#wrApprovalReason');
+    const scan = root.querySelector('[data-scan-upload]');
+    const meta = root.querySelector('#smhMeta');
+    const source = current;
+    const updateBusy = busy => {
+        if (approve) approve.disabled = busy || !d.approvable;
+        if (scan) scan.disabled = busy;
+        if (reason) {
+            reason.textContent = busy ? 'Есть несохранённые оценки' : (d.readiness_reason || '');
+            reason.hidden = !reason.textContent;
+        }
+    };
+    bindHybridGradeAutosave(boxes, {
+        onBusy: updateBusy,
+        onError: error => toast(ajaxErrorText(error, 'Не удалось сохранить оценку'), 'error'),
+        save: async (box, payload) => {
+            if (current !== source || !box.isConnected) throw { code: 'X-STALE', message: 'Экран проверки закрыт' };
+            const taskId = +box.dataset.taskId;
+            const res = await attemptGradeApi('gradeAttempt', { attempt_id: d.attempt_id, task_id: taskId, ...payload, ...versionParams(d) });
+            d.result_version = res.result_version;
+            const fresh = await reviewApi('getDetail', { source_type: source.sourceType, source_id: source.sourceId });
+            if (Number(fresh.result_version) !== Number(d.result_version)) throw { code: 'X-STALE', message: 'Работа уже изменена. Обновите страницу.' };
+            if (current !== source || !box.isConnected) return;
+            Object.assign(d, { approvable: fresh.approvable, readiness_reason: fresh.readiness_reason, result: fresh.result, result_status_label: fresh.result_status_label, status: fresh.status });
+            const task = fresh.tasks.find(t => +t.task_id === taskId);
+            const card = box.closest('.sum-task');
+            if (task) {
+                const verdict = verdictKey(task);
+                const badge = card.querySelector('.sum-verdict');
+                badge.className = `sum-verdict sv-${verdict}`;
+                badge.textContent = VERDICT_LABEL[verdict];
+                const head = card.querySelector('.sum-task-head');
+                let score = head.querySelector('.st-score');
+                if (!score) { score = document.createElement('span'); score.className = 'st-score'; head.append(score); }
+                score.textContent = `${fmtNum(task.score)}/${fmtNum(task.max_score)}`;
+                if (task.manually_graded && !head.querySelector('.sum-manual-mark')) {
+                    const mark = document.createElement('span');
+                    mark.className = 'sum-manual-mark';
+                    mark.textContent = 'Оценено преподавателем';
+                    head.append(mark);
+                }
+                const chip = Array.from(root.querySelectorAll('.wr-chip')).find(c => c.dataset.anchor === task.anchor);
+                if (chip) { chip.className = `wr-chip is-${verdict}`; chip.title = `Задание ${task.number || task.n}: ${VERDICT_LABEL[verdict]}`; }
+                d.tasks = d.tasks.map(t => +t.task_id === taskId ? task : t);
+            }
+            if (meta) meta.textContent = `Экзамен · ${d.result_status_label || d.status} · ${examScoreLine(d)}${d.duration_sec != null ? ' · ' + fmtDuration(d.duration_sec) : ''}`;
+        },
+    });
+}
+
 /* Пооответное оценивание попытки экзамена (T11.9). Эпик 13 (D17): критериальные
    задачи шлют criteria_scores (JSON {индекс: баллы}) вместо score/is_correct. */
 function wireAttemptGrading(root, d) {
     const meta = root.querySelector('#smhMeta');
     root.querySelectorAll('.sum-task-grade').forEach(box => {
         const btn = box.querySelector('.stg-save');
+        if (!btn) return;
         const isCriteria  = box.classList.contains('sum-task-grade--criteria');
         const isOgeRubric = box.classList.contains('sum-task-grade--oge-rubric');
         btn.addEventListener('click', async () => {

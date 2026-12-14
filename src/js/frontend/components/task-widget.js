@@ -4,7 +4,7 @@
  *
  * initTaskWidget(panel) reads .fs-task-widget data attributes, renders the
  * correct input widget and returns the widget API:
- *   collectAnswer() → JSON string — ответ для SubmitTaskAnswer (контракт чекеров, НЕ менять);
+ *   collectAnswer() → JSON string — ответ для автоматической проверки (контракт чекеров, НЕ менять);
  *   setAnswer(value)              — восстановить ответ (черновики/повторная сдача работы);
  *   hasAnswer()     → bool        — есть ли что отправлять («Ответить» disabled без выбора);
  *   onChange(cb)                  — подписка на изменение ввода;

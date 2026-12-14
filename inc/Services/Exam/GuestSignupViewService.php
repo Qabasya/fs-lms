@@ -212,7 +212,7 @@ class GuestSignupViewService {
 		$assessmentId = $event->defaultAssessmentId;
 		if ( null !== $assessmentId ) {
 			$kind   = $this->assessments->get( $assessmentId )?->kind;
-			$format = null !== $kind ? $this->formats->for( $kind ) : null;
+			$format = null !== $kind ? $this->formats->for( $kind, $event->subjectKey ) : null;
 			if ( null !== $format ) {
 				return $format->direction->label();
 			}

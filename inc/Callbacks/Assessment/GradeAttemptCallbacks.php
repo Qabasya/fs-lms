@@ -42,8 +42,34 @@ class GradeAttemptCallbacks extends BaseController {
 		private readonly ExamConductService          $examConduct,
 		private readonly ExamApprovalService         $examApproval,
 		private readonly AssessmentManager          $assessments,
+		private readonly ?\Inc\Services\Exam\HybridExamReviewService $hybridReview = null,
+		private readonly ?\Inc\Services\Exam\ExamScanService $scans = null,
+		private readonly ?\Inc\Services\Exam\ExamScanResponder $scanResponder = null,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxUploadExamScan(): void {
+		$this->authorize( Nonce::GradeAttempt, Capability::ManageLmsTeaching );
+		try {
+			$result = $this->scans->upload( get_current_user_id(), $this->requireInt( 'attempt_id' ), $this->sanitizeInt( 'result_version' ), $this->uploadedFile( 'scan' ), $this->sanitizeMultilineText( 'reason' ) );
+		} catch ( \Inc\Shared\CodedException $error ) {
+			$this->fail( $error->errorCode, $error->getMessage() );
+			return;
+		} catch ( \Throwable $error ) {
+			// Не записываем параметры загрузки или содержимое файла в журнал.
+			$this->error( 'Не удалось сохранить PDF. Прежний файл и оценки сохранены.' );
+			return;
+		}
+		$this->success( $result );
+	}
+
+	public function ajaxDownloadExamScan(): void {
+		$this->authorize( Nonce::GradeAttempt, Capability::ManageLmsTeaching );
+		$this->scanResponder->send(
+			$this->scans->forStaff( get_current_user_id(), $this->sanitizeGetInt( 'attempt_id' ), $this->sanitizeGetKey( 'scan' ) ),
+			1 === $this->sanitizeGetInt( 'download' )
+		);
 	}
 
 	/**
@@ -59,7 +85,7 @@ class GradeAttemptCallbacks extends BaseController {
 
 		$attemptId = $this->requireInt( 'attempt_id' );
 		$taskId    = $this->requireInt( 'task_id' );
-		$feedback  = $this->sanitizeText( 'feedback' );
+		$feedback  = $this->sanitizeMultilineText( 'feedback' );
 
 		$attempt = $this->attempts->find( $attemptId );
 		if ( ! $attempt ) {
@@ -69,6 +95,22 @@ class GradeAttemptCallbacks extends BaseController {
 
 		if ( ! $this->canGrade( $attempt, get_current_user_id() ) ) {
 			$this->error( $attempt->isExam() ? 'Нет доступа к этому проведению.' : 'Нет доступа к этой группе.' );
+			return;
+		}
+
+		if ( $attempt->isExam() && ( null !== $this->hybridReview?->snapshot( $attempt ) || $this->assessments->get( $attempt->assessmentId )?->kind->isHybridExam() ) ) {
+			try {
+				$entry = array(
+					'state' => $this->sanitizeInt( 'not_started' ) ? 'not_started' : 'graded',
+					'level' => $this->sanitizeText( 'score' ),
+					'scores' => json_decode( $this->sanitizeText( 'criteria_scores' ), true ) ?? array(),
+				);
+				$updated = $this->hybridReview->grade( $attempt, $taskId, $entry, $feedback, get_current_user_id(), $this->sanitizeInt( 'result_version' ) );
+			} catch ( \Inc\Shared\CodedException $error ) {
+				$this->fail( $error->errorCode, $error->getMessage() );
+				return;
+			}
+			$this->success( array( 'attempt_status' => $updated->status->value, 'total_score' => $updated->totalScore, 'result_version' => $updated->resultVersion ) );
 			return;
 		}
 
@@ -151,7 +193,7 @@ class GradeAttemptCallbacks extends BaseController {
 			return;
 		}
 
-		$criteriaDefs = TaskCriteriaDTO::fromMeta( $this->posts->getMeta( $taskId, PostMetaName::Meta->value ) )->defs();
+		$criteriaDefs = TaskCriteriaDTO::fromMeta( $this->posts->getMeta( $taskId, PostMetaName::Meta->value ) )->additiveDefs();
 
 		if ( ! empty( $criteriaDefs ) ) {
 			$submittedRaw = $this->sanitizeText( 'criteria_scores' );

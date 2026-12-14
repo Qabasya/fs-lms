@@ -61,6 +61,7 @@ class SettingsController extends AjaxController {
 		private readonly RolesSettingsCallbacks $rolesCallbacks,
 		private readonly HomeLayoutStatisticsService $homeLayoutStatistics,
 		private readonly RankingSettingsViewService $rankingSettingsView,
+		private readonly \Inc\Services\Exam\SubjectExamProfileService $examProfiles = new \Inc\Services\Exam\SubjectExamProfileService(),
 	) {
 		parent::__construct();
 	}
@@ -77,6 +78,7 @@ class SettingsController extends AjaxController {
 		add_filter(
 			'fs_lms_settings_tabs',
 			function ( array $tabs ): array {
+				$tabs['tab-exams']['data']['examProfiles'] = $this->examProfiles;
 				if ( current_user_can( Capability::ManageLmsRoles->value ) ) {
 					$tabs['tab-8'] = array(
 						'title' => 'Роли',

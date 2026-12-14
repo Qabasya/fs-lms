@@ -51,6 +51,8 @@ class ExamGuestPageController extends BaseController implements ServiceInterface
 		private readonly ExamReportCsvExport $csv,
 		private readonly GuestPageResponder $responder,
 		private readonly PostManager $posts,
+		private readonly ?\Inc\Services\Exam\ExamScanService $scans = null,
+		private readonly ?\Inc\Services\Exam\ExamScanResponder $scanResponder = null,
 	) {
 		parent::__construct();
 	}
@@ -109,7 +111,12 @@ class ExamGuestPageController extends BaseController implements ServiceInterface
 		}
 
 		$this->responder->sendHeaders();
-		$this->responder->apply( $this->access->resultPage( strtolower( trim( $this->sanitizeGetText( 'k' ) ) ), $this->requestContext()->ip ) );
+		$handled = $this->responder->apply( $this->access->resultPage( strtolower( trim( $this->sanitizeGetText( 'k' ) ) ), $this->requestContext()->ip ) );
+		if ( ! $handled && $this->hasParam( 'scan', 'GET' ) ) {
+			$id = $this->sessions->viewableParticipationId();
+			$file = null !== $id ? $this->scans->forGuest( $id, $this->sanitizeGetKey( 'scan' ) ) : null;
+			$this->scanResponder->send( $file, 1 === $this->sanitizeGetInt( 'download' ) );
+		}
 	}
 
 	/** Страница школьного отчёта: заголовки, затем исход. */
@@ -122,6 +129,12 @@ class ExamGuestPageController extends BaseController implements ServiceInterface
 		$handled = $this->responder->apply( $this->access->reportPage( strtolower( trim( $this->sanitizeGetText( 'k' ) ) ), $this->requestContext()->ip ) );
 		if ( $handled ) {
 			return; // Редирект/сообщение responder уже завершил выполнение скрипта.
+		}
+
+		if ( $this->hasParam( 'scan', 'GET' ) ) {
+			$report = $this->access->currentReport();
+			$file = null !== $report ? $this->scans->forReport( $report, $this->sanitizeGetInt( 'row' ), $this->sanitizeGetKey( 'scan' ) ) : null;
+			$this->scanResponder->send( $file, 1 === $this->sanitizeGetInt( 'download' ) );
 		}
 
 		// Допуск есть: с флагом csv отдаём выгрузку тем же сеансом, без флага — страницу рисует шорткод.
@@ -184,6 +197,11 @@ class ExamGuestPageController extends BaseController implements ServiceInterface
 			return '';
 		}
 
+		if ( ! empty( $data['scan']['id'] ) ) {
+			$url = add_query_arg( array( 'scan' => $data['scan']['id'] ), PageRoutes::ExamResult->url() );
+			$data['scan']['open_url'] = $url;
+			$data['scan']['download_url'] = add_query_arg( array( 'download' => '1' ), $url );
+		}
 		$data['can_end_session'] = true;
 		$data['sidebar']         = $this->sidebar->build( (string) ( $data['subject_key'] ?? '' ), (array) ( $data['units'] ?? array() ), $participationId );
 		$data['crumbs']          = array(
@@ -228,6 +246,11 @@ class ExamGuestPageController extends BaseController implements ServiceInterface
 
 		$row              = $this->hasParam( 'row', 'GET' ) ? $this->sanitizeGetInt( 'row' ) : 0;
 		$data             = $this->reportView->build( $report, $row > 0 ? $row : null );
+		if ( ! empty( $data['review']['scan']['id'] ) ) {
+			$url = add_query_arg( array( 'row' => $row, 'scan' => $data['review']['scan']['id'] ), PageRoutes::ExamReport->url() );
+			$data['review']['scan']['open_url'] = $url;
+			$data['review']['scan']['download_url'] = add_query_arg( array( 'download' => '1' ), $url );
+		}
 		$data['table']    = $this->reportView->matrix( $report );
 		$data['crumbs']   = array(
 			array(

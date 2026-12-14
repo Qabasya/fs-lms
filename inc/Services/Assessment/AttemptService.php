@@ -61,6 +61,10 @@ class AttemptService {
 			throw new \InvalidArgumentException( "Экзамен {$assessmentId} не найден." );
 		}
 
+		if ( $assessment->kind->isHybridExam() ) {
+			throw new \RuntimeException( 'Эту работу выполняют на бумажном бланке.' );
+		}
+
 		// Занятие берём у политики, а не из запроса: `from_gl` есть только при заходе
 		// из плеера, а по прямому пермалинку (закладка, возврат к активной попытке)
 		// его нет — и попытка оставалась без привязки к занятию.

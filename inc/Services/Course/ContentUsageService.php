@@ -57,14 +57,9 @@ class ContentUsageService {
 	 */
 	public function usageCount( string $type, int $postId ): int {
 		$count = count( $this->usageList( $type, $postId ) ) + $this->deliveryCount( $type, $postId );
-		// Задача (или задача банка) может быть вопросом контрольной (task_ids) ИЛИ
-		// прямым task-шагом урока (StepType::Task, payload.ref) — оба это тоже
-		// использование. Без них usageList покрывает только задачи внутри работ,
-		// поэтому задача, стоящая в уроке напрямую, ошибочно считалась удаляемой
-		// (B5): гейт удаления её не защищал.
+		// Задачи контрольных также учитываются при проверке использования.
 		if ( 'task' === $type || 'problem' === $type ) {
 			$count += count( $this->assessmentsUsingTask( $postId ) );
-			$count += count( $this->directLessonConsumers( $postId, $type ) );
 		}
 		return $count;
 	}
@@ -220,20 +215,6 @@ class ContentUsageService {
 
 		[ $courses, $fallbacks ] = $this->coursesFromWorks( $works );
 
-		// Прямые шаги типа task в уроках (без промежуточной работы).
-		foreach ( $this->directLessonConsumers( $postId, $type ) as $lesson ) {
-			foreach ( $this->usageList( 'lesson', $lesson['id'] ) as $course ) {
-				$key = (string) $course['id'];
-				if ( ! isset( $courses[ $key ] ) ) {
-					$courses[ $key ] = array(
-						'display' => $course['title'],
-						'tooltip' => $course['title'] . ' / ' . $lesson['title'],
-						'url'     => admin_url( 'admin.php?page=fs_lms_course_builder&course=' . $course['id'] . '&lesson=' . $lesson['id'] . '&step_ref=' . $postId ),
-					);
-				}
-			}
-		}
-
 		// Задача как вопрос контрольной: задача → контрольная → урок → курс.
 		foreach ( $this->assessmentsUsingTask( $postId ) as $assessment ) {
 			$lessons = $this->usageList( 'assessment', $assessment['id'] );
@@ -314,57 +295,7 @@ class ContentUsageService {
 		return array();
 	}
 
-	/**
-	 * Находит уроки, которые ссылаются на задачу через прямой шаг (StepType::Task).
-	 *
-	 * @param int    $postId
-	 * @param string $type task|problem
-	 * @return array<int, array{id: int, title: string, type: string}>
-	 */
-	private function directLessonConsumers( int $postId, string $type ): array {
-		$own = '';
-		if ( 'task' === $type ) {
-			$post = $this->posts->get( $postId );
-			if ( ! $post instanceof \WP_Post ) {
-				return array();
-			}
-			$own = PostTypeResolver::subjectFromTaskPostType( $post->post_type );
-		}
 
-		// Кросс-предметный поиск: задание (как и задача банка) может стоять в уроке другого предмета.
-		$result = array();
-		foreach ( $this->subjectKeysWith( $own ) as $key ) {
-			$result = array_merge( $result, $this->lessonsWithTaskStep( $postId, PostTypeResolver::lessons( $key ) ) );
-		}
-		return $result;
-	}
-
-	/**
-	 * Возвращает уроки из указанного CPT, у которых есть шаг типа task с ref=taskId.
-	 *
-	 * @param int    $taskId
-	 * @param string $lessons_cpt
-	 * @return array<int, array{id: int, title: string, type: string}>
-	 */
-	private function lessonsWithTaskStep( int $taskId, string $lessons_cpt ): array {
-		$result = array();
-		foreach ( $this->consumers( $lessons_cpt ) as $lesson ) {
-			$meta  = $this->posts->getMeta( $lesson->ID, PostMetaName::Meta->value );
-			$meta  = is_array( $meta ) ? $meta : array();
-			$steps = StepDTO::fromList( is_array( $meta['steps'] ?? null ) ? $meta['steps'] : array() );
-			foreach ( $steps as $step ) {
-				if ( StepType::Task === $step->type && (int) ( $step->payload['ref'] ?? 0 ) === $taskId ) {
-					$result[] = array(
-						'id'    => $lesson->ID,
-						'title' => $lesson->post_title,
-						'type'  => $lesson->post_type,
-					);
-					break;
-				}
-			}
-		}
-		return $result;
-	}
 
 	/**
 	 * Кросс-предметный поиск работ, ссылающихся на задачу из банка.
@@ -538,7 +469,6 @@ class ContentUsageService {
 		$type = match ( $kind ) {
 			'work'       => StepType::Work,
 			'assessment' => StepType::Assessment,
-			'task'       => StepType::Task,
 			default      => null,
 		};
 

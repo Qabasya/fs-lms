@@ -43,6 +43,7 @@ class ExamReportViewService {
 		private readonly ExamReviewViewService $result,
 		private readonly GuestParticipantMaterializer $guestData,
 		private readonly ExamStatsService $stats,
+		private readonly ?HybridExamReviewService $hybridReview = null,
 	) {}
 
 	/**
@@ -108,6 +109,17 @@ class ExamReportViewService {
 		$event   = $this->events->find( $report->eventId );
 		$ids     = $this->members->listParticipationIds( $report->id );
 		$numbers = array();
+		$showVariant = false;
+		$testScale = false;
+		foreach ( (array) json_decode( $event?->variantSnapshot ?? '{}', true ) as $snapshot ) {
+			if ( is_array( $snapshot ) && \Inc\Enums\Assessment\AssessmentKind::fromSnapshot( $snapshot )?->isHybridExam() ) {
+				$showVariant = true;
+				$testScale = $testScale || ! empty( $snapshot['scale_test'] );
+				foreach ( array_keys( $snapshot['paper_tasks'] ?? array() ) as $number ) {
+					$numbers[(string) $number] = true;
+				}
+			}
+		}
 		$rows    = array();
 		$finals  = array();
 
@@ -203,12 +215,14 @@ class ExamReportViewService {
 		foreach ( $columns as $number ) {
 			$footer['attempts'][]       = (string) $attempts[ $number ];
 			$footer['correct'][]        = (string) $correct[ $number ];
-			$footer['attempts_share'][] = $share( $attempts[ $number ], $participants );
+			$footer['attempts_share'][] = $share( $attempts[ $number ], $showVariant ? count( $finals ) : $participants );
 			$footer['correct_share'][]  = $share( $correct[ $number ], $attempts[ $number ] );
 		}
 
 		return array(
 			'columns'      => $columns,
+			'show_variant' => $showVariant,
+			'test_scale' => $testScale,
 			'participants' => $participants,
 			'rows'         => $rows,
 			'footer'       => $footer,
@@ -252,6 +266,7 @@ class ExamReportViewService {
 		return array(
 			'n'            => $number,
 			'name'         => $name,
+			'variant'      => ( $snapshot = $this->hybridReview?->snapshot( $attempt ) ) ? $this->hybridReview->variantLabel( $attempt, $snapshot ) : '',
 			// Для таблицы на странице — фамилия и инициалы; полное ФИО остаётся в `name` (CSV пишет его).
 			'short_name'   => self::PLACEHOLDER === $name ? $name : $this->shortName( $name ),
 			'primary'      => sprintf( '%s из %s', $summary['primary'], $summary['primary_max'] ),

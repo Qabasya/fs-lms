@@ -1167,4 +1167,13 @@ class ExamEventServiceTest extends TestCase {
 
 		self::addToAssertionCount( 1 );
 	}
+	public function test_publish_snapshots_even_unassigned_additional_variant(): void {
+		$this->sessionList = array( $this->examSession( array( 'additional_assessment_ids' => '[501,502]' ) ) );
+		$this->variants->expects( self::exactly( 3 ) )->method( 'assert' );
+		$this->events->expects( self::once() )->method( 'update' )->with( self::EVENT, self::callback(
+			static fn ( array $data ): bool => array( 500, 501, 502 ) === array_keys( json_decode( $data['variant_snapshot'], true ) )
+		), 1 );
+		$this->service->publish( self::ACTOR, self::EVENT, 1 );
+	}
+
 }

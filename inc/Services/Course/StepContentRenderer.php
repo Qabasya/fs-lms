@@ -88,8 +88,7 @@ class StepContentRenderer {
 
 	/**
 	 * Единая точка "пост задачи → шаблон → авточек → условие/виджет", общая для
-	 * task-шагов (`LessonPlayerService::renderTaskData`/`CoursePreviewService`) и
-	 * задач внутри work-шага (`renderWorkData`). `null`, если пост задачи не найден.
+	 * задач внутри работ и контрольных. `null`, если пост задачи не найден.
 	 *
 	 * @return array{task_id:int, title:string, template:string, auto_grade:bool, condition_html:string|array<string,string>, widget_data:array<string,mixed>, files:array<int,array{name:string,url:string}>, check_enabled:bool, meta:array<string,mixed>}|null
 	 */
@@ -112,7 +111,7 @@ class StepContentRenderer {
 			'condition_html' => $this->buildConditionHtml( $meta, $template, $collapseCommon ),
 			// Ручные задания виджета не получают (ответ — файлы на отдельном флоу),
 			// кроме «Задания Робо»: его ответ — код, вводится прямо в карточке работы.
-			// Сортировка перемешивается всегда (как в StepSettingsDTO::withTypeDefaults): задачи
+			// Сортировка перемешивается всегда: задачи
 			// работы приходят сюда с shuffle=false, и без форсирования элементы стояли бы в верном порядке.
 			'widget_data'    => $autoGrade || $template->isCodeOnlyAnswer()
 				? $this->buildWidgetData( $meta, $template, $shuffle || TaskTemplate::Ordering === $template )
@@ -180,16 +179,6 @@ class StepContentRenderer {
 		return array( 'type' => TaskTemplate::from( $template )->isFileOnlyAnswer() ? 'file_only' : 'text_answer' );
 	}
 
-	/**
-	 * Задание проверяется автоматически (у шаблона есть чекер): только у такого
-	 * задания в плеере есть кнопка «Ответить», и только оно держит гейт следующих
-	 * шагов (Tasks.md З4). Ручное задание сдавать нечем — оно необязательное.
-	 */
-	public function isAutoGradedTask( int $taskId ): bool {
-		$post = $taskId > 0 ? $this->posts->get( $taskId ) : null;
-
-		return null !== $post && $this->checkerRegistry->has( $this->templateResolver->resolveEnum( $post ) );
-	}
 
 	/**
 	 * Файлы-материалы задания — имя + ссылка на скачивание, выводятся в плеере
@@ -352,11 +341,6 @@ class StepContentRenderer {
 			TaskTemplate::Robo =>
 				array( 'type' => 'code_answer' ),
 
-			// Эпик 13 (D16): FileAnswer здесь намеренно НЕ обрабатывается — шаговые
-			// задания урока (task_attempts) требуют авто-проверки (SubmitTaskAnswerCallbacks
-			// жёстко отклоняет шаблоны без чекера в TaskCheckerRegistry) и не имеют
-			// поверхности ручной проверки для учителя. FileAnswer живёт только в
-			// экзаменах/контрольных (AssessmentPageController, T13.5).
 			default => array( 'type' => 'text_answer' ),
 		};
 	}

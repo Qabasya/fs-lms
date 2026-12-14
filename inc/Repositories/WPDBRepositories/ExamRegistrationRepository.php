@@ -45,6 +45,11 @@ class ExamRegistrationRepository extends AbstractExamRepository {
 		$this->updateRow( $this->table, array( 'seat_no' => $seatNo ), array( 'id' => $id ) );
 	}
 
+	/** Set the individual variant of an active registration under the participation lock. */
+	public function setAssignedAssessment( int $id, ?int $assessmentId ): void {
+		$this->updateRow( $this->table, array( 'assigned_assessment_id' => $assessmentId ), array( 'id' => $id, 'active_slot' => 1 ) );
+	}
+
 	public function find( int $id ): ?ExamRegistrationDTO {
 		return $this->hydrate( $this->readRow( $this->wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $this->table, $id ) ) );
 	}

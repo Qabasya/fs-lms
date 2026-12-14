@@ -16,7 +16,8 @@ use Inc\Enums\Assessment\AssessmentKind;
 class AssessmentKindField extends BaseField {
 
 	public function render( \WP_Post $post, string $id, string $label, mixed $value ): void {
-		$current = AssessmentKind::fromValueOrDefault( is_string( $value ) ? $value : '' )->value;
+		$options = is_array( $value ) ? $value['options'] : AssessmentKind::options();
+		$current = AssessmentKind::fromValueOrDefault( is_array( $value ) ? $value['value'] : ( is_string( $value ) ? $value : '' ) )->value;
 		?>
 		<div class="fs-field">
 			<label class="fs-field__label" for="<?php echo esc_attr( $id ); ?>">
@@ -26,7 +27,7 @@ class AssessmentKindField extends BaseField {
 				<select id="<?php echo esc_attr( $id ); ?>"
 						name="<?php echo esc_attr( $this->get_field_name( $id ) ); ?>"
 						class="fs-lms-assessment-kind-select">
-					<?php foreach ( AssessmentKind::options() as $option ) : ?>
+					<?php foreach ( $options as $option ) : ?>
 						<option value="<?php echo esc_attr( $option['value'] ); ?>"
 							<?php selected( $current, $option['value'] ); ?>>
 							<?php echo esc_html( $option['label'] ); ?>

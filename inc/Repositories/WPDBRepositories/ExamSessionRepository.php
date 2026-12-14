@@ -71,10 +71,11 @@ class ExamSessionRepository extends AbstractExamRepository {
 	/** ID опубликованных проведений, использующих вариант; порядок блокировок постоянен. */
 	public function publishedEventIdsForAssessment( int $assessmentId ): array {
 		$rows = $this->readRows( $this->wpdb->prepare(
-			'SELECT DISTINCT s.event_id FROM %i s INNER JOIN %i e ON e.id = s.event_id WHERE s.assessment_id = %d AND e.status = %s AND (s.status <> %s OR s.first_started_at IS NOT NULL) ORDER BY s.event_id ASC',
+			'SELECT DISTINCT s.event_id FROM %i s INNER JOIN %i e ON e.id = s.event_id WHERE (s.assessment_id = %d OR JSON_CONTAINS(COALESCE(s.additional_assessment_ids, \'[]\'), %s)) AND e.status = %s AND (s.status <> %s OR s.first_started_at IS NOT NULL) ORDER BY s.event_id ASC',
 			$this->table,
 			TableName::ExamEvents->prefixed(),
 			$assessmentId,
+			(string) $assessmentId,
 			ExamEventStatus::Published->value,
 			ExamSessionStatus::Cancelled->value
 		) );
@@ -182,7 +183,7 @@ class ExamSessionRepository extends AbstractExamRepository {
 	public function listFrozenVariants( string $nowUtc ): array {
 		$events = TableName::ExamEvents->prefixed();
 		$rows   = $this->readRows( $this->wpdb->prepare(
-			'SELECT DISTINCT s.event_id, s.assessment_id, e.title AS event_title, e.subject_key FROM %i s INNER JOIN %i e ON e.id = s.event_id
+			'SELECT DISTINCT s.event_id, s.assessment_id, s.additional_assessment_ids, e.title AS event_title, e.subject_key FROM %i s INNER JOIN %i e ON e.id = s.event_id
 			 WHERE e.status <> %s AND ( s.first_started_at IS NOT NULL OR ( s.status <> %s AND s.scheduled_at <= %s ) )',
 			$this->table,
 			$events,
@@ -191,12 +192,19 @@ class ExamSessionRepository extends AbstractExamRepository {
 			$nowUtc
 		) );
 
-		return array_map( static fn ( array $r ): array => array(
-			'event_id'      => (int) $r['event_id'],
-			'assessment_id' => (int) $r['assessment_id'],
-			'event_title'   => (string) $r['event_title'],
-			'subject_key'   => (string) $r['subject_key'],
-		), $rows );
+		$result = array();
+		foreach ( $rows as $row ) {
+			$main = (int) $row['assessment_id'];
+			foreach ( array_merge( array( $main ), ExamSessionDTO::decodeAdditionalIds( $row['additional_assessment_ids'] ?? null, $main ) ) as $id ) {
+				$result[ $row['event_id'] . ':' . $id ] = array(
+					'event_id' => (int) $row['event_id'],
+					'assessment_id' => $id,
+					'event_title' => (string) $row['event_title'],
+					'subject_key' => (string) $row['subject_key'],
+				);
+			}
+		}
+		return array_values( $result );
 	}
 
 	/**

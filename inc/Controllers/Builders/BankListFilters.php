@@ -39,6 +39,7 @@ class BankListFilters {
 	public function __construct(
 		private readonly BankUsageIndex $usage,
 		private readonly PostManager    $posts,
+		private readonly \Inc\Services\Exam\ExamFormatRegistry $formats = new \Inc\Services\Exam\ExamFormatRegistry(),
 	) {}
 
 	/**
@@ -63,7 +64,7 @@ class BankListFilters {
 			$subject = PostTypeResolver::subjectFromAssessmentPostType( $postType );
 
 			return array_values( array_filter( array(
-				$this->select( 'fs_assessment_kind', array_column( AssessmentKind::options(), 'label', 'value' ), 'Все виды' ),
+				$this->select( 'fs_assessment_kind', array_column( $this->formats->optionsForSubject( $subject ), 'label', 'value' ), 'Все виды' ),
 				$this->usageSelect( 'fs_assessment_usage', $this->usage->lessonsByAssessment( $subject ), 'Все контрольные' ),
 				$this->authorSelect( $postType ),
 			) ) );

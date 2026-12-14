@@ -230,7 +230,7 @@ class LearnerExamsService {
 		}
 
 		if ( 'entry_open' === $state && null !== $registration && null !== $session ) {
-			return array( 'station_url' => $this->assessments->examStationUrl( $session->assessmentId, $registration->id ) );
+			return array( 'station_url' => $this->assessments->examStationUrl( $registration->assignedAssessmentId ?? $session->assessmentId, $registration->id ) );
 		}
 
 		return array();
@@ -504,7 +504,7 @@ class LearnerExamsService {
 		$assessmentId = $event->defaultAssessmentId ?? ( $sessions[0]->assessmentId ?? null );
 		$assessment   = null !== $assessmentId ? $this->assessments->get( $assessmentId ) : null;
 
-		return null !== $assessment ? $this->formats->for( $assessment->kind ) : null;
+		return null !== $assessment ? $this->formats->for( $assessment->kind, $assessment->subjectKey ) : null;
 	}
 
 	/**

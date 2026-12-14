@@ -19,13 +19,14 @@ class StepDTOTest extends TestCase {
 		self::assertSame( array( 'content' => 'Теория' ), $rebuilt->payload );
 	}
 
-	public function test_round_trip_task_step_keeps_ref_and_source(): void {
-		$dto     = new StepDTO( 'abc', StepType::Task, array( 'ref' => 42, 'source' => 'bank' ) );
-		$rebuilt = StepDTO::fromArray( $dto->toArray() );
 
-		self::assertSame( StepType::Task, $rebuilt->type );
-		self::assertSame( 42, $rebuilt->payload['ref'] );
-		self::assertSame( 'bank', $rebuilt->payload['source'] );
+	public function test_retired_task_step_is_ignored_when_loading_lesson(): void {
+		$steps = StepDTO::fromList( array(
+			array( 'key' => 'old', 'type' => 'task', 'payload' => array( 'ref' => 42 ) ),
+			array( 'key' => 'work', 'type' => 'work', 'payload' => array( 'ref' => 43 ) ),
+		) );
+		self::assertCount( 1, $steps );
+		self::assertSame( StepType::Work, $steps[0]->type );
 	}
 
 	public function test_to_array_uses_string_type_value(): void {

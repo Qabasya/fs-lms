@@ -32,20 +32,25 @@ class FileAnswerFieldsTest extends TestCase {
 
 	/* ── CriteriaField (D17: point-sum, без весов) ───────────────────────── */
 
-	public function test_criteria_sanitize_drops_empty_labels_and_clamps_points(): void {
-		$field = new CriteriaField();
+	public function test_criteria_keep_multiline_text_and_integer_maximum(): void {
+		$text = "Обоснование\n\nИЛИ\n\\frac{1}{2}";
+		$input = array( 'criteria' => array( array( 'label' => $text, 'max_points' => 2.0 ) ) );
+		self::assertSame( $input, ( new CriteriaField() )->sanitize( $input ) );
+	}
 
-		$result = $field->sanitize( array( 'criteria' => array(
-			array( 'label' => 'К1 — обоснование', 'max_points' => '2' ),
-			array( 'label' => '', 'max_points' => 9 ),              // пустой label → выбрасывается
-			array( 'label' => 'К2', 'max_points' => -3 ),           // ≤0 → 1.0
-			'not-an-array',
+	public function test_fractional_criterion_maximum_is_rejected(): void {
+		$this->expectException( \InvalidArgumentException::class );
+		( new CriteriaField() )->sanitize( array( 'criteria' => array(
+			array( 'label' => 'К1', 'max_points' => 1.5 ),
 		) ) );
+	}
 
-		self::assertSame( array( 'criteria' => array(
-			array( 'label' => 'К1 — обоснование', 'max_points' => 2.0 ),
-			array( 'label' => 'К2', 'max_points' => 1.0 ),
-		) ), $result );
+	public function test_invalid_row_blocks_the_whole_save(): void {
+		$this->expectException( \InvalidArgumentException::class );
+		( new CriteriaField() )->sanitize( array( 'criteria' => array(
+			array( 'label' => 'К1', 'max_points' => 2 ),
+			array( 'label' => '', 'max_points' => 1 ),
+		) ) );
 	}
 
 	public function test_criteria_sanitize_non_array_yields_empty(): void {
@@ -69,5 +74,25 @@ class FileAnswerFieldsTest extends TestCase {
 	public function test_enum_resolves_file_answer_case(): void {
 		self::assertSame( TaskTemplate::FileAnswer, TaskTemplate::fromDatabase( 'file_answer_task' ) );
 		self::assertSame( FileAnswerTaskTemplate::class, TaskTemplate::FileAnswer->class() );
+	}
+
+	public function test_level_mode_preserves_zero(): void {
+		$value = array( 'mode' => 'levels', 'criteria' => array(
+			array( 'label' => 'Ноль', 'max_points' => 0 ),
+			array( 'label' => 'Полное', 'max_points' => 1 ),
+		) );
+		self::assertSame( $value, ( new CriteriaField() )->sanitize( $value ) );
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'invalidLevels' )]
+	public function test_invalid_levels_are_rejected_without_dropping_rows( array $levels ): void {
+		$this->expectException( \InvalidArgumentException::class );
+		( new CriteriaField() )->sanitize( array( 'mode' => 'levels', 'criteria' => array_map(
+			static fn ( mixed $points ): array => array( 'label' => 'Описание', 'max_points' => $points ), $levels
+		) ) );
+	}
+
+	public static function invalidLevels(): array {
+		return array( array( array( 0, 0.5, 2 ) ), array( array( 0, 0 ) ), array( array( 0, 2 ) ), array( array( 1 ) ), array( array() ) );
 	}
 }

@@ -14,6 +14,7 @@ use Inc\DTO\Assessment\AttemptInputDTO;
 use Inc\DTO\Exam\AttemptContext;
 use Inc\DTO\Exam\ExamParticipationDTO;
 use Inc\Enums\Assessment\AttemptStatus;
+use Inc\Enums\Assessment\AssessmentKind;
 use Inc\Enums\Exam\ExamAudience;
 use Inc\Enums\Exam\ExamEventStatus;
 use Inc\Enums\Exam\ExamLogAction;
@@ -72,6 +73,7 @@ class ExamAttemptService {
 		private readonly GuestSessionService $guestSessions,
 		private readonly GuestParticipantMaterializer $guestData,
 		private readonly ExamVariantMutex $variantMutex,
+		private readonly HybridExamOnlineService $paperOnline,
 	) {}
 
 	/**
@@ -183,8 +185,24 @@ class ExamAttemptService {
 			throw new CodedException( ErrorCode::ExamState, 'Сначала завершите начатую работу.' );
 		}
 
-		$assessmentId = $session->assessmentId;
-		$deadlineAt   = $this->time->addMinutes( $startedAt, $this->durationMinutes( $event->snapshotFor( $assessmentId ), $assessmentId ) );
+		$assessmentId = $registration->assignedAssessmentId ?? $session->assessmentId;
+		if ( ! $session->allowsAssessment( $assessmentId ) ) {
+			throw new CodedException( ErrorCode::ExamState, 'Назначенный вариант не входит в сеанс.' );
+		}
+		$snapshot = $event->snapshotFor( $assessmentId );
+		$kind = AssessmentKind::fromSnapshot( $snapshot ) ?? $this->assessments->get( $assessmentId )?->kind;
+		if ( $kind?->isHybridExam() ) {
+			if ( null === $snapshot || ! $this->formats->canConductHybrid( $kind, $event->subjectKey ) || ( ! empty( $snapshot['scale_test'] ) && ! $this->formats->testMode() ) ) {
+				throw new CodedException( ErrorCode::ExamState, 'Гибридный экзамен не разрешён для проведения: проверьте настройки предмета и шкалу.' );
+			}
+			// Не создаём попытку, если снимок неполный или не содержит выданного состава.
+			try {
+				$this->paperOnline->studentTasks( $snapshot );
+			} catch ( \InvalidArgumentException $error ) {
+				throw new CodedException( ErrorCode::ExamState, $error->getMessage() );
+			}
+		}
+		$deadlineAt = $this->time->addMinutes( $startedAt, $this->durationMinutes( $snapshot, $assessmentId ) );
 
 		// Плановый конец сеанса дедлайн не обрезает: начавший получает полную длительность.
 		// Лимит попыток работы здесь не проверяется: официальная попытка одна на участие
@@ -269,7 +287,7 @@ class ExamAttemptService {
 		}
 
 		$assessment = $this->assessments->get( $assessmentId );
-		$format     = null !== $assessment ? $this->formats->for( $assessment->kind ) : null;
+		$format     = null !== $assessment ? $this->formats->for( $assessment->kind, $assessment->subjectKey ) : null;
 		if ( null === $format || $format->durationMinutes <= 0 ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'У варианта экзамена не задана длительность.' );
 		}
@@ -300,7 +318,7 @@ class ExamAttemptService {
 						return false;
 				}
 
-				$this->attemptService->submitFor( $attempt, $attempt->deadlineAt );
+				$this->submitAttempt( $attempt, $participation, $attempt->deadlineAt );
 				$this->outbox->add(
 					ExamOutboxEvent::AttemptSubmitted,
 					'participation',
@@ -340,8 +358,14 @@ class ExamAttemptService {
 
 		$this->inTransactionWithRetry(
 			function () use ( $ctx, $attemptId, $taskId, $text ): void {
-				$this->lockParticipation( $ctx );
-				$this->attemptService->saveAnswerFor( $this->writableAttempt( $ctx, $attemptId ), $taskId, $text );
+				$participation = $this->lockParticipation( $ctx );
+				$attempt = $this->writableAttempt( $ctx, $attemptId );
+				$snapshot = $this->paperSnapshot( $attempt, $participation );
+				if ( null !== $snapshot ) {
+					$this->paperOnline->save( $attempt, $snapshot, $taskId, $text, $this->time->nowLocal() );
+				} else {
+					$this->attemptService->saveAnswerFor( $attempt, $taskId, $text );
+				}
 			}
 		);
 	}
@@ -359,7 +383,7 @@ class ExamAttemptService {
 				$participation = $this->lockParticipation( $ctx );
 				$attempt       = $this->writableAttempt( $ctx, $attemptId );
 
-				$submitted = $this->attemptService->submitFor( $attempt );
+				$submitted = $this->submitAttempt( $attempt, $participation );
 				if ( ExamAudience::Guest->value === $participation->audience ) {
 						$this->guestSessions->closeAfterSubmit( $participation->id );
 				}
@@ -388,6 +412,27 @@ class ExamAttemptService {
 				return $submitted;
 			}
 		);
+	}
+
+	private function paperSnapshot( AttemptDTO $attempt, ExamParticipationDTO $participation ): ?array {
+		$snapshot = $this->events->find( $participation->eventId )?->snapshotFor( $attempt->assessmentId );
+		if ( AssessmentKind::fromSnapshot( $snapshot )?->isHybridExam() ) {
+			return $snapshot;
+		}
+		if ( $this->assessments->get( $attempt->assessmentId )?->kind->isHybridExam() ) {
+			throw new CodedException( ErrorCode::ExamState, 'Отсутствует снимок гибридного варианта.' );
+		}
+		return null;
+	}
+
+	private function submitAttempt( AttemptDTO $attempt, ExamParticipationDTO $participation, ?string $submittedAt = null ): AttemptDTO {
+		$snapshot = $this->paperSnapshot( $attempt, $participation );
+		if ( null !== $snapshot ) {
+			return $this->paperOnline->submit( $attempt, $snapshot, $submittedAt ?? $this->time->nowLocal() );
+		}
+		return null === $submittedAt
+			? $this->attemptService->submitFor( $attempt )
+			: $this->attemptService->submitFor( $attempt, $submittedAt );
 	}
 
 	/**
@@ -455,9 +500,20 @@ class ExamAttemptService {
 		}
 
 		return array(
-			'assessment_id' => $attempt->assessmentId ?? $session->assessmentId,
+			'assessment_id' => $attempt->assessmentId ?? $registration->assignedAssessmentId ?? $session->assessmentId,
 			'attempt'       => $attempt,
 		);
+	}
+
+	/** Conditions and saved input are available only while the assigned attempt is running. */
+	public function paperPageTasks( AttemptContext $ctx, AttemptDTO $attempt ): array {
+		$attempt = $this->ownedAttempt( $ctx, $attempt->id );
+		if ( AttemptStatus::InProgress !== $attempt->status || $attempt->isExpired( $this->time->nowLocal() ) ) {
+			return array();
+		}
+		$participation = $this->participations->find( $ctx->participationId );
+		$snapshot = null !== $participation ? $this->paperSnapshot( $attempt, $participation ) : null;
+		return null !== $snapshot ? $this->paperOnline->studentTasks( $snapshot, $attempt ) : array();
 	}
 
 	/**

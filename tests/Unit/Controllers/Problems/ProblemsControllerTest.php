@@ -27,6 +27,9 @@ class ProblemsControllerTest extends TestCase {
 	private PostManager          $posts;
 	private SubjectRepository    $subjects;
 	private ProblemsController   $controller;
+	private ProblemListFilters $filters;
+	private TemplateRegistry $registry;
+	private \Inc\Repositories\OptionsRepositories\MetaBoxRepository $templates;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -36,14 +39,18 @@ class ProblemsControllerTest extends TestCase {
 		$this->posts     = $this->createMock( PostManager::class );
 		$this->subjects  = $this->createMock( SubjectRepository::class );
 
+		$this->filters = $this->createMock( ProblemListFilters::class );
+		$this->registry = $this->createMock( TemplateRegistry::class );
+		$this->templates = $this->createMock( \Inc\Repositories\OptionsRepositories\MetaBoxRepository::class );
 		$this->controller = new ProblemsController(
-			$this->createMock( TemplateRegistry::class ),
+			$this->registry,
 			$this->posts,
 			$this->validator,
 			new TaskPublishGuard(),
 			$this->createMock( ProblemBankRegistrar::class ),
-			$this->createMock( ProblemListFilters::class ),
+			$this->filters,
 			$this->subjects,
+			$this->templates,
 		);
 	}
 
@@ -281,4 +288,40 @@ class ProblemsControllerTest extends TestCase {
 		self::assertSame( 'practice', $marks['fs_lms_bank_task_work_type'] ?? null );
 		self::assertNotContains( $marks['fs_lms_template_type'] ?? 'standard_task', array( 'choice_task', 'matching_task', 'ordering_task', 'fill_task', 'drag_fill_task' ) );
 	}
+	public function test_exam_slot_prefills_number_and_assigned_template(): void {
+		$_GET = array( 'fs_lms_subject' => 'math_ege', 'fs_lms_task_number' => '13' );
+		$this->subjects->method( 'getByKey' )->willReturn( new SubjectDTO( key: 'math_ege', name: 'Математика' ) );
+		$this->filters->method( 'numberOptionsFor' )->with( 'math_ege' )->willReturn( array( '12', '13' ) );
+		$this->templates->method( 'getAssignmentForNumber' )->with( 'math_ege', '13' )->willReturn(
+			new \Inc\DTO\Task\TaskTemplateAssignmentDTO( 'math_ege', 'math_ege_13', 'file_answer_task' )
+		);
+		$this->posts->method( 'getMeta' )->willReturn( '' );
+		$marks = array();
+		$this->posts->method( 'updateMeta' )->willReturnCallback( function ( int $id, string $key, mixed $value ) use ( &$marks ): void {
+			$marks[$key] = $value;
+		} );
+		$this->controller->prefillDraftFromQuery( 205, new \WP_Post( array( 'ID' => 205, 'post_type' => 'fs_lms_problems', 'post_status' => 'auto-draft' ) ) );
+		self::assertSame( 'math_ege', $marks['fs_lms_bank_task_subject'] );
+		self::assertSame( '13', $marks['fs_lms_bank_task_number'] );
+		self::assertSame( 'file_answer_task', $marks['fs_lms_template_type'] );
+	}
+
+	public function test_template_switch_saves_subject_and_number_before_reload(): void {
+		$_POST = array( 'post_id' => '206', 'security' => 'nonce', 'template_type' => 'file_answer_task', 'subject_key' => 'math_ege', 'task_number' => '13' );
+		$this->registry->method( 'get' )->with( 'file_answer_task' )->willReturn( $this->createStub( \Inc\MetaBoxes\Templates\BaseTemplate::class ) );
+		$post = new \WP_Post( array( 'ID' => 206, 'post_type' => 'fs_lms_problems', 'post_status' => 'draft' ) );
+		$this->posts->method( 'get' )->with( 206 )->willReturn( $post );
+		$this->subjects->method( 'getByKey' )->willReturn( new SubjectDTO( key: 'math_ege', name: 'Математика' ) );
+		$this->filters->method( 'numberOptionsFor' )->willReturn( array( '13' ) );
+		$marks = array();
+		$this->posts->expects( self::exactly( 3 ) )->method( 'updateMeta' )->willReturnCallback( function ( int $id, string $key, mixed $value ) use ( &$marks ): void {
+			$marks[$key] = $value;
+		} );
+		$result = fs_test_capture_json( fn() => $this->controller->ajaxSetTemplateType() );
+		self::assertTrue( $result->success );
+		self::assertSame( '13', $marks['fs_lms_bank_task_number'] );
+		self::assertSame( 'math_ege', $marks['fs_lms_bank_task_subject'] );
+		self::assertSame( 'file_answer_task', $marks['fs_lms_template_type'] );
+	}
+
 }

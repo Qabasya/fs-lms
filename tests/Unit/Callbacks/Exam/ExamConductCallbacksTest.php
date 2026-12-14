@@ -371,12 +371,12 @@ class ExamConductCallbacksTest extends TestCase {
 	public function test_print_list_has_no_contacts_or_links(): void {
 		$_POST = array( 'session_id' => '7' );
 		$this->board->method( 'exportRows' )->willReturn( array(
-			array( 'name' => 'Иванов Пётр', 'source' => 'Школа 5', 'session' => '2026-03-10 10:00', 'status' => 'Работа сдана', 'primary' => '10 / 20', 'secondary' => '' ),
+			array( 'participation_id' => 42, 'name' => 'Иванов Пётр', 'source' => 'Школа 5', 'session' => '2026-03-10 10:00', 'status' => 'Работа сдана', 'primary' => '10 / 20', 'secondary' => '' ),
 		) );
 
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxGetExamPrintList() );
 
-		self::assertSame( array( array( 'name' => 'Иванов Пётр', 'source' => 'Школа 5', 'session' => '2026-03-10 10:00' ) ), $r->payload['rows'] );
+		self::assertSame( array( array( 'participation_id' => 42, 'name' => 'Иванов Пётр', 'source' => 'Школа 5', 'session' => '2026-03-10 10:00' ) ), $r->payload['rows'] );
 	}
 
 	public function test_export_without_selection_is_refused(): void {

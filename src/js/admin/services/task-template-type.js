@@ -31,13 +31,20 @@ export const TaskTemplateType = {
 			return;
 		}
 
-		$select.prop( 'disabled', true );
+		const $subject = $( '#fs_lms_bank_task_subject' );
+		const $number = $( '#fs_lms_bank_task_number' );
+		const subject = String( $subject.val() || '' );
+		const number = String( $number.val() || '' );
+		const $controls = $select.add( $subject ).add( $number );
+		$controls.prop( 'disabled', true );
 
 		$.post( fs_lms_vars.ajaxurl, {
 			action:        fs_lms_vars.ajax_actions.setTaskTemplateType,
 			security:      nonce,
 			post_id:       postId,
 			template_type: type,
+			subject_key: subject,
+			task_number: number,
 		} ).done( ( resp ) => {
 			if ( resp && resp.success ) {
 				// Смена select помечает форму поста «изменённой» для WP-core dirty-check.
@@ -50,11 +57,11 @@ export const TaskTemplateType = {
 				window.location.href = `post.php?post=${ postId }&action=edit`;
 			} else {
 				showToast( ( resp && resp.data ) || 'Не удалось сохранить тип', 'error' );
-				$select.prop( 'disabled', false );
+				$controls.prop( 'disabled', false );
 			}
 		} ).fail( () => {
 			showToast( 'Ошибка сети', 'error' );
-			$select.prop( 'disabled', false );
+			$controls.prop( 'disabled', false );
 		} );
 	},
 };

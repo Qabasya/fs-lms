@@ -760,6 +760,7 @@ class Migration_1_0_0 implements MigrationInterface {
 			TableName::WorkTaskChecks->prefixed(),
 			TableName::TaskAttempts->prefixed(),
 			TableName::LessonProgress->prefixed(),
+			TableName::ExamScans->prefixed(),
 			TableName::AssessmentAnswers->prefixed(),
 			TableName::AssessmentAttempts->prefixed(),
 			TableName::Submissions->prefixed(),

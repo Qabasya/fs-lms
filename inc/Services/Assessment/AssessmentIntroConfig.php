@@ -24,6 +24,9 @@ class AssessmentIntroConfig {
 	 * HTML санитизируется в шаблоне (`wp_kses_post`), не здесь.
 	 */
 	public static function defaultDescription( AssessmentKind $kind ): string {
+		if ( $kind->isHybridExam() ) {
+			return '<p>Выполните задания указанным для каждого из них способом.</p>';
+		}
 		return match ( $kind ) {
 			AssessmentKind::Control     =>
 				'<p>Перед вами контрольная работа. Ответьте на все задания и нажмите ' .

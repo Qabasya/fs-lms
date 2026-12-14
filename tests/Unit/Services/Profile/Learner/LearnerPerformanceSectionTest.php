@@ -56,7 +56,7 @@ class LearnerPerformanceSectionTest extends TestCase {
 			$deadlines,
 			$this->marks,
 			$this->assessments,
-			new AttemptRevealPolicy( $this->createStub( \Inc\Repositories\WPDBRepositories\ExamParticipationRepository::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamAccessTokenRepository::class ) ),
+			new AttemptRevealPolicy( $this->createStub( \Inc\Repositories\WPDBRepositories\ExamParticipationRepository::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamAccessTokenRepository::class ), $this->createStub( \Inc\Services\Exam\ExamResultStatusService::class ) ),
 			$this->continuations = $this->createStub( ContinuationWorkProgressService::class ),
 		);
 	}

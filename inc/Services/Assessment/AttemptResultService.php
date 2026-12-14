@@ -28,6 +28,7 @@ class AttemptResultService {
 		private readonly MediaManager                $media,
 		private readonly AutoGradeService            $autoGrade,
 		private readonly AssessmentManager           $assessments,
+		private readonly ?\Inc\Services\Exam\HybridExamReviewService $hybridReview = null,
 	) {}
 
 	/**
@@ -94,6 +95,13 @@ class AttemptResultService {
 
 	/** @return list<array<string, mixed>> */
 	private function perTaskOf( AttemptDTO $attempt ): array {
+		$snapshot = $this->hybridReview?->snapshot( $attempt );
+		if ( null !== $snapshot ) {
+			return array_map( static function ( array $task ): array {
+				unset( $task['solution'], $task['manual'], $task['manually_graded'], $task['correct'] );
+				return $task;
+			}, $this->hybridReview->taskRows( $attempt, $snapshot ) );
+		}
 		$attemptId  = $attempt->id;
 		$rows       = $this->answers->listByAttempt( $attemptId );
 		$assessment = $this->assessments->get( $attempt->assessmentId );
@@ -195,6 +203,6 @@ class AttemptResultService {
 
 	/** @return list<array{label: string, max_points: float, awarded: ?float}> */
 	private function criteriaFor( int $taskId, ?array $criteriaScores ): array {
-		return TaskCriteriaDTO::fromMeta( $this->posts->getMeta( $taskId, PostMetaName::Meta->value ) )->rows( $criteriaScores );
+		return TaskCriteriaDTO::fromMeta( $this->posts->getMeta( $taskId, PostMetaName::Meta->value ) )->additiveRows( $criteriaScores );
 	}
 }

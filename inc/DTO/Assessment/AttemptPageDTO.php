@@ -52,5 +52,6 @@ readonly class AttemptPageDTO {
 		public bool                  $reviewReveal = false,
 		public bool                  $guestMode = false,
 		public string                $examineeName = '',
+		public int                   $previewDurationMinutes = 0,
 	) {}
 }

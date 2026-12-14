@@ -71,7 +71,7 @@ class AssessmentStationFieldsGateTest extends TestCase {
 	}
 
 	public function test_station_kind_strips_time_attempts_score_map_intro(): void {
-		fs_test_seed_post( array( 'ID' => 7, 'post_type' => 'inf_assessments' ) );
+		fs_test_seed_post( array( 'ID' => 7, 'post_type' => 'inf_ege_assessments' ) );
 		$_POST['fs_lms_meta_nonce'] = 'x';
 		$_POST['fs_lms_meta']       = $this->postData( 'ege_computer' );
 
@@ -92,7 +92,7 @@ class AssessmentStationFieldsGateTest extends TestCase {
 	}
 
 	public function test_oge_computer_also_strips_station_fields(): void {
-		fs_test_seed_post( array( 'ID' => 8, 'post_type' => 'inf_assessments' ) );
+		fs_test_seed_post( array( 'ID' => 8, 'post_type' => 'inf_oge_assessments' ) );
 		$_POST['fs_lms_meta_nonce'] = 'x';
 		$_POST['fs_lms_meta']       = $this->postData( 'oge_computer' );
 
@@ -109,7 +109,7 @@ class AssessmentStationFieldsGateTest extends TestCase {
 	}
 
 	public function test_control_kind_keeps_time_and_intro_but_strips_score_map(): void {
-		fs_test_seed_post( array( 'ID' => 9, 'post_type' => 'inf_assessments' ) );
+		fs_test_seed_post( array( 'ID' => 9, 'post_type' => 'inf_ege_assessments' ) );
 		$_POST['fs_lms_meta_nonce'] = 'x';
 		$_POST['fs_lms_meta']       = $this->postData( 'control' );
 
@@ -129,14 +129,14 @@ class AssessmentStationFieldsGateTest extends TestCase {
 
 	private function assessmentOfKind( AssessmentKind $kind ): AssessmentDTO {
 		return new AssessmentDTO(
-			id: 11, subjectKey: 'inf', title: 'Работа', taskIds: array(), timeLimit: 0, attemptsAllowed: 0, passScore: 0.0,
+			id: 11, subjectKey: 'inf_ege', title: 'Работа', taskIds: array(), timeLimit: 0, attemptsAllowed: 0, passScore: 0.0,
 			scoringPolicy: ScoringPolicy::Highest, status: 'publish', kind: $kind, taskPoints: array(), scoreMap: array(),
 		);
 	}
 
 	/** @return array<string, mixed> Что ушло в сохранение метабокса. */
 	private function saveWithKind( int $postId, string $postedKind ): array {
-		fs_test_seed_post( array( 'ID' => $postId, 'post_type' => 'inf_assessments' ) );
+		fs_test_seed_post( array( 'ID' => $postId, 'post_type' => 'inf_ege_assessments' ) );
 		$_POST['fs_lms_meta_nonce'] = 'x';
 		$_POST['fs_lms_meta']       = $this->postData( $postedKind );
 

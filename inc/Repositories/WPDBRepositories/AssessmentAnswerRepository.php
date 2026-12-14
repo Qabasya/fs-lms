@@ -32,6 +32,7 @@ class AssessmentAnswerRepository {
 		'graded_by_user_id',
 		'graded_at',
 		'criteria_scores',
+		'not_started',
 	);
 
 	private \wpdb  $wpdb;

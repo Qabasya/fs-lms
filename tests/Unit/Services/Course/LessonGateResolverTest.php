@@ -37,8 +37,7 @@ class LessonGateResolverTest extends TestCase {
 		$this->examLock->method( 'isLocked' )->willReturn( false );
 		// Задание с ref 99 — ручное (без автопроверки), остальные — автопроверяемые.
 		$this->renderer  = $this->createMock( StepContentRenderer::class );
-		$this->renderer->method( 'isAutoGradedTask' )->willReturnCallback( static fn( int $ref ): bool => 99 !== $ref );
-		$this->resolver  = new LessonGateResolver( $this->progress, $this->lessons, $this->access, $this->examLock, $this->clock, $this->renderer );
+		$this->resolver  = new LessonGateResolver( $this->progress, $this->lessons, $this->access, $this->examLock, $this->clock );
 		$this->clock->method( 'now' )->willReturn( '2024-06-01 00:00:00' );
 	}
 
@@ -48,7 +47,7 @@ class LessonGateResolverTest extends TestCase {
 		) );
 	}
 
-	private function step( string $key, ?string $gate = null, string $type = 'task' ): array {
+	private function step( string $key, ?string $gate = null, string $type = 'work' ): array {
 		return array( 'key' => $key, 'type' => $type, 'payload' => null === $gate ? array() : array( 'gate' => $gate ) );
 	}
 
@@ -164,18 +163,6 @@ class LessonGateResolverTest extends TestCase {
 		self::assertSame( GateState::Locked, $this->resolver->resolveStep( 9, $this->groupLesson(), 's_b' ) );
 	}
 
-	public function test_manual_task_does_not_hold_gate(): void {
-		$this->access->method( 'canRead' )->willReturn( true );
-		$this->lessons->method( 'get' )->willReturn( $this->lessonWith( array(
-			$this->step( 's_a' ),
-			array( 'key' => 's_m', 'type' => 'task', 'payload' => array( 'ref' => 99, 'gate' => 'sequential' ) ),
-			$this->step( 's_c', 'sequential' ),
-		) ) );
-		// Ручное задание не открывали, но автопроверяемое перед ним решено.
-		$this->progress->method( 'getStepStatuses' )->willReturn( array( 's_a' => ProgressStatus::Completed ) );
-
-		self::assertSame( GateState::Available, $this->resolver->resolveStep( 9, $this->groupLesson(), 's_c' ) );
-	}
 
 	public function test_only_inline_steps_before_means_available(): void {
 		$this->access->method( 'canRead' )->willReturn( true );

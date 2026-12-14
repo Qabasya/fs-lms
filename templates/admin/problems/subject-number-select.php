@@ -41,6 +41,7 @@ use Inc\Enums\Wp\PostMetaName;
 		id="fs_lms_bank_task_number"
 		class="widefat"
 		data-numbers="<?php echo esc_attr( (string) wp_json_encode( $numbersBySubject ) ); ?>"
+		data-templates="<?php echo esc_attr( (string) wp_json_encode( $templatesByNumber ?? array() ) ); ?>"
 	>
 		<option value=""><?php esc_html_e( '— не выбран —', 'fs-lms' ); ?></option>
 		<?php foreach ( ( $numbersBySubject[ $subject ] ?? array() ) as $n ) : ?>

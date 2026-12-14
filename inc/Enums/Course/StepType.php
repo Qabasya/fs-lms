@@ -8,8 +8,8 @@ namespace Inc\Enums\Course;
  * Тип шага в последовательности (урок / работа / контрольная).
  *
  * «Шаг» — рекурсивный паттерн (Courses.md → ★): урок собирается из шагов всех типов,
- * работа и контрольная — только из task-шагов. Текст/видео — инлайновые
- * (принадлежат уроку), задача/работа/контрольная — ссылочные (на сущность банка).
+ * работа и контрольная содержат собственные списки заданий. Текст/видео — инлайновые
+ * (принадлежат уроку), работа/контрольная — ссылочные (на сущность банка).
  *
  * @package Inc\Enums
  */
@@ -28,8 +28,6 @@ enum StepType: string {
 	 */
 	case Broadcast = 'broadcast';
 
-	/** Одна задача (ссылка): самопроверка, без записи сдачи. */
-	case Task = 'task';
 
 	/** Работа (ссылка): оцениваемая, сдача + грейдбук (Этап 3). */
 	case Work = 'work';
@@ -40,10 +38,10 @@ enum StepType: string {
 	/** Уровень сборки: урок (допускает все типы шагов). */
 	public const string LEVEL_LESSON = 'lesson';
 
-	/** Уровень сборки: работа (только task-шаги). */
+	/** Уровень сборки: работа (не использует шаги урока). */
 	public const string LEVEL_WORK = 'work';
 
-	/** Уровень сборки: контрольная (только task-шаги). */
+	/** Уровень сборки: контрольная (не использует шаги урока). */
 	public const string LEVEL_ASSESSMENT = 'assessment';
 
 	/**
@@ -54,7 +52,6 @@ enum StepType: string {
 			self::Text       => 'Лекция',
 			self::Video      => 'Видео',
 			self::Broadcast  => 'Трансляция',
-			self::Task       => 'Задача',
 			self::Work       => 'Работа',
 			self::Assessment => 'Экзамен',
 		};
@@ -79,19 +76,19 @@ enum StepType: string {
 	}
 
 	/**
-	 * Ссылочный шаг — указывает на переиспользуемую сущность (задача/работа/контрольная),
+	 * Ссылочный шаг — указывает на переиспользуемую сущность (работа/контрольная),
 	 * разворачивается в её содержимое (drill-down / инлайн-превью).
 	 */
 	public function isRef(): bool {
 		return match ( $this ) {
-			self::Task, self::Work, self::Assessment => true,
+			self::Work, self::Assessment => true,
 			default                                  => false,
 		};
 	}
 
 	/**
 	 * Допустимые типы шага для уровня сборки.
-	 * Урок — все типы; работа/контрольная — только задачи.
+	 * Урок — все авторские типы. Работы и контрольные содержат списки заданий.
 	 *
 	 * @param string $level Один из LEVEL_* .
 	 *
@@ -100,7 +97,6 @@ enum StepType: string {
 	public static function allowedTypesFor( string $level ): array {
 		return match ( $level ) {
 			self::LEVEL_LESSON                       => array_values( array_filter( self::cases(), static fn( self $type ): bool => $type->isAuthorable() ) ),
-			self::LEVEL_WORK, self::LEVEL_ASSESSMENT => array( self::Task ),
 			default                                  => array(),
 		};
 	}

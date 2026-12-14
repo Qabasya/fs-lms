@@ -29,6 +29,8 @@ class AssessmentController extends AjaxController {
 			[ AjaxHook::CreateAssessmentTaskDraft, $this->authorCallbacks ],
 			[ AjaxHook::PreviewAttemptResult, $this->attemptCallbacks ],
 			[ AjaxHook::GradeAttempt,       $this->gradeCallbacks ],
+			[ AjaxHook::UploadExamScan, $this->gradeCallbacks ],
+			[ AjaxHook::DownloadExamScan, $this->gradeCallbacks ],
 			[ AjaxHook::ApproveAttempt,     $this->gradeCallbacks ],
 		];
 	}

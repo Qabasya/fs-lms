@@ -45,4 +45,17 @@ class TaskCriteriaDTOTest extends TestCase {
 	public function test_defs_keep_original_indexes(): void {
 		self::assertSame( array( 0, 1 ), array_keys( TaskCriteriaDTO::fromMeta( $this->meta() )->defs() ) );
 	}
+	public function test_exclusive_levels_are_not_summed_by_legacy_grading(): void {
+		$meta = $this->meta();
+		$meta['task_criteria']['mode'] = 'levels';
+		$dto = TaskCriteriaDTO::fromMeta( $meta );
+		self::assertFalse( $dto->isEmpty() );
+		self::assertSame( (float) max( array_column( $dto->defs(), 'max_points' ) ), $dto->maximum() );
+		self::assertCount( 2, $dto->defs() );
+		self::assertCount( 2, $dto->rows( null ) );
+		self::assertSame( array(), $dto->additiveDefs() );
+		self::assertSame( array(), $dto->additiveRows( null ) );
+		self::assertCount( 2, $dto->levels() );
+	}
+
 }

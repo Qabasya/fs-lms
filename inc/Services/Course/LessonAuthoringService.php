@@ -387,12 +387,11 @@ class LessonAuthoringService {
 			$key     = (string) ( $raw['key'] ?? '' );
 			$payload = is_array( $raw['payload'] ?? null ) ? $raw['payload'] : array();
 
-			// Хардненинг: ref шага (task/work/assessment) обязан принадлежать предмету урока
-			// (task+source=bank — общему банку задач). Кривой ref из crafted-запроса прицепил бы
+			// Ссылочный шаг обязан принадлежать предмету урока. Кривой ref из crafted-запроса прицепил бы
 			// к уроку чужой контент — обнуляем ref (шаг остаётся пустым «Выбрать существующую»).
 			$ref = (int) ( $payload['ref'] ?? 0 );
 			if ( '' !== $subjectKey && $ref > 0
-				&& ! $this->refBelongsToSubject( $type, $ref, (string) ( $payload['source'] ?? '' ), $subjectKey ) ) {
+				&& ! $this->refBelongsToSubject( $type, $ref, $subjectKey ) ) {
 				PluginLogger::warning( 'LessonAuthoring', 'Ref шага не принадлежит предмету урока — отброшен', array(
 					'ref'     => $ref,
 					'type'    => $type->value,
@@ -416,17 +415,15 @@ class LessonAuthoringService {
 	private function isStation( int $assessmentId ): bool {
 		$assessment = $this->assessments->get( $assessmentId );
 
-		return null !== $assessment && $assessment->kind->isStation();
+		return null !== $assessment && $assessment->kind->isExam();
 	}
 
 	/**
-	 * Принадлежит ли ref-пост предмету урока (для task/work/assessment).
-	 * task+source=bank — общему банку задач (fs_lms_problems). Прочие типы шагов
+	 * Принадлежит ли ref-пост предмету урока (для работы и контрольной). Прочие типы шагов
 	 * ref не имеют — считаются валидными.
 	 */
-	private function refBelongsToSubject( StepType $type, int $refId, string $source, string $subjectKey ): bool {
+	private function refBelongsToSubject( StepType $type, int $refId, string $subjectKey ): bool {
 		$expected = match ( $type ) {
-			StepType::Task       => 'bank' === $source ? PostTypeResolver::problems() : PostTypeResolver::tasks( $subjectKey ),
 			StepType::Work       => PostTypeResolver::works( $subjectKey ),
 			StepType::Assessment => PostTypeResolver::assessments( $subjectKey ),
 			default              => null,
@@ -498,26 +495,9 @@ class LessonAuthoringService {
 				) ) ),
 			),
 			// Трансляция в уроке не хранится: ссылку держит группа, шаг строит плеер.
-			'task'               => array(
-				'ref'      => $this->sanitizeIntValue( $raw_payload['ref'] ?? 0 ),
-				'source'   => 'bank' === $this->sanitizeKeyValue( $raw_payload['source'] ?? 'subject' ) ? 'bank' : 'subject',
-				'settings' => array(
-					'max_attempts'      => max( 0, (int) ( $raw_payload['settings']['max_attempts'] ?? 0 ) ),
-					'hint_after_errors' => max( 0, (int) ( $raw_payload['settings']['hint_after_errors'] ?? 0 ) ),
-				),
-			),
 			'work', 'assessment' => array( 'ref' => $this->sanitizeIntValue( $raw_payload['ref'] ?? 0 ) ),
 			default              => array(),
 		};
-
-		// Подсказку показываем строго до исчерпания попыток: N ошибок < max_attempts
-		// (0 = ∞ — ограничения нет). Клампим на сервере, не доверяя клиенту.
-		if ( 'task' === $type ) {
-			$max_att = (int) $payload['settings']['max_attempts'];
-			if ( $max_att > 0 && $payload['settings']['hint_after_errors'] >= $max_att ) {
-				$payload['settings']['hint_after_errors'] = $max_att - 1;
-			}
-		}
 
 		$step = array( 'key' => $key, 'type' => $type, 'payload' => $payload );
 

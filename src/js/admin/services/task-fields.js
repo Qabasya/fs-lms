@@ -354,6 +354,13 @@ export const TaskFields = {
 
 	// ── Критерии оценивания (Эпик 13, D17): повторяемые строки label+баллы ──
 
+	validateCriteria( root ) {
+		for ( const input of root.querySelectorAll( '.fs-task-criteria-field :is(select, textarea, input)' ) ) {
+			if ( ! input.reportValidity() ) return false;
+		}
+		return true;
+	},
+
 	bindCriteria( root = document ) {
 		root.querySelectorAll( '.fs-task-criteria-field' ).forEach( ( wrap ) => {
 			const list = wrap.querySelector( '.fs-task-criteria__list' );
@@ -361,6 +368,40 @@ export const TaskFields = {
 			const add  = wrap.querySelector( '.js-criteria-add' );
 
 			if ( ! list || ! tpl || ! add ) return;
+			const mode = wrap.querySelector( '.js-criteria-mode' );
+			const updatePoints = () => {
+				const levels = mode?.value === 'levels';
+				const inputs = Array.from( list.querySelectorAll( '.js-criterion-points' ) );
+				const seen = new Set();
+				let maximum = 0;
+				mode?.setCustomValidity( levels && ! inputs.length ? 'Добавьте уровни оценивания.' : '' );
+				for ( const label of list.querySelectorAll( '.js-criterion-label' ) ) {
+					label.setCustomValidity( label.value.trim() ? '' : 'Заполните описание критерия.' );
+				}
+				inputs.forEach( input => {
+					input.min = levels ? '0' : '1';
+					input.step = '1';
+					input.title = levels ? 'Балл этого уровня' : 'Максимум баллов по критерию';
+					const score = input.valueAsNumber;
+					let error = '';
+					if ( levels && score >= inputs.length ) error = 'Укажите все уровни от нуля без пропусков.';
+					if ( levels && seen.has( score ) ) error = 'Этот уровень уже указан.';
+					input.setCustomValidity( error );
+					seen.add( score );
+					maximum = levels ? Math.max( maximum, score ) : maximum + score;
+				} );
+				const summary = wrap.querySelector( '.js-criteria-summary' );
+				if ( summary ) {
+					summary.textContent = inputs.length && inputs.every( input => input.validity.valid )
+						? `Максимум баллов: ${ maximum } ` : '';
+				}
+			};
+			list.addEventListener( 'input', updatePoints );
+			wrap.closest( 'form' )?.addEventListener( 'submit', event => {
+				if ( ! this.validateCriteria( wrap ) ) event.preventDefault();
+			} );
+			mode?.addEventListener( 'change', updatePoints );
+			updatePoints();
 
 			add.addEventListener( 'click', () => {
 				const idx = list.querySelectorAll( '.fs-task-criteria__item' ).length;
@@ -368,12 +409,14 @@ export const TaskFields = {
 				li.className = 'fs-task-criteria__item';
 				li.innerHTML = tpl.innerHTML.replace( /__IDX__/g, idx );
 				list.appendChild( li );
+				updatePoints();
 			} );
 
 			list.addEventListener( 'click', ( e ) => {
 				if ( e.target.closest( '.js-criteria-remove' ) ) {
 					e.target.closest( '.fs-task-criteria__item' ).remove();
 					this.reindexList( list, '.fs-task-criteria__item', '[name]', 'criteria' );
+					updatePoints();
 				}
 			} );
 		} );

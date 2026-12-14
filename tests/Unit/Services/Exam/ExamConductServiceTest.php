@@ -63,6 +63,7 @@ class ExamConductServiceTest extends TestCase {
 	private ExamSourceRepository&MockObject $sources;
 	private ExamTime&MockObject $time;
 	private ExamConductService $service;
+	private ?\Inc\DTO\Exam\ExamEventDTO $paperEvent = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -97,7 +98,7 @@ class ExamConductServiceTest extends TestCase {
 		$this->guard->method( 'canManageEventGuests' )->willReturn( true );
 		$this->sessions->method( 'find' )->willReturn( $this->examSession() );
 		$this->sessions->method( 'findByEvent' )->willReturn( array( $this->examSession() ) );
-		$this->events->method( 'find' )->willReturn( $this->examEvent( array( 'status' => 'published' ) ) );
+		$this->events->method( 'find' )->willReturnCallback( fn() => $this->paperEvent ?? $this->examEvent( array( 'status' => 'published' ) ) );
 		$this->scores->method( 'summarize' )->willReturn( array( 'primary' => 10, 'primary_max' => 20, 'secondary' => null, 'grade' => null, 'pending' => false ) );
 
 		$this->service = new ExamConductService(
@@ -139,6 +140,7 @@ class ExamConductServiceTest extends TestCase {
 
 	private function attempt( int $id, int $registrationId, string $status, ?string $approvedAt = null, int $participationId = 1 ): AttemptDTO {
 		return AttemptDTO::fromArray( array(
+			'total_score' => 0,
 			'id' => $id, 'assessment_id' => 500, 'student_person_id' => 1, 'attempt_number' => 1,
 			'started_at' => '2026-03-10 10:00:00', 'deadline_at' => '2026-03-10 13:55:00', 'status' => $status,
 			'approved_at' => $approvedAt, 'exam_participation_id' => $participationId, 'exam_registration_id' => $registrationId,
@@ -572,4 +574,38 @@ class ExamConductServiceTest extends TestCase {
 	}
 
 	// ── 8.8.1 гости в таблице сеанса ──────────────────────────────────────────────────────────────
+	private function paperAssignmentFixture( ?int $attempt = null ): void {
+		$this->paperEvent = $this->examEvent( array( 'status' => 'published', 'variant_snapshot' => json_encode( array(
+			500 => array( 'kind' => 'ege_math_paper' ), 501 => array( 'kind' => 'ege_math_paper' ),
+		) ) ) );
+		$this->registrations->method( 'find' )->willReturn( $this->registration( 10, 20 ) );
+		$participation = ExamParticipationDTO::fromArray( array(
+			'id' => 20, 'event_id' => 3, 'participant_id' => 120, 'audience' => 'student', 'current_attempt_id' => $attempt,
+			'active_registration_id' => 10, 'transfer_allowed' => 0, 'version' => 1, 'created_at' => '2026-03-01 00:00:00', 'updated_at' => '2026-03-01 00:00:00',
+		) );
+		$this->participations->method( 'find' )->willReturn( $participation );
+		$this->participations->method( 'findForUpdate' )->willReturn( $participation );
+		$this->sessions->method( 'findForUpdate' )->willReturn( $this->examSession( array( 'additional_assessment_ids' => '[501]' ) ) );
+	}
+
+	public function test_paper_assignment_is_saved_only_for_an_allowed_variant_before_issuance(): void {
+		$this->paperAssignmentFixture();
+		$this->registrations->expects( self::once() )->method( 'setAssignedAssessment' )->with( 10, 501 );
+		$this->service->assignPaperVariant( 10, 7, 10, 501 );
+	}
+
+	public function test_paper_assignment_rejects_another_variant(): void {
+		$this->paperAssignmentFixture();
+		$this->registrations->expects( self::never() )->method( 'setAssignedAssessment' );
+		$this->expectExceptionMessage( 'Выберите бумажный вариант из списка сеанса.' );
+		$this->service->assignPaperVariant( 10, 7, 10, 999 );
+	}
+
+	public function test_paper_assignment_rejects_changes_after_issuance(): void {
+		$this->paperAssignmentFixture( 123 );
+		$this->registrations->expects( self::never() )->method( 'setAssignedAssessment' );
+		$this->expectExceptionMessage( 'Бланк уже выдан' );
+		$this->service->assignPaperVariant( 10, 7, 10, 501 );
+	}
+
 }

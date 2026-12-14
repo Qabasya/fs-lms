@@ -69,7 +69,11 @@ $phase_texts = array(
 				<p class="fs-exam-entry__hint"><?php echo esc_html( sprintf( 'Завершение в %s.', $deadline ) ); ?></p>
 			<?php endif; ?>
 		<?php elseif ( 'submitted' === $state ) : ?>
-			<a class="fs-join-btn" href="<?php echo esc_url( $action_url ); ?>"><?php esc_html_e( 'Посмотреть результат', 'fs-lms' ); ?></a>
+			<?php if ( '' !== $action_url ) : ?>
+				<a class="fs-join-btn" href="<?php echo esc_url( $action_url ); ?>"><?php esc_html_e( 'Посмотреть результат', 'fs-lms' ); ?></a>
+			<?php else : ?>
+				<p class="fs-exam-entry__state">Онлайн-часть сдана. Результат будет доступен после проверки и утверждения работы.</p>
+			<?php endif; ?>
 			<p class="fs-exam-entry__hint"><button type="button" class="fs-join-btn" data-exam-end-session><?php esc_html_e( 'Завершить сеанс', 'fs-lms' ); ?></button></p>
 		<?php elseif ( 'ended' === $phase ) : ?>
 			<p class="fs-exam-entry__state" role="status"><?php echo esc_html( $phase_texts['ended'] ); ?></p>

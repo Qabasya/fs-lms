@@ -32,13 +32,15 @@ class ExamReportCsvExport {
 	 */
 	public function build( array $table ): string {
 		$columns = $table['columns'];
+		$variant = ! empty( $table['show_variant'] );
+		$secondary = ! empty( $table['test_scale'] ) ? 'Вторичный балл (тестовая шкала)' : 'Вторичный балл';
 		$stream  = fopen( 'php://temp', 'r+' );
 
 		fwrite( $stream, "\xEF\xBB\xBF" ); // BOM: Excel иначе читает UTF-8 CSV как ANSI.
 
 		$this->line(
 			$stream,
-			array_merge( array( 'ФИО' ), $columns, array( 'Первичный балл', 'Вторичный балл' ) )
+			array_merge( array( 'ФИО' ), $variant ? array( 'Вариант' ) : array(), $columns, array( 'Первичный балл', $secondary ) )
 		);
 
 		foreach ( $table['rows'] as $row ) {
@@ -49,7 +51,7 @@ class ExamReportCsvExport {
 
 			$this->line(
 				$stream,
-				array_merge( array( $row['name'] ), $cells, array( $row['primary'], $row['secondary'] ) )
+				array_merge( array( $row['name'] ), $variant ? array( $row['variant'] ?? '' ) : array(), $cells, array( $row['primary'], $row['secondary'] ) )
 			);
 		}
 
@@ -59,13 +61,14 @@ class ExamReportCsvExport {
 			$stream,
 			array_merge(
 				array( 'Средний' ),
+				$variant ? array( '' ) : array(),
 				array_fill( 0, count( $columns ), '' ),
 				array( $footer['average_primary'], $footer['average_secondary'] )
 			)
 		);
 
-		$summaryRow = static function ( string $label, array $values ): array {
-			return array_merge( array( $label ), array_map( 'strval', $values ), array( '', '' ) );
+		$summaryRow = static function ( string $label, array $values ) use ( $variant ): array {
+			return array_merge( array( $label ), $variant ? array( '' ) : array(), array_map( 'strval', $values ), array( '', '' ) );
 		};
 
 		$this->line( $stream, $summaryRow( 'Попытки', $footer['attempts'] ) );

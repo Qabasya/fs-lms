@@ -18,6 +18,7 @@ use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Assessment\AssessmentKindGuard;
 use Inc\Services\Assessment\AssessmentSlugService;
 use Inc\Services\Exam\ExamFormatRegistry;
+use Inc\Services\Exam\HybridExamVariant;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Task\TaskBundleService;
 use Inc\Services\Task\TaskPublishGuard;
@@ -67,6 +68,7 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 		private readonly AssessmentSlugService $slugs,
 		private readonly ExamFormatRegistry   $formats,
 		private readonly AssessmentKindGuard  $kindGuard,
+		private readonly ?HybridExamVariant $hybridExam = null,
 	) {
 		parent::__construct();
 	}
@@ -77,13 +79,13 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 		add_action( 'save_post', array( $this, 'handleAssessmentSave' ) );
 		// Адрес экзамена — его ID, а не название (кириллица в ссылке): ID известен только после вставки.
 		add_action( 'wp_after_insert_post', array( $this, 'handleAssessmentSlug' ), 10, 2 );
-		// #10: не даём опубликовать контрольную без названия (откат в draft + notice).
+		// Проверяем название и состав гибридного экзамена до публикации (draft + notice).
 		add_filter( 'wp_insert_post_data', array( $this, 'validateAssessmentTitle' ), 10, 2 );
 		add_action( 'admin_notices', array( $this, 'showPublishError' ) );
 	}
 
 	/**
-	 * Блокирует публикацию контрольной без названия (`wp_insert_post_data`).
+	 * Проверяет готовность работы к публикации (`wp_insert_post_data`).
 	 *
 	 * @param array<string, mixed> $data
 	 * @param array<string, mixed> $postarr
@@ -101,17 +103,42 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 			$data,
 			'fs_lms_assessment_publish_error_',
 			'Укажите название контрольной.',
-			fn(): ?string => $this->resolveModuleError( $postId )
+			fn(): ?string => $this->resolvePublishError( $postId )
 		);
 	}
 
-	/** Ошибка публикации от модулей ({@see self::PUBLISH_ERROR_FILTER}); работает по присланной форме. */
-	private function resolveModuleError( int $postId ): ?string {
+	/** Проверка состава гибридного экзамена и ошибок от модулей с учётом присланной формы. */
+	private function resolvePublishError( int $postId ): ?string {
 		if ( $postId <= 0 ) {
 			return null;
 		}
 
-		$error = apply_filters( self::PUBLISH_ERROR_FILTER, null, $postId, $this->unslashArray( PostMetaName::Meta->value ) );
+		$posted = $this->unslashArray( PostMetaName::Meta->value );
+		$assessment = $this->assessmentManager->get( $postId );
+		if ( null !== $assessment ) {
+			$kind = $assessment->kind;
+			// wp_insert_post_data срабатывает раньше save_post: учитываем
+			// выбранный в форме тип, используя тот же гейт, что при сохранении.
+			if ( isset( $posted['kind'] ) && is_string( $posted['kind'] ) ) {
+				$requested = AssessmentKind::fromValueOrDefault( sanitize_key( $posted['kind'] ) );
+				$allowed = array_column( $this->formats->optionsForSubject( $assessment->subjectKey, $kind ), 'value' );
+				if ( $requested !== $kind && in_array( $requested->value, $allowed, true ) ) {
+					$kind = $this->kindGuard->allowedKind( $postId, $requested );
+				}
+			}
+			if ( $kind->isHybridExam() ) {
+				if ( null === $this->hybridExam ) {
+					return 'Проверка состава экзамена недоступна.';
+				}
+				try {
+					$this->hybridExam->tasks( $assessment, false, $kind );
+				} catch ( \InvalidArgumentException $error ) {
+					return $error->getMessage();
+				}
+			}
+		}
+
+		$error = apply_filters( self::PUBLISH_ERROR_FILTER, null, $postId, $posted );
 
 		return is_string( $error ) && '' !== $error ? $error : null;
 	}
@@ -122,7 +149,7 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 		if ( ! $screen || ! PostTypeResolver::isAssessmentPostType( $screen->post_type ) ) {
 			return;
 		}
-		$this->guard->renderDeferredError( 'fs_lms_assessment_publish_error_', __( 'Невозможно опубликовать контрольную', 'fs-lms' ) );
+		$this->guard->renderDeferredError( 'fs_lms_assessment_publish_error_', __( 'Невозможно опубликовать экзамен или контрольную', 'fs-lms' ) );
 		$this->guard->renderDeferredWarning( self::KIND_BLOCKED_PREFIX, __( 'Вид работы не изменён', 'fs-lms' ) );
 	}
 
@@ -189,11 +216,15 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 	 */
 	public function renderKindContent( \WP_Post $post ): void {
 		wp_nonce_field( Nonce::SaveMeta->value, 'fs_lms_meta_nonce' );
+		$values = $this->postManager->taskMeta( $post->ID );
+		$subject = PostTypeResolver::subjectFromAssessmentPostType( $post->post_type );
+		$current = AssessmentKind::fromValueOrDefault( (string) ( $values['kind'] ?? '' ) );
+		$values['kind'] = array( 'value' => $current->value, 'options' => $this->formats->optionsForSubject( $subject, $current ) );
 		$this->render( 'admin/metaboxes/fields-subset', array(
 			'wrapper_class' => 'fs-lms-assessment-kind',
 			'post'          => $post,
 			'template'      => $this->template,
-			'values'        => $this->postManager->taskMeta( $post->ID ),
+			'values'        => $values,
 			'field_ids'     => array( 'kind' ),
 		) );
 	}
@@ -246,7 +277,21 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 		// Фолбэк на термы — только если формат не задан (модуль выключен).
 		// Для каждого kind: если формат найден — его unitCount, иначе прежнее поведение.
 		$ege_slots_by_kind = array();
-		foreach ( array( AssessmentKind::EgeComputer, AssessmentKind::OgeComputer ) as $kind ) {
+		$maxima_by_kind = array();
+		foreach ( $this->formats->optionsForSubject( $subject, $assessment?->kind ) as $option ) {
+			$kind = AssessmentKind::from( $option['value'] );
+			if ( $kind->isHybridExam() ) {
+				try {
+					$maxima_by_kind[ $kind->value ] = $this->formats->hybridStructure( $kind, $subject )['maxima'];
+					$ege_slots_by_kind[ $kind->value ] = count( $maxima_by_kind[ $kind->value ] );
+				} catch ( \InvalidArgumentException ) {
+					// Historical work with a retired configuration remains visible.
+				}
+				continue;
+			}
+			if ( ! $kind->isStation() ) {
+				continue;
+			}
 			$unitCount = $this->formats->unitCount( $kind );
 			if ( $unitCount > 0 ) {
 				$ege_slots_by_kind[ $kind->value ] = $unitCount;
@@ -262,6 +307,7 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 				}
 			}
 		}
+
 
 		// Раскладка по позициям: сохранённая; иначе (экзамен сохранён до её появления)
 		// задания встают на позицию своего номера, а связка 19-21 разворачивается в три слота.
@@ -297,6 +343,7 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 				'subject'               => $subject,
 				'ege-slots'             => $ege_slots_json ?: '{}',
 				'ege-kinds'             => $ege_kinds_json ?: '[]',
+				'hybrid-maxima'         => wp_json_encode( $maxima_by_kind ) ?: '{}',
 				'task-points'           => $points_json ?: '{}',
 			),
 			'json'       => (string) $json,
@@ -388,14 +435,18 @@ class AssessmentMetaBoxController extends BaseController implements ServiceInter
 		// что-то из этого пришло в $_POST — не сохраняем.
 		$kind           = sanitize_key( $data['kind'] ?? '' );
 		$requestedKind  = AssessmentKind::fromValueOrDefault( $kind );
-		$assessmentKind = $this->kindGuard->allowedKind( $post_id, $requestedKind );
+		$current = $this->assessmentManager->get( $post_id )?->kind ?? AssessmentKind::Control;
+		$subject = PostTypeResolver::subjectFromAssessmentPostType( $post->post_type );
+		$allowed = array_column( $this->formats->optionsForSubject( $subject, $current ), 'value' );
+		$assessmentKind = in_array( $requestedKind->value, $allowed, true )
+			? $this->kindGuard->allowedKind( $post_id, $requestedKind ) : $current;
 		if ( $assessmentKind !== $requestedKind ) {
 			// Работа уже стоит в уроке контрольной — станцией (вне курса) ей не стать; прежний вид остаётся.
 			$kind         = $assessmentKind->value;
 			$data['kind'] = $kind;
 			$this->guard->warn( self::KIND_BLOCKED_PREFIX, AssessmentKindGuard::BLOCKED_MESSAGE );
 		}
-		if ( $assessmentKind->isStation() ) {
+		if ( $assessmentKind->isExam() ) {
 			foreach ( [ 'time_limit_minutes', 'max_attempts', 'pass_score', 'intro_html' ] as $stationField ) {
 				unset( $data[ $stationField ] );
 			}

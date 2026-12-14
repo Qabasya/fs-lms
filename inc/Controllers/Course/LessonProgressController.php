@@ -7,7 +7,6 @@ namespace Inc\Controllers\Course;
 use Inc\Controllers\System\AjaxController;
 
 use Inc\Callbacks\Course\LessonPlayerCallbacks;
-use Inc\Callbacks\Course\SubmitTaskAnswerCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
 /**
@@ -21,7 +20,6 @@ class LessonProgressController extends AjaxController {
 
 	public function __construct(
 		private readonly LessonPlayerCallbacks      $callbacks,
-		private readonly SubmitTaskAnswerCallbacks  $taskCallbacks,
 	) {
 		parent::__construct();
 	}
@@ -29,7 +27,6 @@ class LessonProgressController extends AjaxController {
 	protected function ajaxActions(): array {
 		return array(
 			array( AjaxHook::MarkStepProgress, $this->callbacks ),
-			array( AjaxHook::SubmitTaskAnswer, $this->taskCallbacks ),
 		);
 	}
 }

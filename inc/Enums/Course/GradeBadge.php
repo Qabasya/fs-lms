@@ -59,9 +59,6 @@ enum GradeBadge: string {
 
 	/** Из {@see AssessmentKind} (контрольные/экзамены). */
 	public static function fromAssessmentKind( AssessmentKind $kind ): self {
-		return match ( $kind ) {
-			AssessmentKind::Control                              => self::Control,
-			AssessmentKind::EgeComputer, AssessmentKind::OgeComputer => self::Exam,
-		};
+		return $kind->isExam() ? self::Exam : self::Control;
 	}
 }

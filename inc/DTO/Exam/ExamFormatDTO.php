@@ -25,6 +25,7 @@ readonly class ExamFormatDTO {
 		public int $durationMinutes,
 		public array $scale,
 		public array $unitMaxScores,
+		public bool $testScale = false,
 	) {}
 
 	/** Максимум первичных баллов единицы; без отдельного правила — один балл. */

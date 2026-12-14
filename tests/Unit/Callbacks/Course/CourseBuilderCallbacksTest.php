@@ -265,7 +265,7 @@ class CourseBuilderCallbacksTest extends TestCase {
 
 	public function test_publish_course_with_ref_step_missing_is_blocked(): void {
 		$this->seedLessonWithSteps( 10, 'inf', array(
-			array( 'key' => 's1', 'type' => 'task', 'payload' => array( 'ref' => 0 ) ),
+			array( 'key' => 's1', 'type' => 'work', 'payload' => array( 'ref' => 0 ) ),
 		), 'Урок Б' );
 		$this->seedDraftCourse( 1, 'inf', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array( 10 ) ) ) );
 		$_POST = array( 'course_id' => '1', 'title' => 'Курс', 'status' => 'publish' );
@@ -279,7 +279,7 @@ class CourseBuilderCallbacksTest extends TestCase {
 	public function test_publish_course_with_filled_steps_succeeds(): void {
 		$this->seedLessonWithSteps( 10, 'inf', array(
 			array( 'key' => 's1', 'type' => 'text', 'payload' => array( 'content' => 'Привет' ) ),
-			array( 'key' => 's2', 'type' => 'task', 'payload' => array( 'ref' => 55 ) ),
+			array( 'key' => 's2', 'type' => 'work', 'payload' => array( 'ref' => 55 ) ),
 		), 'Урок В' );
 		$this->seedDraftCourse( 1, 'inf', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array( 10 ) ) ) );
 		$_POST = array( 'course_id' => '1', 'title' => 'Курс', 'status' => 'publish' );

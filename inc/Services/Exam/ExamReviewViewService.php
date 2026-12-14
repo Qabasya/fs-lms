@@ -75,6 +75,8 @@ class ExamReviewViewService {
 			'units'       => $units,
 			'counts'      => $this->counts( $units ),
 			'tasks'       => $this->tasks( (array) ( $review['tasks'] ?? array() ) ),
+			'variant'     => $review['variant'] ?? '',
+			... ( isset( $review['scan'] ) ? array( 'scan' => $review['scan'] ) : array() ),
 		);
 	}
 
@@ -132,8 +134,14 @@ class ExamReviewViewService {
 				'code'         => (string) ( $task['code'] ?? '' ),
 				'files'        => (array) ( $task['files'] ?? array() ),
 				'task_files'   => (array) ( $task['task_files'] ?? array() ),
-				'correct'      => ! $pending && 'correct' !== $verdict && 'corrected' !== $verdict ? (string) ( $task['correct'] ?? '' ) : '',
+				'correct'      => ! $pending && ( ! empty( $task['hybrid'] ) || ( 'correct' !== $verdict && 'corrected' !== $verdict ) ) ? (string) ( $task['correct'] ?? '' ) : '',
 				'solution'     => ! $pending && is_array( $task['solution'] ?? null ) ? $task['solution'] : null,
+				... ( ! empty( $task['hybrid'] ) ? array(
+					'hybrid' => true, 'paper_answer' => (bool) ( $task['paper_answer'] ?? false ),
+					'not_started' => (bool) ( $task['not_started'] ?? false ),
+					'criteria' => $task['criteria'] ?? array(), 'levels' => $task['levels'] ?? array(),
+					'feedback' => $task['feedback'] ?? '',
+				) : array() ),
 				'answer_time'  => $this->answerTime( $task['answer_first_sec'] ?? null, $task['answer_last_sec'] ?? null ),
 			);
 		}

@@ -63,6 +63,7 @@ class ExamReportService {
 		private readonly LogEventDispatcherInterface $logEvents,
 		private readonly PluginConfig $config,
 		private readonly ExamTime $time,
+		private readonly ExamResultStatusService $resultStates,
 	) {}
 
 	/**
@@ -173,6 +174,13 @@ class ExamReportService {
 			return 'Работа не сдана.';
 		}
 
+		if ( $this->resultStates->isAwaitingReview( $attempt ) ) {
+			return 'Проверка работы не завершена.';
+		}
+
+		if ( $this->resultStates->requiresApproval( $attempt ) && ( ! $attempt->isApproved() || null !== $this->resultStates->readinessReason( $attempt ) ) ) {
+			return 'Гибридная работа не готова к публикации.';
+		}
 		if ( ExamAudience::Student->value === $participation->audience ) {
 			return $attempt->isApproved() ? null : 'Результат ученика не утверждён.';
 		}

@@ -83,6 +83,25 @@ class ExamAccessGuardTest extends TestCase {
 		);
 	}
 
+	public function test_configured_subjects_appear_without_a_hardcoded_list(): void {
+		$subjects = $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class );
+		$subjects->method( 'getByKey' )->willReturnMap( array(
+			array( 'rus_ege', new \Inc\DTO\Subject\SubjectDTO( 'rus_ege', 'Русский', examProfile: array( 'kind' => 'ege_hybrid' ) ) ),
+			array( 'inf_oge', new \Inc\DTO\Subject\SubjectDTO( 'inf_oge', 'Информатика', examProfile: array() ) ),
+		) );
+		$guard = new ExamAccessGuard( $this->groups, new \Inc\Services\Exam\ExamFormatRegistry( subjects: $subjects ) );
+		$this->grantCap( 3, Capability::ManageExams->value, true );
+		$this->grantCap( 3, Capability::Admin->value, true );
+		self::assertSame( array( 'inf_ege', 'math_ege', 'rus_ege' ), $guard->manageableSubjectKeys( 3, array( 'inf_ege', 'inf_oge', 'math_ege', 'rus_ege', 'python' ) ) );
+		self::assertTrue( $guard->canManageSubject( 3, 'math_ege' ) );
+		self::assertTrue( $guard->canManageSubject( 3, 'rus_ege' ) );
+		self::assertFalse( $guard->canManageSubject( 3, 'inf_oge' ) );
+
+		$this->teacherOf( 10, 'rus_ege' );
+		self::assertTrue( $guard->canManageSubject( 10, 'rus_ege' ) );
+		self::assertFalse( $guard->canManageSubject( 10, 'math_ege' ) );
+	}
+
 	public function test_admin_is_global(): void {
 		$userId = 3;
 		$this->grantCap( $userId, Capability::ManageExams->value, true );

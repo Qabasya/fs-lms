@@ -56,13 +56,13 @@ class ExamScoreService {
 		$snapshot   = $event->snapshotFor( $attempt->assessmentId );
 		$assessment = $this->assessments->get( $attempt->assessmentId );
 		$kind       = AssessmentKind::tryFrom( (string) ( $snapshot['kind'] ?? '' ) ) ?? $assessment?->kind;
-		$format     = null !== $kind ? $this->formats->for( $kind ) : null;
+		$format     = null !== $kind ? $this->formats->for( $kind, $event->subjectKey ) : null;
 
 		// Направление — свойство формата, а не конкретного модуля; без формата (модуль выключен) проведений нет.
-		$direction = $format->direction ?? ExamDirection::Ege;
+		$direction = ExamDirection::tryFrom( (string) ( $snapshot['direction'] ?? '' ) ) ?? $format->direction ?? ExamDirection::Ege;
 		$scale     = (array) ( $snapshot['scale'] ?? $format->scale ?? array() );
 		$primary   = (int) round( $attempt->totalScore ?? 0.0 );
-		$pending   = $this->answers->hasPendingAnswers( $attempt->id );
+		$pending   = $this->answers->hasPendingAnswers( $attempt->id ) || ( $kind?->isHybridExam() && null === $attempt->totalScore );
 
 		// Неподтверждённый итог окончательным не показывается: вторичный балл и отметка — только без ручной части.
 		$converted = $pending ? null : $this->secondaryScores->translate( (float) $primary, $scale );
@@ -78,6 +78,7 @@ class ExamScoreService {
 			'grade_max'     => $isEge ? null : ( $format?->gradeMax ? $format->gradeMax : 5 ),
 			'pending'       => $pending,
 			'final'         => ! $pending,
+			... ( ! empty( $snapshot['scale_test'] ) ? array( 'test_scale' => true ) : array() ),
 		);
 	}
 
@@ -109,7 +110,7 @@ class ExamScoreService {
 	 * @return list<array{unit_key: string, number: string, score: float, max: float, status: string, anchor: string}>
 	 */
 	public function units( AttemptDTO $attempt, array $tasks ): array {
-		$assessment = $this->assessments->get( $attempt->assessmentId );
+		$assessment = ! empty( $tasks[0]['hybrid'] ) ? null : $this->assessments->get( $attempt->assessmentId );
 
 		$groups = array();
 		foreach ( $tasks as $task ) {
@@ -129,6 +130,7 @@ class ExamScoreService {
 				'max'      => (float) $totals['max'],
 				'status'   => $status,
 				'anchor'   => (string) ( $members[0]['anchor'] ?? '' ),
+				... ( ! empty( $members[0]['paper_answer'] ) ? array( 'paper_answer' => true ) : array() ),
 			);
 		}
 

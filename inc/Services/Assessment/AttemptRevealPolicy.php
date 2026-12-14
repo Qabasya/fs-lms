@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Assessment;
 
+use Inc\Services\Exam\ExamResultStatusService;
 use Inc\DTO\Assessment\AssessmentDTO;
 use Inc\DTO\Assessment\AttemptDTO;
 use Inc\Enums\Assessment\AssessmentKind;
@@ -43,6 +44,7 @@ class AttemptRevealPolicy {
 	public function __construct(
 		private readonly ExamParticipationRepository $participations,
 		private readonly ExamAccessTokenRepository $tokens,
+		private readonly ExamResultStatusService $resultStates,
 	) {}
 
 	/** Можно ли показывать ученику правильные ответы/критериальные баллы этой попытки. */
@@ -57,6 +59,7 @@ class AttemptRevealPolicy {
 			AssessmentKind::OgeComputer => AttemptStatus::Graded === $attempt->status,
 			AssessmentKind::EgeComputer => $attempt->isApproved(),
 			AssessmentKind::Control     => true,
+			default => false,
 		};
 	}
 
@@ -71,7 +74,11 @@ class AttemptRevealPolicy {
 		}
 
 		$participation = $this->participations->find( $attempt->examParticipationId );
-		if ( null === $participation ) {
+		if ( null === $participation || $this->resultStates->isAwaitingReview( $attempt ) ) {
+			return false;
+		}
+
+		if ( $this->resultStates->requiresApproval( $attempt ) && ( ! $attempt->isApproved() || null !== $this->resultStates->readinessReason( $attempt ) ) ) {
 			return false;
 		}
 

@@ -32,6 +32,7 @@ const ACTION_LABELS = {
     extend: 'Продлить',
     arrival: 'Отметить приход',
     seat: 'Отметить место',
+    assign_variant: 'Назначить вариант',
     open_work: 'Открыть работу',
     confirm_guest: 'Запись подтверждена',
     admit: 'Отозвать ссылку входа',
@@ -197,7 +198,7 @@ function filtersHtml() {
     if (!board.rows.length && !unregisteredMode()) { return ''; }
     return `<div class="exam-results-filters exam-conduct-filters">
         ${audienceSegHtml(view.audience)}
-        ${searchHtml(view.audience, view.search, 'examConductSearch')}
+        ${searchHtml(view.audience, view.search, 'examConductSearch', true)}
         ${groupSelectHtml(board.rows, view.audience, view.group, true)}
         ${schoolSelectHtml(board.rows, view.audience, view.school)}
     </div>`;
@@ -441,7 +442,7 @@ function rowHtml(r) {
         ${selecting ? checkboxHtml(r) : ''}
         <div class="pr-info">
             <div class="pr-name">${esc(r.name)}</div>
-            <div class="pr-sub">${esc(r.audience_label)}${r.source ? ` · ${esc(r.source)}` : ''} ${arrived} ${seat}</div>
+            <div class="pr-sub">ID работы ${esc(r.participation_id)} · ${esc(r.audience_label)}${r.source ? ` · ${esc(r.source)}` : ''} ${r.variant_number ? ` · Вариант ${esc(r.variant_number)}` : ''} ${arrived} ${seat}</div>
             ${stamp}
             ${'guest' === r.audience ? guestPillsHtml(r) : ''}
             ${passed ? `<div class="pr-sub">${passed}</div>` : ''}
@@ -710,6 +711,10 @@ function runAction(action, row, anchor) {
         case 'extend': openExtendForm(anchor, row); break;
         // Меню из пункта меню: openCtxMenu закрывает себя после колбэка и закрыл бы только что открытое меню мест.
         case 'seat': setTimeout(() => openSeatMenu(anchor, row), 0); break;
+        case 'assign_variant': setTimeout(() => {
+            const items = (row.variant_options || []).map(v => ({v: String(v.id), label: `Вариант ${v.number}`, active: Number(v.id) === Number(row.variant_assessment_id)}));
+            openCtxMenu(anchor, items, value => act('assignPaperVariant', {registration_id: row.registration_id, registration_session_id: row.session?.id ?? sessionId, assessment_id: Number(value)}, 'Вариант назначен'), {alignRight:true});
+        }, 0); break;
         case 'arrival': act('markArrival', { registration_id: row.registration_id, arrived: row.arrived_at ? 0 : 1 }); break;
         case 'confirm_guest': act('confirmGuest', { participation_id: row.participation_id, confirmed: row.staff_confirmed_at ? 0 : 1 }, row.staff_confirmed_at ? 'Подтверждение снято' : 'Запись подтверждена'); break;
         case 'admit': act('admitGuest', { participation_id: row.participation_id, admitted: 0 }, 'Ссылка входа отозвана'); break;

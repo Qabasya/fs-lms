@@ -33,6 +33,7 @@ class AssessmentAuthorCallbacks extends BaseController {
 		private readonly EgeCompletenessChecker $completeness,
 		private readonly TaskPreviewService     $taskPreview,
 		private readonly ExamVariantGuard       $variantGuard,
+		private readonly \Inc\Services\Exam\HybridExamVariant $hybridExam,
 	) {
 		parent::__construct();
 	}
@@ -64,7 +65,14 @@ class AssessmentAuthorCallbacks extends BaseController {
 		}
 
 		try {
-			$saved = $this->assessmentManager->setItemIds( $assessment_id, $item_ids, $task_points, null, $slot_ids );
+			$assessment = $this->assessmentManager->get( $assessment_id );
+			$numbers = null;
+			if ( $assessment?->kind->isHybridExam() ) {
+				$derived = $this->hybridExam->authoringWeights( $item_ids, $assessment->subjectKey, $assessment->kind, $slot_ids );
+				$task_points = $derived['points'];
+				$numbers = $derived['numbers'];
+			}
+			$saved = $this->assessmentManager->setItemIds( $assessment_id, $item_ids, $task_points, $numbers, $slot_ids );
 		} catch ( \DomainException $error ) {
 			$this->error( $error->getMessage() );
 			return;

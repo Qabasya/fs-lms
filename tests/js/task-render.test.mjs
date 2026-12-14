@@ -67,6 +67,11 @@ test('не оценённая задача: кнопка «Оценить», п�
     assert.match(html, /prof-btn-primary stg-save">Оценить</);
 });
 
+test('комментарий к задаче — растущий textarea с одной строкой и безопасным многострочным текстом', () => {
+    const html = renderTask(manualTask({ feedback: 'Первая строка\n</textarea><script>', criteria: [], oge_rubric: null }), MANAGE_EXAM);
+    assert.match(html, /<textarea class="stg-fb" rows="1"[^>]*>Первая строка\n&lt;\/textarea&gt;&lt;script&gt;<\/textarea>/);
+});
+
 test('manage без транспорта оценки не рисует формы', () => {
     const html = renderTask(manualTask(), { mode: 'manage', kind: 'exam' });
 
@@ -167,4 +172,31 @@ test('код Робо подсвечивает Wiring и экранирует с
     assert.match(html, /fs-hl-comment">\/\/ &lt;img src=x&gt;/);
     assert.doesNotMatch(html, /<img/);
     assert.doesNotMatch(renderTask({ ...task, robo: false }), /fs-hl-/);
+});
+
+test('гибридная проверка требует явно выбранного уровня, включая ноль', () => {
+    const task = manualTask({ hybrid: true, score: null, levels: { 0: 'Нет решения', 1: 'Часть\nИЛИ', 2: '<полное>' }, criteria: [] });
+    const html = renderTask(task, MANAGE_EXAM);
+    assert.match(html, /Балл преподавателя/);
+    assert.doesNotMatch(html, /value="0" checked/);
+    assert.match(html, /Часть<br>ИЛИ/);
+    assert.match(html, /&lt;полное&gt;/);
+    assert.match(html, /Не приступал/);
+    assert.doesNotMatch(html, /stg-save|>Оценить</);
+    assert.match(renderTask({ ...task, score: 0, manually_graded: true }, MANAGE_EXAM), /value="0" checked/);
+    assert.match(renderTask({ ...task, score: 0, not_started: true, manually_graded: true }, MANAGE_EXAM), /stg-not-started" checked/);
+});
+
+test('сумма гибридных критериев не подставляет ноль в незаполненный критерий', () => {
+    const task = manualTask({ hybrid: true, score: null, criteria: [{ label: 'К1', max_points: 2, awarded: null }] });
+    assert.match(renderTask(task, MANAGE_EXAM), /stgc-points" min="0" max="2" step="1" value=""/);
+    assert.doesNotMatch(renderTask(task, { mode: 'read_only', kind: 'exam' }), /stg-points|stgc-points|stg-save/);
+});
+
+
+test('опубликованный бумажный ответ показывает начисленные баллы без формы', () => {
+    const html = renderTask(manualTask({ hybrid: true, paper_answer: true, manual: undefined, score: 1, levels: { 0: 'Нет', 1: 'Часть', 2: 'Полное' } }), { mode: 'read_only', kind: 'exam' });
+    assert.match(html, /<p class="sum-task-ans">Часть<\/p>/);
+    assert.doesNotMatch(html, /Уровень 1/);
+    assert.doesNotMatch(html, /stg-save|Ответ ученика:/);
 });

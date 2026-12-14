@@ -241,9 +241,10 @@ export function wireExportButtons(container, api, params, actions = { csv: 'expo
 export function printList(rows) {
     const sheet = document.createElement('div');
     sheet.className = 'exam-print-sheet';
+    const withWorkId = rows.some(row => row.participation_id);
     sheet.innerHTML = `<table class="exam-print-table">
-        <thead><tr><th>ФИО</th><th>Источник</th><th>Сеанс</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.source)}</td><td>${esc(r.session)}</td></tr>`).join('')}</tbody>
+        <thead><tr>${withWorkId ? '<th>ID работы</th>' : ''}<th>ФИО</th><th>Источник</th><th>Сеанс</th></tr></thead>
+        <tbody>${rows.map(r => `<tr>${withWorkId ? `<td>${esc(r.participation_id ?? '')}</td>` : ''}<td>${esc(r.name)}</td><td>${esc(r.source)}</td><td>${esc(r.session)}</td></tr>`).join('')}</tbody>
     </table>`;
     document.body.appendChild(sheet);
     document.body.classList.add('is-printing-exam');
@@ -272,4 +273,11 @@ export function seatOptions(capacity, taken, current) {
         if (!busy.has(n)) { items.push({ v: String(n), label: `Место ${n}`, active: n === current }); }
     }
     return current ? [{ v: '0', label: 'Снять место', active: false }, ...items] : items;
+}
+
+
+/** Причины недоступности показываются рядом с выбором варианта. */
+export function variantAvailabilityHtml(unavailable = []) {
+    if (!unavailable.length) return '';
+    return unavailable.map(v => `<div class="gp-warn"><strong>${esc(v.title)}</strong>: ${esc(v.reason)}</div>`).join('');
 }

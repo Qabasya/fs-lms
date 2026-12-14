@@ -72,7 +72,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 		}
 
 		// «Мои экзамены» — своя секция сайдбара, в общий `nav` пункты не попадают.
-		// Преподаватель без групп по экзаменационным предметам (inf_ege, inf_oge) экзамены не видит;
+		// Преподаватель без групп по предметам с настроенным экзаменом экзамены не видит;
 		// методист и администратор — видят всегда (manageableSubjectKeys() отдаёт им все такие предметы).
 		$canExams    = user_can( $context->wpUserId, Capability::ManageExams->value ) && array() !== $this->manageableExamSubjects( $context );
 		$canPayments = user_can( $context->wpUserId, Capability::ResolveExamPayments->value );
@@ -155,6 +155,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'extendAttempt'     => AjaxHook::ExtendExamAttempt->jsAction(),
 				'markArrival'       => AjaxHook::MarkExamArrival->jsAction(),
 				'setSeat'           => AjaxHook::SetExamSeat->jsAction(),
+				'assignPaperVariant' => AjaxHook::AssignExamPaperVariant->jsAction(),
 				'addGuest'          => AjaxHook::AddExamGuestOnSite->jsAction(),
 				'addStudent'        => AjaxHook::AddExamStudent->jsAction(),
 				'issuePayLink'      => AjaxHook::IssueExamGuestPayLink->jsAction(),
@@ -333,6 +334,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'nonce'   => Nonce::GradeAttempt->create(),
 				'actions' => array(
 					'gradeAttempt'   => AjaxHook::GradeAttempt->jsAction(),
+					'uploadScan' => AjaxHook::UploadExamScan->jsAction(),
 					// D18: «Утвердить работу» — открывает ответы ученику для ЕГЭ (без ручной проверки).
 					'approveAttempt' => AjaxHook::ApproveAttempt->jsAction(),
 				),

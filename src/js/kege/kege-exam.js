@@ -11,6 +11,7 @@ import { urlencodedBody } from '../common/nonce-refresh.js';
 import { clearKegeState, kegeBr, kegeKim, loadKegeState, setKegeAnswers, setKegeOvertime, setKegeStage, setKegeTask } from './kege-state.js';
 import { renderKegeSheet } from './kege-entry.js';
 import { AlertModal } from '../admin/modals/alert-modal.js';
+import { confirmExamFinish } from '../assessment/exam-finish-dialog.js';
 
 function toast( msg, tone = '' ) {
 	const el = document.getElementById( 'kegeToast' );
@@ -1058,41 +1059,17 @@ export function initKegeExam() {
 		finish.addEventListener( 'click', () => { ovl.remove(); void submitAttempt( true ); } );
 	}
 
+	let confirmingFinish = false;
 	async function confirmFinish() {
-		// Сначала дописываем текущее задание — иначе в диалоге «Дано ответов»
-		// не учитывался бы только что набранный, ещё не сохранённый ответ.
-		try { await flushAnswer(); } catch ( e ) { /* счётчик не критичен */ }
-
-		const ovl = document.createElement( 'div' );
-		ovl.className = 'kege-ovl';
-
-		const card = document.createElement( 'div' );
-		card.className = 'kege-mcard';
-
-		const h4 = document.createElement( 'h4' );
-		h4.textContent = 'Завершить экзамен досрочно?';
-		const totalTasks = order.length - 1; // order includes 'i' (страница инструкции)
-		const p = document.createElement( 'p' );
-		p.textContent = 'Дано ответов: ' + savedAnswers.size + ' из ' + totalTasks + '. После завершения изменить ответы будет невозможно.';
-
-		const row = document.createElement( 'div' );
-		row.className = 'kege-m-row';
-		const cancel = document.createElement( 'button' );
-		cancel.type = 'button';
-		cancel.className = 'kege-m-ghost';
-		cancel.textContent = 'Отмена';
-		const ok = document.createElement( 'button' );
-		ok.type = 'button';
-		ok.className = 'kege-btn kege-btn--red';
-		ok.textContent = 'Завершить экзамен';
-
-		row.append( cancel, ok );
-		card.append( h4, p, row );
-		ovl.appendChild( card );
-		document.body.appendChild( ovl );
-
-		cancel.addEventListener( 'click', () => ovl.remove() );
-		ok.addEventListener( 'click', () => { ovl.remove(); void submitAttempt( false ); } );
+		if ( confirmingFinish || submitting ) { return; }
+		confirmingFinish = true;
+		try {
+			// Сначала дописываем текущее задание, чтобы счётчик был актуальным.
+			try { await flushAnswer(); } catch ( e ) { /* счётчик не критичен */ }
+			if ( await confirmExamFinish( savedAnswers.size, order.length - 1, { kege: true } ) ) {
+				await submitAttempt( false );
+			}
+		} finally { confirmingFinish = false; }
 	}
 
 	document.getElementById( 'kegeFinishEarly' )?.addEventListener( 'click', () => { void confirmFinish(); } );

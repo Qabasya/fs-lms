@@ -141,7 +141,6 @@ class BundleLoader extends BaseController {
 				'ajax_url' => admin_url( 'admin-ajax.php' ),
 				'actions'  => array(
 					'markStep'          => AjaxHook::MarkStepProgress->jsAction(),
-					'submitTask'        => AjaxHook::SubmitTaskAnswer->jsAction(),
 					'submitBatchWork'   => AjaxHook::SubmitBatchWork->jsAction(),
 					'checkWorkTask'     => AjaxHook::CheckWorkTask->jsAction(),
 					// #5: dry-run проверка в предпросмотре (гейт canSolvePreview в коллбеке).
@@ -156,7 +155,6 @@ class BundleLoader extends BaseController {
 				),
 				'nonces'   => array(
 					'markStep'          => Nonce::MarkStepProgress->create(),
-					'submitTask'        => Nonce::SubmitTaskAnswer->create(),
 					'submitBatchWork'   => Nonce::SubmitBatchWork->create(),
 					'previewSolve'      => Nonce::PreviewSolve->create(),
 					'reportClientError' => Nonce::ReportClientError->create(),

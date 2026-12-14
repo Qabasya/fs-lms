@@ -72,7 +72,7 @@ class ExamPlanService {
 		return array(
 			'events'   => array_map( array( $this, 'eventSummary' ), $available ),
 			'event'    => null !== $selected ? $this->eventPayload( $selected ) : null,
-			'variants' => $this->variants->listForSubject( $subjectKey ),
+			...$this->variants->catalogForSubject( $subjectKey ),
 			'rooms'    => $this->roomsFor( $subjectKey ),
 		);
 	}
@@ -125,6 +125,7 @@ class ExamPlanService {
 			'event_id'            => $session->eventId,
 			'assessment_id'       => $session->assessmentId,
 			'assessment_title'    => $variantTitles[ $session->assessmentId ],
+			'additional_assessment_ids' => $session->additionalAssessmentIds,
 			'date'                => substr( $start, 0, 10 ),
 			'time_start'          => substr( $start, 11, 5 ),
 			'time_end'            => substr( $end, 11, 5 ),

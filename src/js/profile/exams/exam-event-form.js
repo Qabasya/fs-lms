@@ -12,6 +12,8 @@
 import { esc, toast, openGradePopPositioned, openGradePopModal, closeGradePop } from '../utils.js';
 import { toDateTimeLocal, validateEventForm } from './exam-common.js';
 
+import { variantAvailabilityHtml } from './exam-common.js';
+
 const STALE_CODE = 'X-STALE';
 const STALE_TEXT = 'Проведение изменили в другой вкладке. Обновите страницу.';
 
@@ -64,6 +66,7 @@ export function openEventForm(o) {
         </div></div>
         ${fieldError('registration_opens_at')}
         <label class="gp-field"><span>Основной вариант</span><select id="evVariant">${variantOptions(variants, event ? event.default_assessment_id : '')}</select></label>
+        ${variantAvailabilityHtml(o.unavailableVariants)}
         ${guestReady ? `<label class="gp-field gp-field--check"><input type="checkbox" id="evGuests" ${guestsOn ? 'checked' : ''}${launch.ready || guestsOn ? '' : ' disabled'}><span>Запись гостей по ссылкам школ</span></label>` : ''}
         ${guestReady ? launchChecklistHtml(launch) : ''}
         <div class="gp-error" id="evError" role="alert" hidden></div>

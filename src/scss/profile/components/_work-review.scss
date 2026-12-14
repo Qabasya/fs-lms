@@ -51,6 +51,8 @@
 
 .wr-head-main { flex: 1 1 auto; min-width: 0; }
 
+.wr-head .smh-actions { flex-wrap: wrap; max-width: 100%; }
+
 /* Квадратики заданий в шапке проверки (как навигация листа результатов): белый фон, граница и цифра цвета вердикта; клик ведёт к заданию. */
 .wr-chips {
   flex: 1 0 100%;
@@ -132,6 +134,32 @@
   gap: rem(12);
 }
 
+.wr-body .sum-task-cond { padding-block: rem(10); }
+
+/* Однострочный старт и рост по содержимому: комментарий, причины исправления и замены PDF. */
+textarea.stg-fb,
+.wr-exam-scan__reason textarea,
+.wr-correct-reason textarea {
+  box-sizing: border-box;
+  field-sizing: content;
+  min-height: rem(32);
+  max-height: rem(240);
+  padding: rem(6) rem(8);
+  resize: vertical;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  font: inherit;
+  line-height: 1.4;
+  color: var(--ink);
+
+  &:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  &:disabled { background: var(--surface-2); }
+}
+
+
 .wr-solution { margin-top: rem(12); }
 .wr-solution-toggle { list-style: none; cursor: pointer; }
 .wr-solution-toggle::-webkit-details-marker { display: none; }
@@ -164,19 +192,6 @@
   /* Пилюли прошлых попыток скрывают форму оценки атрибутом hidden — без этого
      явного правила display:flex выше перебивает UA-стиль [hidden]. */
   &[hidden] { display: none; }
-}
-
-/* «Утвердить работу» внизу работы: одна кнопка у правого края, рядом — пояснение или отметка об утверждении. */
-.wr-foot--approve {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  gap: rem(12);
-}
-
-.wr-foot-hint {
-  color: var(--muted);
-  font-size: rem(13);
 }
 
 @media (max-width: $breakpoint-mobile) {

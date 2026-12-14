@@ -79,6 +79,7 @@ class SubjectImportService {
 		private readonly PostManager $posts,
 		private readonly ImportRollbackService $rollback,
 		private readonly SubjectPagesService $pages,
+		private readonly \Inc\Services\Exam\SubjectExamProfileService $examProfiles = new \Inc\Services\Exam\SubjectExamProfileService(),
 	) {}
 
 	/**
@@ -92,6 +93,7 @@ class SubjectImportService {
 	 */
 	public function preview( array $data ): SubjectImportReportDTO {
 		[ $key, $name ] = $this->readSubjectHeader( $data );
+		$this->examProfiles->imported( $data['subject']['examProfile'] ?? null, $key );
 
 		$collisions = array();
 		$warnings   = array();
@@ -146,7 +148,8 @@ class SubjectImportService {
 			// Создание предмета; hasBank переносим из экспорта (по умолчанию true — старые
 			// файлы экспорта, созданные до Эпика 18, этого поля не содержат).
 			$hasBank = (bool) ( $data['subject']['hasBank'] ?? true );
-			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank );
+			$profile = $this->examProfiles->imported( $data['subject']['examProfile'] ?? null, $key );
+			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank, examProfile: $profile );
 			if ( ! $this->subjects->save( $subject ) ) {
 				throw new \RuntimeException( 'Критическая ошибка при создании записи предмета в БД' );
 			}

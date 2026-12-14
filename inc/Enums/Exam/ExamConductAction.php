@@ -17,6 +17,7 @@ enum ExamConductAction: string {
 	case Extend           = 'extend';
 	case Arrival          = 'arrival';
 	case Seat             = 'seat';
+	case AssignVariant = 'assign_variant';
 	case OpenWork         = 'open_work';
 	case Admit            = 'admit';
 	case ConfirmGuest     = 'confirm_guest';

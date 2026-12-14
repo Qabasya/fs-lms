@@ -25,8 +25,7 @@ readonly class StepDTO {
 	 *   text:       { content }
 	 *   video:      { url }
 	 *   broadcast:  { title, stream_url }
-	 *   task:       { ref, source }   source: subject|bank
-	 *   work:       { ref }
+		 *   work:       { ref }
 	 *   assessment: { ref }
 	 * @param string               $workType Тип работы шага `work` (practice|independent|homework|survey): '' — не задан.
 	 *   Живёт вне payload: нужен у шага без ссылки (новая работа получает название и ограничение шаблонов по типу).
@@ -72,7 +71,7 @@ readonly class StepDTO {
 	public static function fromList( array $rows ): array {
 		$steps = array();
 		foreach ( $rows as $row ) {
-			if ( ! is_array( $row ) ) {
+			if ( ! is_array( $row ) || 'task' === ( $row['type'] ?? '' ) ) {
 				continue;
 			}
 

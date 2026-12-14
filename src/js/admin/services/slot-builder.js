@@ -134,7 +134,8 @@ export function createSlotBuilder( el, config ) {
 	const newSlot = typeof config.newSlot === 'function' ? config.newSlot : defaultNewSlot;
 
 	const persistSnapshot = createSlotSaveQueue( config.persist );
-	const initialSteps = readSteps( el );
+	// Слоты работ и экзаменов содержат задания, а не типы шагов урока.
+	const initialSteps = readSteps( el, ['task'] );
 	el.innerHTML = '';
 
 	let slots       = initialSteps.map( mapSlot );
@@ -665,6 +666,8 @@ export function createSlotBuilder( el, config ) {
 				if ( config.subjectKey ) {
 					params.set( 'fs_lms_subject', config.subjectKey );
 				}
+				const number = config.taskNumber?.( index );
+				if ( number ) { params.set( 'fs_lms_task_number', number ); }
 				// Тип работы с ограничением шаблонов (например «Опрос»): новая задача предложит только их.
 				const scopeType = typeof config.workType === 'function' ? config.workType() : '';
 				if ( scopeType ) {

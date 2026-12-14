@@ -29,12 +29,12 @@ class AssessmentKindGuard {
 	 * Вид, который будет сохранён: запрошенный либо, если смена на станцию запрещена, прежний.
 	 */
 	public function allowedKind( int $assessmentId, AssessmentKind $requested ): AssessmentKind {
-		if ( ! $requested->isStation() ) {
+		if ( ! $requested->isExam() ) {
 			return $requested;
 		}
 
 		$current = $this->assessments->get( $assessmentId )->kind ?? AssessmentKind::Control;
-		if ( $current->isStation() ) {
+		if ( $current->isExam() ) {
 			return $requested;
 		}
 

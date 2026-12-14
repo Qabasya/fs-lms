@@ -46,6 +46,7 @@ class ProblemsController extends BaseController implements ServiceInterface {
 		private readonly ProblemBankRegistrar  $bank,
 		private readonly ProblemListFilters    $filters,
 		private readonly SubjectRepository     $subjects,
+		private readonly \Inc\Repositories\OptionsRepositories\MetaBoxRepository $templates = new \Inc\Repositories\OptionsRepositories\MetaBoxRepository(),
 	) {
 		parent::__construct();
 	}
@@ -124,7 +125,14 @@ class ProblemsController extends BaseController implements ServiceInterface {
 			$this->posts->updateMeta( $post_id, PostMetaName::BankTaskWorkType->value, $scopeType->value );
 		}
 
-		$default = $this->defaultTemplateFor( $subject );
+		$number = $this->sanitizeGetText( 'fs_lms_task_number' );
+		if ( ! in_array( $number, $this->filters->numberOptionsFor( $subject ), true ) ) {
+			$number = '';
+		}
+		if ( '' !== $number ) {
+			$this->posts->updateMeta( $post_id, PostMetaName::BankTaskNumber->value, $number );
+		}
+		$default = '' !== $number ? $this->templateForNumber( $subject, $number ) : $this->defaultTemplateFor( $subject );
 		if ( null !== $allowed && ( null === $default || ! in_array( $default, $allowed, true ) ) ) {
 			$default = $allowed[0];
 		}
@@ -219,6 +227,10 @@ class ProblemsController extends BaseController implements ServiceInterface {
 		};
 	}
 
+	private function templateForNumber( string $subject, string $number ): TaskTemplate {
+		return TaskTemplate::fromDatabase( $this->templates->getAssignmentForNumber( $subject, $number )?->template_id );
+	}
+
 	/**
 	 * Предмет для дефолтов нового черновика: уже сохранённая мета (правка) либо
 	 * query-параметр `fs_lms_subject` (создание из билдера работы/урока/контрольной).
@@ -281,13 +293,21 @@ class ProblemsController extends BaseController implements ServiceInterface {
 		$subject     = $this->queryOrMetaSubject( $post );
 		$number      = (string) $this->posts->getMeta( $post->ID, PostMetaName::BankTaskNumber->value );
 		$allSubjects = $this->subjects->readAll();
+		$numbers = $this->filters->numberOptionsBySubject( $allSubjects );
+		$templates = array();
+		foreach ( $numbers as $key => $options ) {
+			foreach ( $options as $option ) {
+				$templates[$key][$option] = $this->templateForNumber( $key, $option )->value;
+			}
+		}
 
 		wp_nonce_field( Nonce::SaveMeta->value, 'fs_lms_meta_nonce' );
 		$this->render( 'admin/problems/subject-number-select', array(
 			'subjects'         => $allSubjects,
 			'subject'          => $subject,
 			'number'           => $number,
-			'numbersBySubject' => $this->filters->numberOptionsBySubject( $allSubjects ),
+			'numbersBySubject' => $numbers,
+			'templatesByNumber' => $templates,
 		) );
 	}
 
@@ -395,11 +415,25 @@ class ProblemsController extends BaseController implements ServiceInterface {
 		if ( '' === $template_id || null === $this->registry->get( $template_id ) ) {
 			$this->error( 'Неизвестный тип шаблона.' );
 		}
-		if ( ! get_post( $post_id ) ) {
-			$this->error( 'Пост не найден.' );
+		$post = $this->posts->get( $post_id );
+		if ( ! $post || PostTypeResolver::problems() !== $post->post_type || ! $this->authorizePostSave( Nonce::SaveMeta, $post_id, 'security' ) ) {
+			$this->error( 'Задание не найдено.' );
+			return;
 		}
 		if ( ! $this->templateAllowedFor( $post_id, $template_id ) ) {
 			$this->error( 'Этот шаблон нельзя использовать в задании для работы такого типа.' );
+		}
+
+		if ( $this->hasParam( 'subject_key' ) && $this->hasParam( 'task_number' ) ) {
+			$subject = $this->sanitizeKey( 'subject_key' );
+			$number = $this->sanitizeText( 'task_number' );
+			if ( ( '' !== $subject && null === $this->subjects->getByKey( $subject ) )
+				|| ( '' !== $number && ( '' === $subject || ! in_array( $number, $this->filters->numberOptionsFor( $subject ), true ) ) ) ) {
+				$this->error( 'Недопустимый номер задания для предмета.' );
+				return;
+			}
+			$this->posts->updateMeta( $post_id, PostMetaName::BankTaskSubject->value, $subject );
+			$this->posts->updateMeta( $post_id, PostMetaName::BankTaskNumber->value, $number );
 		}
 
 		$this->posts->updateMeta( $post_id, PostMetaName::TemplateType->value, $template_id );

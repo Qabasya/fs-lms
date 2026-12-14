@@ -225,7 +225,7 @@ class ContentCloneServiceTest extends TestCase {
 		$result = $this->service->importLessons( array( 100 ), 'oge' );
 
 		$copy    = $this->lessons->get( $result['lessons'][100] );
-		$workRef = (int) $copy->steps[2]->payload['ref'];
+		$workRef = (int) $copy->steps[1]->payload['ref'];
 		self::assertNotSame( 101, $workRef );
 		self::assertSame( 'oge_works', get_post( $workRef )->post_type );
 		$workCopy = $this->works->get( $workRef );
@@ -235,7 +235,7 @@ class ContentCloneServiceTest extends TestCase {
 
 		// Исходные работа и урок не тронуты.
 		self::assertSame( 'py_works', get_post( 101 )->post_type );
-		self::assertSame( 101, (int) $this->lessons->get( 100 )->steps[2]->payload['ref'] );
+		self::assertSame( 101, (int) $this->lessons->get( 100 )->steps[1]->payload['ref'] );
 	}
 
 	public function test_import_lesson_copies_assessment_and_keeps_task_refs(): void {
@@ -244,13 +244,13 @@ class ContentCloneServiceTest extends TestCase {
 		$result = $this->service->importLessons( array( 100 ), 'oge' );
 
 		$copy = $this->lessons->get( $result['lessons'][100] );
-		$asm  = (int) $copy->steps[3]->payload['ref'];
+		$asm  = (int) $copy->steps[2]->payload['ref'];
 		self::assertNotSame( 102, $asm );
 		self::assertSame( 'oge_assessments', get_post( $asm )->post_type );
 		self::assertSame( array( 7, 8 ), $GLOBALS['_fs_test_meta'][ $asm ][ PostMetaName::Meta->value ]['task_ids'] );
 		self::assertSame( 1, $result['assessments'] );
 		// Задания — общий тренажёр, на них остаётся ссылка.
-		self::assertSame( 9, (int) $copy->steps[1]->payload['ref'] );
+		self::assertCount( 3, $copy->steps ); // Устаревший отдельный шаг задачи пропускается.
 	}
 
 	/** Одна работа в двух импортируемых уроках копируется один раз — уроки продолжают делить её. */
@@ -265,7 +265,7 @@ class ContentCloneServiceTest extends TestCase {
 
 		$result = $this->service->importLessons( array( 100, 103 ), 'oge' );
 
-		$first  = $this->lessons->get( $result['lessons'][100] )->steps[2]->payload['ref'];
+		$first  = $this->lessons->get( $result['lessons'][100] )->steps[1]->payload['ref'];
 		$second = $this->lessons->get( $result['lessons'][103] )->steps[0]->payload['ref'];
 		self::assertSame( $first, $second );
 		self::assertSame( 1, $result['works'] );

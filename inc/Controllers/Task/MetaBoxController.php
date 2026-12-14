@@ -179,12 +179,19 @@ class MetaBoxController extends BaseController implements ServiceInterface {
 		// Значение Nonce::SaveMeta->value — 'fs_lms_save_meta'
 		wp_nonce_field( Nonce::SaveMeta->value, 'fs_lms_meta_nonce' );
 
+		$values = $this->postManager->taskMeta( $post->ID );
+		$draft = $this->transients?->take( TransientKey::TaskCriteriaDraft, get_current_user_id() . '_' . $post->ID );
+		if ( is_array( $draft ) ) {
+			$values['task_criteria'] = $draft['value'];
+			$this->render( 'admin/components/admin-notice', array( 'type' => 'error', 'message' => $draft['error'] ) );
+		}
+
 		// Отрисовку полей делегируем конкретному шаблону — обёртку печатает партиал.
 		$this->render( 'admin/metaboxes/fields-wrapper', array(
 			'wrapper_class' => 'fs-lms-metabox-wrapper',
 			'post'          => $post,
 			'template'      => $template,
-			'values'        => $this->postManager->taskMeta( $post->ID ),
+			'values'        => $values,
 		) );
 	}
 
@@ -286,6 +293,21 @@ class MetaBoxController extends BaseController implements ServiceInterface {
 			$template->get_fields(),
 			array( 'task_hint' => array( 'label' => 'Подсказка', 'object' => new HintField() ) )
 		);
+
+		// Сохраняем остальные поля и возвращаем неверные строки автору после перенаправления WP.
+		if ( isset( $data['task_criteria'], $all_fields['task_criteria']['object'] ) ) {
+			$key = get_current_user_id() . '_' . $post_id;
+			try {
+				$all_fields['task_criteria']['object']->sanitize( $data['task_criteria'] );
+				$this->transients?->delete( TransientKey::TaskCriteriaDraft, $key );
+			} catch ( \InvalidArgumentException $error ) {
+				$this->transients?->set( TransientKey::TaskCriteriaDraft, $key, array(
+					'value' => $data['task_criteria'],
+					'error' => 'Критерии не сохранены. ' . $error->getMessage(),
+				), 600 );
+				unset( $data['task_criteria'] );
+			}
+		}
 
 		$this->metaBoxManager->saveFieldsMerge(
 			$post_id,

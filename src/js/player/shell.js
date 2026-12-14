@@ -10,13 +10,14 @@ import { BACK_STORAGE_KEY, profileReturnUrl, profileReferrer } from './nav-link.
  * @param {string}           msg  Текст
  * @param {'ok'|'error'}     kind Ошибка — красный крестик вместо галочки и дольше на экране:
  *                                с неё снимают скриншот с кодом и номером инцидента.
+ * @param {?string}          icon  Необязательная SVG-иконка из общего набора.
  */
-export function toast( msg, kind = 'ok' ) {
+export function toast( msg, kind = 'ok', icon = null ) {
 	const el = document.getElementById( 'fsToast' );
 	if ( ! el ) { return; }
 	const isError = 'error' === kind;
 
-	el.querySelector( 'svg' )?.replaceWith( iconNode( isError ? ICO.cross( 14 ) : ICO.check( 14 ) ) );
+	el.querySelector( 'svg' )?.replaceWith( iconNode( icon ?? ( isError ? ICO.cross( 14 ) : ICO.check( 14 ) ) ) );
 	el.querySelector( 'span' ).textContent = msg;
 	el.classList.toggle( 'is-error', isError );
 	el.classList.add( 'show' );

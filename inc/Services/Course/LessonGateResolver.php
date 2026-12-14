@@ -8,7 +8,6 @@ use Inc\Contracts\ClockInterface;
 use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Course\StepDTO;
 use Inc\Enums\Course\GateState;
-use Inc\Enums\Course\StepType;
 use Inc\Managers\Course\LessonManager;
 use Inc\Services\Assessment\ExamLockService;
 
@@ -34,7 +33,6 @@ class LessonGateResolver {
 		private readonly LessonAccessPolicy $accessPolicy,
 		private readonly ExamLockService $examLock,
 		private readonly ClockInterface $clock,
-		private readonly StepContentRenderer $steps,
 	) {}
 
 	/**
@@ -153,11 +151,7 @@ class LessonGateResolver {
 	}
 
 	private function isRequired( StepDTO $step ): bool {
-		if ( $step->type->isInline() ) {
-			return false;
-		}
-
-		return StepType::Task !== $step->type || $this->steps->isAutoGradedTask( (int) ( $step->payload['ref'] ?? 0 ) );
+		return ! $step->type->isInline();
 	}
 
 	/**

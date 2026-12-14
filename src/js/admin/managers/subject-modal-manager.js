@@ -110,7 +110,7 @@ export const SubjectModalManager = {
      */
     _handleQuickEdit(e) {
         e.preventDefault();
-        const $btn = $(e.target);
+        const $btn = $(e.currentTarget);
 
         // Считываем данные из data-атрибутов кнопки.
         // jQuery .data() возвращает объект со всеми data-* атрибутами элемента.
@@ -127,7 +127,6 @@ export const SubjectModalManager = {
         $editRow.find('input[name="name"]').val(data.name);
         $editRow.find('input[name="tasks_count"]').val(data.count);
         $editRow.find('input[name="key"]').val(data.key);
-
         // Скрываем исходную строку и вставляем клонированную форму после неё
         $row.hide().after($editRow);
 
@@ -152,7 +151,7 @@ export const SubjectModalManager = {
                     if (res.success) {
                         location.reload();
                     } else {
-                        showNotice('Ошибка обновления', 'error', $editRow);
+                        showNotice(res.data?.message || (typeof res.data === 'string' ? res.data : 'Ошибка обновления'), 'error', $editRow);
                         toggleButton($saveBtn, false);
                     }
                 })

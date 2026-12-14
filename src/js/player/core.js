@@ -62,7 +62,7 @@ export function initCore() {
 
 	const isAvailable  = ( i ) => !! panels[ i ] && 'locked' !== panels[ i ].dataset.gate;
 	const isDone       = ( i ) => [ 'completed', 'failed' ].includes( panels[ i ].dataset.status );
-	const isInlineLike = ( p ) => INLINE.includes( p.dataset.stepType ) || '1' === p.dataset.manual;
+	const isInlineLike = ( p ) => INLINE.includes( p.dataset.stepType );
 
 	// Виртуальный шаг («Трансляция» / «Запись занятия») строит плеер: прогресс по нему не пишем и не считаем.
 	const isVirtual = ( p ) => '1' === p.dataset.virtual;

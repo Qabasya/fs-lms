@@ -306,4 +306,20 @@ class ExamScoreServiceTest extends TestCase {
 		self::assertSame( '37 из 56', $this->service->caption( array( 'direction' => 'ege', 'primary' => 37, 'primary_max' => 56, 'secondary' => null, 'secondary_max' => 100, 'grade' => null, 'final' => false ) ) );
 		self::assertSame( '9 из 19', $this->service->caption( array( 'direction' => 'oge', 'primary' => 9, 'primary_max' => 19, 'secondary' => null, 'grade' => null, 'final' => false ) ) );
 	}
+	public function test_hybrid_units_preserve_frozen_numbers_and_distinguish_paper_verdicts(): void {
+		$this->assessments->expects( self::never() )->method( 'get' );
+		$tasks = array();
+		foreach ( array( 'unanswered', 'incorrect', 'partial', 'correct', 'pending' ) as $i => $verdict ) {
+			$tasks[] = array(
+				'hybrid' => true, 'paper_answer' => true, 'task_id' => 900 + $i,
+				'unit_key' => 'n:' . ( $i + 13 ), 'number' => (string) ( $i + 13 ), 'verdict' => $verdict,
+				'score' => array( 0, 0, 1, 2, null )[$i], 'max_score' => 2,
+			);
+		}
+		$units = $this->service->units( $this->attempt( 3.0, 10.0 ), $tasks );
+		self::assertSame( array( '13', '14', '15', '16', '17' ), array_column( $units, 'number' ) );
+		self::assertSame( array( 'unanswered', 'incorrect', 'partial', 'correct', 'pending' ), array_column( $units, 'status' ) );
+		self::assertSame( array( 0.0, 0.0, 1.0, 2.0, 0.0 ), array_column( $units, 'score' ) );
+		self::assertSame( array_fill( 0, 5, true ), array_column( $units, 'paper_answer' ) );
+	}
 }

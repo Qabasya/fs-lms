@@ -44,6 +44,7 @@ $answer_label = $answer_label ?? __( 'Ваш ответ:', 'fs-lms' );
 		<?php endforeach; ?>
 	</nav>
 
+	<?php if ( ! empty( $variant ) ) : ?><p class="fs-exam-task__line"><?php echo esc_html( $variant ); ?></p><?php endif; ?>
 	<div class="fs-exam-result__tasks">
 		<?php foreach ( $tasks as $task ) : ?>
 			<article class="fs-task-card fs-exam-task is-<?php echo esc_attr( (string) $task['verdict'] ); ?>" id="<?php echo esc_attr( (string) $task['anchor'] ); ?>">
@@ -65,7 +66,7 @@ $answer_label = $answer_label ?? __( 'Ваш ответ:', 'fs-lms' );
 					<p class="fs-exam-task__note"><?php esc_html_e( 'Проверяется преподавателем.', 'fs-lms' ); ?></p>
 				<?php endif; ?>
 
-				<?php if ( '' !== (string) $task['answer'] || '' === (string) $task['code'] ) : ?>
+				<?php if ( empty( $task['paper_answer'] ) && ( '' !== (string) $task['answer'] || '' === (string) $task['code'] ) ) : ?>
 					<p class="fs-exam-task__line"><span class="fs-exam-task__label"><?php echo esc_html( $answer_label ); ?></span> <?php echo '' !== (string) $task['answer'] ? esc_html( (string) $task['answer'] ) : '—'; ?></p>
 				<?php endif; ?>
 
@@ -102,6 +103,18 @@ $answer_label = $answer_label ?? __( 'Ваш ответ:', 'fs-lms' );
 					<p class="fs-exam-task__line is-correct"><span class="fs-exam-task__label"><?php esc_html_e( 'Правильный ответ:', 'fs-lms' ); ?></span> <?php echo esc_html( (string) $task['correct'] ); ?></p>
 				<?php endif; ?>
 
+				<?php if ( ! empty( $task['paper_answer'] ) ) : ?>
+					<?php if ( ! empty( $task['not_started'] ) ) : ?>
+						<p class="fs-exam-task__line"><span class="fs-exam-task__label">Не приступал</span></p>
+					<?php elseif ( ! empty( $task['levels'] ) ) : ?>
+						<p class="fs-exam-task__line"><?php echo nl2br( esc_html( (string) ( $task['levels'][ (int) $task['score'] ] ?? '' ) ) ); ?></p>
+					<?php else : ?>
+						<?php foreach ( $task['criteria'] ?? array() as $criterion ) : ?>
+							<p class="fs-exam-task__line"><?php echo nl2br( esc_html( $criterion['label'] ) ); ?> — <?php echo esc_html( (string) ( $criterion['awarded'] ?? '—' ) . ' / ' . (string) $criterion['max_points'] ); ?></p>
+						<?php endforeach; ?>
+					<?php endif; ?>
+					<?php if ( ! empty( $task['feedback'] ) ) : ?><p class="fs-exam-task__line"><?php echo nl2br( esc_html( $task['feedback'] ) ); ?></p><?php endif; ?>
+				<?php endif; ?>
 				</div>
 
 				<?php
@@ -132,3 +145,14 @@ $answer_label = $answer_label ?? __( 'Ваш ответ:', 'fs-lms' );
 			</article>
 		<?php endforeach; ?>
 	</div>
+
+<?php if ( ! empty( $scan['open_url'] ) ) : ?>
+	<section class="fs-exam-result__scan">
+		<h3><?php esc_html_e( 'Скан экзаменационной работы', 'fs-lms' ); ?></h3>
+		<p>
+			<a href="<?php echo esc_url( $scan['open_url'] ); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( $scan['name'] ); ?></a>
+			<span><?php echo esc_html( size_format( (int) $scan['size'], 2 ) ); ?></span>
+		</p>
+		<p><a href="<?php echo esc_url( $scan['open_url'] ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Открыть PDF', 'fs-lms' ); ?></a> · <a href="<?php echo esc_url( $scan['download_url'] ); ?>"><?php esc_html_e( 'Скачать', 'fs-lms' ); ?></a></p>
+	</section>
+<?php endif; ?>

@@ -4,6 +4,8 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Assessment;
 
+use Inc\DTO\Task\TaskCriteriaDTO;
+
 use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\DTO\Assessment\AssessmentDTO;
 use Inc\DTO\Assessment\AttemptDTO;
@@ -308,7 +310,7 @@ class AutoGradeService {
 
 			if ( $a['pending'] ) {
 				// Ручное задание (нет чекера) — уходит на проверку. D16.1: контрольная —
-				// max = 1; ЕГЭ — сумма критериев (Эпик 13/D17), иначе вес слота.
+				// max = 1; ЕГЭ — максимум по схеме критериев, иначе вес слота.
 				// Ответа нет (ни текста, ни кода, ни файла) — проверять нечего: сразу 0 баллов,
 				// преподавателю такое задание не показывается как ожидающее проверки.
 				$perTask[ $taskId ] = array(
@@ -362,15 +364,12 @@ class AutoGradeService {
 		return null !== $templateObj && ! empty( $templateObj->expandsForExam() );
 	}
 
-	/** Начальный max ручного задания (ЕГЭ): сумма критериев (Эпик 13/D17), иначе вес из BatchCheck. */
+	/** Начальный max ручного задания (ЕГЭ): максимум по схеме критериев, иначе вес из BatchCheck. */
 	private function manualMax( int $taskId, float $weightFromBatch ): float {
 		$meta         = $this->posts->getMeta( $taskId, PostMetaName::Meta->value );
-		$metaArr      = is_array( $meta ) ? $meta : array();
-		$criteriaDefs = is_array( $metaArr['task_criteria']['criteria'] ?? null )
-			? $metaArr['task_criteria']['criteria']
-			: array();
-		if ( ! empty( $criteriaDefs ) ) {
-			return array_sum( array_map( static fn( $d ) => (float) ( $d['max_points'] ?? 0 ), $criteriaDefs ) );
+		$criteria = TaskCriteriaDTO::fromMeta( $meta );
+		if ( ! $criteria->isEmpty() ) {
+			return $criteria->maximum();
 		}
 		return $weightFromBatch > 0 ? $weightFromBatch : 1.0;
 	}

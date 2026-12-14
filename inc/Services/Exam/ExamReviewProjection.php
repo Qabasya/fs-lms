@@ -46,6 +46,9 @@ class ExamReviewProjection {
 		private readonly ExamEventRepository $events,
 		private readonly AttemptService $attemptService,
 		private readonly ExamScoreService $scores,
+		private readonly ?ExamResultStatusService $resultStates = null,
+		private readonly ?\Inc\Repositories\WPDBRepositories\ExamScanRepository $scans = null,
+		private readonly ?HybridExamReviewService $hybridReview = null,
 	) {}
 
 	/**
@@ -182,7 +185,11 @@ class ExamReviewProjection {
 	private function assemble( AttemptDTO $attempt, string $mode ): ?array {
 		$this->assertMode( $mode );
 
-		if ( self::MODE_READ_ONLY === $mode && ! $this->attemptService->isRevealed( $attempt ) ) {
+		$participation = null !== $attempt->examParticipationId ? $this->participations->find( $attempt->examParticipationId ) : null;
+		$snapshot = null !== $participation ? $this->events->find( $participation->eventId )?->snapshotFor( $attempt->assessmentId ) : null;
+		$hybrid = \Inc\Enums\Assessment\AssessmentKind::fromSnapshot( $snapshot )?->isHybridExam();
+		if ( ( self::MODE_READ_ONLY === $mode && ! $this->attemptService->isRevealed( $attempt ) )
+			|| ( self::MODE_MANAGE !== $mode && $hybrid && ( ! $attempt->isApproved() || ( self::MODE_REPORT === $mode && ( null === $this->resultStates || null !== $this->resultStates->readinessReason( $attempt ) ) ) ) ) ) {
 			// Ни заданий, ни баллов: разбор данных не собирается вовсе.
 			return array(
 				'view'  => array(
@@ -198,6 +205,15 @@ class ExamReviewProjection {
 			return null;
 		}
 		$tasks = (array) ( $detail['tasks'] ?? array() );
+		if ( $hybrid ) {
+			$detail['scan_required'] = ! empty( $snapshot['requires_pdf'] );
+			$detail['title'] = $snapshot['assessment_title'] ?? $detail['title'];
+			$detail['variant'] = $this->hybridReview?->variantLabel( $attempt, $snapshot ) ?? '';
+			if ( self::MODE_MANAGE !== $mode ) {
+				$detail['title'] = $participation ? ( $this->events->find( $participation->eventId )?->title ?? 'Экзамен' ) : 'Экзамен';
+			}
+			$detail['scan'] = $this->scans?->metadata( $attempt->id )?->view();
+		}
 
 		if ( self::MODE_MANAGE === $mode ) {
 			$detail['result_version'] = $attempt->resultVersion;
@@ -241,6 +257,9 @@ class ExamReviewProjection {
 			static function ( array $task ): array {
 				foreach ( self::TASK_GRADING_KEYS as $key ) {
 					unset( $task[ $key ] );
+				}
+				if ( ! empty( $task['hybrid'] ) ) {
+					unset( $task['solution'] );
 				}
 				return $task;
 			},

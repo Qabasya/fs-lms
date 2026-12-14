@@ -5,7 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Profile;
 
 use Inc\DTO\Profile\LearnerDashboardDTO;
-use Inc\Enums\Exam\ExamSubject;
+use Inc\Services\Exam\ExamFormatRegistry;
 use Inc\Services\Profile\Learner\ExamCountdownSection;
 use Inc\Services\Profile\Learner\LearnerContextBuilder;
 use Inc\Services\Profile\Learner\LearnerCoursesSection;
@@ -37,6 +37,7 @@ class LearnerService {
 		private readonly ExamCountdownSection $examCountdown,
 		private readonly LearnerHighlightsSection $highlights,
 		private readonly LearnerRankingSection $ranking,
+		private readonly ExamFormatRegistry $examFormats = new ExamFormatRegistry(),
 	) {}
 
 	/**
@@ -116,7 +117,7 @@ class LearnerService {
 				$subjects[ $key ] = array(
 					'key'  => $key,
 					'name' => (string) ( $group['subject'] ?? $key ),
-					'exam' => ExamSubject::supports( $key ),
+					'exam' => $this->examFormats->supportsSubject( $key ),
 				);
 			}
 		}

@@ -571,6 +571,11 @@ class ExamRegistrationService {
 			throw new CodedException( ErrorCode::ExamState, 'Перенос возможен только между сеансами одного экзамена.' );
 		}
 
+		$assigned = $current->assignedAssessmentId;
+		if ( null !== $assigned && ! $newSession->allowsAssessment( $assigned ) ) {
+			throw new CodedException( ErrorCode::ExamState, 'Назначенного варианта нет в новом сеансе. Сначала верните основной вариант.' );
+		}
+
 		$event = $this->events->find( $newSession->eventId );
 		if ( null === $event || ExamEventStatus::Published->value !== $event->status ) {
 			throw new CodedException( ErrorCode::ExamClosed, 'Запись на этот экзамен закрыта.' );
@@ -613,6 +618,9 @@ class ExamRegistrationService {
 		}
 
 		$registrationId = $this->insertConfirmed( $participation->id, $newSession->id, null, $actorUserId, $nowUtc );
+		if ( null !== $assigned && $assigned !== $newSession->assessmentId ) {
+			$this->registrations->setAssignedAssessment( $registrationId, $assigned );
+		}
 		$this->participations->setActiveRegistration( $participation->id, $registrationId );
 
 		$payload = array(

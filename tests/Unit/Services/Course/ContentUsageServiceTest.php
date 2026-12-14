@@ -110,16 +110,6 @@ class ContentUsageServiceTest extends TestCase {
 		self::assertStringContainsString( 'course=53', $paths[0]['url'] );
 	}
 
-	public function test_task_used_as_direct_step_in_lesson_of_another_subject_counts(): void {
-		$GLOBALS['_test_options']['fs_lms_subjects_list'] = array(
-			'inf' => array( 'key' => 'inf', 'name' => 'Информатика' ),
-			'py'  => array( 'key' => 'py', 'name' => 'Python' ),
-		);
-		fs_test_seed_post( array( 'ID' => 60, 'post_type' => 'inf_tasks' ) );
-		fs_test_seed_post( array( 'ID' => 61, 'post_type' => 'py_lessons' ), array( 'fs_lms_meta' => array( 'steps' => array( array( 'key' => 's1', 'type' => 'task', 'payload' => array( 'ref' => 60 ) ) ) ) ) );
-
-		self::assertSame( 1, $this->usage->usageCount( 'task', 60 ) );
-	}
 
 	public function test_orphan_has_zero_usage(): void {
 		fs_test_seed_post( array( 'ID' => 30, 'post_type' => 'inf_tasks' ) );

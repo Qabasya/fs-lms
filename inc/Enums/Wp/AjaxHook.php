@@ -18,6 +18,7 @@ namespace Inc\Enums\Wp;
 enum AjaxHook: string {
 	// ==================== SubjectController (Предметы) ====================
 	case StoreSubject  = 'store_subject';
+	case SaveSubjectExam = 'save_subject_exam';
 	case UpdateSubject = 'update_subject';
 	case DeleteSubject = 'delete_subject';
 	case ToggleSubjectArchive = 'toggle_subject_archive';
@@ -213,7 +214,6 @@ enum AjaxHook: string {
 	case MarkStepProgress = 'mark_step_progress'; // params: group_lesson_id, step_key, status (viewed|completed)
 
 	// ==== Интерактивные задания (Этап 6) ====
-	case SubmitTaskAnswer  = 'submit_task_answer';  // params: group_lesson_id, step_key, answer (JSON)   // params: group_lesson_id  // params: group_lesson_id, overrides (JSON)
 	case SaveTaskContent   = 'save_task_content';   // params: subject_key, template, title, post_id? (0=create), fs_lms_meta[...] (поля)
 	case GetTaskEditorForm = 'get_task_editor_form'; // params: subject_key, template, post_id? → HTML полей шаблона
 	case GetTaskAttempts   = 'get_task_attempts';   // params: group_lesson_id, step_key → список попыток всех студентов
@@ -229,6 +229,9 @@ enum AjaxHook: string {
 	case SaveAttemptAnswer = 'save_attempt_answer';
 	case SubmitAttempt     = 'submit_attempt';
 	case GradeAttempt      = 'grade_attempt';
+	case UploadExamScan = 'upload_exam_scan';
+	case DownloadExamScan = 'download_exam_scan';
+	case DownloadLearnerExamScan = 'download_learner_exam_scan';
 	/** D18: учитель утверждает работу ЕГЭ (без ручной проверки) — открывает ответы ученику. */
 	case ApproveAttempt    = 'approve_attempt';
 	case GetAttemptResult  = 'get_attempt_result';
@@ -429,6 +432,7 @@ enum AjaxHook: string {
 	case AcceptExamHoldWithoutPayment   = 'accept_exam_hold_without_payment';   // params: session_id (для доски), application_id, reason; ответ: доска
 	case IssueExamGuestPayLink          = 'issue_exam_guest_pay_link';          // params: application_id; ответ: pay_url (один раз, прежний ключ отзывается)
 	case MarkExamArrival                = 'mark_exam_arrival';                  // params: session_id (для доски), registration_id, arrived (0/1); ответ: доска
+	case AssignExamPaperVariant = 'assign_exam_paper_variant';
 	case SetExamSeat                    = 'set_exam_seat';                      // params: session_id (для доски), registration_id, seat_no (0 — снять); ответ: доска
 
 	case LogExamClientEvent     = 'log_exam_client_event';    // публичный, БЕЗ nonce (нужен, когда сессия уже потеряна): attempt_id, kind (left_page|save_failed|session_lost|network_error), detail?; всегда success, пишет в журнал «Экзамены»

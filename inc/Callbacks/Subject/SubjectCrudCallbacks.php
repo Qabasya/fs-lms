@@ -60,6 +60,8 @@ class SubjectCrudCallbacks extends BaseController {
 		private readonly SubjectArchiveGuard         $archiveGuard,
 		private readonly SubjectPagesService         $pages,
 		private readonly ExamVariantGuard            $variantGuard,
+		private readonly \Inc\Services\Exam\SubjectExamProfileService $examProfiles = new \Inc\Services\Exam\SubjectExamProfileService(),
+		private readonly ?\Inc\Managers\Assessment\AssessmentManager $assessments = null,
 	) {
 		parent::__construct();
 	}
@@ -133,7 +135,7 @@ class SubjectCrudCallbacks extends BaseController {
 
 		$oldSubject = $this->subjects->getByKey( $key );
 		$oldLabel   = $oldSubject?->name;
-
+		$profile = $oldSubject?->examProfile;
 		// archived/hasBank переносим из текущей записи — это не форма переименования
 		// этих флагов, их меняют отдельные действия (toggle-архив, только при создании).
 		$subject = new SubjectDTO(
@@ -141,6 +143,7 @@ class SubjectCrudCallbacks extends BaseController {
 			name:     $name,
 			archived: $oldSubject?->archived ?? false,
 			hasBank:  $oldSubject?->hasBank ?? true,
+			examProfile: $profile,
 		);
 
 		$result = $this->subjects->save( $subject );
@@ -160,6 +163,45 @@ class SubjectCrudCallbacks extends BaseController {
 			error_msg: 'Ошибка при обновлении предмета',
 			success_msg: "Предмет «{$name}» обновлён"
 		);
+	}
+
+	public function ajaxSaveSubjectExam(): void {
+		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
+		$key = $this->requireKey( 'key' );
+		$oldSubject = $this->subjects->getByKey( $key );
+		if ( ! $oldSubject || ! $this->hasParam( 'exam_type' ) ) {
+			$this->error( 'Предмет или формат не найден.' );
+			return;
+		}
+		$profile = $oldSubject?->examProfile;
+		$type = $this->sanitizeKey( 'exam_type' );
+		try {
+			$newProfile = $this->examProfiles->parse(
+				$type, $this->sanitizeInt( 'exam_year' ),
+				$this->sanitizeInt( 'exam_duration' ), in_array( $type, array( 'ege', 'oge' ), true ) ? $this->examProfiles->unitsFromRows( $key, $profile ?? $this->examProfiles->defaults( $key ), $this->unslashArray( 'exam_weights' ), $this->unslashArray( 'exam_modes' ) ) : '',
+				$this->unslashRawString( 'exam_scale' ), $key, $this->sanitizeBool( 'exam_enabled' )
+			);
+			$previous = $profile ?? $this->examProfiles->defaults( $key );
+			if ( ( $previous['kind'] ?? '' ) !== ( $newProfile['kind'] ?? '' ) ) {
+				foreach ( $this->assessments?->getBankBySubject( $key ) ?? array() as $assessment ) {
+					if ( $assessment->kind->isExam() ) {
+						throw new \InvalidArgumentException( 'Нельзя менять тип предмета, пока существуют экзаменационные варианты.' );
+					}
+				}
+			}
+			if ( $this->examProfiles->form( $previous ) !== $this->examProfiles->form( $newProfile ) ) {
+				$profile = $newProfile;
+			}
+		} catch ( \InvalidArgumentException $error ) {
+			$this->error( $error->getMessage() );
+			return;
+		}
+
+		if ( $profile !== $oldSubject->examProfile && ! $this->subjects->save( new SubjectDTO( $key, $oldSubject->name, $oldSubject->archived, $oldSubject->hasBank, $profile ) ) ) {
+			$this->error( 'Не удалось сохранить настройки экзамена.' );
+			return;
+		}
+		$this->success( array( 'message' => 'Настройки сохранены' ) );
 	}
 
 	/**

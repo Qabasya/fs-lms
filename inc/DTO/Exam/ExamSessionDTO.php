@@ -31,6 +31,8 @@ readonly class ExamSessionDTO {
 		public string $updatedAt,
 		/** Сеанс виден ученикам и родителям (они могут записываться); false — только гости. */
 		public bool $visibleToStudents = true,
+		/** @var list<int> Additional variants in the order shown to staff. */
+		public array $additionalAssessmentIds = array(),
 	) {}
 
 	/** Восстанавливает типы полей из строки репозитория. */
@@ -52,7 +54,29 @@ readonly class ExamSessionDTO {
 			createdAt           : (string) $row['created_at'],
 			updatedAt           : (string) $row['updated_at'],
 			visibleToStudents   : ! isset( $row['visible_to_students'] ) || (bool) $row['visible_to_students'],
+			additionalAssessmentIds: self::decodeAdditionalIds( $row['additional_assessment_ids'] ?? null, (int) $row['assessment_id'] ),
 		);
+	}
+
+	/** @return list<int> Main variant first, then the ordered optional variants. */
+	public function assessmentIds(): array {
+		return array_merge( array( $this->assessmentId ), $this->additionalAssessmentIds );
+	}
+
+	/** @return list<int> Decode stored legacy NULL/JSON without adding duplicates or the main variant. */
+	public static function decodeAdditionalIds( mixed $raw, int $main ): array {
+		$ids = is_string( $raw ) ? json_decode( $raw, true ) : $raw;
+		if ( ! is_array( $ids ) ) {
+			return array();
+		}
+		return array_values( array_unique( array_filter(
+			array_map( 'intval', array_filter( $ids, static fn( $value ): bool => is_int( $value ) || ( is_string( $value ) && ctype_digit( $value ) ) ) ),
+			static fn( int $id ): bool => $id > 0 && $id !== $main
+		) ) );
+	}
+
+	public function allowsAssessment( int $assessmentId ): bool {
+		return in_array( $assessmentId, $this->assessmentIds(), true );
 	}
 
 	/** Свободные места: вместимость минус занятые (брони гостей входят в занятые). */

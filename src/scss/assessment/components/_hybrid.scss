@@ -1,0 +1,125 @@
+@use '../../player/variables' as *;
+
+.fs-hybrid-page {
+  .fs-hybrid-instructions { margin-bottom: rem(14); }
+
+  .fs-hybrid-intro {
+    max-width: rem(600);
+    margin: 0 auto;
+    text-align: center;
+
+    > p:first-child {
+      margin-bottom: rem(22);
+      font-size: $font-size-md;
+      line-height: 1.65;
+      color: var(--ink-2);
+    }
+
+    .fs-start-notice:empty { display: none; }
+  }
+
+  .fs-hybrid-answer-row {
+    display: flex;
+    align-items: stretch;
+    gap: rem(12);
+    margin-top: rem(16);
+    max-width: rem(480);
+
+    .fs-attempt-answer {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: rem(240);
+      background: var(--surface);
+      font-size: $font-size-md;
+
+      &:read-only { background: var(--surface-2); }
+    }
+
+    .b { flex-shrink: 0; min-width: rem(150); }
+  }
+
+  .fs-save-status {
+    margin: rem(6) 0 0;
+    color: var(--err);
+
+    &:empty { display: none; }
+  }
+}
+
+.fs-hybrid-top {
+  .s-timer { margin-left: 0; }
+
+  .fs-hybrid-progress {
+    width: rem(64);
+    height: rem(6);
+    accent-color: var(--accent);
+  }
+}
+
+@media (max-width: $bp-mobile) {
+  .fs-hybrid-top {
+    .s-locked { display: none; }
+    .s-prog .sp-txt { display: inline; }
+    .fs-hybrid-progress { display: none; }
+    .s-timer { padding: rem(6); }
+  }
+
+  .fs-hybrid-page {
+    .a-task { padding: rem(16); }
+    .th { flex-wrap: wrap; }
+    .fs-hybrid-answer-row { flex-wrap: wrap; }
+  }
+}
+
+.fs-exam-finish-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: $z-top + 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: rem(16);
+  background: rgba(20, 28, 40, 0.45);
+}
+
+.fs-exam-finish-card {
+  width: rem(460);
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: rem(26) rem(28);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+
+  h4 { font-size: rem(17); font-weight: 700; margin-bottom: rem(10); }
+  p { font-size: rem(16); color: var(--ink-2); line-height: 1.6; margin-bottom: rem(22); }
+}
+
+.fs-exam-finish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: rem(12);
+  justify-content: flex-end;
+
+  .fs-btn { font-size: rem(16); }
+}
+
+/* Важное уведомление: вверху, поверх условий, не зависит от положения прокрутки. */
+.toast.fs-exam-toast {
+  top: calc(#{$bar-h} + #{$top-h} + #{rem(12)});
+  bottom: auto;
+  width: max-content;
+  max-width: calc(100% - #{rem(32)});
+  transform: translateX(-50%) translateY(#{rem(-16)});
+
+  &.is-error {
+    background: var(--err);
+    color: var(--ink-inverse);
+
+    svg { color: var(--ink-inverse); flex-shrink: 0; }
+  }
+
+  &.show { transform: translateX(-50%) translateY(0); }
+}

@@ -5,6 +5,10 @@
 
 import { escapeHtml, debounce as debounceUtil, disableCopying, bindTabIndent } from '../../common/utils.js';
 import { urlencodedBody } from '../../common/nonce-refresh.js';
+import { bindHybridAnswers } from '../../assessment/hybrid-answers.js';
+import { confirmExamFinish } from '../../assessment/exam-finish-dialog.js';
+import { toast } from '../../player/shell.js';
+import { icoAlert } from '../../common/icons.js';
 
 const vars = window.fs_lms_assessment_vars;
 
@@ -100,7 +104,11 @@ function initTimer( form, deadlineAt, nowAt ) {
 	if ( ! display ) { return null; }
 	return startCountdown( display, deadlineAt, {
 		nowAt,
-		onExpire: () => form.dispatchEvent( new Event( 'submit' ) ),
+		onExpire: () => {
+			// For the hybrid exam, the server finalizes already saved answers at the deadline.
+			if ( form.closest( '[data-hybrid-exam]' ) ) { window.location.reload(); return; }
+			form.dispatchEvent( new Event( 'submit' ) );
+		},
 	} );
 }
 
@@ -117,9 +125,9 @@ export const debounce = debounceUtil;
  *
  * @returns {Promise<boolean>} true — ответ записан в БД
  */
-export async function saveAnswer( vars, attemptId, taskId, answerText, statusEl, onFail = null ) {
+export async function saveAnswer( vars, attemptId, taskId, answerText, statusEl, onFail = null, showProgress = true ) {
 	if ( ! vars ) { return false; }
-	if ( statusEl ) { statusEl.textContent = 'Сохраняется…'; }
+	if ( statusEl && showProgress ) { statusEl.textContent = 'Сохраняется…'; }
 	try {
 		const fd = new FormData();
 		fd.append( 'action', vars.actions.saveAttemptAnswer );
@@ -129,7 +137,7 @@ export async function saveAnswer( vars, attemptId, taskId, answerText, statusEl,
 		fd.append( 'answer_text', answerText );
 		const res = await fetch( vars.ajax_url, { method: 'POST', body: fd } );
 		const json = await res.json();
-		if ( statusEl ) { statusEl.textContent = json.success ? '✓' : ( json.data || 'Ошибка' ); }
+		if ( statusEl ) { statusEl.textContent = json.success ? ( showProgress ? '✓' : '' ) : ( json.data || 'Ошибка' ); }
 		if ( ! json.success && onFail ) { onFail( json.data && json.data.code ? String( json.data.code ) : 'rejected' ); }
 		return true === json.success;
 	} catch ( e ) {
@@ -246,7 +254,7 @@ async function saveAll( form, attemptId ) {
 		if ( 'file_answer' !== block.dataset.template && ! block.querySelector( '.fs-attempt-answer' ) ) { return; }
 		jobs.push( saveBlock( block, attemptId, statusEl ) );
 	} );
-	await Promise.all( jobs );
+	return ( await Promise.all( jobs ) ).every( Boolean );
 }
 
 /** Поле кода «Задания Робо»: Tab — отступ (см. bindTabIndent). */
@@ -399,7 +407,7 @@ function renderResultTask( task ) {
 
 /** Submit the whole attempt. */
 async function submitAttempt( attemptId, form, resultEl, timerInterval ) {
-	if ( ! vars ) { return; }
+	if ( ! vars ) { return false; }
 	try {
 		const fd = new FormData();
 		fd.append( 'action', vars.actions.submitAttempt );
@@ -408,23 +416,69 @@ async function submitAttempt( attemptId, form, resultEl, timerInterval ) {
 		const res = await fetch( vars.ajax_url, { method: 'POST', body: fd } );
 		const json = await res.json();
 
-		if ( timerInterval ) { clearInterval( timerInterval ); }
-
 		if ( json.success ) {
+			if ( timerInterval ) { clearInterval( timerInterval ); }
 			// Попытка завершена → контент разблокирован. Перезагружаем страницу,
 			// чтобы сервер отрисовал экран результата (T13.7) уже с кнопкой
 			// «Вернуться» (во время попытки её нет — выход только через сдачу).
 			window.location.reload();
-			return;
+			return true;
 		}
 
-		form.hidden = true;
+		if ( ! form.closest( '[data-hybrid-exam]' ) ) { form.hidden = true; }
 		resultEl.removeAttribute( 'hidden' );
 		resultEl.querySelector( '.fs-result-score' ).textContent = json.data || 'Ошибка при сдаче.';
 	} catch ( e ) {
 		resultEl.removeAttribute( 'hidden' );
 		resultEl.querySelector( '.fs-result-score' ).textContent = 'Сетевая ошибка при отправке.';
 	}
+	return false;
+}
+
+/** Hybrid exams use confirmed, explicit saves rather than the work autosave. */
+function initHybridAttempt() {
+	const wrapper = document.getElementById( 'fs-hybrid-form' );
+	if ( ! wrapper ) { return; }
+	const form = document.getElementById( 'fs-hybrid-answers' );
+	const result = document.getElementById( 'fs-assessment-result' );
+	const preview = Boolean( wrapper.dataset.preview );
+	const attemptId = wrapper.dataset.attemptId;
+	const updateProgress = ( count, total ) => {
+		const text = document.querySelector( '[data-hybrid-progress-text]' );
+		const bar = document.querySelector( '[data-hybrid-progress]' );
+		if ( text ) { text.textContent = `Ответы: ${ count } / ${ total }`; }
+		if ( bar ) { bar.value = count; }
+	};
+	const answers = bindHybridAnswers( form, ( taskId, value, status ) => preview
+		? Promise.resolve( true ) : saveAnswer( vars, attemptId, taskId, value, status, null, false ), updateProgress );
+	if ( ! preview ) { disableCopying( wrapper ); }
+	const timer = preview ? null : initTimer( form, wrapper.dataset.deadline, wrapper.dataset.now );
+	const finish = form.querySelector( '[type="submit"]' );
+	let confirming = false;
+	form.addEventListener( 'submit', async ( event ) => {
+		event.preventDefault();
+		if ( preview || finish.disabled || confirming ) { return; }
+		if ( ! answers.canSubmit() ) {
+			toast( 'Сохраните изменённые ответы перед завершением экзамена.', 'error', icoAlert( 16 ) );
+			return;
+		}
+		confirming = true;
+		const { answered, total } = answers.counts();
+		let confirmed;
+		try { confirmed = await confirmExamFinish( answered, total, { onlineOnly: true } ); }
+		finally { confirming = false; }
+		if ( ! confirmed ) { return; }
+		if ( ! answers.canSubmit() ) {
+			toast( 'Сохраните изменённые ответы перед завершением экзамена.', 'error', icoAlert( 16 ) );
+			return;
+		}
+		finish.disabled = true;
+		answers.setSubmitting( true );
+		if ( ! await submitAttempt( attemptId, form, result, timer ) ) {
+			finish.disabled = false;
+			answers.setSubmitting( false );
+		}
+	} );
 }
 
 /** Initialize the running attempt form (timer + autosave + submit). */
@@ -453,8 +507,19 @@ function initRunningAttempt() {
 		if ( submitting ) { return; }
 		submitting = true;
 		// Досохраняем всё перед сдачей (кнопки «Сохранить» нет).
-		try { await saveAll( form, attemptId ); } catch ( err ) { /* сохранение не критично для сдачи */ }
-		submitAttempt( attemptId, form, resultEl, timerInterval );
+		try {
+			const saved = await saveAll( form, attemptId );
+			if ( wrapper.dataset.hybridExam && ! saved ) {
+				resultEl.removeAttribute( 'hidden' );
+				resultEl.querySelector( '.fs-result-score' ).textContent = 'Не все ответы сохранены. Проверьте ввод и соединение.';
+				submitting = false;
+				return;
+			}
+		} catch ( err ) {
+			if ( wrapper.dataset.hybridExam ) { submitting = false; return; }
+		}
+		await submitAttempt( attemptId, form, resultEl, timerInterval );
+		submitting = false;
 	} );
 }
 
@@ -544,6 +609,8 @@ function initStartButton() {
 			// Задача 5: контекст группы/занятия из URL (from_gid/from_gl, проставлены
 			// плеером) — чтобы попытка привязалась к занятию и попала в сводку ученика.
 			const qs = new URLSearchParams( window.location.search );
+			const examReg = qs.get( 'exam_reg' );
+			if ( examReg ) { fd.append( 'exam_registration_id', examReg ); }
 			const fromGid = qs.get( 'from_gid' );
 			const fromGl  = qs.get( 'from_gl' );
 			if ( fromGid ) { fd.append( 'group_id', fromGid ); }
@@ -565,6 +632,7 @@ function initStartButton() {
 
 export function initAssessment() {
 	if ( ! document.querySelector( '.fs-assessment-page' ) ) { return; }
+	initHybridAttempt();
 	initRunningAttempt();
 	initPreviewAttempt();
 	initStartButton();

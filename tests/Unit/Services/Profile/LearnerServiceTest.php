@@ -112,7 +112,7 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 			new \Inc\Services\Profile\Learner\LearnerPerformanceSection(
 				$this->gradebook, $this->attendance, $this->submissions, $this->attempts, new \Inc\Services\Course\LessonWorkLink( $this->lessons ), $homework,
 				$this->createStub( \Inc\Services\Course\WorkMarksService::class ), $this->createStub( \Inc\Managers\Assessment\AssessmentManager::class ),
-				new \Inc\Services\Assessment\AttemptRevealPolicy( $this->createStub( \Inc\Repositories\WPDBRepositories\ExamParticipationRepository::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamAccessTokenRepository::class ) ),
+				new \Inc\Services\Assessment\AttemptRevealPolicy( $this->createStub( \Inc\Repositories\WPDBRepositories\ExamParticipationRepository::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamAccessTokenRepository::class ), $this->createStub( \Inc\Services\Exam\ExamResultStatusService::class ) ),
 				$this->createStub( \Inc\Services\Course\ContinuationWorkProgressService::class )
 			),
 			new \Inc\Services\Profile\Learner\LearnerCoursesSection(

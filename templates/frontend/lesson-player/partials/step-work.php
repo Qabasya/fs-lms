@@ -186,7 +186,7 @@ $work_meta_line = sprintf(
 							?>
 						</span>
 						<?php
-						// Эталон по задаче работы; кому он достаётся — решает сервер (см. step-task.php).
+						// Эталон по задаче работы; кому он достаётся — решает сервер.
 						if ( ! empty( $work_task['solution'] ) ) :
 							$teacher_solution = $work_task['solution'];
 							include __DIR__ . '/teacher-solution.php';

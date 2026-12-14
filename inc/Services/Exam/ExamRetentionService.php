@@ -71,6 +71,7 @@ class ExamRetentionService {
 		private readonly ExamTime $time,
 		private readonly ExamEventRepository $events,
 		private readonly ExamAccessGuard $guard,
+		private readonly ?\Inc\Repositories\WPDBRepositories\ExamScanRepository $scans = null,
 	) {}
 
 	/**
@@ -116,6 +117,9 @@ class ExamRetentionService {
 					$this->sessions->revokeByParticipation( $participation->id );
 					if ( null !== $participation->currentAttemptId ) {
 						$files = array_merge( $files, $this->answerFileIds( $participation->currentAttemptId ) );
+						if ( null !== $this->scans && ! $this->scans->deleteByAttempt( $participation->currentAttemptId ) ) {
+							throw new \RuntimeException( 'Не удалось удалить скан экзаменационной работы.' );
+						}
 					}
 				}
 

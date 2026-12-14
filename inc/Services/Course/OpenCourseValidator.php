@@ -75,7 +75,7 @@ class OpenCourseValidator {
 				$workTaskIds = array_merge( $workTaskIds, $this->works->get( (int) $workId )?->itemIds ?? array() );
 			}
 
-			$manualTasks = $this->manualTaskCount( array_merge( $lesson->taskIds(), $workTaskIds ) );
+			$manualTasks = $this->manualTaskCount( $workTaskIds );
 			if ( $manualTasks > 0 ) {
 				$problems[] = sprintf( '«%s»: задач без автопроверки — %d', $lesson->topic, $manualTasks );
 			}
