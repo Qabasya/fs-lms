@@ -100,6 +100,7 @@ class LearnerExamsService {
 
 			$result[] = array(
 				'kind'       => 'exam',
+				'subject_key' => $event->subjectKey,
 				'event_id'   => $event->id,
 				'title'      => $event->title,
 				'date'       => $start['date'],

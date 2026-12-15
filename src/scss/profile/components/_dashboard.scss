@@ -4,9 +4,7 @@
 @use 'rows' as rows;
 @use '../variables' as *;
 @use 'motion' as *;
-@use '../../shared/mantine' as m;
 @use '../../shared/cabinet/ui' as ui;
-@include m.swatches;
 
 .prof-dash { padding: rem(24); }
 
@@ -44,9 +42,11 @@
 }
 
 .prof-sub-tag {
-  display: inline-block; margin-left: rem(4); padding: 1px rem(7); border-radius: rem(10);
+  @include ui.cab-badge;
+
+  margin-left: rem(4); border-radius: rem(10);
   background: var(--accent-soft); color: var(--accent-700);
-  font-size: rem(10); font-weight: 600; vertical-align: middle;
+  font-weight: 600; vertical-align: middle;
 }
 .prof-sub-tag.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .prof-sub-tag.indi { background: var(--indi-bg); color: var(--indi-ink); }
@@ -157,10 +157,8 @@
 
 .prof-month-item {
   border-left: rem(3) solid var(--accent); background: var(--surface-2);
-  border-radius: rem(5); padding: rem(4) rem(6); cursor: pointer; transition: background $tr;
+  border-radius: rem(5); padding: rem(4) rem(6);
 }
-.prof-month-item:hover { background: var(--accent-soft); }
-.prof-month-cell.is-past .prof-month-item { background: var(--surface); }
 .prof-month-item .lc-time { font-size: rem(11); }
 .prof-month-item .lc-grp { font-size: rem(11.5); }
 
@@ -190,29 +188,51 @@
 
 .prof-week-card {
   border-left: rem(3) solid var(--accent); background: var(--surface-2);
-  border-radius: rem(7); padding: rem(8); cursor: pointer; min-width: 0; transition: background $tr;
+  border-radius: rem(7); padding: rem(8); min-width: 0;
 }
-.prof-week-card:hover { background: var(--accent-soft); }
+
+
+:is(.prof-week-card, .prof-month-item).lcard {
+  background-color: var(--surface-2);
+
+  &:is(a, [role="button"]) {
+    cursor: pointer;
+    transition: background-color $tr;
+
+    &:is(:hover, :focus-visible) { background-color: var(--subject-color-hover, var(--surface-2)); }
+  }
+}
 
 /* Общий цвет полоски занятия для «Сегодня», «Недели» и «Месяца». */
 :is(.lcard, .prof-lesson-bar) {
-  --schedule-tone: var(--subject-color, var(--accent));
-
-  &.tone-ege { --schedule-tone: var(--tone-ege); }
-  &.tone-oge { --schedule-tone: var(--tone-oge); }
-  &.tone-python { --schedule-tone: var(--tone-python); }
-  &.tone-robo { --schedule-tone: var(--tone-robo); }
-  &.tone-exam { --schedule-tone: var(--tone-exam); }
-  &.tone-indi { --schedule-tone: var(--tone-indi); }
-  &.tone-unassigned { --schedule-tone: var(--muted-2); }
+  --schedule-tone: var(--subject-color, var(--muted-2));
 }
 
 /* Карточка занятия «Недели»/«Месяца» (lessonCard() в dashboard.js). */
 .lcard { display: flex; flex-direction: column; gap: rem(2); min-width: 0; border-left-color: var(--schedule-tone); }
 
+.lcard.tone-exam {
+  position: relative;
+  border-left-color: transparent;
+
+  &::before {
+    position: absolute;
+    inset: 0 auto 0 rem(-3);
+    width: rem(3);
+    border-radius: rem(2);
+    background: repeating-linear-gradient(135deg, var(--schedule-tone) 0 rem(4), var(--mantine-color-white) rem(4) rem(6));
+    pointer-events: none;
+    content: '';
+  }
+}
+
+.prof-lesson-bar.tone-exam {
+  background: repeating-linear-gradient(135deg, var(--schedule-tone) 0 rem(4), var(--mantine-color-white) rem(4) rem(6));
+}
+
 /* Карточка занятия ученика — ссылка в урок: цвет и подчёркивание как у обычной карточки. */
 a.lcard { color: inherit; text-decoration: none; }
-.lcard.is-now { background: var(--good-bg); }
+.lcard.is-now { outline: 1px solid var(--schedule-tone); }
 .lc-row { display: flex; align-items: baseline; gap: rem(5); min-width: 0; }
 .lc-time { font-size: rem(12); font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
 
@@ -285,7 +305,9 @@ a.prof-lesson-go, a.prof-work-item, a.prof-grade-attempt { text-decoration: none
 .prof-dl-overdue { color: var(--err); font-weight: 700; }
 
 .prof-work-count {
-  font-size: rem(12); font-weight: 700; padding: rem(2) rem(9); border-radius: 999px;
+  @include ui.cab-badge;
+
+  font-weight: 700; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2);
 }
 .prof-work-count--pending { font-size: rem(10); color: var(--muted); }
@@ -302,8 +324,48 @@ a.prof-lesson-go, a.prof-work-item, a.prof-grade-attempt { text-decoration: none
 
 /* «До экзамена» в последние 7 суток — красным */
 .prof-stat-tile.is-urgent .st-val { color: var(--err); }
-a.prof-stat-tile { display: block; text-decoration: none; color: inherit; transition: box-shadow $tr; }
-a.prof-stat-tile:hover { box-shadow: var(--shadow-md); }
+
+a.prof-stat-tile {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background-size: 150% 100%;
+  background-position: 100% 0;
+  transition: box-shadow $tr, background-position .24s ease;
+
+  &:is(:hover, :focus-visible) { background-position: 0 0; box-shadow: var(--shadow-md); }
+}
+
+.prof-stat-tiles--learner > .prof-stat-tile:not(.prof-stat-tile--add) { background: var(--surface); }
+
+.prof-stat-tiles--learner > a.prof-stat-tile {
+  isolation: isolate;
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(115deg, var(--tile-tint, var(--surface)), var(--surface) 85%);
+    background-size: 150% 100%;
+    background-position: 100% 0;
+    opacity: 0;
+    transition: opacity .24s ease, background-position .24s ease;
+    pointer-events: none;
+    content: '';
+  }
+
+  &:is(:hover, :focus-visible)::before {
+    opacity: 1;
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a.prof-stat-tile,
+  .prof-stat-tiles--learner > a.prof-stat-tile::before { transition: none; }
+}
+
 .prof-stat-tile .st-top { display: flex; align-items: center; gap: rem(8); color: var(--muted); font-size: rem(12.5); font-weight: 500; }
 .prof-stat-tile .st-ico { width: rem(28); height: rem(28); border-radius: rem(8); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .prof-stat-tile .st-val { font-size: rem(28); font-weight: 700; letter-spacing: -.02em; margin-top: rem(8); font-variant-numeric: tabular-nums; }
@@ -659,5 +721,6 @@ a.prof-home-course-row {
   align-items: center;
 
   .sc-lb { flex: 1; }
+
   &:focus-visible .sc-go { opacity: 1; transform: none; }
 }

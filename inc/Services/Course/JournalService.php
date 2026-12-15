@@ -6,6 +6,7 @@ namespace Inc\Services\Course;
 
 use Inc\DTO\Course\GroupLessonDTO;
 use Inc\Enums\Course\AccessMode;
+use Inc\Services\Group\SessionCalendarService;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -34,6 +35,7 @@ class JournalService {
 		private readonly RoomRepository          $rooms,
 		private readonly GroupsRepository        $groups,
 		private readonly LessonProgressService   $progress,
+		private readonly SessionCalendarService  $calendar,
 	) {}
 
 	/**
@@ -96,6 +98,7 @@ class JournalService {
 			if ( ! $isOpen && null !== $row->sessionHeadId ) {
 				$sessionHeads[ $row->id ] = $row->sessionHeadId;
 				if ( '' !== $topic ) {
+					$lessons[ $row->sessionHeadId ]['no_topic'] = $lessons[ $row->sessionHeadId ]['no_topic'] && '' === trim( $lesson?->topic ?? '' );
 					$lessons[ $row->sessionHeadId ]['topic'] = trim( $lessons[ $row->sessionHeadId ]['topic'] . ' / ' . $topic, ' /' );
 				}
 				continue;
@@ -104,6 +107,8 @@ class JournalService {
 				'group_lesson_id' => $row->id,
 				'date'            => $heldAt ? substr( $heldAt, 0, 10 ) : '',
 				'topic'           => $topic,
+				'no_topic'        => '' === trim( $lesson?->topic ?? '' ),
+				'scheduled_at'    => $heldAt ?? '',
 				'room'            => ( $effRoomId && isset( $roomNames[ $effRoomId ] ) ) ? $roomNames[ $effRoomId ] : '',
 				// T12.6 (D14): продолжение темы — второй столбец той же темы, помечается «(прод.)».
 				'is_continuation' => null !== $row->continuedFromId,
@@ -116,9 +121,10 @@ class JournalService {
 		// «extra_students» — кто в нём участвует, остальные ячейки столбца не отмечаются.
 		if ( ! $isOpen ) {
 			$lessons = $this->withExtraColumns( $lessons, $rows, $groupRoomId, $roomNames );
+			$lessons = $this->withCalendarColumns( $lessons, $rows, $groupId, $groupRoomId, $roomNames );
 			// Журнал следует календарю, даже если строки КТП переставили или перенесли.
 			// Для одной даты сохраняем исходный порядок занятий и продолжений.
-			usort( $lessons, static fn( array $a, array $b ): int => strcmp( $a['date'], $b['date'] ) );
+			usort( $lessons, static fn( array $a, array $b ): int => strcmp( $a['date'], $b['date'] ) ?: strcmp( $a['scheduled_at'], $b['scheduled_at'] ) );
 		}
 
 		// Посещаемость (+/−). В открытой группе учителя нет — вручную никто не отмечает,
@@ -160,6 +166,36 @@ class JournalService {
 		);
 	}
 
+	/** Свободные будущие слоты календаря — только для отображения, без записи в КТП. */
+	private function withCalendarColumns( array $lessons, array $rows, int $groupId, int $groupRoomId, array $roomNames ): array {
+		$used = array();
+		foreach ( $rows as $row ) {
+			if ( $row->scheduledAt && ! $row->kind->isIndividual() ) {
+				$used[ substr( $row->scheduledAt, 0, 16 ) ] = true;
+			}
+		}
+		$today = substr( (string) current_time( 'mysql' ), 0, 10 );
+		foreach ( $this->calendar->generate( $groupId ) as $slot ) {
+			$key  = substr( $slot['scheduled_at'], 0, 16 );
+			$date = substr( $key, 0, 10 );
+			if ( $date < $today || isset( $used[ $key ] ) ) {
+				continue;
+			}
+			$used[ $key ] = true;
+			$room = (int) ( $slot['room'] ?: $groupRoomId );
+			$lessons[] = array(
+				'group_lesson_id' => null,
+				'date'            => $date,
+				'scheduled_at'    => $slot['scheduled_at'],
+				'topic'           => '',
+				'no_topic'        => true,
+				'room'            => $roomNames[ $room ] ?? '',
+				'is_continuation' => false,
+			);
+		}
+		return $lessons;
+	}
+
 	/**
 	 * Вставляет столбцы дополнительных занятий среди датированных столбцов по дате.
 	 *
@@ -178,6 +214,8 @@ class JournalService {
 				'group_lesson_id' => ExtraLessonUnits::key( $unit ),
 				'date'            => substr( (string) $head->scheduledAt, 0, 10 ),
 				'topic'           => $lesson?->topic ?? ( $head->label ?? '' ),
+				'no_topic'        => '' === trim( $lesson?->topic ?? '' ),
+				'scheduled_at'    => (string) $head->scheduledAt,
 				'room'            => ( $effRoomId && isset( $roomNames[ $effRoomId ] ) ) ? $roomNames[ $effRoomId ] : '',
 				'is_continuation' => false,
 				'extra_students'  => array_map( static fn( GroupLessonDTO $member ): int => (int) $member->studentPersonId, $unit ),

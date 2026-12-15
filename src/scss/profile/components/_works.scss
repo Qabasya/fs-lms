@@ -5,6 +5,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 @use 'rows' as rows;
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 
 .prof-works {
   padding: rem(22) rem(26) rem(40);
@@ -33,11 +34,11 @@
 
 /* Число сдач, ждущих проверки, у быстрого фильтра «Ждут проверки». */
 .wk-badge {
+  @include ui.cab-badge(8);
+
   margin-left: rem(6);
   background: var(--wait-soft);
   border-radius: 999px;
-  padding: 0 rem(8);
-  font-size: rem(11.5);
   color: var(--wait-ink);
 }
 
@@ -113,7 +114,7 @@
 }
 
 /* Шаг 2: ученик без сдачи с кнопкой «Засчитать»; «Засчитать всем» — над списком. */
-.wcard.wk-credit-row { cursor: default; grid-template-columns: rem(40) minmax(0, 1fr) auto; }
+.wcard.wk-credit-row { cursor: default; grid-template-columns: rem(48) minmax(0, 1fr) auto; }
 .wk-credit-row .prof-btn { justify-self: end; }
 .wk-credit-all { display: flex; justify-content: flex-end; margin-bottom: rem(8); }
 

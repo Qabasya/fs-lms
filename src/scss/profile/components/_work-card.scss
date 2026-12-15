@@ -4,10 +4,11 @@
    Разметку строит src/js/profile/work-card.js.
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 
 .wcard {
   display: grid;
-  grid-template-columns: rem(40) rem(240) minmax(0, 1fr) rem(190);
+  grid-template-columns: rem(48) rem(240) minmax(0, 1fr) rem(190);
   align-items: center;
   gap: rem(14);
   padding: rem(12) rem(16);
@@ -24,12 +25,12 @@
 
 /* Бейдж типа работы: СР / ПР / ДЗ / КР / ЭКЗ. */
 .wcard-badge {
+  @include ui.cab-badge;
+
   flex: none;
   min-width: rem(38);
-  text-align: center;
-  font-size: rem(11);
+  justify-content: center;
   font-weight: 700;
-  padding: rem(3) rem(9);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
@@ -139,7 +140,7 @@ a.wcard           { color: inherit; text-decoration: none; }
 
 /* Список сдач в «Работах»: ФИО одной ширины, группы — колонкой друг под
    другом, дальше отметки как у всех карточек. */
-.wk-sub-row { grid-template-columns: rem(40) rem(300) minmax(0, 1fr) rem(190); }
+.wk-sub-row { grid-template-columns: rem(48) rem(300) minmax(0, 1fr) rem(190); }
 
 .wk-sub-row .wcard-main {
   display: grid;
@@ -150,18 +151,18 @@ a.wcard           { color: inherit; text-decoration: none; }
 /* «Сводка по ученику» и оценки ученика: тема занимает не больше своей доли, всё
    остальное — отметкам, прижатым влево: первые квадратики всех карточек стоят друг
    под другом, а лишние задания уходят на следующий ряд, только когда не помещаются. */
-.sum-work-card { grid-template-columns: rem(40) minmax(rem(160), rem(280)) minmax(0, 1fr) rem(190); }
+.sum-work-card { grid-template-columns: rem(48) minmax(rem(160), rem(280)) minmax(0, 1fr) rem(190); }
 
 /* Широкий экран 1920+: на теме и подписи работы больше места — колонка до 500px. */
 @media (min-width: $breakpoint-fullhd) {
-  .sum-work-card { grid-template-columns: rem(40) minmax(rem(160), rem(500)) minmax(0, 1fr) rem(190); }
+  .sum-work-card { grid-template-columns: rem(48) minmax(rem(160), rem(500)) minmax(0, 1fr) rem(190); }
 }
 
 /* Ноутбук 1280: на отметки рядом с темой места мало — они уходят второй
    строкой под тему, от её левого края. */
 @media (max-width: $breakpoint-laptop) {
   .sum-work-card {
-    grid-template-columns: rem(40) minmax(0, 1fr) rem(190);
+    grid-template-columns: rem(48) minmax(0, 1fr) rem(190);
     row-gap: rem(10);
   }
 
@@ -192,7 +193,7 @@ a.wcard           { color: inherit; text-decoration: none; }
    отметки и дата сдачи — под ними на всю ширину. */
 @media (max-width: $breakpoint-mobile) {
   .sum-work-card {
-    grid-template-columns: rem(40) minmax(0, 1fr);
+    grid-template-columns: rem(48) minmax(0, 1fr);
     row-gap: rem(10);
     padding: rem(12) rem(14);
   }

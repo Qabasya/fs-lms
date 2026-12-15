@@ -19,7 +19,12 @@
 @mixin swatches {
   @each $name, $scale in t.$mantine {
     @for $i from 0 through 9 {
-      .fs-color-#{$name}-#{$i} { --subject-color: var(--mantine-color-#{$name}-#{$i}); }
+      .fs-color-#{$name}-#{$i} {
+        --subject-color: var(--mantine-color-#{$name}-#{$i});
+        --subject-color-light: var(--mantine-color-#{$name}-1);
+        --subject-color-hover: var(--mantine-color-#{$name}-0);
+        --subject-color-ink: var(--mantine-color-#{$name}-9);
+      }
     }
   }
 }

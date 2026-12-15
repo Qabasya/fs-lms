@@ -1,5 +1,5 @@
 import { createApi } from './api.js';
-import { esc, profileUrl, openGradePopModal, closeGradePop } from './utils.js';
+import { esc, profileUrl, openGradePopModal, closeGradePop, subjectColorClass } from './utils.js';
 import { subjectPickerBtnHtml, openSubjectPicker, groupPickerBtnHtml, openGroupPicker, optionPickerBtnHtml, openOptionPicker } from './picker.js';
 import { readNav, saveNav } from './nav-state.js';
 import { icoArrowUp, icoArrowDown } from '../common/icons.js';
@@ -51,6 +51,16 @@ export function rankingPickersHtml(subject, groups, groupId, periods, periodFrom
     </div>`;
 }
 
+/** Плавающий тултип следует за курсором и разворачивается у границ окна. */
+export function rankingScoreTipPosition(x, y, width, height, viewportWidth, viewportHeight) {
+    const gap = 12;
+    const margin = 10;
+    const clamp = (value, max) => Math.max(margin, Math.min(value, max - margin));
+    const left = x + gap + width <= viewportWidth - margin ? x + gap : x - gap - width;
+    const top = y + gap + height <= viewportHeight - margin ? y + gap : y - gap - height;
+    return { left: clamp(left, viewportWidth - width), top: clamp(top, viewportHeight - height) };
+}
+
 /**
  * Таблица рейтинга — классы журнала (`jgrid`): липкая шапка, подсветка строки,
  * место и ученик — `cell-idx`/`cell-name` журнала, группа и баллы — по центру, как данные журнала.
@@ -58,10 +68,11 @@ export function rankingPickersHtml(subject, groups, groupId, periods, periodFrom
  */
 export function rankingTableHtml(data, canOpenSummary = false, learner = false) {
     const rows = data?.rows || [];
+    const isSelf = row => learner && Number(data.viewer_person_id) > 0 && Number(row.person_id) === Number(data.viewer_person_id);
     const rowAttributes = row => {
-        const self = learner && Number(data.viewer_person_id) > 0 && Number(row.person_id) === Number(data.viewer_person_id);
+        const self = isSelf(row);
         const clickable = (!learner || self) && Array.isArray(row.breakdown);
-        return `${self ? ' class="ranking-self"' : ''}${clickable ? ` data-score-row="${Number(row.person_id)}" tabindex="0" role="button" aria-label="${learner ? 'Расчёт моих баллов' : `Расчёт баллов: ${esc(row.name)}`}"` : ''}`;
+        return `${self ? ' class="ranking-self"' : ''}${clickable ? ` data-score-row="${Number(row.person_id)}" tabindex="0" role="button" aria-label="${learner ? 'Показать расчёт моих баллов' : `Расчёт баллов: ${esc(row.name)}`}"${learner ? ' aria-describedby="rankingOwnScoreTip"' : ''}` : ''}`;
     };
     const nameCell = (row) => {
         const inner = `<span class="cn-name">${esc(row.name || '—')}</span>`;
@@ -70,7 +81,7 @@ export function rankingTableHtml(data, canOpenSummary = false, learner = false) 
             ? `<button type="button" class="cn-wrap cn-link" data-summary-pid="${row.person_id}" data-summary-gid="${gid}" data-href="${esc(profileUrl({ screen: 'summary', gid, pid: row.person_id }))}" title="Открыть сводку по ученику">${inner}</button>`
             : `<div class="cn-wrap">${inner}</div>`;
     };
-    return `<div class="prof-journal-wrap"><div class="j-scroll"><table class="jgrid ranking-table${learner ? ' ranking-table--learner' : ''}">
+    return `<div class="prof-journal-wrap"><div class="j-scroll"><table class="jgrid ranking-table${learner ? ' ranking-table--learner' : ''} ${subjectColorClass(data?.subject_key)}">
         <thead><tr>
             <th class="col-name"><div class="hd-name">Ученик</div></th>
             <th class="col-mid"><div class="hd-name">Группа</div></th>
@@ -85,7 +96,7 @@ export function rankingTableHtml(data, canOpenSummary = false, learner = false) 
             <td class="cell-c">${row.completion_percent == null ? '—' : `${scoreNumber(row.completion_percent)}%`}</td>
             <td class="cell-rank"><span class="ranking-rank"><span class="ranking-rank-value">${row.rank == null ? '—' : esc(String(row.rank))}</span>${rankTrendHtml(row.trend)}</span></td>
         </tr>`).join('') : '<tr><td class="cell-empty" colspan="5">Нет активных учеников в выбранной группе.</td></tr>'}</tbody>
-    </table></div></div>`;
+    </table></div></div>${learner && rows.some(row => isSelf(row) && Array.isArray(row.breakdown)) ? '<div class="j-works-tip ranking-score-tip" id="rankingOwnScoreTip" role="tooltip" hidden>Показать расчёт моих баллов</div>' : ''}`;
 }
 
 /**
@@ -121,8 +132,38 @@ export function renderRanking(root, handlers = {}, screen = 'ranking') {
     function render(message = '') {
         const content = message ? `<p class="ranking-message" role="status">${esc(message)}</p>` : rankingTableHtml(data, 'function' === typeof handlers.openSummary, screen === 'student-ranking');
         shell.innerHTML = `<div class="sum-head">${rankingPickersHtml(subject, groups, groupId, periods, periodFrom, showSubject, viewerGroupId)}</div>${content}`;
+        const scoreTip = shell.querySelector('#rankingOwnScoreTip');
+        const hideScoreTip = () => { if (scoreTip) scoreTip.hidden = true; };
+        const moveScoreTip = event => {
+            if (!scoreTip || scoreTip.hidden) return;
+            const { left, top } = rankingScoreTipPosition(event.clientX, event.clientY, scoreTip.offsetWidth, scoreTip.offsetHeight, window.innerWidth, window.innerHeight);
+            scoreTip.style.left = left + 'px';
+            scoreTip.style.top = top + 'px';
+        };
+        const showScoreTip = (button, event = null) => {
+            if (!scoreTip) return;
+            scoreTip.hidden = false;
+            if (event) {
+                moveScoreTip(event);
+                return;
+            }
+            const anchor = button.querySelector('.cell-name') || button;
+            const rect = anchor.getBoundingClientRect();
+            const below = rect.top - scoreTip.offsetHeight - 6 < 10;
+            scoreTip.style.left = Math.max(10, Math.min(rect.left + (rect.width - scoreTip.offsetWidth) / 2, window.innerWidth - scoreTip.offsetWidth - 10)) + 'px';
+            scoreTip.style.top = (below ? rect.bottom + 6 : rect.top - scoreTip.offsetHeight - 6) + 'px';
+        };
+        shell.querySelector('.j-scroll')?.addEventListener('scroll', hideScoreTip);
         shell.querySelectorAll('[data-score-row]').forEach(button => {
+            if (scoreTip) {
+                button.addEventListener('mouseenter', event => showScoreTip(button, event));
+                button.addEventListener('mousemove', moveScoreTip);
+                button.addEventListener('mouseleave', hideScoreTip);
+                button.addEventListener('focus', () => showScoreTip(button));
+                button.addEventListener('blur', hideScoreTip);
+            }
             const open = () => {
+                hideScoreTip();
                 const row = data.rows.find(item => Number(item.person_id) === Number(button.dataset.scoreRow));
                 if (!row) return;
                 const pop = document.getElementById('profGradePop');

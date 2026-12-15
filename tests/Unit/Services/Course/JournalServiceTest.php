@@ -30,6 +30,7 @@ class JournalServiceTest extends TestCase {
 	private GroupsRepository&\PHPUnit\Framework\MockObject\MockObject $groups;
 	private LessonProgressService&\PHPUnit\Framework\MockObject\MockObject $progress;
 	private JournalService $service;
+	private \Inc\Services\Group\SessionCalendarService&\PHPUnit\Framework\MockObject\MockObject $calendar;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -44,6 +45,7 @@ class JournalServiceTest extends TestCase {
 
 		$this->rooms->method( 'findAll' )->willReturn( array() );
 
+		$this->calendar = $this->createMock( \Inc\Services\Group\SessionCalendarService::class );
 		$this->service = new JournalService(
 			$this->records,
 			$this->groupLessons,
@@ -53,7 +55,22 @@ class JournalServiceTest extends TestCase {
 			$this->rooms,
 			$this->groups,
 			$this->progress,
+			$this->calendar,
 		);
+	}
+
+	public function test_calendar_adds_future_unassigned_slots_without_duplicate_columns(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'scheduled' ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->glRow( 10, 20, '2099-01-05 10:00:00' ) ) );
+		$this->calendar->method( 'generate' )->willReturn( array(
+			array( 'scheduled_at' => '2099-01-05 10:00:00', 'room' => 0 ),
+			array( 'scheduled_at' => '2099-01-05 12:00:00', 'room' => 0 ),
+			array( 'scheduled_at' => '2099-01-12 10:00:00', 'room' => 0 ),
+		) );
+		$result = $this->service->forGroup( 5 );
+		self::assertSame( array( 10, null, null ), array_column( $result['lessons'], 'group_lesson_id' ) );
+		self::assertTrue( $result['lessons'][1]['no_topic'] );
+		self::assertSame( '2099-01-05 12:00:00', $result['lessons'][1]['scheduled_at'] );
 	}
 
 	public function test_scheduled_group_uses_attendance_service_matrix(): void {

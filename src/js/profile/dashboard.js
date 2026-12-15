@@ -145,6 +145,12 @@ function render() {
         if (el) nav.openJournalFor(el.dataset.grp);
     });
 
+    if (schedBody) schedBody.addEventListener('keydown', e => {
+        if (!['Enter', ' '].includes(e.key) || !e.target.matches('[role="button"][data-grp], [role="button"][data-exam-session]')) return;
+        e.preventDefault();
+        e.target.click();
+    });
+
     root.querySelectorAll('.prof-work-item[data-grp]').forEach(el =>
         el.addEventListener('click', () => nav.openJournalFor(el.dataset.grp)));
     root.querySelectorAll('[data-review]').forEach(el =>
@@ -227,7 +233,7 @@ function lessonCard(it, cls) {
     // Сеанс экзамена — самостоятельное событие, не занятие группы: своя метка и переход в «Проведение экзамена».
     if (it.kind === 'exam') {
         const details = [it.subject, roomLabel(it.room)].filter(Boolean).join(' / ');
-        return `<div class="${cls} lcard ${scheduleTone('exam')}" data-exam-session="${it.session_id}">
+        return `<div class="${cls} lcard ${scheduleTone('exam', it.subject_key)}" role="button" tabindex="0" data-exam-session="${it.session_id}">
             <div class="lc-row">
                 <span class="lc-time">${esc(it.start)}</span>
                 <span class="lc-grp" title="${esc(it.title)}">${esc(it.title)}</span>
@@ -241,14 +247,14 @@ function lessonCard(it, cls) {
     const tags = (it.is_substitute ? '<span class="prof-sub-tag">замена</span>' : '')
         + (it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : '');
 
-    return `<div class="${cls} lcard ${scheduleTone(it.kind, it.subject_key || groupSubjectKey(it.group_id), it.no_topic)}" data-grp="${it.group_id}">
+    return `<div class="${cls} lcard ${scheduleTone(it.kind, it.subject_key || groupSubjectKey(it.group_id))}" role="button" tabindex="0" data-grp="${it.group_id}">
         <div class="lc-row">
             <span class="lc-time">${esc(it.start)}</span>
             <span class="lc-grp">${esc(who)}</span>
             ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
         </div>
         ${it.teacher || tags ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${tags}</div>` : ''}
-        ${it.no_topic ? '' : `<div class="lc-topic" title="${esc(it.topic || '')}">${esc(it.topic || '—')}</div>`}
+        <div class="lc-topic" title="${esc(it.topic || '')}">${it.no_topic || !it.topic ? '<em>Тема не назначена</em>' : esc(it.topic)}</div>
     </div>`;
 }
 
@@ -303,10 +309,10 @@ function schedRow(l) {
             <div class="lt-start">${esc(l.start)}</div>
             <div class="lt-end">${esc(l.end || '')}</div>
         </div>
-        <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key || groupSubjectKey(l.group_id), l.no_topic)}"></div>
+        <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key || groupSubjectKey(l.group_id))}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.kind === 'individual' && l.student_name ? l.student_name : l.group_name)}${l.is_substitute ? ' <span class="prof-sub-tag">замена</span>' : ''}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
-            ${l.no_topic ? '' : `<div class="prof-lesson-topic">${esc(l.topic || '—')}</div>`}
+            <div class="prof-lesson-topic">${l.no_topic || !l.topic ? '<em>Тема не назначена</em>' : esc(l.topic)}</div>
             <div class="prof-lesson-meta"><span class="lm">${esc(l.subject)}</span>${l.teacher ? `<span class="lm">${esc(l.teacher)}</span>` : ''}${l.room ? `<span class="lm">${icoMapPin(13)}${esc(l.room)}</span>` : ''}</div>
         </div>
         <div class="prof-lesson-state">${l.no_topic ? '' : stateMap[l.state] || ''}</div>`;
@@ -330,7 +336,7 @@ function examRow(x) {
             <div class="lt-start">${esc(x.start)}</div>
             <div class="lt-end">${esc(x.end || '')}</div>
         </div>
-        <div class="prof-lesson-bar ${scheduleTone('exam')}"></div>
+        <div class="prof-lesson-bar ${scheduleTone('exam', x.subject_key)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(x.title)} <span class="prof-chip">Экзамен</span></div>
             <div class="prof-lesson-topic">записано ${x.occupied} из ${x.capacity}</div>

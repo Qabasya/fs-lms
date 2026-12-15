@@ -11,7 +11,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, toast, todayIso, emptyState, openCtxMenuRaw, closeCtxMenu, openGradePopPositioned, closeGradePop, profileUrl } from './utils.js';
-import { icoCheck, icoCross, icoInfo, icoJournal } from '../common/icons.js';
+import { icoAlert, icoCheck, icoCross, icoInfo, icoJournal } from '../common/icons.js';
 import { createApi } from './api.js';
 import { MONTHS_RU } from './constants.js';
 import { readNav, saveNav } from './nav-state.js';
@@ -270,8 +270,8 @@ function lessonHead(l, i) {
     const roomTip = l.room ? ` · ауд. ${l.room}` : '';
     // T12.6 (D14): продолжение темы — второй столбец той же темы, помечается «(прод.)».
     const contTag = l.is_continuation ? ' (прод.)' : '';
-    return `<th class="hd-col${future ? ' future' : ''}" data-glid="${l.group_lesson_id}" title="${esc(l.topic)}${esc(contTag)} · ${l.date}${roomTip}${future ? ' · ещё не прошло' : ''}">
-        <div class="hd-date">${dd}.${m}</div>
+    return `<th class="hd-col${future ? ' future' : ''}" ${l.group_lesson_id == null ? '' : `data-glid="${l.group_lesson_id}"`} title="${esc(l.topic)}${esc(contTag)} · ${l.date}${roomTip}${future ? ' · ещё не прошло' : ''}">
+        <div class="hd-date">${dd}.${m}${future && l.no_topic ? `<span class="hd-warning" tabindex="0" title="Для занятия не назначена тема!" aria-label="Для занятия не назначена тема!">${icoAlert(16)}</span>` : ''}</div>
         ${l.is_continuation ? '<div class="hd-cont">прод.</div>' : ''}
         ${l.extra_students ? '<div class="hd-cont">доп.</div>' : ''}
     </th>`;
@@ -299,6 +299,7 @@ function worksFor(glid, pid) {
 
 function attCell(pid, l, r, c) {
     const glid = l.group_lesson_id;
+    if (glid == null) { return `<td class="gc na" data-r="${r}" data-c="${c}" tabindex="-1"></td>`; }
     // Дополнительное занятие для части группы: ученик не участвует — ячейка пустая и не отмечается.
     if (l.extra_students && !l.extra_students.includes(pid)) {
         return `<td class="gc na" data-glid="${glid}" data-pid="${pid}" data-r="${r}" data-c="${c}" tabindex="-1"></td>`;
@@ -398,6 +399,7 @@ function onGridClick(e) {
         openAttPopover(+td.dataset.glid, +td.dataset.pid, td);
         return;
     }
+    if (e.target.closest('.hd-warning')) return;
     const th = e.target.closest('th.hd-col[data-glid]');
     if (th) {
         if (isFutureLesson(+th.dataset.glid)) { toast('Занятие ещё не прошло', 'error'); return; }

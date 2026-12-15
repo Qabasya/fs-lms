@@ -4,6 +4,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 @use 'rows' as rows;
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 @use '../../shared/content-lists' as *;
 @use '../../shared/content-tables' as *;
 @use '../../shared/common-condition' as *;
@@ -132,9 +133,9 @@
 
 /* Компактный прогресс по шагам урока (done/total) рядом с посещаемостью. */
 .sum-progress {
-  font-size: rem(11.5);
+  @include ui.cab-badge(8);
+
   font-weight: 700;
-  padding: 1px rem(8);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
@@ -172,7 +173,7 @@
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: rem(84) rem(118) rem(44) minmax(0, 1fr) auto;
+  grid-template-columns: rem(84) rem(118) rem(52) minmax(0, 1fr) auto;
   align-items: center;
   gap: rem(16);
   padding: rem(12) rem(16);
@@ -182,11 +183,11 @@
 
 /* Одна ширина под «Групповое» и «Индивидуальное». */
 .sum-kind {
+  @include ui.cab-badge(8);
+
   justify-self: stretch;
-  text-align: center;
-  font-size: rem(11);
+  justify-content: center;
   font-weight: 600;
-  padding: 1px rem(8);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
@@ -212,11 +213,9 @@
 .sum-works-empty { font-size: rem(12); color: var(--muted-2); }
 
 .sum-work {
-  display: inline-flex;
-  align-items: baseline;
+  @include ui.cab-badge;
+
   gap: rem(2);
-  font-size: rem(12);
-  padding: rem(2) rem(9);
   border-radius: 999px;
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -257,8 +256,9 @@
 
 /* D18: работа утверждена — ответы открыты ученику (замещает кнопку «Утвердить»). */
 .sum-approved-badge {
-  display: inline-flex; align-items: center; padding: rem(4) rem(10);
-  border-radius: 999px; font-size: rem(12); font-weight: 600;
+  @include ui.cab-badge;
+
+  border-radius: 999px; font-weight: 600;
   background: var(--ok-soft); color: var(--ok-ink); border: 1px solid var(--ok-line);
 }
 
@@ -267,7 +267,12 @@
 .st-n { font-size: rem(13); font-weight: 700; color: var(--ink); }
 .st-time { font-size: rem(12); color: var(--muted-2); white-space: nowrap; }
 .st-score { margin-left: auto; font-size: rem(12.5); font-weight: 700; color: var(--ink-2); }
-.sum-verdict { font-size: rem(11); font-weight: 700; padding: 1px rem(8); border-radius: 999px; }
+
+.sum-verdict {
+  @include ui.cab-badge;
+
+  font-weight: 700; border-radius: 999px;
+}
 .sv-correct   { background: var(--ok-ink); color: var(--ink-inverse); }
 .sv-corrected { background: var(--wait); color: var(--ink-inverse); }
 .sv-incorrect { background: var(--err); color: var(--ink-inverse); }
@@ -346,7 +351,9 @@
 .stc-hint { font-size: rem(12); color: var(--muted-2); }
 
 .sum-manual-mark {
-  font-size: rem(11); font-weight: 600; padding: 1px rem(8); border-radius: 999px;
+  @include ui.cab-badge;
+
+  font-weight: 600; border-radius: 999px;
   background: var(--accent-soft); color: var(--accent-700);
 }
 

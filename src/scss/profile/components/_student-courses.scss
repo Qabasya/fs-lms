@@ -5,6 +5,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 @use 'rows' as rows;
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 @use 'motion' as *;
 
 // .prof-dash занимает доступную ширину и задаёт боковые отступы,
@@ -50,8 +51,8 @@
   border-radius: var(--radius-sm); cursor: pointer;
   box-shadow: var(--shadow-sm); transition: border-color $tr, box-shadow $tr;
 }
-.sc-tab:hover { border-color: var(--line-3, var(--muted-2)); }
-.sc-tab.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), var(--shadow-md); }
+.sc-tab:hover { border-color: var(--line-3, var(--muted-2)); background-color: var(--subject-color-hover, var(--surface-2)); }
+.sc-tab.on { border-color: var(--subject-color, var(--muted-2)); box-shadow: 0 0 0 1px var(--subject-color, var(--muted-2)), var(--shadow-md); }
 
 /* #15: эталон — .prof-group-chip (кабинет преподавателя): 30×30, 10px, до 4 букв. */
 .sc-chip {
@@ -66,7 +67,7 @@
 
   @include rows.single-line;
 }
-.sc-tab.on .sc-tname { color: var(--accent-700); }
+.sc-tab.on .sc-tname { color: var(--subject-color-ink, var(--ink)); }
 .sc-tsub { display: block; font-size: rem(12); color: var(--muted-2); margin-top: rem(2); white-space: nowrap; }
 
 .sc-tbar {
@@ -81,8 +82,10 @@
 .sc-hinfo { flex: 1; min-width: 0; }
 
 .sc-code {
-  display: inline-flex; padding: rem(3) rem(9); border-radius: rem(6);
-  font-size: rem(11.5); font-weight: 700; letter-spacing: .03em; margin-bottom: rem(7);
+  @include ui.cab-badge;
+
+  border-radius: rem(6);
+  font-weight: 700; letter-spacing: .03em; margin-bottom: rem(7);
 }
 .sc-htitle { font-size: rem(20); font-weight: 700; letter-spacing: -.015em; line-height: 1.2; color: var(--ink); }
 .sc-hmeta { display: flex; align-items: center; gap: rem(7); flex-wrap: wrap; margin-top: rem(8); font-size: rem(13); color: var(--muted); }
@@ -95,6 +98,12 @@
 .sc-hpbar span { display: block; width: var(--progress, 0%); height: 100%; border-radius: rem(4); transition: width .3s; }
 .sc-hact { display: flex; flex-direction: column; gap: rem(9); flex-shrink: 0; min-width: rem(210); }
 .sc-hbtn { justify-content: center; text-decoration: none; padding: rem(11) rem(18); font-size: rem(14); }
+
+.sc-subject-action.prof-btn-primary {
+  --accent: var(--subject-color, var(--muted-2));
+  --accent-600: var(--subject-color-ink, var(--muted));
+}
+
 
 // Ученик не отменяет запись и не меняет сеанс самостоятельно: кнопки скрыты только визуально,
 // обработчики и серверная логика остаются (data-action: cancel / change в learner-exams.js).
@@ -118,20 +127,19 @@
 .sc-mod { border-bottom: 1px solid var(--line-2); }
 .sc-mod:last-child { border-bottom: none; }
 .sc-mhead { display: flex; align-items: center; gap: rem(12); padding: rem(13) rem(18); cursor: pointer; user-select: none; transition: background $tr; }
-.sc-mhead:hover { background: var(--surface-2); }
+.sc-mhead:hover { background: var(--subject-color-hover, var(--surface-2)); }
 .sc-mhead.static { cursor: default; }
 .sc-mhead.static:hover { background: transparent; }
 .sc-caret { color: var(--muted-2); flex-shrink: 0; display: flex; transition: transform $tr-collapse; }
 .sc-mod.open .sc-caret { transform: rotate(90deg); }
 .sc-mnum { font-size: rem(11); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-2); width: rem(112); flex-shrink: 0; }
 .sc-mname { font-size: rem(14); font-weight: 600; flex: 1; min-width: 0; }
-.sc-mdone { color: var(--ok-ink); font-weight: 700; flex-shrink: 0; }
+.sc-mdone { color: var(--subject-color, var(--muted-2)); font-weight: 700; flex-shrink: 0; }
 .sc-mcnt { font-size: rem(12); color: var(--muted-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sc-mmini { width: rem(72); height: rem(5); border-radius: rem(3); background: var(--line-2); overflow: hidden; flex-shrink: 0; }
-.sc-mmini span { display: block; width: var(--progress, 0%); height: 100%; background: var(--accent); border-radius: rem(3); }
-.sc-mod.done .sc-mmini span { background: var(--ok); }
+.sc-mmini span { display: block; width: var(--progress, 0%); height: 100%; background: var(--subject-color, var(--muted-2)); border-radius: rem(3); }
 .sc-mod.open > .sc-mbody { @include collapse-open; }
-.sc-mbody .prof-fold-inner > :last-child { margin-bottom: rem(6); }
+.sc-mod:not(:last-child) .sc-mbody .prof-fold-inner > :last-child { margin-bottom: rem(6); }
 
 /* Заглушка «Ещё N уроков впереди» (program-window.js): дальнее будущее свёрнуто над видимыми уроками. */
 .sc-more {
@@ -150,13 +158,66 @@
 .sc-row.click:hover .sc-go { opacity: 1; transform: translateX(0); }
 
 .sc-num {
-  width: rem(30); height: rem(30); border-radius: rem(8); flex-shrink: 0;
+  width: rem(30); height: rem(30); border-radius: rem(8); flex-shrink: 0; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center;
   font-size: rem(12); font-weight: 700; font-variant-numeric: tabular-nums;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
 }
 .sc-row.done .sc-num { background: var(--good-bg); border-color: var(--ok-line, var(--line)); color: var(--ok-ink); }
 .sc-row.open .sc-num { background: var(--accent); border-color: var(--accent); color: var(--ink-inverse); }
+
+.sc-row.sc-subject-row {
+  border-radius: var(--radius-sm);
+
+  &.open .sc-num {
+    background-color: var(--subject-color, var(--muted-2));
+    border-color: var(--subject-color, var(--muted-2));
+  }
+
+  &.done .sc-num {
+    background-color: var(--subject-color-hover, var(--surface-2));
+    border: 0;
+    box-shadow: inset 0 0 0 1px var(--subject-color, var(--muted-2));
+    color: var(--subject-color, var(--muted));
+  }
+
+  .sc-pill:is(.open, .done) {
+    border: 1px solid var(--subject-color, var(--muted-2));
+    transition: background-color $tr;
+  }
+
+  .sc-pill.done {
+    background: var(--subject-color-hover, var(--surface-2));
+    color: var(--subject-color-ink, var(--muted));
+  }
+
+  .sc-pill.open {
+    background: var(--subject-color, var(--muted-2));
+    color: var(--ink-inverse);
+  }
+
+  &.click:is(:hover, :focus-visible) {
+    background-color: var(--subject-color-hover, var(--surface-2));
+
+    .sc-pill.done { background-color: var(--surface); }
+    .sc-pill.open { background-color: var(--subject-color-ink, var(--muted)); }
+  }
+
+  .sc-go { color: var(--subject-color, var(--muted)); }
+}
+
+/* Последняя строка совпадает с нижними углами карточки программы. */
+:is(#scProgBody, #tcBody) {
+  > .sc-row:last-child,
+  > .sc-mod:last-child > .sc-row:last-child,
+  > .sc-mod:last-child > .sc-mbody > .prof-fold-inner > .sc-row:last-child,
+  > .sc-mod:last-child:not(.open) > .sc-mhead {
+    border-bottom-left-radius: calc(var(--radius) - 1px);
+    border-bottom-right-radius: calc(var(--radius) - 1px);
+  }
+}
+
+
 .sc-lb { flex: 1; min-width: 0; }
 
 .sc-ltitle {

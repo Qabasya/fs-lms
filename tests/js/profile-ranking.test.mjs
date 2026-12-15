@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 globalThis.window = { fsProfile: { groups: [] } };
 
-const { rankingPickersHtml, rankingTableHtml, scoreBreakdownHtml, renderRanking } = await import('../../src/js/profile/ranking.js');
+const { rankingPickersHtml, rankingTableHtml, scoreBreakdownHtml, renderRanking, rankingScoreTipPosition } = await import('../../src/js/profile/ranking.js');
 const textContent = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('каждое число и знак расчёта находится в отдельной колонке', () => {
@@ -107,7 +107,7 @@ test('таблица: классы журнала; место и ученик �
         ],
     });
 
-    assert.match(html, /<table class="jgrid ranking-table">/);
+    assert.match(html, /<table class="jgrid ranking-table fs-color-gray-7">/);
     assert.match(html, /<th class="col-name"><div class="hd-name">Ученик<\/div><\/th>/);
     assert.match(html, /<th class="col-mid"><div class="hd-name">Группа<\/div><\/th>/);
     assert.match(html, /<th class="col-mid"><div class="hd-name">Баллы<\/div><\/th>/);
@@ -184,6 +184,20 @@ test('ученик может открыть расчёт только по со
     const html = rankingTableHtml(data, false, true);
     assert.match(html, /<tr[^>]*data-score-row="12"[^>]*>/);
     assert.doesNotMatch(html, /data-score-row="11"/);
+    assert.doesNotMatch(html, /ranking-own-info|ranking-own-name/);
+    assert.match(html, /<tr[^>]*data-score-row="12"[^>]*aria-describedby="rankingOwnScoreTip"/);
+    assert.equal((html.match(/aria-describedby="rankingOwnScoreTip"/g) || []).length, 1);
+    assert.match(html, /class="j-works-tip ranking-score-tip" id="rankingOwnScoreTip" role="tooltip" hidden>Показать расчёт моих баллов/);
+    assert.doesNotMatch(html, /title="Показать расчёт моих баллов"/);
+    const oldColors = window.fsProfile.subjectColors;
+    try {
+        window.fsProfile.subjectColors = { inf_ege: 'teal-7' };
+        assert.match(rankingTableHtml({ ...data, subject_key: 'inf_ege' }, false, true), /ranking-table--learner fs-color-teal-7/);
+        assert.match(rankingTableHtml({ ...data, subject_key: 'inf_ege' }, false, false), /ranking-table fs-color-teal-7/);
+    } finally {
+        window.fsProfile.subjectColors = oldColors;
+    }
+    assert.doesNotMatch(rankingTableHtml({ ...data, viewer_person_id: 99 }, false, true), /Показать расчёт моих баллов/);
 });
 
 test('селекты: без выбора направления (showSubject=false) — только период и группа', () => {
@@ -309,4 +323,11 @@ test('строка открывает баллы мышью и клавиату�
         assert.equal(prevented, true);
         assert.equal(pop.classes.has('open'), true);
     }
+});
+
+
+test('тултип следует за курсором и остаётся в пределах окна', () => {
+    assert.deepEqual(rankingScoreTipPosition(100, 100, 180, 30, 800, 600), { left: 112, top: 112 });
+    assert.deepEqual(rankingScoreTipPosition(790, 590, 180, 30, 800, 600), { left: 598, top: 548 });
+    assert.deepEqual(rankingScoreTipPosition(2, 2, 180, 30, 200, 80), { left: 10, top: 14 });
 });

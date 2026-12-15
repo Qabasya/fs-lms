@@ -4,6 +4,7 @@
    Порт cp-screens.css (вариант A) + cp-base.css (.stc/.res/.cp-modal).
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 @use '../../shared/tokens' as tokens;
 
 /* ── Воркбар ────────────────────────────────────────────────────────── */
@@ -195,12 +196,12 @@
 
 /* статус ответа */
 .stc {
-  display: inline-flex;
-  align-items: center;
+  @include ui.cab-badge;
+
   gap: rem(6);
-  padding: rem(4) rem(10);
   border-radius: 999px;
-  font: 600 rem(11.5) var(--font);
+  font-family: var(--font);
+  font-weight: 600;
   white-space: nowrap;
 
   &.stc-saved { background: var(--accent-soft); color: var(--accent-700); }
@@ -387,14 +388,14 @@
   }
 
   .mm .chip {
-    display: inline-flex;
-    align-items: center;
+    @include ui.cab-badge;
+
     gap: rem(6);
-    padding: rem(5) rem(11);
     border-radius: 999px;
     background: var(--surface-2);
     border: 1px solid var(--line);
-    font: 600 rem(12) var(--font);
+    font-family: var(--font);
+    font-weight: 600;
     color: var(--ink-2);
 
     &.warn {
@@ -429,14 +430,14 @@
 }
 
 .asm-chip {
-  display: inline-flex;
-  align-items: center;
+  @include ui.cab-badge;
+
   gap: rem(7);
-  padding: rem(6) rem(12);
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
-  font: 600 rem(12.5) var(--font);
+  font-family: var(--font);
+  font-weight: 600;
   color: var(--ink-2);
 
   svg { color: var(--muted-2); }
@@ -475,4 +476,20 @@
   }
 
   .res { flex-wrap: wrap; gap: rem(12); padding: rem(14) rem(16); }
+}
+
+@each $type, $family in (independent: violet, practice: green, homework: orange, survey: teal) {
+  :is(.work-root, .work-static)[data-work-type="#{$type}"] {
+    --work-light: var(--mantine-color-#{$family}-1);
+    --work-color: var(--mantine-color-#{$family}-8);
+    --work-hover: var(--mantine-color-#{$family}-9);
+
+    .tkn { background: var(--work-light); color: var(--work-color); }
+    .ap-bar span { background: var(--work-color); }
+
+    [data-work-finish] {
+      --accent: var(--work-color);
+      --accent-600: var(--work-hover);
+    }
+  }
 }

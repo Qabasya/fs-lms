@@ -25,8 +25,9 @@
 
 /* Единые статусы расписания, курсов и экзаменов. */
 .prof-state-pill, .sc-pill {
-  display: inline-flex; align-items: center; gap: rem(5); flex-shrink: 0;
-  font-size: rem(11); font-weight: 700; padding: rem(3) rem(9); border-radius: 999px;
+  @include cab-badge;
+
+  gap: rem(5); flex-shrink: 0; font-weight: 700; border-radius: 999px;
 }
 .prof-state-now, .sc-pill.done { background: var(--ok-soft); color: var(--ok-ink); }
 .prof-state-soon, .sc-pill.open { background: var(--accent-soft); color: var(--accent-700); }
@@ -35,8 +36,9 @@
 .prof-state-err, .sc-pill.err { background: var(--err-soft); color: var(--err-text); }
 
 .prof-chip {
-  display: inline-flex; align-items: center; gap: rem(6);
-  padding: rem(4) rem(10); border-radius: 999px; font-size: rem(12); font-weight: 600;
+  @include cab-badge;
+
+  gap: rem(6); border-radius: 999px; font-weight: 600;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2);
 }
 .prof-chip.ok { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok-ink); }

@@ -3,6 +3,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 @use 'rows' as rows;
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 
 .prof-activity {
   padding: rem(22) rem(26) rem(40);
@@ -177,13 +178,11 @@
 
 /* Одна попытка: зелёная — верный ответ, красная — неверный. */
 .act-attempt {
-  display: inline-flex;
-  align-items: center;
+  @include ui.cab-badge(8);
+
   gap: rem(4);
-  padding: rem(2) rem(8);
   border: 1px solid transparent;
-  border-radius: 999px; // пилюля: единый приём в кабинете (см. _buttons/_journal)
-  font-size: rem(12);
+  border-radius: 999px;
   font-variant-numeric: tabular-nums;
 
   &.is-ok {

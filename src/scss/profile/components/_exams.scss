@@ -6,6 +6,7 @@
    Размеры, отступы и веса — токены ядра (shared/_tokens.scss).
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 @use '../../shared/tokens' as t;
 
 .exam-panel { padding: t.$spacing-lg t.$spacing-xl; margin-bottom: t.$spacing-lg; }
@@ -300,13 +301,12 @@
 
 // Бейдж сеанса в строке общего списка («Все сеансы»): день недели, дата, время.
 .exam-conduct-session-badge {
-  display: inline-block;
+  @include ui.cab-badge;
+
   margin-top: t.$spacing-xs;
-  padding: t.$spacing-xs t.$spacing-sm;
   border-radius: t.$border-radius-xl;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  font-size: t.$font-size-xs;
   font-weight: t.$font-semibold;
   color: var(--muted);
   white-space: nowrap;

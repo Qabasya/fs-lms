@@ -157,9 +157,9 @@
   flex-shrink: 0; width: $pin-control-size; height: $pin-control-size; padding: 0; border: none; border-radius: var(--radius-sm);
   display: flex; align-items: center; justify-content: center;
   background: none; color: var(--muted); cursor: pointer;
-  transition: background $tr, color $tr;
+  transition: color $tr;
 }
-.prof-pin-close:hover { background: var(--surface-2); color: var(--ink); }
+.prof-pin-close:is(:hover, :focus-visible) { color: var(--err); }
 
 .prof-pin-link:focus-visible,
 .prof-pin-close:focus-visible { outline: $pin-focus-width solid var(--accent); outline-offset: $pin-focus-width; }

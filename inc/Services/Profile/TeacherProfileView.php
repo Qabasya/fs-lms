@@ -227,7 +227,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 					'course_id' => (int) ( $g->course_id ?? 0 ),
 					'service_course_title' => ! empty( $g->self_paced_course_id ) ? ( $this->courses->get( (int) $g->self_paced_course_id )?->title ?? 'Самостоятельный курс' ) : '',
 					'subject'     => $this->subjectName( (string) $g->subject_key ),
-					'subject_key' => (string) $g->subject_key, // ключ цвета чипа (chipIndex, utils.js)
+					'subject_key' => (string) $g->subject_key, // ключ настроенного цвета предмета
 					'avatar'      => $this->courses->avatarUrl( (int) ( $g->course_id ?? 0 ) ), // аватар курса группы
 					'broadcast_url' => (string) ( $g->broadcast_url ?? '' ), // ссылка по умолчанию в модалке доп. занятия
 					// Эпик 15: открытая группа — фронт скрывает КТП/посещаемость.

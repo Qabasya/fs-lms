@@ -8,7 +8,7 @@
    Вход — клик по курсу в сайдбаре кабинета.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, chipHtml } from './utils.js';
+import { esc, chipHtml, subjectColorClass } from './utils.js';
 import { icoSearch, icoChevronRight } from '../common/icons.js';
 import { createApi } from './api.js';
 import { teacherLayout, moreHtml, bindMore } from './program-window.js';
@@ -89,7 +89,7 @@ export function openTeacherCourse(courseId) {
 function renderTabs() {
     const wrap = root.querySelector('#tcTabs');
     wrap.innerHTML = courses().map(c => `
-        <button type="button" class="sc-tab${c.id === state.active ? ' on' : ''}" data-id="${c.id}">
+        <button type="button" class="sc-tab ${subjectColorClass(c.subject_key)}${c.id === state.active ? ' on' : ''}" data-id="${c.id}">
             ${chipHtml('sc-chip', c.subject_key, c.title, null, c.avatar)}
             <span class="sc-tb"><span class="sc-tname">${esc(c.title)}</span></span>
         </button>`).join('');
@@ -133,7 +133,8 @@ async function renderProgram() {
 
     // Новые уроки сверху; от последнего проведённого (по дате, в любой группе)
     // видны два ближайших, остальные будущие — под заглушкой «Ещё N уроков впереди».
-    const rowOf = (l) => rowHtml(courseId, l, canPreview);
+    const subjectKey = courses().find(c => c.id === courseId)?.subject_key;
+    const rowOf = (l) => rowHtml(courseId, l, canPreview, subjectKey);
     const html = teacherLayout(modules).map(({ m, mi, rows: windowRows, hidden, open: defaultOpen }) => {
         const found = q ? m.lessons.filter(match).reverse() : windowRows;
         if (q && !found.length) { return ''; }
@@ -172,13 +173,14 @@ function lessonUrl(courseId, lessonId) {
     return url.toString();
 }
 
-function rowHtml(courseId, l, canPreview) {
+function rowHtml(courseId, l, canPreview, subjectKey) {
+    const cls = `sc-row sc-subject-row open ${subjectColorClass(subjectKey)}`;
     const url = canPreview ? lessonUrl(courseId, l.id) : l.teacher_url;
     const title = `<span class="sc-lb"><span class="sc-ltitle">${esc(l.title || 'Без названия')}</span></span>`;
     if (!url) {
-        return `<div class="sc-row open"><span class="sc-num">${l.num}</span>${title}</div>`;
+        return `<div class="${cls}"><span class="sc-num">${l.num}</span>${title}</div>`;
     }
-    return `<div class="sc-row open click" data-url="${esc(url)}">
+    return `<div class="${cls} click" data-url="${esc(url)}">
         <span class="sc-num">${l.num}</span>
         ${title}
         <span class="sc-go">Открыть →</span>

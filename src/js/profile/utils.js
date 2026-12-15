@@ -79,21 +79,14 @@ export function fmtNum(n) {
 
 /* ── Colors (shared) ───────────────────────────────────────────── */
 
-/**
- * Индекс цвета предмета/курса (0..11): стабильный хэш subject_key.
- * Палитра — src/scss/shared/_chip-palette.scss (.chip-cN и варианты);
- * PHP-зеркало — ProfileViewResolver::chipColorIndex(). Цвет закреплён за
- * ПРЕДМЕТОМ (#17: группы и курсы одного предмета красятся одинаково), не
- * зависит от порядка групп и совпадает в кабинете и плеере. Без инлайна.
- */
-export function chipIndex(key) {
-    const s = String(key || '');
-    let h = 0;
-    for (let i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
-    return Math.abs(h) % 12;
+/** Цвет предмета из настроек; серый, если цвет не задан. */
+export function subjectColorClass(key) {
+    const color = globalThis.window?.fsProfile?.subjectColors?.[key];
+    return typeof color === 'string' && /^(dark|gray|red|pink|grape|violet|indigo|blue|cyan|teal|green|lime|yellow|orange)-[0-9]$/.test(color)
+        ? `fs-color-${color}` : 'fs-color-gray-7';
 }
 
-export const chipBg     = (key) => `chip-c${chipIndex(key)}`;
+export const chipBg = (key) => `chip-subject-bg ${subjectColorClass(key)}`;
 
 /**
  * URL аватара: группа (Настройки → Аватары, window.fsProfile.avatars) → курс (обложка
@@ -125,30 +118,14 @@ export function chipHtml(baseClass, subjectKey, label, groupId = null, courseUrl
     }
     return `<span class="${baseClass} ${chipBg(subjectKey)}">${esc(shortName(label))}</span>`;
 }
-export const chipText   = (key) => `chip-tc-c${chipIndex(key)}`;
-export const chipBorder = (key) => `chip-bd-c${chipIndex(key)}`;
-export const chipSoft   = (key) => `chip-soft-c${chipIndex(key)}`;
+export const chipText = (key) => `chip-subject-text ${subjectColorClass(key)}`;
+export const chipBorder = (key) => `chip-subject-border ${subjectColorClass(key)}`;
+export const chipSoft = (key) => `chip-subject-soft ${subjectColorClass(key)}`;
 
-/**
- * Класс цвета левой полосы карточки занятия: экзамен — красный, индивидуальное — серый,
- * дальше по ключу предмета (ОГЭ — фиолетовый, Python — зелёный, робототехника — жёлтый);
- * ЕГЭ и прочие предметы — акцентный синий (пустая строка).
- *
- * @param {string} kind       Вид занятия: 'exam' | 'individual' | другое.
- * @param {string} subjectKey Ключ предмета.
- * @param {boolean} noTopic Плановая встреча без темы.
- */
-export function scheduleTone(kind, subjectKey, noTopic = false) {
-    if (noTopic) { return 'tone-unassigned'; }
-    if ('exam' === kind) { return 'tone-exam'; }
-    if ('individual' === kind) { return 'tone-indi'; }
-    const color = globalThis.window?.fsProfile?.subjectColors?.[subjectKey];
-    if (typeof color === 'string' && /^[a-z]+-[0-9]$/.test(color)) return `fs-color-${color}`;
-    const key = String(subjectKey || '').toLowerCase();
-    if (key.includes('oge')) { return 'tone-oge'; }
-    if (key.includes('python')) { return 'tone-python'; }
-    if (key.includes('robo')) { return 'tone-robo'; }
-    return '';
+/** Общая палитра направления; экзамен дополнительно помечается штриховкой. */
+export function scheduleTone(kind, subjectKey) {
+    const tone = subjectColorClass(subjectKey);
+    return kind === 'exam' ? `tone-exam ${tone}` : tone;
 }
 
 /** Ключ предмета группы сайдбара по id (fallback — id, чтобы цвет был стабилен). */

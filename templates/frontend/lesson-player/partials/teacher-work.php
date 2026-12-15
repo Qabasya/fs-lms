@@ -26,14 +26,16 @@ use Inc\Enums\Ui\Icon;
 use Inc\Services\Shared\Pluralizer;
 
 ?>
-<div class="work-static">
+<div class="work-static"<?php if ( 'work' === $tw_type ) : ?> data-work-type="<?php echo esc_attr( $tw_work_type ?? 'practice' ); ?>"<?php endif; ?>>
 	<div class="a-workbar">
 		<?php if ( ! empty( $back_url ) ) : ?>
 			<a class="wb-back" href="<?php echo esc_url( $back_url ); ?>" title="<?php esc_attr_e( 'К курсу', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( 'К курсу', 'fs-lms' ); ?>">
 				<?php echo Icon::Back->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</a>
 		<?php endif; ?>
+		<?php if ( 'work' !== $tw_type ) : ?>
 		<span class="tbadge" data-step-type="<?php echo esc_attr( $tw_type ); ?>"><?php echo esc_html( StepType::fromValueOrDefault( $tw_type )->label() ); ?></span>
+		<?php endif; ?>
 		<div class="wb-t">
 			<b><?php echo esc_html( $tw_title ); ?></b>
 			<?php if ( '' !== $tw_meta ) : ?>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tilesHtml, createLayoutSaver } from '../../src/js/profile/home-customization.js';
+import { tilesHtml, createLayoutSaver, homeTile } from '../../src/js/profile/home-customization.js';
 
 const catalog = [
     { id: 'to_review', label: 'На проверке', value: '3', color: '#7048e8', ico: 'check' },
@@ -92,4 +92,9 @@ test('ДЗ различает все состояния: зелёная гало
         } else assert.doesNotMatch(html, /href=/);
         assert.equal(tileCatalog(data, {parent: true}).some(t => t.id === 'homework'), false);
     }
+});
+
+test('clickable tiles no longer need preview classes or URL parameters', () => {
+    assert.match(homeTile('Плитка', '1', 'primary', 'book', '/profile/'), /<a class="prof-stat-tile is-link"/);
+    assert.doesNotMatch(homeTile('Плитка', '1', 'primary', 'book'), /is-link|tile-gradient-/);
 });

@@ -8,7 +8,7 @@
    sc-row / sc-pill. Карусель сеансов — та же оболочка, что у вкладок (course-tabs.js).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, fmtDayMonth, chipBg, chipSoft, plural } from '../utils.js';
+import { esc, fmtDayMonth, chipBg, chipSoft, subjectColorClass, plural } from '../utils.js';
 import { applyProgress } from '../../common/utils.js';
 import { createApi } from '../api.js';
 import { courseTabsShell, syncCourseTabs } from '../course-tabs.js';
@@ -195,7 +195,7 @@ function paint() {
 
 function paintTabs() {
     const wrap = rootEl.querySelector('#exTabs');
-    wrap.innerHTML = exams.map(e => `<button class="sc-tab${e.event_id === activeId ? ' on' : ''}" data-id="${e.event_id}">
+    wrap.innerHTML = exams.map(e => `<button class="sc-tab ${subjectColorClass(e.subject_key)}${e.event_id === activeId ? ' on' : ''}" data-id="${e.event_id}">
             <span class="sc-chip ${chipBg(e.subject_key)}">${esc(DIRECTION_LABEL[e.direction] || 'Экзамен')}</span>
             <span class="sc-tb"><span class="sc-tname">${esc(e.title)}</span><span class="sc-tsub">${esc(tabSubtitle(e))}</span></span>
         </button>`).join('');

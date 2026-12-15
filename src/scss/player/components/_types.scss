@@ -3,6 +3,7 @@
    которыми красятся бейджи, квадраты ленты и иконки дерева.
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 
 [data-step-type='text'] { --tc: #{$type-text}; --tcs: #{$type-text-soft}; }
 [data-step-type='video'] { --tc: #{$type-video}; --tcs: #{$type-video-soft}; }
@@ -20,12 +21,12 @@
 
 /* Бейдж типа шага (цветной) */
 .tbadge {
-  display: inline-flex;
-  align-items: center;
+  @include ui.cab-badge;
+
   gap: rem(6);
-  padding: rem(4) rem(10);
   border-radius: 999px;
-  font: 700 rem(11) var(--font);
+  font-family: var(--font);
+  font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   background: var(--tcs);

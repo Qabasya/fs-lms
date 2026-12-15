@@ -162,7 +162,7 @@ class LearnerCoursesSection {
 				'open'         => 'open' === ( $g['access_mode'] ?? 'scheduled' ), // Эпик 15: бейдж «свободное прохождение»
 				'title'        => $this->contextBuilder->courseTitleForGroup( $g ),
 				'subject'      => $g['subject'],
-				'subject_key'  => $g['subject_key'], // ключ цвета чипа (chipIndex, utils.js)
+				'subject_key'  => $g['subject_key'], // ключ настроенного цвета предмета
 				'avatar'       => $this->courses->avatarUrl( (int) ( $g['course_id'] ?? 0 ) ), // аватар курса группы
 				'teacher'      => $teacher,
 				'room'         => $roomName,

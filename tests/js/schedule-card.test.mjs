@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { scheduleTone } from '../../src/js/profile/utils.js';
+import { scheduleTone, chipBg, chipText, chipSoft, chipBorder } from '../../src/js/profile/utils.js';
 import { initSchedule, scheduleCardHtml } from '../../src/js/profile/schedule-view.js';
 
 /* Карточка «Расписание» одна на кабинет преподавателя и ученика: заголовок, переключатель, тело. */
@@ -85,25 +85,29 @@ test('restored mode updates the toggle before the first render and selection per
     }
 });
 
-test('schedule tones use the same palette for all views and keep unassigned slots grey', () => {
-    assert.equal(scheduleTone('group', 'inf_oge'), 'tone-oge');
-    assert.equal(scheduleTone('group', 'python'), 'tone-python');
-    assert.equal(scheduleTone('group', 'robo'), 'tone-robo');
-    assert.equal(scheduleTone('group', 'inf_ege'), '');
-    assert.equal(scheduleTone('exam', 'inf_oge'), 'tone-exam');
-    assert.equal(scheduleTone('individual', 'python'), 'tone-indi');
-    assert.equal(scheduleTone('group', 'inf_oge', true), 'tone-unassigned');
+test('unconfigured subjects have a neutral color, independent of their name', () => {
+    for (const subject of ['inf_oge', 'python', 'robo', 'inf_ege']) {
+        assert.equal(scheduleTone('group', subject), 'fs-color-gray-7');
+        assert.equal(chipBg(subject), 'chip-subject-bg fs-color-gray-7');
+    }
+    assert.equal(scheduleTone('exam', 'inf_oge'), 'tone-exam fs-color-gray-7');
 });
 
-test('subject color overrides legacy tones only for group lessons with a topic', () => {
+test('all subject surfaces follow the configured palette, including exams and empty lessons', () => {
     const saved = globalThis.window;
-    globalThis.window = { fsProfile: { subjectColors: { inf_oge: 'orange-0', python: 'gray-9' } } };
+    globalThis.window = { fsProfile: { subjectColors: { inf_oge: 'orange-7', python: 'grape-8', robo: 'invalid-7' } } };
     try {
-        assert.equal(scheduleTone('group', 'inf_oge'), 'fs-color-orange-0');
-        assert.equal(scheduleTone('group', 'python'), 'fs-color-gray-9');
-        assert.equal(scheduleTone('individual', 'python'), 'tone-indi');
-        assert.equal(scheduleTone('exam', 'python'), 'tone-exam');
-        assert.equal(scheduleTone('group', 'python', true), 'tone-unassigned');
+        assert.equal(scheduleTone('group', 'inf_oge'), 'fs-color-orange-7');
+        assert.equal(scheduleTone('individual', 'python'), 'fs-color-grape-8');
+        assert.equal(scheduleTone('exam', 'python'), 'tone-exam fs-color-grape-8');
+        assert.equal(scheduleTone('group', 'robo'), 'fs-color-gray-7');
+        assert.equal(chipBg('python'), 'chip-subject-bg fs-color-grape-8');
+        assert.equal(chipText('python'), 'chip-subject-text fs-color-grape-8');
+        assert.equal(chipSoft('python'), 'chip-subject-soft fs-color-grape-8');
+        assert.equal(chipBorder('python'), 'chip-subject-border fs-color-grape-8');
+        window.fsProfile.subjectColors.python = 'green-7';
+        assert.equal(chipBg('python'), 'chip-subject-bg fs-color-green-7');
+        assert.equal(scheduleTone('exam', 'python'), 'tone-exam fs-color-green-7');
     } finally {
         globalThis.window = saved;
     }

@@ -63,7 +63,7 @@ class ProfileViewResolverTest extends TestCase {
 	}
 
 	/** Резолвер с заранее известным контекстом пользователя (роль и «только чтение»). */
-	private function resolverFor( UserRole $role, ?PersonDTO $person = null ): ProfileViewResolver {
+	private function resolverFor( UserRole $role, ?PersonDTO $person = null, ?SubjectRepository $subjects = null ): ProfileViewResolver {
 		$user             = new \WP_User();
 		$user->ID         = 21;
 		$user->roles      = array( $role->value );
@@ -86,13 +86,27 @@ class ProfileViewResolverTest extends TestCase {
 				$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
 			),
 			new LearnerProfileView(),
-			$this->createMock( SubjectRepository::class ),
+			$subjects ?? $this->createMock( SubjectRepository::class ),
 			$this->createMock( \Inc\Services\Course\LiveLessonService::class ),
 			$this->createMock( AvatarService::class ),
 			$this->createStub( \Inc\Services\Profile\HomeLayoutService::class ),
 			$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 			$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
 		);
+	}
+
+	public function test_subject_colors_from_settings_are_exposed_to_every_cabinet_role(): void {
+		$subjects = $this->createStub( SubjectRepository::class );
+		$subjects->method( 'readAll' )->willReturn( array(
+			new \Inc\DTO\Subject\SubjectDTO( 'python', 'Python', color: 'grape-7' ),
+			new \Inc\DTO\Subject\SubjectDTO( 'inf_oge', 'ОГЭ', color: 'green-7' ),
+			new \Inc\DTO\Subject\SubjectDTO( 'other', 'Другой' ),
+		) );
+		foreach ( array( UserRole::FSStudent, UserRole::FSParent, UserRole::FSTeacher ) as $role ) {
+			$config = $this->resolverFor( $role, subjects: $subjects )->jsConfig( 21 );
+			self::assertSame( array( 'python' => 'grape-7', 'inf_oge' => 'green-7' ), $config['subjectColors'] );
+		}
+		unset( $GLOBALS['_fs_test_userdata'] );
 	}
 
 	public function test_parent_config_has_no_mutating_exam_actions(): void {

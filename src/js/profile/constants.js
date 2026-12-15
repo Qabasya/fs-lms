@@ -2,8 +2,7 @@
    Единственный источник: раньше каждая копия жила в своём экране (app/journal/
    summary/ktp/dashboard) и они неизбежно расходились. */
 
-/* Палитра предметов/курсов переехала в src/scss/shared/_chip-palette.scss
-   (классы .chip-cN, индекс — chipIndex() в utils.js). */
+
 
 /** Дни недели в порядке Date.prototype.getDay() (Вс — первый). */
 export const DOW_JS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];

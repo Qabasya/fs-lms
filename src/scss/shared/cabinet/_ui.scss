@@ -169,6 +169,17 @@
   pointer-events: none;
 }
 
+// Единый размер текстовых бейджей кабинета и плеера.
+@mixin cab-badge($horizontal-padding: 11) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: t.rem(26);
+  padding: t.rem(4) t.rem($horizontal-padding);
+  font-size: t.rem(12);
+  line-height: 1.25;
+}
+
 // ── Карточка ──────────────────────────────────────────────────────
 @mixin cab-card {
   background: var(--surface);

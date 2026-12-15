@@ -1,31 +1,11 @@
-/* ══════════════════════════════════════════════════════════════════════
-   Палитра предметов/курсов — 12 цветов, ЕДИНСТВЕННЫЙ источник истины.
-   Индекс цвета = стабильный хэш subject_key: JS chipIndex() (profile/utils.js)
-   и PHP ProfileViewResolver::chipColorIndex() дают одинаковый результат, поэтому
-   цвет закреплён за предметом (не зависит от порядка групп) и совпадает во всех
-   поверхностях: сайдбар кабинета, плеер, дашборд, пикеры, «Мои курсы» ученика.
-   Варианты: .chip-cN (фон), .chip-tc-cN (текст), .chip-bd-cN (левая граница),
-   .chip-soft-cN (мягкий фон + цветной текст — «оттенок» для бейджей).
-   Подключается в profile.scss и player.scss.
-   ══════════════════════════════════════════════════════════════════════ */
+/* Цвет предмета из настроек — общий для чипов, прогресса и расписания. */
+@use 'mantine' as m;
+@include m.swatches;
 
-@use 'sass:list';
-
-$chip-colors: ('indigo' 8), ('teal' 7), ('violet' 7), ('yellow' 8),
-              ('orange' 8), ('blue' 7), ('pink' 6), ('green' 8),
-              ('grape' 8), ('cyan' 8), ('lime' 8), ('red' 9);
-
-@for $i from 1 through list.length($chip-colors) {
-  $pair: list.nth($chip-colors, $i);
-  $family: list.nth($pair, 1);
-  $c: var(--mantine-color-#{$family}-#{list.nth($pair, 2)});
-  $n: $i - 1;
-
-  .chip-c#{$n}      { background: $c; }
-  .chip-tc-c#{$n}   { color: $c; }
-  .chip-bd-c#{$n}   { border-left-color: $c; }
-  .chip-soft-c#{$n} { background: var(--mantine-color-#{$family}-0); color: var(--mantine-color-#{$family}-9); }
-}
+.chip-subject-bg { background: var(--subject-color); }
+.chip-subject-text { color: var(--subject-color); }
+.chip-subject-border { border-left-color: var(--subject-color); }
+.chip-subject-soft { background: var(--subject-color-hover); color: var(--subject-color-ink); }
 
 /* Индивидуальные занятия — токен-цвет кабинета (класс используется только там). */
 .chip-indi    { background: var(--t-zachet); }

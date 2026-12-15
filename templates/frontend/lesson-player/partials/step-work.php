@@ -21,7 +21,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-use Inc\Enums\Course\StepType;
 use Inc\Enums\Course\WorkType;
 use Inc\Enums\Ui\Icon;
 use Inc\Services\Shared\Pluralizer;
@@ -29,7 +28,6 @@ use Inc\Services\Shared\Pluralizer;
 if ( empty( $render['work_found'] ) ) : ?>
 	<div class="card16">
 		<div class="kick">
-			<span class="tbadge" data-step-type="work"><?php echo esc_html( StepType::Work->label() ); ?></span>
 			<?php if ( ! empty( $edit_url ) ) : ?>
 				<a class="b b-gh b-sm pv-edit" href="<?php echo esc_url( $edit_url ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'Редактировать', 'fs-lms' ); ?></a>
 			<?php endif; ?>
@@ -48,6 +46,7 @@ $work_tasks     = is_array( $render['tasks'] ?? null ) ? $render['tasks'] : arra
 // Режим преподавателя: условия и «Показать решение», без полей ответа и сдачи.
 if ( ! empty( $is_teacher_view ) ) {
 	$tw_type  = 'work';
+	$tw_work_type = WorkType::fromValueOrDefault( (string) ( $render['work_type'] ?? '' ) )->value;
 	$tw_title = (string) $render['title'];
 	$tw_tasks = $work_tasks;
 	$tw_meta  = sprintf(
@@ -90,6 +89,7 @@ $work_meta_line = sprintf(
 );
 ?>
 <div class="work-root"
+	data-work-type="<?php echo esc_attr( WorkType::fromValueOrDefault( (string) ( $render['work_type'] ?? '' ) )->value ); ?>"
 	data-work-id="<?php echo esc_attr( (string) $render['ref'] ); ?>"
 	data-state='<?php echo esc_attr( (string) wp_json_encode( $work_state ) ); ?>'>
 
@@ -101,7 +101,6 @@ $work_meta_line = sprintf(
 					<?php echo Icon::Back->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				</a>
 			<?php endif; ?>
-			<span class="tbadge" data-step-type="work"><?php echo esc_html( StepType::Work->label() ); ?></span>
 			<div class="wb-t">
 				<b><?php echo esc_html( (string) $render['title'] ); ?></b>
 				<span><?php echo esc_html( $work_meta_line ); ?></span>

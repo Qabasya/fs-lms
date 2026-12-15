@@ -169,7 +169,7 @@ function mountHomeCourses(root, courses) {
     }).join('');
     const lesson = latestAvailableLesson(selected);
     card.innerHTML = `<div class="prof-card-head"><h3>Мои курсы</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
-        ${lesson ? `<a class="sc-row open click prof-home-course-row" href="${esc(lesson.player_url)}">
+        ${lesson ? `<a class="sc-row open click prof-home-course-row sc-subject-row ${scheduleTone('group', selected.subject_key)}" href="${esc(lesson.player_url)}">
             <span class="sc-num">${esc(lesson.num)}</span>${scLessonText(lesson)}
             <span class="sc-go">Открыть →</span></a>` : empty(selected ? 'Пока нет доступных уроков.' : 'Пока нет курсов.')}`;
     const compact = card.querySelector('.prof-compact-seg');
@@ -300,7 +300,7 @@ function scRenderTabs(courses) {
         const sub = isCourseOffer(c) ? 'Можно приступить' : c.not_started
             ? (c.open ? 'свободное прохождение' : (c.start ? 'старт ' + fmtDayMonth(c.start) : 'скоро'))
             : `${c.code ? esc(c.code) + ' · ' : ''}${c.passed} из ${c.total} ${scPlural(c.total, ['урок', 'урока', 'уроков'])}`;
-        return `<button class="sc-tab${courseKey(c) === scState.active ? ' on' : ''}" data-key="${esc(courseKey(c))}">
+        return `<button class="sc-tab ${scheduleTone('group', c.subject_key)}${courseKey(c) === scState.active ? ' on' : ''}" data-key="${esc(courseKey(c))}">
             ${chipHtml('sc-chip', c.subject_key, c.title, c.id, c.avatar)}
             <span class="sc-tb"><span class="sc-tname">${esc(c.title)}</span><span class="sc-tsub">${esc(sub)}</span></span>
             <span class="sc-tbar"><span class="${chipBg(c.subject_key)}" data-progress="${pct}"></span></span>
@@ -335,7 +335,7 @@ function scRenderHero(courses) {
         actions = `<span class="prof-btn sc-hbtn sc-dis">Старт ${c.start ? fmtDayMonth(c.start) : 'скоро'}</span>
             <div class="sc-hint">курс откроется после первого занятия</div>`;
     } else if (c.continue_url) {
-        actions = `<a class="prof-btn prof-btn-primary sc-hbtn" href="${esc(c.continue_url)}">Продолжить · урок ${c.continue_num}</a>
+        actions = `<a class="prof-btn prof-btn-primary sc-hbtn sc-subject-action ${scheduleTone('group', c.subject_key)}" href="${esc(c.continue_url)}">Продолжить · урок ${c.continue_num}</a>
             <div class="sc-hint">продолжить с текущего урока</div>`;
     } else {
         actions = `<span class="prof-btn sc-hbtn sc-dis">${pct === 100 ? 'Курс пройден' : 'Нет доступных уроков'}</span>`;
@@ -395,9 +395,9 @@ function scLessonText(l) {
     return `<span class="sc-lb"><span class="sc-ltitle">${esc(l.title)}</span>${sub ? `<span class="sc-lsub">${sub}</span>` : ''}</span>`;
 }
 
-function scRowHtml(l) {
+function scRowHtml(l, subjectKey) {
     const clickable = 'locked' !== l.status && !!l.player_url;
-    const cls = 'sc-row ' + ({ done: 'done', available: 'open', locked: 'lock' }[l.status] || 'lock') + (clickable ? ' click' : '');
+    const cls = `sc-row sc-subject-row ${scheduleTone('group', subjectKey)} ` + ({ done: 'done', available: 'open', locked: 'lock' }[l.status] || 'lock') + (clickable ? ' click' : '');
     return `<div class="${cls}"${clickable ? ` data-url="${esc(l.player_url)}"` : ''}>
         <span class="sc-num">${l.num}</span>
         ${scLessonText(l)}
@@ -435,7 +435,7 @@ function scRenderProgram(courses) {
         body.innerHTML = '<div class="sc-notice">Программа доступна для ознакомления. Уроки откроются после записи на курс.</div>' + modules.map((module, mi) => {
             const rows = previewLessons(module.lessons).filter(match);
             if (!rows.length) { return ''; }
-            return `<div class="sc-mod open"><div class="sc-mhead static"><span class="sc-mnum">Модуль ${mi + 1}</span><span class="sc-mname">${esc(module.name)}</span></div>${rows.map(scRowHtml).join('')}</div>`;
+            return `<div class="sc-mod open"><div class="sc-mhead static"><span class="sc-mnum">Модуль ${mi + 1}</span><span class="sc-mname">${esc(module.name)}</span></div>${rows.map(l => scRowHtml(l, c.subject_key)).join('')}</div>`;
         }).join('');
         return;
     }
@@ -460,7 +460,7 @@ function scRenderProgram(courses) {
     // Плоский курс без модулей.
     if (!c.modules) {
         const rows = learnerFlat(c.lessons || []).filter(match);
-        body.innerHTML = rows.map(scRowHtml).join('') || '<div class="sc-empty">Ничего не найдено.</div>';
+        body.innerHTML = rows.map(l => scRowHtml(l, c.subject_key)).join('') || '<div class="sc-empty">Ничего не найдено.</div>';
         scBindRows(body);
         return;
     }
@@ -483,16 +483,16 @@ function scRenderProgram(courses) {
         const allDone = m.lessons.length > 0 && done === m.lessons.length;
         const rows = q ? found : unlockedRows;
         const pct = m.lessons.length ? Math.round(done / m.lessons.length * 100) : 0;
-        return `<div class="sc-mod${open ? ' open' : ''}${allDone ? ' done' : ''}" data-mi="${mi}">
+        return `<div class="sc-mod ${scheduleTone('group', c.subject_key)}${open ? ' open' : ''}${allDone ? ' done' : ''}" data-mi="${mi}">
             <div class="sc-mhead" role="button">
                 <span class="sc-caret">${icoChevronRight(14)}</span>
                 <span class="sc-mnum">Модуль ${mi + 1}</span>
                 <span class="sc-mname">${esc(m.name)}</span>
                 ${allDone ? '<span class="sc-mdone">✓</span>' : ''}
                 <span class="sc-mcnt">${done} из ${m.lessons.length}</span>
-                <span class="sc-mmini"><span data-progress="${pct}"></span></span>
+                <span class="sc-mmini"><span class="${chipBg(c.subject_key)}" data-progress="${pct}"></span></span>
             </div>
-            <div class="sc-mbody prof-fold"><div class="prof-fold-inner">${rows.map(scRowHtml).join('')}</div></div>
+            <div class="sc-mbody prof-fold"><div class="prof-fold-inner">${rows.map(l => scRowHtml(l, c.subject_key)).join('')}</div></div>
         </div>`;
     }).join('') || `<div class="sc-empty">${q ? 'Ничего не найдено.' : 'Открытых уроков пока нет.'}</div>`;
 
@@ -674,7 +674,7 @@ function examSchedRow(l) {
     const until = l.deadline ? ` <span class="prof-sub-tag warn">до ${esc(l.deadline)}</span>` : '';
     return `<div class="prof-lesson-row" role="button" tabindex="0" data-exam-event="${Number(l.event_id)}">
         <div class="prof-lesson-time"><div class="lt-start">${esc(l.start || '')}</div><div class="lt-end">${fmtDayMonth(l.date)}</div></div>
-        <div class="prof-lesson-bar ${scheduleTone('exam')}"></div>
+        <div class="prof-lesson-bar ${scheduleTone('exam', l.subject_key)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.topic || '—')} <span class="prof-sub-tag">${esc(l.group_name || 'Экзамен')}</span>${until}</div>
             <div class="prof-lesson-topic">${esc(l.start || '')}–${esc(l.end || '')}${roomTag(l)}</div>
@@ -685,7 +685,7 @@ function examSchedRow(l) {
 /** Карточка занятия в «Неделе» и «Месяце»: время, группа, кабинет, преподаватель, тема; ведёт в урок. */
 function schedCard(it, cls) {
     if (it.kind === 'exam') {
-        return `<div class="${cls} lcard ${scheduleTone('exam')}" role="button" tabindex="0" data-exam-event="${Number(it.event_id)}">
+        return `<div class="${cls} lcard ${scheduleTone('exam', it.subject_key)}" role="button" tabindex="0" data-exam-event="${Number(it.event_id)}">
             <div class="lc-row"><span class="lc-time">${esc(it.start || '')}</span><span class="lc-grp">${esc(it.topic || 'Экзамен')}</span>${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}</div>
             <div class="lc-row lc-teacher"><span class="prof-sub-tag">Экзамен</span>${it.deadline ? `<span class="prof-sub-tag warn">до ${esc(it.deadline)}</span>` : ''}</div>
         </div>`;
@@ -697,7 +697,7 @@ function schedCard(it, cls) {
             ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
         </div>
         ${it.teacher || it.kind === 'individual' ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : ''}</div>` : ''}
-        <div class="lc-topic" title="${esc(it.topic || '')}">${esc(it.topic || '—')}</div>`;
+        <div class="lc-topic" title="${esc(it.topic || '')}">${it.topic ? esc(it.topic) : '<em>Тема не назначена</em>'}</div>`;
     const tone = scheduleTone(it.kind, it.subject_key);
     const classes = `${cls} lcard${tone ? ' ' + tone : ''}${it.live ? ' is-now' : ''}`;
 
@@ -717,7 +717,7 @@ function schedRow(l) {
         <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.group_name)}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
-            <div class="prof-lesson-topic">${esc(l.topic || '—')}${roomTag(l)}${teacherTag(l)}</div>
+            <div class="prof-lesson-topic">${l.topic ? esc(l.topic) : '<em>Тема не назначена</em>'}${roomTag(l)}${teacherTag(l)}</div>
         </div>${l.live ? '<div class="prof-lesson-state"><span class="prof-state-pill prof-state-now">Идёт сейчас</span></div>' : ''}`;
     const now = l.live ? ' is-now' : '';
     if (!l.player_url && l.live && l.stream_url) {

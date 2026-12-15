@@ -1,15 +1,16 @@
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 
 // Preview-плеер курса (Фаза 5, D3/D4): бейдж режима в топбаре + кнопка
 // «Редактировать» на шаге (видна только с правом AuthorLmsCourses).
 
 .pv-banner {
-  display: inline-flex;
-  align-items: center;
+  @include ui.cab-badge;
+
   gap: rem(6);
-  padding: rem(4) rem(10);
   border-radius: 999px;
-  font: 700 rem(11) var(--font);
+  font-family: var(--font);
+  font-weight: 700;
   background: var(--wait-soft);
   color: var(--wait-ink);
   border: 1px solid var(--wait-line);

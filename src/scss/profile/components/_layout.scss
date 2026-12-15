@@ -134,8 +134,8 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
   padding: rem(8) rem(10); border-radius: var(--radius-sm);
   cursor: pointer; user-select: none; transition: background $tr;
 }
-.prof-group-item:hover, .prof-course-item:hover { background: var(--surface-2); }
-.prof-group-item.active, .prof-course-item.active { background: var(--accent-soft); }
+.prof-group-item.active, .prof-course-item.active { background: var(--subject-color-light, var(--surface-2)); }
+.prof-group-item:hover, .prof-course-item:hover { background: var(--subject-color-hover, var(--surface-2)); }
 
 .prof-group-chip {
   width: rem(30); height: rem(30); border-radius: rem(8); flex-shrink: 0;

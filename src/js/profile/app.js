@@ -2,7 +2,7 @@ import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-c
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
 import { getChildId } from './learner-child.js';
-import { esc, shortName, chipBg, chipHtml, closeGradePop, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
+import { esc, shortName, chipBg, chipHtml, subjectColorClass, closeGradePop, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
 import { icoHome, icoUsers, icoJournal, icoDocCheck, icoInbox, icoSwap, icoCalendarBoard, icoBook, icoStar, icoClock, icoCaret, icoGear, icoLogout, icoPencil } from '../common/icons.js';
 import { renderRanking } from './ranking.js';
 import { renderDashboard, enterDashboardCustomize } from './dashboard.js';
@@ -358,7 +358,7 @@ function groupItemsHtml() {
     const groups = (cfg.groups || []).filter(g => `${g.name} ${g.subject || ''}`.toLowerCase().includes(q));
     if (!groups.length) { return '<div class="prof-side-empty">Ничего не найдено.</div>'; }
     return groups.map(g => `
-        <div class="prof-group-item" data-grp="${g.id}">
+        <div class="prof-group-item ${subjectColorClass(g.subject_key)}" data-grp="${g.id}">
             ${chipHtml('prof-group-chip', g.subject_key || g.subject, g.name, g.id, g.avatar)}
             <div class="prof-group-meta">
                 <div class="prof-group-name">${esc(g.name)}</div>
@@ -411,7 +411,7 @@ function courseItemsHtml() {
     const list = filteredCourses();
     if (!list.length) { return '<div class="prof-side-empty">Ничего не найдено.</div>'; }
     return list.map(c => `
-        <div class="prof-course-item" data-course="${c.id}">
+        <div class="prof-course-item ${subjectColorClass(c.subject_key)}" data-course="${c.id}">
             ${chipHtml('prof-group-chip', c.subject_key, c.title, null, c.avatar)}
             <div class="prof-group-meta">
                 <div class="prof-group-name">${esc(c.title)}</div>

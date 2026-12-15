@@ -757,6 +757,7 @@ class LearnerExamsServiceTest extends TestCase {
 
 		self::assertSame( array( 1 ), array_column( $events, 'event_id' ), 'Без записи, с прошедшим сеансом и отменённые проведения в расписание не попадают.' );
 		self::assertSame( 'exam', $events[0]['kind'] );
+		self::assertSame( 'inf', $events[0]['subject_key'] );
 		self::assertSame( 'Экзамен', $events[0]['group_name'] );
 		self::assertSame( $events[0]['title'], $events[0]['topic'] );
 		self::assertSame( 'registered', $events[0]['state'] );

@@ -3,6 +3,7 @@
    Поповер создания инд. занятия — общий (gp-*, см. _overlays.scss).
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
+@use '../../shared/cabinet/ui' as ui;
 
 .prof-roster {
   padding: rem(22) rem(26) rem(40);
@@ -53,11 +54,9 @@
 .pr-indis-empty { font-size: rem(12); color: var(--muted-2); }
 
 .pr-indi {
-  display: inline-flex;
-  align-items: baseline;
+  @include ui.cab-badge(8);
+
   gap: rem(2);
-  font-size: rem(11.5);
-  padding: rem(2) rem(8);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--ink-2);

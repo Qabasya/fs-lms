@@ -184,3 +184,5 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
   .col-name { width: rem(140); min-width: rem(140); }
 
 }
+
+.hd-warning { display: inline-flex; vertical-align: middle; color: var(--mantine-color-orange-7); }
