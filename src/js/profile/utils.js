@@ -9,7 +9,6 @@ export { esc };
 
 /* Shared utilities: toast, HTML escaping, formatting, context menu state */
 
-import { AVA_COLORS } from './constants.js';
 import { PATH_CHECK, PATH_CROSS, icoCheck } from '../common/icons.js';
 
 /**
@@ -143,6 +142,8 @@ export function scheduleTone(kind, subjectKey, noTopic = false) {
     if (noTopic) { return 'tone-unassigned'; }
     if ('exam' === kind) { return 'tone-exam'; }
     if ('individual' === kind) { return 'tone-indi'; }
+    const color = globalThis.window?.fsProfile?.subjectColors?.[subjectKey];
+    if (typeof color === 'string' && /^[a-z]+-[0-9]$/.test(color)) return `fs-color-${color}`;
     const key = String(subjectKey || '').toLowerCase();
     if (key.includes('oge')) { return 'tone-oge'; }
     if (key.includes('python')) { return 'tone-python'; }
@@ -157,11 +158,6 @@ export function groupSubjectKey(gid) {
     return (g && (g.subject_key || g.subject)) || String(gid);
 }
 
-/** Цвет аватара ученика по индексу в переданном списке ({person_id}). */
-export function avaColor(list, personId) {
-    const idx = (list || []).findIndex(s => s.person_id === personId);
-    return AVA_COLORS[(idx < 0 ? 0 : idx) % AVA_COLORS.length];
-}
 
 /* ── Empty state (shared markup) ───────────────────────────────── */
 

@@ -1,9 +1,10 @@
+@use '../../shared/bundle-colors' as palette;
 @use '../../shared/tokens' as *;
 
 .fs-confirm-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: palette.themed(backdrop, rgba(0, 0, 0, 0.5));
   z-index: $z-modal-root;
   display: flex;
   align-items: center;
@@ -14,9 +15,9 @@
 
 .fs-confirm-dialog {
   animation: fs-confirm-pop $transition-fast;
-  background: $color-bg-modal;
+  background: palette.themed(surface, $color-bg-modal);
   border-radius: $border-radius-md;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.24);
+  box-shadow: palette.themed(shadow-lg, 0 8px 32px rgba(0, 0, 0, 0.24));
   padding: $spacing-xl $spacing-3xl;
   max-width: rem(420);
   max-height: 100%; /* оверлей — flex с отступами: диалог не выше окна, длинный текст прокручивается */
@@ -28,7 +29,7 @@
   margin: 0 0 $spacing-xl;
   font-size: $font-size-base;
   line-height: $line-height-base;
-  color: $color-text-primary;
+  color: palette.themed(ink, $color-text-primary);
 }
 
 .fs-confirm-actions {
@@ -44,28 +45,28 @@
     justify-content: center;
     min-height: rem(36);
     padding: $spacing-sm $spacing-lg;
-    border: 1px solid $color-border-input;
+    border: 1px solid palette.themed(line-3, $color-border-input);
     border-radius: $border-radius-sm;
-    background: $color-bg-modal;
-    color: $color-text-primary;
+    background: palette.themed(surface, $color-bg-modal);
+    color: palette.themed(ink, $color-text-primary);
     font-size: $font-size-base;
     font-weight: $font-semibold;
     line-height: 1;
     cursor: pointer;
     transition: background $transition-fast, border-color $transition-fast, color $transition-fast;
 
-    &:hover { border-color: $color-text-secondary; }
+    &:hover { border-color: palette.themed(muted, $color-text-secondary); }
   }
 
   .button.button-primary {
     // Цвет — из темы бандла (в кабинете это акцент), без темы — синий wp-admin.
-    border-color: var(--color-primary, #{$color-primary});
-    background: var(--color-primary, #{$color-primary});
-    color: $color-text-inverse;
+    border-color: palette.surface(color-primary, $color-primary);
+    background: palette.surface(color-primary, $color-primary);
+    color: palette.themed(ink-inverse, $color-text-inverse);
 
     &:hover {
-      background: var(--color-primary-hover, #{$color-primary-hover});
-      border-color: var(--color-primary-hover, #{$color-primary-hover});
+      background: palette.surface(color-primary-hover, $color-primary-hover);
+      border-color: palette.surface(color-primary-hover, $color-primary-hover);
     }
   }
 }

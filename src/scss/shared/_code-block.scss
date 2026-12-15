@@ -7,26 +7,27 @@
 // копирования остаётся голой.
 // Поверхности берутся из темы бандла (`--surface`, `--ink`, `--mono` темы
 // кабинета); бандл без неё (публичные страницы) получает фолбэк-ступени из
-// shared/_tokens. Подсветка синтаксиса общая и темой не переопределяется.
+// shared/_tokens. Кабинет использует оттенки Mantine и для подсветки синтаксиса.
 
+@use 'bundle-colors' as palette;
 @use 'tokens' as t;
 
 :root {
-  --code-surface: var(--surface, #{t.$code-surface});
-  --code-surface-2: var(--surface-2, #{t.$code-surface-2});
-  --code-ink: var(--ink, #{t.$code-ink});
-  --code-muted: var(--muted, #{t.$code-muted});
-  --code-gutter-ink: var(--muted-2, #{t.$code-muted-2});
-  --code-line: var(--line, #{t.$code-line});
-  --code-line-2: var(--line-2, #{t.$code-line-2});
-  --code-selection: var(--accent-soft, #{t.$code-selection});
+  --code-surface: #{palette.surface(surface, t.$code-surface)};
+  --code-surface-2: #{palette.surface(surface-2, t.$code-surface-2)};
+  --code-ink: #{palette.surface(ink, t.$code-ink)};
+  --code-muted: #{palette.surface(muted, t.$code-muted)};
+  --code-gutter-ink: #{palette.surface(muted-2, t.$code-muted-2)};
+  --code-line: #{palette.surface(line, t.$code-line)};
+  --code-line-2: #{palette.surface(line-2, t.$code-line-2)};
+  --code-selection: #{palette.surface(accent-soft, t.$code-selection)};
   --code-font: var(--mono, #{t.$font-code});
-  --hl-keyword: #{t.$hl-keyword};
-  --hl-builtin: #{t.$hl-builtin};
-  --hl-function: #{t.$hl-function};
-  --hl-string: #{t.$hl-string};
-  --hl-number: #{t.$hl-number};
-  --hl-comment: #{t.$hl-comment};
+  --hl-keyword: #{palette.themed(mantine-color-violet-9, t.$hl-keyword)};
+  --hl-builtin: #{palette.themed(mantine-color-blue-9, t.$hl-builtin)};
+  --hl-function: #{palette.themed(mantine-color-indigo-9, t.$hl-function)};
+  --hl-string: #{palette.themed(mantine-color-teal-9, t.$hl-string)};
+  --hl-number: #{palette.themed(mantine-color-cyan-9, t.$hl-number)};
+  --hl-comment: #{palette.themed(mantine-color-gray-7, t.$hl-comment)};
 }
 
 $code-pad-y: t.rem(16);
@@ -79,7 +80,7 @@ $code-pad-x: t.rem(18);
     background: var(--code-line-2);
   }
 
-  &.is-copied { color: t.$hl-string; }
+  &.is-copied { color: var(--hl-string); }
 
   svg { display: block; }
 }

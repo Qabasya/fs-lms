@@ -16,6 +16,7 @@
 // (`.fs-article-table`, `.wpb_wrapper table`). Свойства таблицы и её частей
 // от этого не меняются — меняется только точка включения.
 
+@use 'bundle-colors' as palette;
 @use 'tokens' as t;
 
 /// Свойства самой таблицы. Включается НА элемент `table`.
@@ -23,11 +24,11 @@
 	// Своя рамка перебивает презентационный `border="1"`, который вешают
 	// атрибутом и редактор, и вставка из Word/Excel: без неё браузер рисовал
 	// вокруг всего блока собственную outset-рамку поверх оформления.
-	background: var(--surface, #{t.$surface});
-	border: 1px solid var(--table-line, #{t.$table-line});
+	background: palette.surface(surface, t.$surface);
+	border: 1px solid palette.surface(table-line, t.$table-line);
 	border-radius: t.$border-radius-xl;
-	box-shadow: t.$shadow-card;
-	color: var(--ink, #{t.$ink});
+	box-shadow: palette.themed(shadow-sm, t.$shadow-card);
+	color: palette.surface(ink, t.$ink);
 
 	// `separate`, а не `collapse`: у схлопнутых границ браузер не рисует
 	// скругление углов. Двойных линий нет — ячейка рисует только правую и
@@ -58,8 +59,8 @@
 		padding: t.$spacing-md t.$spacing-lg;
 		text-align: center;
 		border: 0;
-		border-right: 1px solid var(--table-line, #{t.$table-line});
-		border-bottom: 1px solid var(--table-line, #{t.$table-line});
+		border-right: 1px solid palette.surface(table-line, t.$table-line);
+		border-bottom: 1px solid palette.surface(table-line, t.$table-line);
 		vertical-align: middle;
 		overflow-wrap: anywhere;
 	}
@@ -76,7 +77,7 @@
 	// Цвет — только у настоящей шапки: первая строка `tbody` (таблица из
 	// Word без `<thead>`) остаётся данными.
 	th {
-		background: var(--surface-head, #{t.$surface-head});
+		background: palette.surface(surface-head, t.$surface-head);
 		font-weight: t.$font-semibold;
 	}
 
@@ -88,7 +89,7 @@
 	// `tbody`; у таблиц без шапки и с `<thead>` счёт прямой.
 	> tbody:has(> tr:first-child > th) > tr:nth-child(odd):not(:first-child) > td,
 	> tbody:not(:has(> tr:first-child > th)) > tr:nth-child(even) > td {
-		background: var(--surface-stripe, #{t.$surface-stripe});
+		background: palette.surface(surface-stripe, t.$surface-stripe);
 	}
 
 	// Класс `fs-table-center` (кнопка редактора) отдельного оформления больше

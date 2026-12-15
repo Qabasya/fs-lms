@@ -149,7 +149,7 @@ class SubjectImportService {
 			// файлы экспорта, созданные до Эпика 18, этого поля не содержат).
 			$hasBank = (bool) ( $data['subject']['hasBank'] ?? true );
 			$profile = $this->examProfiles->imported( $data['subject']['examProfile'] ?? null, $key );
-			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank, examProfile: $profile );
+			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank, examProfile: $profile, color: SubjectDTO::fromArray( $data['subject'] )->color );
 			if ( ! $this->subjects->save( $subject ) ) {
 				throw new \RuntimeException( 'Критическая ошибка при создании записи предмета в БД' );
 			}

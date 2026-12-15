@@ -6,6 +6,7 @@
    `.smh-*`/`.smf-*` из _summary.scss как есть — это не модалка-специфика,
    а сами блоки данных.
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 
 .wr-screen {
@@ -14,12 +15,7 @@
   min-height: 100%;
 }
 
-.wr-loading {
-  padding: rem(40);
-  text-align: center;
-  color: var(--muted);
-  font-size: rem(14);
-}
+.wr-loading { @include rows.work-loading; }
 
 .wr-head {
   flex: none;
@@ -79,7 +75,7 @@
 
   &:hover { background: var(--surface-2); }
 
-  &.is-correct { border-color: var(--ok); color: var(--ok); }
+  &.is-correct { border-color: var(--ok); color: var(--ok-ink); }
 
   &.is-corrected,
   &.is-partial { border-color: var(--wait); color: var(--wait-text); }
@@ -154,7 +150,7 @@ textarea.stg-fb,
   line-height: 1.4;
   color: var(--ink);
 
-  &:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  &:focus { @include field-focus; }
 
   &:disabled { background: var(--surface-2); }
 }

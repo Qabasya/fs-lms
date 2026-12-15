@@ -81,3 +81,17 @@ test('schedule tones use the same palette for all views and keep unassigned slot
     assert.equal(scheduleTone('individual', 'python'), 'tone-indi');
     assert.equal(scheduleTone('group', 'inf_oge', true), 'tone-unassigned');
 });
+
+test('subject color overrides legacy tones only for group lessons with a topic', () => {
+    const saved = globalThis.window;
+    globalThis.window = { fsProfile: { subjectColors: { inf_oge: 'orange-0', python: 'gray-9' } } };
+    try {
+        assert.equal(scheduleTone('group', 'inf_oge'), 'fs-color-orange-0');
+        assert.equal(scheduleTone('group', 'python'), 'fs-color-gray-9');
+        assert.equal(scheduleTone('individual', 'python'), 'tone-indi');
+        assert.equal(scheduleTone('exam', 'python'), 'tone-exam');
+        assert.equal(scheduleTone('group', 'python', true), 'tone-unassigned');
+    } finally {
+        globalThis.window = saved;
+    }
+});

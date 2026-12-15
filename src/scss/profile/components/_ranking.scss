@@ -31,7 +31,7 @@
 .ranking-rank-value { text-align: right; font-variant-numeric: tabular-nums; }
 .ranking-trend-slot { display: flex; align-items: center; justify-content: flex-start; width: 20px; }
 .ranking-trend { display: inline-flex; margin-left: 2px; }
-.ranking-trend--up { color: var(--ok); }
+.ranking-trend--up { color: var(--ok-ink); }
 .ranking-trend--down { color: var(--err); }
 .ranking-trend:focus-visible { outline: 2px solid currentcolor; outline-offset: 2px; }
 

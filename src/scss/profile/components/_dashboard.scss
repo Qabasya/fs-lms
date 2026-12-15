@@ -1,8 +1,12 @@
 /* ══════════════════════════════════════════════════════════════════════
    Главная кабинета: приветствие, стат-плитки, расписание, ворклист, группы
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use 'motion' as *;
+@use '../../shared/mantine' as m;
+@use '../../shared/cabinet/ui' as ui;
+@include m.swatches;
 
 .prof-dash { padding: rem(24); }
 
@@ -123,7 +127,7 @@
 .prof-acc.is-open .prof-acc-chev { transform: rotate(180deg); }
 
 /* «Месяц»: строка дней недели + 4 ряда по неделе. */
-.prof-month-grid {
+.prof-week-grid, .prof-month-grid {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px;
   background: var(--line-2); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden;
 }
@@ -166,19 +170,7 @@
 /* НБ-11: пагинатор недели (‹ диапазон ›) над сеткой расписания. */
 .prof-week-nav { display: flex; align-items: center; justify-content: center; gap: rem(10); padding: 1rem 0; }
 
-.prof-week-nav .pwn-arrow {
-  width: rem(30); height: rem(30); display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
-  color: var(--ink-2); font-size: rem(18); line-height: 1; cursor: pointer;
-  transition: background $tr, border-color $tr;
-}
-.prof-week-nav .pwn-arrow:hover { background: var(--surface-2); border-color: var(--line-3); }
 .prof-week-nav .pwn-label { font-size: rem(14); font-weight: 700; letter-spacing: -.01em; min-width: rem(120); text-align: center; font-variant-numeric: tabular-nums; }
-
-.prof-week-grid {
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px;
-  background: var(--line-2); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden;
-}
 
 /* #18: пустой день недели («Занятий нет»). */
 .prof-week-empty {
@@ -204,7 +196,7 @@
 
 /* Общий цвет полоски занятия для «Сегодня», «Недели» и «Месяца». */
 :is(.lcard, .prof-lesson-bar) {
-  --schedule-tone: var(--accent);
+  --schedule-tone: var(--subject-color, var(--accent));
 
   &.tone-ege { --schedule-tone: var(--tone-ege); }
   &.tone-oge { --schedule-tone: var(--tone-oge); }
@@ -223,12 +215,30 @@ a.lcard { color: inherit; text-decoration: none; }
 .lcard.is-now { background: var(--good-bg); }
 .lc-row { display: flex; align-items: baseline; gap: rem(5); min-width: 0; }
 .lc-time { font-size: rem(12); font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
-.lc-grp { font-size: rem(12.5); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lc-grp {
+  font-size: rem(12.5);
+  font-weight: 600;
+  min-width: 0;
+
+  @include rows.single-line;
+}
 .lc-room { margin-left: auto; flex: 0 1 auto; min-width: 0; font-size: rem(11); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-teacher { font-size: rem(11.5); color: var(--muted); min-width: 0; }
-.lc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lc-name {
+  min-width: 0;
+
+  @include rows.single-line;
+}
 .lc-row .prof-sub-tag { margin-left: 0; flex: none; }
-.lc-topic { font-size: rem(11.5); color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lc-topic {
+  font-size: rem(11.5);
+  color: var(--muted-2);
+
+  @include rows.single-line;
+}
 
 .prof-lesson-row {
   display: flex; align-items: stretch; gap: rem(12); padding: 1rem rem(18);
@@ -237,25 +247,16 @@ a.lcard { color: inherit; text-decoration: none; }
 .prof-lesson-row:last-child { border-bottom: none; }
 .prof-lesson-row:hover { background: var(--surface-2); }
 .prof-lesson-time { width: rem(50); flex-shrink: 0; text-align: right; }
-.prof-lesson-time .lt-start { font-size: rem(14); font-weight: 700; font-variant-numeric: tabular-nums; }
-.prof-lesson-time .lt-end { font-size: rem(12); color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.prof-lesson-time .lt-start { @include rows.lesson-primary; }
+.prof-lesson-time .lt-end { @include rows.lesson-secondary; }
 .prof-lesson-bar { width: rem(3); border-radius: rem(2); flex-shrink: 0; background: var(--schedule-tone); }
 .prof-lesson-body { flex: 1; min-width: 0; }
 .prof-lesson-grp { font-size: rem(14); font-weight: 600; }
 
-.prof-lesson-topic {
-  font-size: rem(13); color: var(--muted); margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.prof-lesson-topic { @include rows.lesson-topic; }
 .prof-lesson-meta { display: flex; align-items: center; gap: rem(12); margin-top: rem(5); font-size: rem(12); color: var(--muted-2); }
 .prof-lesson-meta .lm { display: inline-flex; align-items: center; gap: rem(4); }
 .prof-lesson-state { align-self: center; flex-shrink: 0; }
-.prof-state-pill { font-size: rem(11); font-weight: 700; padding: rem(3) rem(9); border-radius: 999px; }
-.prof-state-now { background: var(--good-bg); color: var(--ok); }
-.prof-state-soon { background: var(--accent-soft); color: var(--accent-700); }
-.prof-state-done { background: var(--surface-2); color: var(--muted-2); border: 1px solid var(--line); }
-.prof-state-wait { background: var(--wait-soft); color: var(--wait-text); }
-.prof-state-err { background: var(--err-soft); color: var(--err); }
 .prof-lesson-row.is-now { background: var(--good-bg-soft); }
 
 .prof-work-item {
@@ -291,8 +292,10 @@ a.prof-lesson-go, a.prof-work-item, a.prof-grade-attempt { text-decoration: none
 
 
 .prof-stat-tile {
-  background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--radius); padding: rem(16) rem(18); box-shadow: var(--shadow-sm);
+  @include ui.cab-card;
+
+  padding: rem(16) rem(18);
+  background: linear-gradient(115deg, var(--tile-tint, var(--surface)), var(--surface) 85%);
 }
 
 /* плитка-ссылка (дедлайны ученика ведут к последней несданной работе) */
@@ -453,10 +456,12 @@ a.prof-stat-tile:hover { box-shadow: var(--shadow-md); }
 }
 
 // Semantic icon tones; presentation stays in SCSS.
-@each $name, $color in (primary: var(--accent), info: var(--accent), success: var(--ok), warning: var(--wait-accent), danger: var(--err), 'violet': var(--tone-oge)) {
+@each $name, $family in (primary: 'indigo', info: 'cyan', success: 'teal', warning: 'orange', danger: 'red', 'violet': 'grape') {
+  .prof-stat-tile:has(.st-ico--#{$name}) { --tile-tint: var(--mantine-color-#{$family}-0); }
+
   .st-ico--#{$name} {
-    color: $color;
-    background: color-mix(in srgb, $color 10%, transparent);
+    color: var(--mantine-color-#{$family}-9);
+    background: var(--mantine-color-#{$family}-1);
   }
 }
 

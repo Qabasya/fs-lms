@@ -21,6 +21,7 @@ class AvatarController extends AjaxController {
 
 	protected function ajaxActions(): array {
 		return array(
+			array( AjaxHook::SaveSubjectColor, $this->callbacks ),
 			array( AjaxHook::SaveAvatar, $this->callbacks ),
 		);
 	}

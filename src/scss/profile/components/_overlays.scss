@@ -1,6 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════
    Оверлеи: тост, контекстное меню, поповер оценки, поповер дедлайнов
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use '../../shared/cabinet/ui' as *;
 
@@ -25,7 +26,7 @@
 .prof-ctx-menu--scroll { max-height: rem(14 * 36 + 12); overflow-y: auto; overscroll-behavior: contain; }
 
 @keyframes profCtxIn { from { opacity: 0; transform: translateY(rem(-4)); } to { opacity: 1; transform: translateY(0); } }
-.ctx-item { display: flex; align-items: center; gap: rem(10); padding: rem(8) rem(10); border-radius: var(--radius-xs); font-size: rem(13); color: var(--ink-2); cursor: pointer; }
+.ctx-item { @include rows.menu-option; }
 .ctx-item:hover { background: var(--surface-2); }
 .ctx-item.danger { color: var(--err); }
 .ctx-item.danger:hover { background: var(--err-soft); }
@@ -33,7 +34,7 @@
 .ctx-item.on { color: var(--accent-700); font-weight: 600; }
 .ctx-item .ctx-check { width: rem(16); flex-shrink: 0; display: inline-flex; align-items: center; color: var(--accent); }
 .ctx-item .ctx-sw { width: rem(22); height: rem(20); border-radius: rem(5); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: rem(10); font-weight: 700; color: var(--ink-inverse); }
-.ctx-item .ctx-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-item .ctx-lbl { @include rows.single-line; }
 
 .prof-compact-option {
   width: 100%;
@@ -50,13 +51,20 @@
 /* T12.3 (D13): поповер дедлайнов работ занятия — клик по размещённой теме в КТП. */
 .wd-pop { width: rem(260); padding: rem(2) 0; }
 .wd-row { display: flex; flex-direction: column; gap: rem(4); padding: rem(6) rem(10); }
-.wd-title { font-size: rem(12.5); font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.wd-title {
+  font-size: rem(12.5);
+  font-weight: 600;
+  color: var(--ink);
+
+  @include rows.single-line;
+}
 
 .wd-input {
   height: rem(32); padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-xs);
   font: inherit; font-size: rem(12.5); color: var(--ink); background: var(--surface); width: 100%;
 }
-.wd-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.wd-input:focus { @include field-focus; }
 .wd-empty { padding: rem(10); font-size: rem(12.5); color: var(--muted-2); }
 .wd-pop .wd-save { width: calc(100% - rem(20)); margin: rem(8) rem(10) rem(4); }
 
@@ -148,7 +156,7 @@ body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
 .gp-field select { cursor: pointer; }
 
 .gp-field input:focus,
-.gp-field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.gp-field select:focus { @include field-focus; }
 .gp-fixed { flex: 1 1 rem(160); text-align: right; font-size: rem(13); font-weight: 600; color: var(--ink); }
 
 /* Модалка инд. занятия (B2) и модалка урока вне расписания (Этап 4, ★): метки

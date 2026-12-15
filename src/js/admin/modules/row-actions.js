@@ -55,6 +55,9 @@ export const RowActions = {
             const { top, left, maxHeight } = menuPlacement( rect, active.offsetHeight, active.offsetWidth, bounds );
             Object.assign( active.style, { top: top + 'px', left: left + 'px', maxHeight: maxHeight + 'px' } );
         }
+        document.addEventListener( 'fs-menu-resize', ( event ) => {
+            if ( event.target === active ) place();
+        } );
         // Capture also covers menus inserted by AJAX and closes the menu before a modal opens.
         document.addEventListener( 'beforetoggle', ( event ) => {
             if ( ! event.target.matches( '.fs-row-menu' ) ) return;
@@ -66,7 +69,7 @@ export const RowActions = {
             }
         }, true );
         document.addEventListener( 'click', ( event ) => {
-            event.target.closest( '.fs-row-menu button, .fs-row-menu a' )?.closest( '.fs-row-menu' ).hidePopover();
+            event.target.closest( '.fs-row-menu button:not([data-keep-open]), .fs-row-menu a' )?.closest( '.fs-row-menu' ).hidePopover();
         }, true );
         window.addEventListener( 'scroll', ( event ) => {
             if ( event.target !== active ) place();

@@ -28,6 +28,28 @@ use Inc\Enums\Settings\OptionName;
  */
 class SubjectRepository {
 
+	public function setColor( string $key, ?string $color ): bool {
+		if ( null !== $color && ! \Inc\Enums\Settings\SubjectColor::valid( $color ) ) {
+			return false;
+		}
+		$result = false;
+		$this->config->mutate( function ( array $config ) use ( $key, $color, &$result ): array {
+			$this->refreshCache();
+			$subjects = $this->getRaw();
+			if ( isset( $subjects[ $key ] ) ) {
+				$before = $subjects;
+				if ( null === $color ) {
+					unset( $subjects[ $key ]['color'] );
+				} else {
+					$subjects[ $key ]['color'] = $color;
+				}
+				$result = $before === $subjects || update_option( $this->option_name, $subjects );
+			}
+			return $config;
+		} );
+		return $result;
+	}
+
 	/** Discard request-local option snapshots after waiting for a lifecycle lock. */
 	public function refreshCache(): void {
 		wp_cache_delete( OptionName::Subjects->value, 'options' );
@@ -139,7 +161,12 @@ class SubjectRepository {
 				$config['ranking_subjects'][ $dto->key ] = array( 'generation' => bin2hex( random_bytes( 16 ) ) );
 				$this->config->writeLocked( $config );
 			}
-			$subjects[ $dto->key ] = $dto->toArray();
+			// Цвет редактируется отдельно и мог измениться после открытия формы.
+			$record = $dto->toArray();
+			if ( ! $isNew && isset( $subjects[ $dto->key ]['color'] ) ) {
+				$record['color'] = $subjects[ $dto->key ]['color'];
+			}
+			$subjects[ $dto->key ] = $record;
 			$result = update_option( $this->option_name, $subjects );
 			return $config;
 		} );

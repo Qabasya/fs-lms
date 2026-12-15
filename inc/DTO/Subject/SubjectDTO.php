@@ -42,6 +42,7 @@ readonly class SubjectDTO
 		public bool   $archived = false,
 		public bool   $hasBank = true,
 		public ?array $examProfile = null,
+		public ?string $color = null,
 	) {}
 
 	/**
@@ -57,6 +58,7 @@ readonly class SubjectDTO
 			name:     (string) ( $data['name'] ?? '' ),
 			archived: (bool) ( $data['archived'] ?? false ),
 			hasBank:  (bool) ( $data['hasBank'] ?? true ),
+			color: \Inc\Enums\Settings\SubjectColor::valid( $data['color'] ?? null ) ? $data['color'] : null,
 			examProfile: is_array( $data['examProfile'] ?? null ) ? $data['examProfile'] : null,
 		);
 	}
@@ -72,6 +74,7 @@ readonly class SubjectDTO
 			'name'     => $this->name,
 			'archived' => $this->archived,
 			'hasBank'  => $this->hasBank,
+			... ( null !== $this->color ? array( 'color' => $this->color ) : array() ),
 			... ( null !== $this->examProfile ? array( 'examProfile' => $this->examProfile ) : array() ),
 		);
 	}

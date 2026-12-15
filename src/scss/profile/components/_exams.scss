@@ -137,7 +137,7 @@
   font: inherit; font-size: t.$font-size-sm; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: t.$border-radius-sm;
 
-  &:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 $exam-focus-ring-width var(--accent-soft); }
+  &:focus { @include field-focus; }
 }
 .gp-exam .gp-field--check input { flex: 0 0 auto; width: auto; height: auto; }
 
@@ -191,7 +191,7 @@
 /* Правка ФИО: поле на всю ширину колонки (до кнопок), справа зелёная галочка и красный крестик */
 .es-teacher.is-editing { flex-wrap: nowrap; }
 .es-icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: $exam-source-input-height; height: $exam-source-input-height; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: t.$border-radius-sm; cursor: pointer; }
-.es-icon--ok { color: var(--ok); }
+.es-icon--ok { color: var(--ok-ink); }
 .es-icon--ok:hover { background: var(--ok-soft); border-color: var(--ok); }
 .es-icon--no { color: var(--err); }
 .es-icon--no:hover { background: var(--err-soft); border-color: var(--err); }
@@ -296,7 +296,7 @@
 }
 .exam-conduct-left { font-variant-numeric: tabular-nums; font-weight: t.$font-semibold; color: var(--ink); }
 .exam-conduct-score { font-size: t.$font-size-sm; color: var(--ink); white-space: nowrap; }
-.exam-conduct-arrived { color: var(--ok); }
+.exam-conduct-arrived { color: var(--ok-ink); }
 
 // Бейдж сеанса в строке общего списка («Все сеансы»): день недели, дата, время.
 .exam-conduct-session-badge {
@@ -325,7 +325,7 @@
   font-size: t.$font-size-sm;
 
   li { margin-bottom: t.$spacing-xs; }
-  .is-ok { color: var(--ok); }
+  .is-ok { color: var(--ok-ink); }
   .is-fail { color: var(--err); }
 }
 
@@ -397,7 +397,7 @@
   border: 1px solid var(--line); border-radius: var(--radius-sm);
   font: inherit; font-size: t.$font-size-base; color: var(--ink-2); background: var(--surface); cursor: pointer;
 
-  &:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 $exam-focus-ring-width var(--accent-soft); }
+  &:focus { @include field-focus; }
 }
 
 /* Печать списка участников (8.9): на печати виден только лист, остальной кабинет скрыт */

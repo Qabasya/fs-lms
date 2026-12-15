@@ -203,7 +203,7 @@ class SubjectBundleImportService {
 			// 2. Предмет и его option-структуры.
 			$hasBank = (bool) ( $manifest['subject']['hasBank'] ?? true );
 			$profile = $this->examProfiles->imported( $manifest['subject']['examProfile'] ?? null, $key );
-			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank, examProfile: $profile );
+			$subject = new SubjectDTO( $key, $name, hasBank: $hasBank, examProfile: $profile, color: SubjectDTO::fromArray( $manifest['subject'] )->color );
 			if ( ! $this->subjects->save( $subject ) ) {
 				throw new RuntimeException( 'Не удалось создать запись предмета в БД.' );
 			}

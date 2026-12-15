@@ -2,6 +2,7 @@
    «Сводка по ученику» (Эпик 10 T10.8) — карточки занятий ученика.
    Палитра полос D12: 🟢 посещён · 🟣 индивидуальное · 🔴 пропуск · серый — не отмечено.
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use '../../shared/content-lists' as *;
 @use '../../shared/content-tables' as *;
@@ -76,25 +77,15 @@
   box-shadow: var(--shadow-pop);
 }
 
-.stu-opt {
-  display: flex;
-  align-items: center;
-  gap: rem(10);
-  padding: rem(8) rem(10);
-  border-radius: var(--radius-xs);
-  font-size: rem(13);
-  color: var(--ink-2);
-  cursor: pointer;
-}
+.stu-opt { @include rows.menu-option; }
 
 .stu-opt.is-active { background: var(--surface-2); }
 
 .stu-opt-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  @include rows.single-line;
 }
 
 .stu-opt-meta {
@@ -207,9 +198,8 @@
 .sum-topic {
   font-size: rem(13.5);
   color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  @include rows.single-line;
 }
 
 .sum-works {
@@ -278,7 +268,7 @@
 .st-time { font-size: rem(12); color: var(--muted-2); white-space: nowrap; }
 .st-score { margin-left: auto; font-size: rem(12.5); font-weight: 700; color: var(--ink-2); }
 .sum-verdict { font-size: rem(11); font-weight: 700; padding: 1px rem(8); border-radius: 999px; }
-.sv-correct   { background: var(--ok); color: var(--ink-inverse); }
+.sv-correct   { background: var(--ok-ink); color: var(--ink-inverse); }
 .sv-corrected { background: var(--wait); color: var(--ink-inverse); }
 .sv-incorrect { background: var(--err); color: var(--ink-inverse); }
 .sv-pending   { background: var(--surface-2); color: var(--muted); }
@@ -305,7 +295,7 @@
 
 /* Задачи 12/13: read-only результат ученика — вердикт текстом + эталонный ответ + футер. */
 .own-verdict { display: inline-flex; align-items: center; gap: rem(5); font-size: rem(12.5); font-weight: 600; }
-.own-verdict.t-ok   { color: var(--ok); }
+.own-verdict.t-ok   { color: var(--ok-ink); }
 .own-verdict.t-no   { color: var(--err); }
 .own-verdict.t-wait { color: var(--muted); }
 .own-correct { color: var(--ink); font-weight: 700; white-space: pre-wrap; }
@@ -335,12 +325,12 @@
 .smf-fields label { display: inline-flex; align-items: center; gap: rem(6); font-size: rem(12.5); color: var(--muted); }
 .smf-fields input[type="number"] { width: rem(72); height: rem(34); padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-xs); font: inherit; color: var(--ink); }
 .smf-fb { flex: 1 1 rem(200); height: rem(34); padding: 0 rem(10); border: 1px solid var(--line); border-radius: var(--radius-xs); font: inherit; color: var(--ink); }
-.smf-fields input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.smf-fields input:focus { @include field-focus; }
 .smf-actions { display: flex; justify-content: flex-end; gap: rem(8); }
 
 /* T11.8: правильный ответ в детали работы */
 .sum-task-correct { margin-top: rem(4); }
-.sum-task-correct .sta-val { color: var(--ok); }
+.sum-task-correct .sta-val { color: var(--ok-ink); }
 
 /* T11.9: пооответное оценивание экзамена в детали */
 .sum-task-grade { display: flex; align-items: center; gap: rem(8); flex-wrap: wrap; margin-top: rem(8); padding-top: rem(8); border-top: 1px dashed var(--line); }
@@ -349,7 +339,7 @@
 .stg-ok { display: inline-flex; align-items: center; gap: rem(4); font-size: rem(12.5); color: var(--muted); }
 .stg-fb { flex: 1 1 rem(160); min-width: 0; }
 .sum-task-grade .stg-save { align-self: flex-start; flex: 0 0 auto; width: auto; }
-.sum-task-grade input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sum-task-grade input:focus { @include field-focus; }
 
 /* Tasks.md, п. 6: ручной зачёт задания работы + метка «оценено преподавателем». */
 .sum-task-credit { display: flex; align-items: center; gap: rem(10); flex-wrap: wrap; margin-top: rem(8); padding-top: rem(8); border-top: 1px dashed var(--line); }

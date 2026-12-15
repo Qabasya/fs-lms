@@ -1,6 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════
    Кнопки, чипы, сегмент-переключатель, отметки посещаемости
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use '../../shared/cabinet/ui' as *;
 
@@ -13,13 +14,33 @@
 .prof-btn-sm { @include cab-btn-sm; }
 .prof-btn-lg { @include cab-btn-lg; }
 
+.prof-week-nav .pwn-arrow, .j-monthnav .jm-arrow {
+  width: rem(30); height: rem(30); display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
+  color: var(--ink-2); font-size: rem(18); line-height: 1; cursor: pointer; flex-shrink: 0;
+  transition: background $tr, border-color $tr;
+}
+.prof-week-nav .pwn-arrow:hover, .j-monthnav .jm-arrow:hover { @include rows.accent-state; }
+.j-monthnav .jm-arrow[disabled] { opacity: .35; pointer-events: none; }
+
+/* Единые статусы расписания, курсов и экзаменов. */
+.prof-state-pill, .sc-pill {
+  display: inline-flex; align-items: center; gap: rem(5); flex-shrink: 0;
+  font-size: rem(11); font-weight: 700; padding: rem(3) rem(9); border-radius: 999px;
+}
+.prof-state-now, .sc-pill.done { background: var(--ok-soft); color: var(--ok-ink); }
+.prof-state-soon, .sc-pill.open { background: var(--accent-soft); color: var(--accent-700); }
+.prof-state-done, .sc-pill.lock { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.prof-state-wait, .sc-pill.wait { background: var(--wait-soft); color: var(--wait-text); }
+.prof-state-err, .sc-pill.err { background: var(--err-soft); color: var(--err-text); }
+
 .prof-chip {
   display: inline-flex; align-items: center; gap: rem(6);
   padding: rem(4) rem(10); border-radius: 999px; font-size: rem(12); font-weight: 600;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2);
 }
 .prof-chip.ok { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok-ink); }
-.prof-chip.go { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-700); }
+.prof-chip.go { @include rows.accent-state; }
 .prof-dot { width: rem(8); height: rem(8); border-radius: 50%; flex-shrink: 0; }
 .prof-dot-good { background: var(--ok); }
 .prof-dot-accent { background: var(--accent); }
@@ -35,13 +56,13 @@
   height: rem(34); padding: 0 rem(10); border: 1px solid var(--line); border-radius: var(--radius-xs);
   font: inherit; font-size: rem(13); color: var(--ink); background: var(--surface);
 }
-.prof-child-pick select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.prof-child-pick select:focus { @include field-focus; }
 
 .prof-att-mark {
   min-width: rem(34); height: rem(24); padding: 0 rem(8); display: inline-flex; align-items: center; justify-content: center;
   border-radius: rem(12); font-size: rem(12); font-weight: 700;
 }
-.prof-att-mark.p { background: var(--ok-soft); color: var(--ok); }
+.prof-att-mark.p { background: var(--ok-soft); color: var(--ok-ink); }
 .prof-att-mark.a { background: var(--err-soft); color: var(--err); }
 
 .prof-seg {

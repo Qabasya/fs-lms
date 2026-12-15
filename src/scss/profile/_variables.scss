@@ -72,7 +72,6 @@ $exam-session-pick-width: t.rem(207.5); // выбор сеанса по шири
 $exam-row-height: 40px; // высота строки таблиц статистики — ровно в пикселях, без масштаба rem кабинета
 $exam-stat-min-width: t.rem(120);
 $exam-score-width: t.rem(72);
-$exam-focus-ring-width: 3px;
 
 // ── Закреплённое уведомление
 $pin-width: t.rem(560);
@@ -96,3 +95,10 @@ $ranking-row-height: t.rem(34);
 $ranking-name-padding: t.rem(24);
 $ranking-result-width: t.rem(64);
 $ranking-mobile-name-width: t.rem(150);
+
+// Поля ввода, поиск и селекты во всех разделах кабинета.
+@mixin field-focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 t.rem(3) var(--accent-soft);
+}

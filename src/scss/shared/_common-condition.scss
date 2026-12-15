@@ -11,9 +11,10 @@
 // `$accent-hover` — ховер акцентного текста: у публичного бандла CSS-переменных
 // темы кабинета нет, он передаёт свой `$color-accent-700`.
 
+@use 'bundle-colors' as palette;
 @use 'tokens' as t;
 
-@mixin fs-common-condition($accent-hover: var(--accent-700, #{t.$hue-indigo})) {
+@mixin fs-common-condition($accent-hover: palette.surface(accent-700, t.$hue-indigo)) {
 	.fs-common-cond {
 		margin-bottom: t.$spacing-lg;
 		text-align: left;
@@ -21,9 +22,9 @@
 
 	.fs-common-cond--static {
 		padding: t.$spacing-md t.$spacing-lg;
-		border: 1px solid var(--line, #{t.$line});
+		border: 1px solid palette.surface(line, t.$line);
 		border-radius: t.$border-radius-xl;
-		background: var(--surface-2, #{t.$surface-2});
+		background: palette.surface(surface-2, t.$surface-2);
 	}
 
 	.fs-common-cond__toggle {
@@ -33,7 +34,7 @@
 		padding: t.rem(2);
 		font-size: t.$font-size-sm;
 		font-weight: t.$font-semibold;
-		color: var(--accent, #{t.$hue-indigo});
+		color: palette.surface(accent, t.$hue-indigo);
 		cursor: pointer;
 		list-style: none;
 		transition: color t.$transition-fast;

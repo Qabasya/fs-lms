@@ -1,6 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════
    Оболочка SPA: грид приложения, сайдбар, топбар, сцена экранов
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use '../../shared/cabinet/ui' as *;
 @use '../../shared/to-top-button' as *;
@@ -148,7 +149,8 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 
 .prof-group-sub {
   font-size: rem(11); color: var(--muted-2); margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+
+  @include rows.single-line;
 }
 .prof-group-item.active .prof-group-name { color: var(--accent-700); }
 

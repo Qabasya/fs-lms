@@ -194,6 +194,7 @@ class AdminCallbacks extends BaseController {
 				'key'      => (string) $key,
 				'name'     => $dto->name,
 				'archived' => $dto->archived,
+				'color'    => $dto->color,
 				'id'       => $this->avatars->id( AvatarEntity::Subject, (string) $key ),
 				'url'      => $map[ AvatarEntity::Subject->value ][ (string) $key ] ?? '',
 			);

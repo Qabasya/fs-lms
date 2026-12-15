@@ -61,6 +61,7 @@ $avatar_control = static function ( string $entity, string $key, int $id, string
 	</div>
 
 	<h3>Предметы</h3>
+	<div id="fs-color-menu" class="fs-row-menu fs-color-menu" popover data-families="<?php echo esc_attr( (string) wp_json_encode( array_column( \Inc\Enums\Settings\SubjectColor::cases(), 'name', 'value' ) ) ); ?>"></div>
 	<?php if ( empty( $subjects ) ) : ?>
 		<div class="notice notice-info inline fs-table__no-items"><p>Предметов пока нет.</p></div>
 	<?php else : ?>
@@ -69,6 +70,7 @@ $avatar_control = static function ( string $entity, string $key, int $id, string
 			<tr>
 				<th class="column-title tw-30">Предмет</th>
 				<th class="column-title">Аватар</th>
+				<th class="column-title">Цвета</th>
 			</tr>
 			</thead>
 			<tbody>
@@ -81,6 +83,12 @@ $avatar_control = static function ( string $entity, string $key, int $id, string
 						<?php endif; ?>
 					</td>
 					<td><?php $avatar_control( 'subject', (string) $row['key'], (int) $row['id'], (string) $row['url'] ); ?></td>
+					<td>
+						<div class="fs-subject-color" data-key="<?php echo esc_attr( (string) $row['key'] ); ?>" data-color="<?php echo esc_attr( $row['color'] ?? '' ); ?>">
+							<button type="button" class="button fs-color-trigger" aria-expanded="false">По умолчанию</button>
+							<button type="button" class="button-link fs-color-reset" hidden>Сбросить</button>
+						</div>
+					</td>
 				</tr>
 			<?php endforeach; ?>
 			</tbody>

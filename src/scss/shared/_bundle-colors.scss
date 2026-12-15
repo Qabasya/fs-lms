@@ -1,0 +1,15 @@
+// В изолированной сборке кабинета все переменные темы определены.
+// В остальных сборках сохраняем исходные значения компонентов.
+$cabinet: false !default;
+
+@function themed($variable, $fallback) {
+  @if $cabinet { @return var(--#{$variable}); }
+
+  @return $fallback;
+}
+
+@function surface($variable, $fallback) {
+  @if $cabinet { @return var(--#{$variable}); }
+
+  @return var(--#{$variable}, #{$fallback});
+}

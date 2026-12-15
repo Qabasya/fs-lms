@@ -9,21 +9,22 @@
    Подключается в profile.scss и player.scss.
    ══════════════════════════════════════════════════════════════════════ */
 
-@use 'sass:color';
 @use 'sass:list';
-@use 'tokens' as t;
 
-$chip-colors: #3b5bdb, #0ca678, t.$hue-violet, #f08c00, #e8590c, #1c7ed6,
-              #e64980, #2f9e44, #9c36b5, #0c8599, #66a80f, #c92a2a;
+$chip-colors: ('indigo' 8), ('teal' 7), ('violet' 7), ('yellow' 8),
+              ('orange' 8), ('blue' 7), ('pink' 6), ('green' 8),
+              ('grape' 8), ('cyan' 8), ('lime' 8), ('red' 9);
 
 @for $i from 1 through list.length($chip-colors) {
-  $c: list.nth($chip-colors, $i);
+  $pair: list.nth($chip-colors, $i);
+  $family: list.nth($pair, 1);
+  $c: var(--mantine-color-#{$family}-#{list.nth($pair, 2)});
   $n: $i - 1;
 
   .chip-c#{$n}      { background: $c; }
   .chip-tc-c#{$n}   { color: $c; }
   .chip-bd-c#{$n}   { border-left-color: $c; }
-  .chip-soft-c#{$n} { background: color.mix($c, #fff, 12%); color: $c; }
+  .chip-soft-c#{$n} { background: var(--mantine-color-#{$family}-0); color: var(--mantine-color-#{$family}-9); }
 }
 
 /* Индивидуальные занятия — токен-цвет кабинета (класс используется только там). */

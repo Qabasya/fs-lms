@@ -227,6 +227,7 @@ class ProfileViewResolver {
 				'subjectPersonId' => $ctx->subjectPersonId,
 				// Аватары предметов и групп (Настройки → Аватары): {subject: {key: url}, group: {id: url}}.
 				'avatars'         => $this->avatars->urlMap(),
+				'subjectColors'   => array_filter( array_column( $this->subjects->readAll(), 'color', 'key' ) ),
 				'children'        => $ctx->children,
 				'nav'             => $built['nav'] ?? array(),
 				'screens'         => $built['screens'] ?? array(),

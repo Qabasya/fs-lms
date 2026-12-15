@@ -1,7 +1,109 @@
 import '../../_types.js';
 import { AlertModal } from '../../modals/alert-modal.js';
+import { showNotice } from '../../modules/utils.js';
 
 const $ = jQuery;
+
+function bindSubjectColors() {
+	const menu = document.getElementById( 'fs-color-menu' );
+	if ( ! menu ) return;
+	const names = JSON.parse( menu.dataset.families );
+	let trigger;
+
+	function describe( button, value, label ) {
+		button.textContent = label;
+		if ( value ) {
+			const square = document.createElement( 'span' );
+			square.className = 'fs-color-square fs-color-' + value;
+			button.prepend( square );
+		}
+	}
+
+	function update( row ) {
+		const value = row.dataset.color;
+		const [ family, shade ] = value.split( '-' );
+		describe( row.querySelector( '.fs-color-trigger' ), value, value ? names[ family ] + ' ' + shade : 'По умолчанию' );
+		row.querySelector( '.fs-color-reset' ).hidden = ! value;
+	}
+
+	function save( row, value ) {
+		const controls = $( row ).find( 'button' ).prop( 'disabled', true );
+		$.post( fs_lms_vars.ajaxurl, {
+			action: fs_lms_vars.ajax_actions.saveSubjectColor,
+			security: fs_lms_vars.nonces.avatar,
+			key: row.dataset.key,
+			color: value,
+		} ).done( ( res ) => {
+			if ( ! res.success ) {
+				showNotice( res.data || 'Не удалось сохранить цвет.', 'error' );
+				return;
+			}
+			row.dataset.color = res.data.color || '';
+			update( row );
+		} ).fail( () => showNotice( 'Не удалось сохранить цвет.', 'error' ) )
+			.always( () => {
+				controls.prop( 'disabled', false );
+				if ( document.activeElement === document.body ) row.querySelector( '.fs-color-trigger' ).focus();
+			} );
+	}
+
+	function render( family = '' ) {
+		const row = trigger.closest( '.fs-subject-color' );
+		const [ current, shade ] = row.dataset.color.split( '-' );
+		menu.replaceChildren();
+		function option( label, value, active, onClick ) {
+			const button = document.createElement( 'button' );
+			button.type = 'button';
+			button.dataset.keepOpen = '';
+			describe( button, value, label );
+			if ( active ) button.setAttribute( 'aria-current', 'true' );
+			button.addEventListener( 'click', onClick );
+			menu.append( button );
+		}
+		if ( family ) {
+			option( '‹ ' + names[ family ], '', false, () => render() );
+			for ( let i = 0; i < 10; i++ ) {
+				const value = family + '-' + i;
+				option( String( i ), value, current === family ? Number( shade ) === i : i === 6, () => {
+					menu.hidePopover();
+					save( row, value );
+				} );
+			}
+		} else {
+			Object.entries( names ).forEach( ( [ key, name ] ) => {
+				option( name + ' ›', key + '-6', current === key, () => render( key ) );
+			} );
+		}
+		if ( ! menu.matches( ':popover-open' ) ) menu.showPopover();
+		menu.dispatchEvent( new Event( 'fs-menu-resize', { bubbles: true } ) );
+		( menu.querySelector( '[aria-current]' ) || menu.firstElementChild ).focus( { preventScroll: true } );
+		menu.scrollTop = Math.max( 0, document.activeElement.offsetTop - menu.clientHeight / 2 );
+	}
+
+	document.querySelectorAll( '.fs-subject-color' ).forEach( ( row ) => {
+		update( row );
+		row.querySelector( '.fs-color-trigger' ).addEventListener( 'click', ( event ) => {
+			if ( menu.matches( ':popover-open' ) ) menu.hidePopover();
+			trigger = event.currentTarget;
+			trigger.after( menu );
+			trigger.setAttribute( 'aria-expanded', 'true' );
+			render();
+		} );
+		row.querySelector( '.fs-color-reset' ).addEventListener( 'click', () => save( row, 'default' ) );
+	} );
+	menu.addEventListener( 'beforetoggle', ( event ) => {
+		if ( event.newState === 'closed' ) {
+			trigger.setAttribute( 'aria-expanded', 'false' );
+			if ( menu.contains( document.activeElement ) ) trigger.focus( { preventScroll: true } );
+		}
+	} );
+	menu.addEventListener( 'keydown', ( event ) => {
+		if ( ! [ 'ArrowDown', 'ArrowUp' ].includes( event.key ) ) return;
+		event.preventDefault();
+		const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling;
+		next?.focus();
+	} );
+}
 
 /**
  * Вкладка «Настройки → Аватары»: выбор картинки из медиатеки для предмета, группы, кабинета.
@@ -14,6 +116,7 @@ export const AvatarSettings = {
 			return;
 		}
 		this.bindEvents();
+		bindSubjectColors();
 	},
 
 	bindEvents() {

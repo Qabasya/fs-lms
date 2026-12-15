@@ -2,6 +2,7 @@
    Журнал группы — сетка ученики×занятия (T10.5: ячейка = посещаемость +
    результаты работ занятия по типам, с фильтрами)
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 
 .prof-journal { padding: rem(18) rem(24) rem(24); height: 100%; display: flex; flex-direction: column; min-height: 0; }
@@ -10,15 +11,6 @@
 
 /* T12.8: дропдаун группы в шапке — переиспользует .kp-btn/.kp-chip/.kp-txt/.kp-caret из _ktp.scss. */
 .j-monthnav .kp-btn { margin-right: rem(4); }
-
-.j-monthnav .jm-arrow {
-  width: rem(30); height: rem(30); display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
-  color: var(--ink-2); font-size: rem(18); line-height: 1; cursor: pointer; flex-shrink: 0;
-  transition: background $tr, border-color $tr;
-}
-.j-monthnav .jm-arrow:hover { background: var(--surface-2); border-color: var(--line-3); }
-.j-monthnav .jm-arrow[disabled] { opacity: .35; pointer-events: none; }
 
 /* «i» в правом углу шапки: легенда журнала поповером. */
 .j-monthnav .jm-info,
@@ -74,7 +66,14 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 /* Специфичность выше `.jgrid td { padding: 0 }` — иначе боковые отступы имени сбиваются. */
 .jgrid td.cell-name { text-align: left; padding: 0 rem(24); }
 .cn-wrap { display: flex; align-items: center; gap: rem(9); }
-.cn-name { font-size: rem(13); font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cn-name {
+  font-size: rem(13);
+  font-weight: 500;
+  color: var(--ink);
+
+  @include rows.single-line;
+}
 
 /* Tasks.md п. 3: имя ученика — ссылка на его «Сводку». */
 .cn-link { width: 100%; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
@@ -87,7 +86,7 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 .gc.na:hover { box-shadow: none; }
 .gc .g-val { display: inline-flex; align-items: center; justify-content: center; }
 
-.att-y { color: var(--ok); font-weight: 700; }
+.att-y { color: var(--ok-ink); font-weight: 700; }
 .att-n { color: var(--err); font-weight: 700; }
 .gc.absent { background: var(--err-soft); }
 
@@ -143,7 +142,13 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 }
 
 .jwt-badge { font-weight: 700; color: var(--accent); flex-shrink: 0; }
-.jwt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.jwt-name {
+  flex: 1;
+  min-width: 0;
+
+  @include rows.single-line;
+}
 .jwt-val { font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .jwt-val.pending { font-weight: 500; color: var(--muted-2); }
 
@@ -158,7 +163,7 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
   padding: rem(2) rem(9); border-radius: 999px; border: 1px solid var(--line);
   background: var(--surface); color: var(--muted); cursor: pointer; user-select: none;
 }
-.jf-chip.on { background: var(--accent-soft); border-color: var(--accent-soft-2); color: var(--accent-700); }
+.jf-chip.on { @include rows.accent-state; }
 .jf-chip input { display: none; }
 
 /* T12.6 (D14): метка продолжения темы в шапке второго столбца */

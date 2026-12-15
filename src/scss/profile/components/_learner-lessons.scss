@@ -5,6 +5,7 @@
    прижаты вправо — текст соседних строк стоит друг под другом. Чипы и
    карточки работ — общие с «Сводкой по ученику» (.sum-work, .wcard).
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use 'motion' as *;
 
@@ -21,9 +22,7 @@
 
 .lrn-group,
 .lrn-topic {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @include rows.single-line;
 }
 
 .lrn-group { font-size: rem(12.5); color: var(--muted); }

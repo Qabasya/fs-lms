@@ -4,6 +4,7 @@
    select-подобными выпадашками с anchor-позиционированием через JS; тут —
    лента фиксированной ширины у правого края топбара).
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 @use '../../shared/cabinet/ui' as *;
 @use '../../shared/tokens' as t;
@@ -94,7 +95,8 @@
 
 .ni-sub {
   font-size: rem(12); color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+
+  @include rows.single-line;
 }
 
 .ni-time { font-size: rem(11); color: var(--muted-2); white-space: nowrap; }

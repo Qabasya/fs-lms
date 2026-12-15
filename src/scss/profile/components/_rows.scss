@@ -1,0 +1,51 @@
+@use '../variables' as *;
+
+@mixin single-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin lesson-primary {
+  font-size: rem(14);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@mixin lesson-secondary {
+  font-size: rem(12);
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+@mixin lesson-topic {
+  font-size: rem(13);
+  color: var(--muted);
+  margin-top: 1px;
+
+  @include single-line;
+}
+
+@mixin menu-option {
+  display: flex;
+  align-items: center;
+  gap: rem(10);
+  padding: rem(8) rem(10);
+  border-radius: var(--radius-xs);
+  font-size: rem(13);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+@mixin work-loading {
+  padding: rem(40);
+  text-align: center;
+  color: var(--muted);
+  font-size: rem(14);
+}
+
+@mixin accent-state {
+  background: var(--accent-soft);
+  border-color: var(--accent-soft-2);
+  color: var(--accent-700);
+}

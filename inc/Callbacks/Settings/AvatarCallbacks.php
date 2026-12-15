@@ -30,6 +30,22 @@ class AvatarCallbacks extends BaseController {
 		parent::__construct();
 	}
 
+	public function ajaxSaveSubjectColor(): void {
+		$this->authorize( Nonce::Avatar, Capability::ManageLmsPlatform );
+		$key = $this->unslashRawString( 'key' );
+		$value = $this->unslashRawString( 'color' );
+		$color = 'default' === $value ? null : $value;
+		if ( null !== $color && ! \Inc\Enums\Settings\SubjectColor::valid( $color ) ) {
+			$this->error( 'Недопустимый оттенок.' );
+			return;
+		}
+		if ( ! $this->subjects->setColor( $key, $color ) ) {
+			$this->error( 'Не удалось сохранить цвет предмета.' );
+			return;
+		}
+		$this->success( array( 'color' => $color ) );
+	}
+
 	/** Сохраняет аватар одной сущности. `attachment_id` = 0 — убрать. */
 	public function ajaxSaveAvatar(): void {
 		$this->authorize( Nonce::Avatar, Capability::ManageLmsPlatform );

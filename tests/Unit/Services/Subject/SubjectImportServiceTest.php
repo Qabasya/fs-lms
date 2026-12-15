@@ -70,6 +70,16 @@ class SubjectImportServiceTest extends TestCase {
 		$this->makeService()->preview( array( 'posts' => array() ) );
 	}
 
+	public function test_import_keeps_subject_color(): void {
+		$subjects = $this->createMock( SubjectRepository::class );
+		$subjects->expects( self::once() )->method( 'save' )->with(
+			self::callback( static fn( $subject ): bool => 'orange-9' === $subject->color )
+		)->willReturn( true );
+		$data = $this->payload();
+		$data['subject']['color'] = 'orange-9';
+		$this->makeService( subjects: $subjects )->import( $data );
+	}
+
 	public function test_import_creates_subject_and_reports_counts(): void {
 		$report = $this->makeService()->import( $this->payload() );
 

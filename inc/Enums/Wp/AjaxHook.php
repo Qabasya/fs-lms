@@ -87,6 +87,7 @@ enum AjaxHook: string {
 	case GenerateKey             = 'generate_key';
 
 	// ==================== Настройки: аватары ====================
+	case SaveSubjectColor = 'save_subject_color';
 	case SaveAvatar              = 'save_avatar';
 
 	// ==================== Экспорт данных ====================

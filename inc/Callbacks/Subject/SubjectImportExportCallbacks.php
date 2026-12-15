@@ -71,7 +71,9 @@ class SubjectImportExportCallbacks extends BaseController {
 
 		// Формирование ответа: данные предмета + результат экспорта
 		$this->success( array_merge(
-			array( 'subject' => array( 'key' => $subject->key, 'name' => $subject->name, 'hasBank' => $subject->hasBank, ... ( null !== $subject->examProfile ? array( 'examProfile' => $subject->examProfile ) : array() ) ) ),
+			array(
+				'subject' => array_diff_key( $subject->toArray(), array( 'archived' => true ) ),
+			),
 			$this->export_service->export( $key )
 		) );
 	}

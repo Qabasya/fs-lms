@@ -1,0 +1,25 @@
+@use 'sass:list';
+@use 'tokens' as t;
+
+:root {
+  --mantine-color-white: #fff;
+  --mantine-color-black: #000;
+
+  @each $name, $scale in t.$mantine {
+    @for $i from 0 through 9 {
+      --mantine-color-#{$name}-#{$i}: #{list.nth($scale, $i + 1)};
+    }
+  }
+
+  --fs-danger: var(--mantine-color-red-8);
+  --fs-ok: var(--mantine-color-green-7);
+  --fs-warning: var(--mantine-color-yellow-6);
+}
+
+@mixin swatches {
+  @each $name, $scale in t.$mantine {
+    @for $i from 0 through 9 {
+      .fs-color-#{$name}-#{$i} { --subject-color: var(--mantine-color-#{$name}-#{$i}); }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 /* ══════════════════════════════════════════════════════════════════════
    Активность группы: лента событий обучения + история решений задач.
    ══════════════════════════════════════════════════════════════════════ */
+@use 'rows' as rows;
 @use '../variables' as *;
 
 .prof-activity {
@@ -66,18 +67,16 @@
 }
 
 .act-event-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @include rows.single-line;
+
   font-size: rem(13);
   font-weight: 600;
   color: var(--ink);
 }
 
 .act-event-actor {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  @include rows.single-line;
+
   font-size: rem(12);
   color: var(--muted);
 }
@@ -141,9 +140,8 @@
 .act-student-name {
   font-size: rem(13);
   color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  @include rows.single-line;
 }
 
 .act-student-tries {

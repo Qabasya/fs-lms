@@ -5,9 +5,6 @@
 /* Палитра предметов/курсов переехала в src/scss/shared/_chip-palette.scss
    (классы .chip-cN, индекс — chipIndex() в utils.js). */
 
-/** Палитра аватаров учеников — цвет по индексу в ростере. */
-export const AVA_COLORS = ['#5c7cfa', '#7048e8', '#1c7ed6', '#0ca678', '#f08c00', '#e8590c', '#e64980', '#9c36b5', '#2f9e44', '#4263eb'];
-
 /** Дни недели в порядке Date.prototype.getDay() (Вс — первый). */
 export const DOW_JS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 

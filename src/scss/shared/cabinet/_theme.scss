@@ -12,97 +12,98 @@
 // --colw — в player/_variables.
 
 @use '../tokens' as t;
+@use '../mantine';
 
 :root {
   // ── Акцент
-  --accent:        #{t.$hue-indigo};
-  --accent-600:    #364fc7;
-  --accent-700:    #2f44b3;
+  --accent:        var(--mantine-color-indigo-8);
+  --accent-600:    var(--mantine-color-indigo-9);
+  --accent-700:    var(--mantine-color-indigo-9);
 
   // Мост для общих компонентов (confirm, toggle, copy-button): в кабинете «основной» цвет — акцент, а не синий wp-admin.
   --color-primary:       var(--accent);
   --color-primary-hover: var(--accent-600);
-  --accent-soft:   #edf0fe;
-  --accent-soft-2: #dde3fb;
-  --accent-soft-3: #f6f8ff; // подсветка липких ячеек активной строки журнала
+  --accent-soft:   var(--mantine-color-indigo-0);
+  --accent-soft-2: var(--mantine-color-indigo-1);
+  --accent-soft-3: var(--mantine-color-indigo-0); // подсветка липких ячеек активной строки журнала
 
   // ── Поверхности и текст
-  --bg:          #f3f4f7;
-  --surface:     #fff;
-  --surface-2:   #fafbfc;
-  --surface-head: #{t.$surface-head}; // шапка таблицы контента
-  --surface-stripe: #{t.$surface-stripe}; // чётные строки данных таблицы контента
-  --table-line:   #{t.$table-line}; // рамка и сетка таблицы контента
-  --ink:         #181b23;
-  --ink-2:       #3c424e;
-  --ink-inverse: #fff;
-  --muted:       #6b7280;
-  --muted-2:     #9aa1ad;
-  --line:        #e7e9ef;
-  --line-2:      #eef0f4;
-  --line-3:      #d8dbe2; // ховер-границы кнопок, скроллбар-теки, контролы
+  --bg:          var(--mantine-color-gray-1);
+  --surface:     var(--mantine-color-white);
+  --surface-2:   var(--mantine-color-gray-0);
+  --surface-head: var(--mantine-color-gray-2); // шапка таблицы контента
+  --surface-stripe: var(--mantine-color-gray-0); // чётные строки данных таблицы контента
+  --table-line:   var(--mantine-color-gray-7); // рамка и сетка таблицы контента
+  --ink:         var(--mantine-color-gray-9);
+  --ink-2:       var(--mantine-color-gray-7);
+  --ink-inverse: var(--mantine-color-white);
+  --muted:       var(--mantine-color-gray-7);
+  --muted-2:     var(--mantine-color-gray-6);
+  --line:        var(--mantine-color-gray-2);
+  --line-2:      var(--mantine-color-gray-1);
+  --line-3:      var(--mantine-color-gray-3); // ховер-границы кнопок, скроллбар-теки, контролы
 
   // ── Статусы (единый словарь)
-  --ok:        #2f9e44;
-  --ok-soft:   #e9f7ee;
-  --ok-soft-2: #f6fbf7; // светлый край градиентов успеха (баннер результата)
-  --ok-line:   #c4e8d1;
-  --ok-ink:    #237032;
-  --ok-text:   #2b6a3c;
-  --err:      #{t.$hue-red};
-  --err-hover: #{t.$color-danger-hover};
-  --err-soft: #{t.$hue-red-soft};
-  --err-line: #f5c9c9;
-  --err-ink:  #c92a2a;
-  --err-text: #9c3535;
-  --wait:        #{t.$hue-amber-dk};
+  --ok:        var(--fs-ok);
+  --ok-soft:   var(--mantine-color-green-0);
+  --ok-soft-2: var(--mantine-color-green-0); // светлый край градиентов успеха (баннер результата)
+  --ok-line:   var(--mantine-color-green-2);
+  --ok-ink:    var(--mantine-color-teal-9);
+  --ok-text:   var(--mantine-color-teal-9);
+  --err:      var(--fs-danger);
+  --err-hover: var(--mantine-color-red-9);
+  --err-soft: var(--mantine-color-red-0);
+  --err-line: var(--mantine-color-red-2);
+  --err-ink:  var(--mantine-color-red-9);
+  --err-text: var(--mantine-color-red-9);
+  --wait:        var(--mantine-color-orange-9);
   --wait-ink:    var(--wait); // тот же оттенок: имя оставлено для семантики «сильный текст»
-  --wait-soft:   #fdf3e3;
-  --wait-line:   #f3ddb5;
-  --wait-text:   #8a5a10;
-  --wait-accent: #f08c00; // иконка «на проверке»
+  --wait-soft:   var(--mantine-color-yellow-0);
+  --wait-line:   var(--mantine-color-yellow-2);
+  --wait-text:   var(--mantine-color-dark-6);
+  --wait-accent: var(--fs-warning); // иконка «на проверке»
 
   // ── Доменные цвета кабинета (посещаемость/расписание/замены)
   --good-bg:      var(--ok-soft); // фон «идёт сейчас», отметка «Был» — тот же зелёный, что статус успеха
   --good-bg-soft: var(--ok-soft-2); // градиент строки текущего занятия
-  --warn-bg:      #fff4e6; // тег «замена до…»
-  --warn-ink:     #d9480f;
-  --indi-bg:      #e6fcf5; // тег «инд.»
-  --indi-ink:     #087f5b;
-  --t-zachet:      #{t.$hue-violet}; // индивидуальное / зачёт (палитра D12; используется и из JS)
-  --t-zachet-soft: rgba(112, 72, 232, 0.1);
+  --warn-bg:      var(--mantine-color-orange-0); // тег «замена до…»
+  --warn-ink:     var(--mantine-color-orange-9);
+  --indi-bg:      var(--mantine-color-teal-0); // тег «инд.»
+  --indi-ink:     var(--mantine-color-teal-9);
+  --t-zachet:      var(--mantine-color-violet-7); // индивидуальное / зачёт (палитра D12; используется и из JS)
+  --t-zachet-soft: var(--mantine-color-violet-0);
 
   // Цвет левой полосы карточки занятия в расписании по виду предмета (scheduleTone, profile/utils.js)
   --tone-ege:    var(--accent);
-  --tone-oge:    #{t.$hue-violet};
-  --tone-python: var(--ok);
-  --tone-robo:   var(--wait-accent);
+  --tone-oge:    var(--mantine-color-violet-7);
+  --tone-python: var(--mantine-color-teal-7);
+  --tone-robo:   var(--mantine-color-orange-6);
   --tone-exam:   var(--err);
   --tone-indi:   var(--muted-2);
-  --holiday-bg:     #fdf0f0; // ячейка-выходной в календаре КТП
-  --holiday-border: #f7d6d6;
-  --holiday-tag-bg: #ffe3e3;
+  --holiday-bg:     var(--mantine-color-red-0); // ячейка-выходной в календаре КТП
+  --holiday-border: var(--mantine-color-red-2);
+  --holiday-tag-bg: var(--mantine-color-red-1);
 
   // ── Видео-канва (тёмный хром нативного плеера)
-  --video-canvas: #12152b;
-  --video-ink:    #c9cde4;
-  --video-ink-2:  #e8eaf4;
+  --video-canvas: var(--mantine-color-dark-9);
+  --video-ink:    var(--mantine-color-gray-4);
+  --video-ink-2:  var(--mantine-color-gray-2);
 
   // ── Аватар/тост/оверлеи
-  --ava-from:  #5c7cfa; // градиент аватара пользователя
-  --ava-to:    #{t.$hue-violet};
-  --toast-ok:  #69db7c;
-  --backdrop:  rgba(20, 24, 33, 0.5);
-  --topbar-bg: rgba(255, 255, 255, 0.82);
+  --ava-from:  var(--mantine-color-indigo-5); // градиент аватара пользователя
+  --ava-to:    var(--mantine-color-violet-7);
+  --toast-ok:  var(--mantine-color-green-4);
+  --backdrop:  color-mix(in srgb, var(--mantine-color-gray-9) 50%, transparent);
+  --topbar-bg: color-mix(in srgb, var(--mantine-color-white) 82%, transparent);
 
   // ── Геометрия
   --radius:    #{t.rem(14)};
   --radius-sm: #{t.rem(9)};
   --radius-xs: #{t.rem(6)};
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.05);
-  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08), 0 2px 4px rgba(16, 24, 40, 0.04);
-  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.16), 0 4px 8px rgba(16, 24, 40, 0.06);
-  --shadow-pop: 0 16px 48px rgba(16, 24, 40, 0.2);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--mantine-color-gray-9) 5%, transparent), 0 1px 3px color-mix(in srgb, var(--mantine-color-gray-9) 5%, transparent);
+  --shadow-md: 0 4px 12px color-mix(in srgb, var(--mantine-color-gray-9) 8%, transparent), 0 2px 4px color-mix(in srgb, var(--mantine-color-gray-9) 4%, transparent);
+  --shadow-lg: 0 12px 32px color-mix(in srgb, var(--mantine-color-gray-9) 16%, transparent), 0 4px 8px color-mix(in srgb, var(--mantine-color-gray-9) 6%, transparent);
+  --shadow-pop: 0 16px 48px color-mix(in srgb, var(--mantine-color-gray-9) 20%, transparent);
 
   // ── Шрифты (стеки — из ядра токенов)
   --font: #{t.$font-ui};
