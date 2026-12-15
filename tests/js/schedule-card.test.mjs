@@ -50,17 +50,30 @@ test('restored mode updates the toggle before the first render and selection per
         const day = { dataset: { day: '2027-01-15' }, addEventListener(_name, handler) { this.click = handler; } };
         const body = { innerHTML: '', querySelectorAll: selector => selector === '[data-day]' ? [day] : [] };
         let todayCalls = 0;
-        initSchedule({ toggle, body, items: [], matches: () => false, todayHtml: () => { todayCalls++; return 'Сегодня'; }, cardHtml: () => '' });
+        const items = [
+            { date: '2027-01-15', start: '18:00', kind: 'group', label: 'late-lesson' },
+            { date: '2027-01-15', start: '12:00', kind: 'group', label: 'early-lesson' },
+            { date: '2027-01-15', start: '15:00', kind: 'exam', label: 'exam-session' },
+        ];
+        let onlyLessons = false;
+        const refresh = initSchedule({ toggle, body, items, matches: item => !onlyLessons || item.kind === 'group', todayHtml: () => { todayCalls++; return 'Сегодня'; }, cardHtml: item => item.label });
         assert.match(body.innerHTML, /prof-month-grid/);
         assert.equal(buttons[2]['aria-pressed'], 'true');
         assert.equal(todayCalls, 0);
         day.click();
         assert.match(body.innerHTML, /prof-week-grid/);
         assert.match(body.innerHTML, /15\.01/);
+        assert.match(body.innerHTML, /early-lessonexam-sessionlate-lesson/);
         assert.equal(storage.get('fsProfScheduleMode:42'), 'week');
         buttons[2].click();
+        assert.match(body.innerHTML, /early-lessonexam-sessionlate-lesson/);
+        onlyLessons = true;
+        refresh();
+        assert.match(body.innerHTML, /early-lessonlate-lesson/);
         buttons[1].click();
         assert.match(body.innerHTML, /15\.01/);
+        assert.match(body.innerHTML, /early-lessonlate-lesson/);
+        assert.equal(items[0].start, '18:00', 'source order stays unchanged');
         buttons[0].click();
         assert.equal(todayCalls, 1);
         buttons[0].click();

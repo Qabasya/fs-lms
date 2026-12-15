@@ -120,6 +120,8 @@ export function initSchedule({ toggle, body, items, todayHtml, cardHtml, matches
     const byDate = () => {
         const map = {};
         items.filter(matches).forEach((it) => { (map[it.date] = map[it.date] || []).push(it); });
+        // Экзамены добавляются к занятиям отдельно, а занятия ученика могут прийти в обратном порядке.
+        Object.values(map).forEach(dayItems => dayItems.sort((a, b) => String(a.start).localeCompare(String(b.start))));
         return map;
     };
 
