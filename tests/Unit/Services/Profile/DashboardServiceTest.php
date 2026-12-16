@@ -125,6 +125,25 @@ class DashboardServiceTest extends TestCase {
 		self::assertSame( 1, $d['worklist']['to_review'][0]['count'] );
 	}
 
+	public function test_missing_topics_uses_next_hour_and_excludes_assigned_and_cancelled_slots(): void {
+		$this->groups->method( 'findByTeacherId' )->willReturn( array(
+			(object) array( 'id' => 1, 'name' => 'Г1', 'teacher_id' => 99 ),
+			(object) array( 'id' => 2, 'name' => 'Открытая', 'teacher_id' => 99, 'access_mode' => 'open' ),
+		) );
+		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->row( 10, '2026-05-20 10:15:00', '2026-05-20 10:45:00' ),
+			$this->row( 11, '2026-05-20 10:30:00', '2026-05-20 11:00:00', status: 'cancelled' ),
+		) );
+		$this->calendar->method( 'generate' )->willReturn( array_map(
+			static fn( $time ) => array( 'scheduled_at' => '2026-05-20 ' . $time . ':00', 'ends_at' => '', 'room' => 0 ),
+			array( '10:00', '10:01', '10:15', '10:30', '11:00', '11:01' )
+		) );
+		$items = $this->service->missingTopics( 99, false );
+		self::assertSame( array( '10:01', '11:00' ), array_column( $items, 'start' ) );
+		self::assertSame( array( 99, 99 ), array_column( $items, 'teacher_id' ) );
+	}
+
 	public function test_regular_slots_complete_partial_program_without_creating_lessons(): void {
 		$this->groups->method( 'findByTeacherId' )->willReturn( array(
 			(object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99, 'room_id' => 3 ),

@@ -72,6 +72,8 @@ class CronController extends BaseController implements ServiceInterface {
 			wp_schedule_event( time(), 'hourly', CronHook::ExpireAttempts->value );
 		}
 
+		add_action( CronHook::MissingTopicTick->value, array( $this->adminAlertCron, 'missingTopicTick' ) );
+		$this->cron_manager->schedule( CronHook::MissingTopicTick->value, 'every_minute' );
 		add_action( CronHook::NotificationsTick->value, array( $this, 'handleNotificationsTick' ) );
 		$this->cron_manager->schedule( CronHook::NotificationsTick->value, 'every_15_minutes' );
 		add_action( CronHook::RankingSnapshotTick->value, array( $this, 'handleRankingSnapshotTick' ) );

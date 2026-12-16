@@ -40,6 +40,7 @@ class PinnedNotificationService {
 		NotificationType::DeadlineMissed,
 		NotificationType::ExamRegistrationOpened,
 		NotificationType::TrialAccess,
+		NotificationType::MissingTopicTeacher,
 	);
 
 	/** Старше этого срока (дней) плитка не закрепляется, даже если действие не выполнено. */
@@ -59,6 +60,7 @@ class PinnedNotificationService {
 		private readonly ExamParticipationRepository $participations,
 		private readonly ExamTime $time,
 		private readonly StudentRecordRepository $records,
+		private readonly ?DashboardService $dashboard = null,
 	) {}
 
 	/** Значения типов, которые закрепляются (клиент не показывает по ним тост). @return string[] */
@@ -73,7 +75,25 @@ class PinnedNotificationService {
 	 */
 	public function forUser( int $userId ): array {
 		$user = $this->users->find( $userId );
-		if ( null === $user || ! in_array( UserRole::FSStudent->value, (array) $user->roles, true ) ) {
+		if ( null === $user ) {
+			return array();
+		}
+		if ( ! in_array( UserRole::FSStudent->value, (array) $user->roles, true ) ) {
+			if ( ! in_array( UserRole::FSTeacher->value, (array) $user->roles, true ) || null === $this->dashboard ) {
+				return array();
+			}
+			$active = array_column( $this->dashboard->missingTopics( $userId, false ), 'key' );
+			$out = array();
+			foreach ( $this->notifications->listByTypes( $userId, array( NotificationType::MissingTopicTeacher->value ), 1 ) as $row ) {
+				if ( in_array( $row->payload['key'] ?? '', $active, true ) ) {
+					$out[ $row->payload['key'] ] = $this->service->toClientArray( $row );
+				}
+			}
+			foreach ( $active as $key ) {
+				if ( isset( $out[ $key ] ) ) {
+					return array( $out[ $key ] );
+				}
+			}
 			return array();
 		}
 

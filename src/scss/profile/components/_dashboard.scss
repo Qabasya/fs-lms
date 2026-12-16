@@ -317,7 +317,7 @@ a.prof-lesson-go, a.prof-work-item, a.prof-grade-attempt { text-decoration: none
   @include ui.cab-card;
 
   padding: rem(16) rem(18);
-  background: linear-gradient(115deg, var(--tile-tint, var(--surface)), var(--surface) 85%);
+  background: var(--surface);
 }
 
 /* плитка-ссылка (дедлайны ученика ведут к последней несданной работе) */
@@ -723,4 +723,14 @@ a.prof-home-course-row {
   .sc-lb { flex: 1; }
 
   &:focus-visible .sc-go { opacity: 1; transform: none; }
+}
+
+:is(.lcard, .prof-lesson-bar).no-topic {
+  --schedule-tone: var(--mantine-color-gray-7);
+  --subject-color-hover: var(--mantine-color-gray-0);
+}
+
+:is(.prof-week-card, .prof-month-item).lcard.no-topic:hover,
+.prof-lesson-row:has(.prof-lesson-bar.no-topic):hover {
+  background-color: var(--mantine-color-gray-0);
 }

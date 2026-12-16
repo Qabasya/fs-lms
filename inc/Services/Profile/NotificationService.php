@@ -151,6 +151,10 @@ readonly class NotificationService {
 	 *
 	 * @return int[]
 	 */
+	public function attentionAdminUserIds(): array {
+		return array_values( array_unique( array_merge( $this->adminUserIds(), array_map( static fn( $user ): int => $user->id, $this->users->getByRole( UserRole::FSMethodist ) ), array_map( static fn( $user ): int => $user->id, $this->users->getByCapability( \Inc\Enums\Access\Capability::Admin ) ) ) ) );
+	}
+
 	public function adminUserIds(): array {
 		return array_map( static fn( $user ): int => $user->id, $this->users->getByRole( UserRole::FSOffice ) );
 	}
@@ -447,6 +451,8 @@ readonly class NotificationService {
 				$tail
 			),
 
+			NotificationType::MissingTopicTeacher => trim( $tail, " ·" ),
+			NotificationType::MissingTopic => trim( (string) ( $p['teacher_name'] ?? '' ) . $tail ),
 			NotificationType::JournalOverdue,
 			NotificationType::TeacherAbsent => sprintf(
 				'%s%s',

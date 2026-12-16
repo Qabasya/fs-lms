@@ -98,7 +98,7 @@ class JournalService {
 			if ( ! $isOpen && null !== $row->sessionHeadId ) {
 				$sessionHeads[ $row->id ] = $row->sessionHeadId;
 				if ( '' !== $topic ) {
-					$lessons[ $row->sessionHeadId ]['no_topic'] = $lessons[ $row->sessionHeadId ]['no_topic'] && '' === trim( $lesson?->topic ?? '' );
+					$lessons[ $row->sessionHeadId ]['no_topic'] = $lessons[ $row->sessionHeadId ]['no_topic'] && '' === trim( $topic );
 					$lessons[ $row->sessionHeadId ]['topic'] = trim( $lessons[ $row->sessionHeadId ]['topic'] . ' / ' . $topic, ' /' );
 				}
 				continue;
@@ -107,7 +107,7 @@ class JournalService {
 				'group_lesson_id' => $row->id,
 				'date'            => $heldAt ? substr( $heldAt, 0, 10 ) : '',
 				'topic'           => $topic,
-				'no_topic'        => '' === trim( $lesson?->topic ?? '' ),
+				'no_topic'        => '' === trim( $topic ),
 				'scheduled_at'    => $heldAt ?? '',
 				'room'            => ( $effRoomId && isset( $roomNames[ $effRoomId ] ) ) ? $roomNames[ $effRoomId ] : '',
 				// T12.6 (D14): продолжение темы — второй столбец той же темы, помечается «(прод.)».
@@ -163,6 +163,7 @@ class JournalService {
 			'cell_works' => (object) $cellWorks,
 			'types'      => $types,
 			'open'       => $isOpen,
+			'now'        => (string) current_time( 'mysql' ),
 		);
 	}
 

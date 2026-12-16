@@ -43,6 +43,8 @@ const TYPE_ICON = {
     journal_not_filled:  icoJournal,
     recording_missing:   icoCamera,
     absence_streak:      icoAlert,
+    missing_topic: icoAlert,
+    missing_topic_teacher: icoAlert,
     journal_overdue:     icoJournal,
     homework_streak:     icoAlert,
     review_overdue:      icoDocCheck,

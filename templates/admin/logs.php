@@ -34,6 +34,7 @@ foreach ( LogChannel::cases() as $channel ) {
 }
 
 $tabs = apply_filters( 'fs_lms_log_tabs', $tabs );
+$tabs['attention'] = array( 'label' => 'Требует внимания', 'file' => '/components/tabs/logs-tabs/logs-12-attention.php' );
 
 $page_slug = sanitize_key( $_GET['page'] ?? 'fs_lms_logs' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 ?>

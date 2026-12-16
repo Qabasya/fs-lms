@@ -19,6 +19,7 @@ enum CronHook: string {
 	case ExpireAttempts = 'fs_lms_expire_attempts';
 
 	/** Временны́е продюсеры in-app уведомлений: дедлайны, purge и события курса */
+	case MissingTopicTick = 'fs_lms_missing_topic_tick';
 	case NotificationsTick = 'fs_lms_notifications_tick';
 
 	/** Автоистечение попыток экзамена с истёкшим deadline_at */

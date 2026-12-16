@@ -45,6 +45,8 @@ enum NotificationType: string {
 	case AbsenceStreak      = 'absence_streak';
 	/** Администратору — через сутки после занятия журнал посещаемости так и не заполнен. */
 	case JournalOverdue     = 'journal_overdue';
+	case MissingTopic = 'missing_topic';
+	case MissingTopicTeacher = 'missing_topic_teacher';
 	/** Администратору — ученик не сдал к сроку третью подряд домашнюю работу. */
 	case HomeworkStreak     = 'homework_streak';
 	/** Администратору — работа ждёт проверки 48 часов после «Сдана работа — нужна проверка». */
@@ -104,6 +106,8 @@ enum NotificationType: string {
 			self::JournalNotFilled   => 'Не заполнен журнал',
 			self::RecordingMissing   => 'Не прикреплена запись занятия',
 			self::AbsenceStreak      => 'Ученик не посещает занятия!',
+			self::MissingTopicTeacher => 'Внимание! Для следующего занятия еще не назначена тема',
+			self::MissingTopic => 'Преподаватель не назначил тему',
 			self::JournalOverdue     => 'Преподаватель не заполнил журнал',
 			self::HomeworkStreak     => 'Ученик не сдаёт работы',
 			self::ReviewOverdue      => 'Работа не проверена 48 часов',
@@ -143,7 +147,7 @@ enum NotificationType: string {
 			self::DeadlineSoon, self::WorkReturned, self::ReviewNeeded,
 			self::JournalNotFilled, self::RecordingMissing, self::JournalOverdue, self::ReviewOverdue => 'warn',
 			self::DeadlineMissed, self::AttendanceMissed, self::AbsenceStreak,
-			self::HomeworkStreak, self::TeacherAbsent                      => 'err',
+			self::MissingTopicTeacher, self::MissingTopic, self::HomeworkStreak, self::TeacherAbsent                      => 'err',
 			self::ExtraLessonScheduled => 'info',
 			self::ExtraLessonCancelled => 'warn',
 			self::ExamRegistrationOpened, self::ExamRegistrationChanged, self::ExamTomorrow, self::ExamEntryOpened, self::ExamResultCorrected, self::ExamExtended, self::ExamStaffRegistration => 'info',

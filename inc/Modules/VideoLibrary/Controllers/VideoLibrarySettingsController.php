@@ -48,7 +48,6 @@ class VideoLibrarySettingsController extends BaseController {
 	public function register(): void {
 		add_action( 'wp_ajax_' . self::SAVE_ACTION, array( $this->callbacks, 'ajaxSaveSettings' ) );
 		add_action( 'wp_ajax_' . self::EXPORT_GROUPS_ACTION, array( $this->callbacks, 'ajaxExportGroups' ) );
-		add_filter( 'fs_lms_log_tabs', array( $this, 'registerLogTab' ) );
 		add_filter( 'fs_lms_settings_tabs', array( $this, 'registerSettingsTab' ) );
 		add_action( 'fs_lms_s3_settings', array( $this, 'renderSection' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueueAssets' ) );

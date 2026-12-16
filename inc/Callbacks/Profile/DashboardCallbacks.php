@@ -36,6 +36,11 @@ class DashboardCallbacks extends BaseController {
 		$userId   = get_current_user_id();
 		$isOffice = user_can( $userId, Capability::ManageLmsPlatform->value );
 
-		$this->success( $this->service->build( $userId, $isOffice ) + array( 'home_layout' => $this->layouts->get( $userId, $isOffice ? UserRole::FSOffice : UserRole::FSTeacher ) ) );
+		$data = $this->service->build( $userId, $isOffice );
+		$user = get_userdata( $userId );
+		if ( ! $isOffice && $user && in_array( UserRole::FSMethodist->value, (array) $user->roles, true ) ) {
+			$data['worklist']['alerts'] = array_merge( $data['worklist']['alerts'], $this->service->missingTopics( $userId, true ) );
+		}
+		$this->success( $data + array( 'home_layout' => $this->layouts->get( $userId, $isOffice ? UserRole::FSOffice : UserRole::FSTeacher ) ) );
 	}
 }

@@ -206,6 +206,7 @@ class AdminAlertService {
 
 			$out[ $subId ] = array(
 				'submission_id' => $subId,
+				'teacher_id' => $n->recipientUserId,
 				'group_id'      => $n->groupId,
 				'teacher_name'  => $this->notifications->userDisplayName( $n->recipientUserId ),
 				'student_name'  => (string) ( $n->payload['student_name'] ?? '' ),
@@ -231,6 +232,8 @@ class AdminAlertService {
 		foreach ( $this->overdueJournals( $this->shift( $now, self::DASHBOARD_LOOKBACK ), $this->shift( $now, self::JOURNAL_GRACE ) ) as $j ) {
 			$rows[] = array(
 				'kind'         => 'journal',
+				'group_lesson_id' => $j['lesson']->id,
+				'teacher_id' => $j['teacher_user_id'],
 				'group_id'     => $j['lesson']->groupId,
 				'group_name'   => $j['group_name'],
 				'teacher_name' => $j['teacher_name'],

@@ -699,7 +699,7 @@ function schedCard(it, cls) {
         ${it.teacher || it.kind === 'individual' ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : ''}</div>` : ''}
         <div class="lc-topic" title="${esc(it.topic || '')}">${it.topic ? esc(it.topic) : '<em>Тема не назначена</em>'}</div>`;
     const tone = scheduleTone(it.kind, it.subject_key);
-    const classes = `${cls} lcard${tone ? ' ' + tone : ''}${it.live ? ' is-now' : ''}`;
+    const classes = `${cls} lcard${(it.no_topic ?? (!it.topic && it.kind !== 'individual')) ? ' no-topic' : ''}${tone ? ' ' + tone : ''}${it.live ? ' is-now' : ''}`;
 
     if (it.player_url) {
         return `<a class="${classes}" href="${esc(it.player_url)}">${inner}</a>`;
@@ -714,7 +714,7 @@ function schedRow(l) {
     if (l.kind === 'exam') { return examSchedRow(l); }
     const inner = `
         <div class="prof-lesson-time"><div class="lt-start">${esc(l.start || '')}</div><div class="lt-end">${esc(l.end || fmtDayMonth(l.date))}</div></div>
-        <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key)}"></div>
+        <div class="prof-lesson-bar${(l.no_topic ?? (!l.topic && l.kind !== 'individual')) ? ' no-topic' : ''} ${scheduleTone(l.kind, l.subject_key)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.group_name)}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
             <div class="prof-lesson-topic">${l.topic ? esc(l.topic) : '<em>Тема не назначена</em>'}${roomTag(l)}${teacherTag(l)}</div>

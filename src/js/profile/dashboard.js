@@ -247,7 +247,7 @@ function lessonCard(it, cls) {
     const tags = (it.is_substitute ? '<span class="prof-sub-tag">замена</span>' : '')
         + (it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : '');
 
-    return `<div class="${cls} lcard ${scheduleTone(it.kind, it.subject_key || groupSubjectKey(it.group_id))}" role="button" tabindex="0" data-grp="${it.group_id}">
+    return `<div class="${cls} lcard${it.no_topic ? ' no-topic' : ''} ${scheduleTone(it.kind, it.subject_key || groupSubjectKey(it.group_id))}" role="button" tabindex="0" data-grp="${it.group_id}">
         <div class="lc-row">
             <span class="lc-time">${esc(it.start)}</span>
             <span class="lc-grp">${esc(who)}</span>
@@ -309,7 +309,7 @@ function schedRow(l) {
             <div class="lt-start">${esc(l.start)}</div>
             <div class="lt-end">${esc(l.end || '')}</div>
         </div>
-        <div class="prof-lesson-bar ${scheduleTone(l.kind, l.subject_key || groupSubjectKey(l.group_id))}"></div>
+        <div class="prof-lesson-bar${l.no_topic ? ' no-topic' : ''} ${scheduleTone(l.kind, l.subject_key || groupSubjectKey(l.group_id))}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.kind === 'individual' && l.student_name ? l.student_name : l.group_name)}${l.is_substitute ? ' <span class="prof-sub-tag">замена</span>' : ''}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
             <div class="prof-lesson-topic">${l.no_topic || !l.topic ? '<em>Тема не назначена</em>' : esc(l.topic)}</div>
@@ -351,6 +351,12 @@ function examRow(x) {
 function alertRow(a) {
     const n = +a.count || 0;
     const view = {
+        missing_topic: {
+            attrs: `data-grp="${a.group_id}"`,
+            ico: ['att', icoAlert(18)],
+            title: `Преподаватель не назначил тему · ${esc(a.group_name)}`,
+            sub: esc(a.teacher_name),
+        },
         journal: {
             attrs: `data-grp="${a.group_id}"`,
             ico: ['att', icoJournal(18)],

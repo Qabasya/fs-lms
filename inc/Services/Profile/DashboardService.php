@@ -48,6 +48,7 @@ class DashboardService {
 		private readonly ExamAccessGuard         $examGuard,
 		private readonly ExamTime                $examTime,
 		private readonly SessionCalendarService  $calendar,
+		private readonly ?AttentionLogService $attentionLog = null,
 	) {}
 
 	/** @var array<int, string> Кэш коротких имён преподавателей: WP user id → «Фамилия И.О.». */
@@ -103,10 +104,14 @@ class DashboardService {
 
 			$rows = $this->groupLessons->listByGroup( $gid );
 			$markedSessions = array();
+			$themedSlots = array();
 			$usedSlots = array();
 			foreach ( $rows as $row ) {
 				if ( $row->scheduledAt && ! $row->kind->isIndividual() ) {
 					$usedSlots[ substr( $row->scheduledAt, 0, 16 ) ] = true;
+					if ( '' !== trim( $this->topicOf( $row ) ) ) {
+						$themedSlots[ substr( $row->scheduledAt, 0, 16 ) ] = true;
+					}
 				}
 				if ( $row->hasAttendance ) {
 					$markedSessions[ $row->sessionHeadId ?? $row->id ] = true;
@@ -121,6 +126,8 @@ class DashboardService {
 				$teacherId = $this->lessonTeacher( $row, $g, $groupSubs, $date );
 				$item['teacher'] = $this->teacherShortName( $teacherId );
 				$item['teacher_id'] = $teacherId;
+				$item['no_topic'] = $item['no_topic'] && ! isset( $themedSlots[ substr( $row->scheduledAt, 0, 16 ) ] );
+				$item['cancelled'] = LessonStatus::fromValueOrDefault( $row->status )->freesSlot();
 				$end = $row->endsAt ?? ( new \DateTimeImmutable( $row->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
 				if ( $teacherId === $userId && $row->scheduledAt <= $now && $now < $end
 					&& ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot()
@@ -155,6 +162,8 @@ class DashboardService {
 						'date'            => $date,
 						'topic'           => $this->topicOf( $row ),
 						'missing'         => $activeCount,
+						'teacher_id' => $teacherId,
+						'teacher_name' => $this->teacherFullName( $teacherId ),
 					);
 				}
 			}
@@ -206,7 +215,7 @@ class DashboardService {
 			// «Проверить»: очередь сдач группы.
 			$queue = ( $queueCounts[ $gid ] ?? 0 );
 			if ( $queue > 0 ) {
-				$toReview[]   = array( 'group_id' => $gid, 'group_name' => $g->name, 'count' => $queue );
+				$toReview[]   = array( 'group_id' => $gid, 'group_name' => $g->name, 'count' => $queue, 'teacher_id' => (int) ( $g->teacher_id ?? 0 ), 'teacher_name' => $this->teacherFullName( (int) ( $g->teacher_id ?? 0 ) ) );
 				$reviewTotal += $queue;
 			}
 
@@ -226,7 +235,32 @@ class DashboardService {
 		usort( $toFill, static fn( $a, $b ) => strcmp( $b['date'], $a['date'] ) );
 		$toFill = array_slice( $toFill, 0, 12 );
 
+		$missingTopics = array();
+		$deadline = ( new \DateTimeImmutable( $now ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
+		foreach ( $weekItems as $item ) {
+			$start = $item['date'] . ' ' . $item['start'] . ':00';
+			if ( empty( $item['no_topic'] ) || ! empty( $item['cancelled'] ) || $start <= $now || $start > $deadline
+				|| 'open' === ( $groups[ $item['group_id'] ]->access_mode ?? '' ) || ( ! $allGroups && $item['teacher_id'] !== $userId ) ) {
+				continue;
+			}
+			$key = $item['group_id'] . ':' . substr( $start, 0, 16 );
+			$missingTopics[ $key ] = array(
+				'kind' => 'missing_topic', 'key' => $key, 'group_id' => $item['group_id'], 'group_name' => $item['group_name'],
+				'teacher_id' => $item['teacher_id'], 'teacher_name' => $this->teacherFullName( $item['teacher_id'] ),
+				'date' => $item['date'], 'start' => $item['start'],
+			);
+		}
+		$missingTopics = array_values( $missingTopics );
+		$worklist = array(
+			'to_fill' => $toFill,
+			'to_review' => $toReview,
+			'alerts' => $allGroups ? array_merge( $this->adminAlerts->forDashboard(), $missingTopics ) : array(),
+		);
+		if ( $allGroups ) {
+			$this->attentionLog?->record( $worklist );
+		}
 		return array(
+			'missing_topics' => $missingTopics,
 			'current_group_id' => $currentGroupId,
 			'stats'    => array(
 				'lessons_today' => $lessonsTd,
@@ -239,13 +273,7 @@ class DashboardService {
 			'week'     => $weekItems,
 			// Сеансы экзаменов — отдельным списком: в `today`/`week` их нет, счётчики занятий не меняются.
 			'exams'    => $this->examItems( $userId, $now, $today, $roomNames ),
-			'worklist' => array(
-				'to_fill'   => $toFill,
-				'to_review' => $toReview,
-				// Сигналы администратору (журнал спустя сутки, серии пропусков и
-				// несданных ДЗ, непроверенные 48 часов работы) — только офису.
-				'alerts'    => $allGroups ? $this->adminAlerts->forDashboard() : array(),
-			),
+			'worklist' => $worklist,
 			'groups'   => $groupCards,
 			'covering' => array_map(
 				static fn( $gid ) => array(
@@ -426,6 +454,71 @@ class DashboardService {
 				: (string) ( get_userdata( $userId )->display_name ?? '' );
 		}
 		return $this->teacherNames[ $userId ];
+	}
+
+	/** Проверка ближайшего часа без построения очередей работ, экзаменов и журнальных сигналов. */
+	public function missingTopics( int $userId, bool $allGroups ): array {
+		$now = $this->clock->now( 'mysql' );
+		$deadline = ( new \DateTimeImmutable( $now ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
+		[ $groups ] = $this->collectGroups( $userId, $allGroups, substr( $now, 0, 10 ) );
+		$out = array();
+		foreach ( $groups as $gid => $group ) {
+			if ( 'open' === ( $group->access_mode ?? '' ) ) {
+				continue;
+			}
+			$slots = array();
+			foreach ( $this->calendar->generate( $gid ) as $slot ) {
+				$start = $slot['scheduled_at'];
+				if ( $start > $now && $start <= $deadline ) {
+					$slots[ substr( $start, 0, 16 ) ] = array( 'row' => null, 'themed' => false, 'cancelled' => false );
+				}
+			}
+			foreach ( $this->groupLessons->listByGroup( $gid ) as $row ) {
+				if ( ! $row->scheduledAt || $row->scheduledAt <= $now || $row->scheduledAt > $deadline || $row->kind->isIndividual() ) {
+					continue;
+				}
+				$key = substr( $row->scheduledAt, 0, 16 );
+				$slot = $slots[ $key ] ?? array( 'row' => null, 'themed' => false, 'cancelled' => false );
+				$slot['themed'] = $slot['themed'] || '' !== trim( $this->topicOf( $row ) );
+				if ( ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
+					$slot['row'] = $row;
+					$slot['cancelled'] = false;
+				} elseif ( null === $slot['row'] ) {
+					$slot['cancelled'] = true;
+				}
+				$slots[ $key ] = $slot;
+			}
+			$subs = $this->substitutions->listByGroup( $gid );
+			foreach ( $slots as $start => $slot ) {
+				if ( $slot['themed'] || $slot['cancelled'] ) {
+					continue;
+				}
+				$date = substr( $start, 0, 10 );
+				$teacherId = $this->lessonTeacher( $slot['row'], $group, $subs, $date );
+				if ( ! $allGroups && $teacherId !== $userId ) {
+					continue;
+				}
+				$out[] = array(
+					'kind' => 'missing_topic',
+					'key' => $gid . ':' . $start,
+					'group_id' => $gid,
+					'group_name' => $group->name,
+					'teacher_id' => $teacherId,
+					'teacher_name' => $this->teacherFullName( $teacherId ),
+					'date' => $date,
+					'start' => substr( $start, 11, 5 ),
+				);
+			}
+		}
+		usort( $out, static fn( $a, $b ) => strcmp( $a['date'] . $a['start'], $b['date'] . $b['start'] ) );
+		return $out;
+	}
+
+	private function teacherFullName( ?int $userId ): string {
+		if ( ! $userId ) {
+			return '';
+		}
+		return $this->persons->findByWpUserId( $userId )?->fullName() ?? $this->teacherShortName( $userId );
 	}
 
 	private function topicOf( \Inc\DTO\Course\GroupLessonDTO $row ): string {

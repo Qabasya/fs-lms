@@ -40,10 +40,15 @@ class AdminAlertCronService {
 		private readonly SubstitutionRepository $substitutions,
 		private readonly PresenceService        $presence,
 		private readonly ClockInterface         $clock,
+		private readonly ?DashboardService $dashboard = null,
+		private readonly ?AttentionLogService $attentionLog = null,
 	) {}
 
 	public function tick(): void {
 		$admins = $this->notifications->adminUserIds();
+		if ( null !== $this->dashboard ) {
+			$this->dashboard->build( 0, true );
+		}
 		if ( empty( $admins ) ) {
 			return;
 		}
@@ -52,6 +57,20 @@ class AdminAlertCronService {
 		$this->homeworkStreaks( $admins );
 		$this->reviewOverdue( $admins );
 		$this->teacherAbsent( $admins );
+	}
+
+	public function missingTopicTick(): void {
+		if ( null === $this->dashboard ) {
+			return;
+		}
+		$admins = $this->notifications->attentionAdminUserIds();
+		$items = $this->dashboard->missingTopics( 0, true );
+		$this->attentionLog?->record( array( 'alerts' => $items, 'to_fill' => array(), 'to_review' => array() ), true );
+		foreach ( $items as $item ) {
+			$url = (string) add_query_arg( array( 'screen' => 'ktp', 'gid' => $item['group_id'] ), PageRoutes::UserProfile->url() );
+			$this->notifications->push( $admins, NotificationType::MissingTopic, 'missing_topic:' . $item['key'], $item, $url, $item['group_id'] );
+			$this->notifications->push( array( (int) $item['teacher_id'] ), NotificationType::MissingTopicTeacher, 'missing_topic_teacher:' . $item['key'], $item, $url, $item['group_id'] );
+		}
 	}
 
 	/** Спустя сутки после окончания занятия журнал не заполнен. @param int[] $admins */
