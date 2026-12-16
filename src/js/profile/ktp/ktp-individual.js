@@ -15,14 +15,14 @@ import { icoChevronLeft, icoChevronRight, icoCaret, icoInfo } from '../../common
 import { DOW_RU, MONTHS_RU } from '../constants.js';
 import { openIndiModal } from '../indi-modal.js';
 import { indiMonths, indiInitialCursor, shiftIndiMonth } from './ktp-calendar-model.js';
-import { indiSlotChip, errorHtml, ktpHelpHtml } from './ktp-templates.js';
+import { groupBankHeadHtml, indiSlotChip, errorHtml, ktpHelpHtml } from './ktp-templates.js';
 
 /* НБ-9: sentinel-id псевдо-«группы» = режим «Индивидуальные занятия». */
 export const INDI_ID = -1;
 
 async function fetchIndividual(ctx) {
     const { state, api } = ctx;
-    const perGroup = await Promise.all(state.groups.map(g =>
+    const perGroup = await Promise.all(state.teachingGroups.map(g =>
         api('getIndividual', { group_id: g.id }).then(d => (d && d.items) || []).catch(() => [])));
     state.individual = perGroup.flat().sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
     state.indiMonths = indiMonths(state.individual);
@@ -40,6 +40,7 @@ export async function loadIndividual(ctx) {
         root.innerHTML = errorHtml(e.message);
         return;
     }
+    if (state.groupId !== INDI_ID) return;
     state.indiCursor = indiInitialCursor(state.indiMonths);
     renderIndividual(ctx);
 }
@@ -49,31 +50,18 @@ function renderIndividual(ctx) {
     const items = state.individual || [];
     root.innerHTML = `
     <div class="prof-ktp prof-ktp-indi">
-        <div class="prof-ktp-head">
-            <div class="prof-ktp-pickers">
-                <div class="prof-ktp-pick">
-                    <span class="kp-label">Группа</span>
-                    <button type="button" class="kp-btn" id="ktpGroupBtn">
-                        <span class="kp-chip chip-indi">Инд</span>
-                        <span class="kp-txt">Индивидуальные занятия</span>
-                        ${icoCaret(12, 'kp-caret')}
-                    </button>
-                </div>
-            </div>
-            <span class="prof-spacer"></span>
-            <div class="prof-ktp-legend">
-                <span class="kl"><span class="prof-dot prof-dot-accent"></span>Урок назначен</span>
-                <span class="kl"><span class="prof-dot prof-dot-absent"></span>Не назначен</span>
-            </div>
-        </div>
-        ${items.length ? `
         <div class="prof-ktp-grid">
             <div class="prof-theme-bank">
+                ${groupBankHeadHtml(`<button type="button" class="kp-btn" id="ktpGroupBtn">
+                    <span class="kp-chip chip-indi">Инд</span>
+                    <span class="kp-txt">Индивидуальные занятия</span>
+                    ${icoCaret(12, 'kp-caret')}
+                </button>`)}
                 <div class="tb-head"><h3>Уроки</h3><span class="tbh-count" id="indiBankHint"></span></div>
-                <input type="text" class="indi-search" id="indiSearch" placeholder="Поиск урока по названию…" ${state.indiSelected ? '' : 'disabled'}>
-                <div class="prof-theme-list" id="indiBank"></div>
+                ${items.length ? `<input type="text" class="indi-search" id="indiSearch" placeholder="Поиск урока по названию…" ${state.indiSelected ? '' : 'disabled'}>
+                <div class="prof-theme-list" id="indiBank"></div>` : '<div class="tb-empty">Нет занятий.</div>'}
             </div>
-            <div class="prof-kal">
+            ${items.length ? `<div class="prof-kal">
                 <div class="kal-head">
                     <button class="prof-icon-ghost" id="ktpPrev">${icoChevronLeft(18)}</button>
                     <div class="kal-month" id="ktpMonth"></div>
@@ -86,7 +74,8 @@ function renderIndividual(ctx) {
                     <div class="kal-grid" id="ktpGrid"></div>
                 </div>
             </div>
-        </div>` : `<div class="prof-indi-empty"><p>Индивидуальных занятий пока нет.</p><button class="prof-btn prof-btn-primary" id="indiAddFirst">+ Добавить занятие</button></div>`}
+            ` : `<div class="prof-ktp-empty prof-indi-empty"><p>Индивидуальных занятий пока нет.</p><button class="prof-btn prof-btn-primary" id="indiAddFirst">+ Добавить занятие</button></div>`}
+        </div>
     </div>`;
 
     document.getElementById('ktpGroupBtn').onclick = ctx.openGroupMenu;
@@ -96,7 +85,7 @@ function renderIndividual(ctx) {
     }
     if (!items.length) {
         const add = document.getElementById('indiAddFirst');
-        if (add) { add.addEventListener('click', () => openIndiModal({ api: ctx.api, anchor: add, groups: state.groups, onSaved: () => loadIndividual(ctx) })); }
+        if (add) { add.addEventListener('click', () => openIndiModal({ api: ctx.api, anchor: add, groups: state.teachingGroups, onSaved: () => loadIndividual(ctx) })); }
         return;
     }
 
@@ -168,7 +157,7 @@ function openAddIndi(ctx, ds, anchor) {
     openIndiModal({
         api: ctx.api,
         anchor,
-        groups: ctx.state.groups,
+        groups: ctx.state.teachingGroups,
         fixed: { date: ds },
         onSaved: () => loadIndividual(ctx),
     });
@@ -182,7 +171,7 @@ function openEditIndi(ctx, glid, anchor) {
     openIndiModal({
         api: ctx.api,
         anchor,
-        groups: ctx.state.groups,
+        groups: ctx.state.teachingGroups,
         edit: {
             glid: slot.group_lesson_id,
             group_id: slot.group_id,

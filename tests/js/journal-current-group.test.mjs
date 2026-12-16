@@ -75,3 +75,29 @@ test('журнал сортирует по русскому алфавиту и 
     assert.match(journalRoot.innerHTML, /class="gc att absent" data-glid="52" data-pid="31" data-r="0"/);
     assert.match(journalRoot.innerHTML, /class="gc att present" data-glid="52" data-pid="17" data-r="3"/);
 });
+
+test('уведомление выбирает нужный месяц, поздний ответ другой группы не перерисовывает журнал', async () => {
+    window.location.href = 'https://example.test/profile/?journal_g=1';
+    const pending = new Map();
+    window.FS_LMS_API.request = (action, nonce, params) => new Promise(resolve => pending.set(params.group_id, resolve));
+    const grid = { addEventListener() {}, querySelector() { return null; } };
+    const journalRoot = {
+        innerHTML: '',
+        querySelector(selector) { return selector === '.jgrid' || selector === '#jScroll' ? grid : null; },
+        querySelectorAll() { return []; },
+    };
+    await renderJournal(journalRoot);
+    setJournalGroup(2, '2000-10-15');
+    pending.get(2)({students: [{person_id: 17, name: 'Ученик'}], lessons: [
+        { group_lesson_id: 12, date: '2000-10-01', topic: 'Нужный месяц' },
+        { group_lesson_id: 13, date: '2000-11-01', topic: 'Другой месяц' },
+    ], attendance: {}});
+    await new Promise(setImmediate);
+    pending.get(1)({students: [{person_id: 17, name: 'Ученик'}], lessons: [
+        { group_lesson_id: 11, date: '2000-10-01', topic: 'Чужая группа' },
+    ], attendance: {}});
+    await new Promise(setImmediate);
+    assert.match(journalRoot.innerHTML, /Октябрь 2000/);
+    assert.match(journalRoot.innerHTML, /Нужный месяц/);
+    assert.doesNotMatch(journalRoot.innerHTML, /Чужая группа|Другой месяц/);
+});

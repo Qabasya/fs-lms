@@ -72,7 +72,6 @@ class ExamRoomService {
 			$this->time->toLocal( $startUtc ),
 			$this->time->toLocal( $endUtc ),
 			0,
-			0,
 			$excludeSessionId
 		);
 

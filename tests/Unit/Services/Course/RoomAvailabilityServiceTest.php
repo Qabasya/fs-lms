@@ -41,15 +41,6 @@ class RoomAvailabilityServiceTest extends TestCase {
 		self::assertTrue( $this->service->isFree( 1, '2026-05-20 09:00:00', '2026-05-20 10:00:00' ) );
 	}
 
-	/** T12.5: excludeGroupId пробрасывается в RoomRepository::isBusy() как есть. */
-	public function test_is_free_passes_exclude_group_id_through(): void {
-		$this->rooms->expects( $this->once() )->method( 'isBusy' )
-			->with( 1, '2026-05-20 09:00:00', '2026-05-20 10:00:00', 42, 5 )
-			->willReturn( false );
-
-		$this->service->isFree( 1, '2026-05-20 09:00:00', '2026-05-20 10:00:00', 42, 5 );
-	}
-
 	public function test_list_free_rooms_filters_by_subject_and_busy(): void {
 		$this->rooms->method( 'findAll' )->with( true )->willReturn( array(
 			new RoomDTO( 1, 'Инф-1', 20, array( 'inf' ), true ),
@@ -94,7 +85,7 @@ class RoomAvailabilityServiceTest extends TestCase {
 		$this->rooms->method( 'isBusy' )->willReturn( false );
 		$this->examSessions->expects( $this->once() )->method( 'isRoomBusy' )->with( 1, '2026-05-20 07:00:00', '2026-05-20 08:00:00', 55 )->willReturn( false );
 
-		self::assertTrue( $this->service->isFree( 1, '2026-05-20 10:00:00', '2026-05-20 11:00:00', 0, 0, 55 ) );
+		self::assertTrue( $this->service->isFree( 1, '2026-05-20 10:00:00', '2026-05-20 11:00:00', 0, 55 ) );
 	}
 
 	public function test_lesson_conflict_still_blocks_even_without_exam(): void {
@@ -105,10 +96,10 @@ class RoomAvailabilityServiceTest extends TestCase {
 	}
 
 	public function test_exclusions_apply_to_lessons_not_to_exams(): void {
-		$this->rooms->expects( $this->once() )->method( 'isBusy' )->with( 1, '2026-05-20 10:00:00', '2026-05-20 11:00:00', 42, 5 )->willReturn( false );
+		$this->rooms->expects( $this->once() )->method( 'isBusy' )->with( 1, '2026-05-20 10:00:00', '2026-05-20 11:00:00', 42 )->willReturn( false );
 		$this->examSessions->expects( $this->once() )->method( 'isRoomBusy' )->with( 1, '2026-05-20 07:00:00', '2026-05-20 08:00:00' )->willReturn( false );
 
-		$this->service->isFree( 1, '2026-05-20 10:00:00', '2026-05-20 11:00:00', 42, 5 );
+		$this->service->isFree( 1, '2026-05-20 10:00:00', '2026-05-20 11:00:00', 42 );
 	}
 
 	public function test_list_free_rooms_excludes_room_with_exam(): void {

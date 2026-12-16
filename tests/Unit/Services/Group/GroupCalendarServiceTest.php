@@ -32,6 +32,7 @@ class GroupCalendarServiceTest extends TestCase {
 	private LessonManager&\PHPUnit\Framework\MockObject\MockObject $lessonManager;
 	private GroupCalendarService $service;
 	private \Inc\Managers\Course\CourseManager $courses;
+	private \Inc\Services\Group\IndividualLessonService $individual;
 
 	public function test_service_group_calendar_is_rejected_before_reading_program(): void {
 		$this->groups->method( 'findById' )->willReturn( (object) array( 'self_paced_course_id' => 100 ) );
@@ -48,13 +49,14 @@ class GroupCalendarServiceTest extends TestCase {
 		$this->calendar      = $this->createMock( SessionCalendarService::class );
 		$this->lessonManager = $this->createMock( LessonManager::class );
 		$this->courses = $this->createMock( \Inc\Managers\Course\CourseManager::class );
+		$this->individual = $this->createMock( \Inc\Services\Group\IndividualLessonService::class );
 
 		$program = new ProgramCompositionService(
 			$this->groupLessons,
 			$this->lessonManager,
 			$this->groups,
 			new ScheduleEventPublisher( $this->createMock( LogEventDispatcherInterface::class ) ),
-			$this->createMock( \Inc\Services\Group\ScheduleReflowService::class ),
+			$this->createMock( \Inc\Services\Group\LessonScheduleService::class ),
 			$this->createMock( \Inc\Services\Course\GroupLessonUsageGuard::class ), captureRankingAssignments: false
 		);
 
@@ -66,9 +68,31 @@ class GroupCalendarServiceTest extends TestCase {
 			$this->createMock( EffectiveTeacherResolver::class ),
 			$program,
 			$this->lessonManager,
-			$this->createMock( \Inc\Services\Group\IndividualLessonService::class ),
+			$this->individual,
 			$this->courses,
 		);
+	}
+
+	public function test_assignment_calendar_does_not_expose_student_names_or_delivery_links(): void {
+		$this->stubCalendarDeps();
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->makeRow() ) );
+		$this->individual->method( 'getExtraLessons' )->with( 5 )->willReturn( array( array(
+			'extra_key' => 'abc', 'topic' => 'Дополнительная тема',
+			'students' => array( array( 'person_id' => 17, 'name' => 'Ученик' ) ),
+			'broadcast_url' => 'https://example.test/broadcast', 'player_url' => 'https://example.test/player',
+		) ) );
+
+		$data = $this->service->getCalendar( 5, false );
+		self::assertFalse( $data['can_teach'] );
+		self::assertSame( '', $data['themes'][0]['player_url'] );
+		self::assertNull( $data['themes'][0]['recording_url'] );
+		self::assertSame( 1, $data['extras'][0]['student_count'] );
+		foreach ( array( 'students', 'broadcast_url', 'player_url' ) as $key ) {
+			self::assertArrayNotHasKey( $key, $data['extras'][0] );
+		}
+		$teacher = $this->service->getCalendar( 5, true );
+		self::assertTrue( $teacher['can_teach'] );
+		self::assertSame( 17, $teacher['extras'][0]['students'][0]['person_id'] );
 	}
 
 	public function test_get_calendar_gives_continuation_pair_shared_number_and_parts(): void {
@@ -108,17 +132,6 @@ class GroupCalendarServiceTest extends TestCase {
 		self::assertSame( 1, $themes[0]['total_parts'] );
 	}
 
-	/** Этап 2: getCalendar() пробрасывает укомплектованность периода — баннер живёт без reflow(). */
-	public function test_get_calendar_exposes_slots_total_and_unplaced(): void {
-		$this->stubCalendarDeps( array( 'slots' => 72, 'consuming' => 80, 'unplaced' => 8 ) );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
-
-		$calendar = $this->service->getCalendar( 5 );
-
-		self::assertSame( 72, $calendar['slots_total'] );
-		self::assertSame( 8, $calendar['unplaced'] );
-	}
-
 	/** Этап 4: тема с датой на дне вне lessonDays помечается off_schedule. */
 	public function test_get_calendar_marks_off_schedule_theme(): void {
 		$this->stubCalendarDeps( lessonDays: array( '2026-09-01' ) );
@@ -153,18 +166,15 @@ class GroupCalendarServiceTest extends TestCase {
 	}
 
 	/**
-	 * @param array{slots:int, consuming:int, unplaced:int} $completeness
 	 * @param string[]                                      $lessonDays
 	 */
 	private function stubCalendarDeps(
-		array $completeness = array( 'slots' => 0, 'consuming' => 0, 'unplaced' => 0 ),
 		array $lessonDays = array()
 	): void {
 		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
 		$this->calendar->method( 'periodMeta' )->willReturn( array(
 			'period' => null, 'holidays' => array(), 'lessonDays' => $lessonDays, 'lessonTimes' => array(),
 		) );
-		$this->calendar->method( 'completeness' )->willReturn( $completeness );
 		$this->lessonManager->method( 'get' )->willReturn( null );
 		$this->rooms->method( 'findAll' )->willReturn( array() );
 	}

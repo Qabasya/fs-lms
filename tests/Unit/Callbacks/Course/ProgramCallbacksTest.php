@@ -42,6 +42,20 @@ class ProgramCallbacksTest extends TestCase {
 		);
 	}
 
+	public function test_teacher_cannot_assign_or_list_courses_even_with_group_access(): void {
+		$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => $cap === \Inc\Enums\Access\Capability::ManageLmsTeaching->value;
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->assignment->expects( self::never() )->method( 'assign' );
+		$this->assignment->expects( self::never() )->method( 'coursesForGroup' );
+		$_POST = array( 'group_id' => '5', 'course_id' => '7' );
+		try {
+			self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxAssignCourse() )->success );
+			self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetSubjectCourses() )->success );
+		} finally {
+			unset( $GLOBALS['_fs_test_can_callback'] );
+		}
+	}
+
 	public function test_assign_course_delegates_with_parsed_ids(): void {
 		$this->guard->method( 'canManage' )->willReturn( true );
 		$this->assignment->expects( $this->once() )

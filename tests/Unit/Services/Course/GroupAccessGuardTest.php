@@ -43,6 +43,18 @@ class GroupAccessGuardTest extends TestCase {
 		self::assertFalse( $guard->isParentOf( 7, 99 ) );
 	}
 
+	public function test_author_with_teaching_role_only_gets_delivery_details_in_own_groups(): void {
+		$GLOBALS['_test_user_can'][42]['manage_lms_teaching'] = true;
+		$GLOBALS['_test_user_can'][42]['author_lms_courses'] = true;
+		$GLOBALS['_test_user_can'][99]['author_lms_courses'] = true;
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'teacher_id' => 42 ) );
+		self::assertTrue( $this->guard->canTeachGroup( 7, 42 ) );
+		self::assertFalse( $this->guard->canTeachGroup( 7, 99 ) );
+		$GLOBALS['_test_user_can'][99]['manage_lms_teaching'] = true;
+		self::assertFalse( $this->guard->canTeachGroup( 7, 99 ) );
+		self::assertTrue( $this->guard->canManage( 7, 99 ), 'Авторинг по-прежнему позволяет назначать курс чужой группе.' );
+	}
+
 	public function test_can_manage_active_substitute_grant(): void {
 		$group             = new \stdClass();
 		$group->teacher_id = 42;

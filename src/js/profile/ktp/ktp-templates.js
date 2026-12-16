@@ -7,6 +7,21 @@ import { esc, emptyState, surnameInitials, plural } from '../utils.js';
 import { hasStarted } from './ktp-calendar-model.js';
 import { icoGrip, icoPinFilled, icoCalendarBoard, icoAlert, icoCamera, icoCalendar } from '../../common/icons.js';
 
+export function groupBankHeadHtml(picker) {
+    return `<div class="tb-group-head"><span class="tb-group-label">Группа:</span>${picker}</div>`;
+}
+
+/** Одна кнопка публикации с общей шириной и разным состоянием. */
+export function publicationButtonHtml({ assigned, open, individual, locked }) {
+    if (!assigned || open || individual) return '';
+    return `<button type="button" class="prof-btn prof-btn-sm ktp-publish-btn${locked ? '' : ' prof-btn-primary'}" id="ktpPublication">${locked ? 'Снять публикацию' : 'Опубликовать'}</button>`;
+}
+
+export function changeCourseButtonHtml(canAssignCourse, locked) {
+    if (!canAssignCourse) return '';
+    return `<button type="button" class="prof-btn prof-btn-sm" id="ktpChangeCourse" ${locked ? 'disabled title="Снимите публикацию КТП, чтобы сменить курс"' : ''}>Сменить курс</button>`;
+}
+
 /* T12.6 (D14): «1/2 · 2/2» — origin+continuation считаются одной темой. */
 function partLabel(t) {
     return (t.total_parts && t.total_parts > 1) ? ` · ${t.part}/${t.total_parts}` : '';
@@ -19,14 +34,14 @@ function draftBadge(t) {
         : '';
 }
 
-export function themeCardHtml(t) {
-    return `<div class="prof-theme-card" draggable="true" data-glid="${t.group_lesson_id}">
+export function themeCardHtml(t, draggable = true) {
+    return `<div class="prof-theme-card" draggable="${draggable}" data-glid="${t.group_lesson_id}">
         <span class="tc-num">${esc(t.n)}${partLabel(t)}</span>
         <div class="tc-body">
             <div class="tc-title">${esc(t.topic || 'Без названия')}</div>
             <div class="tc-meta">${t.is_pinned ? '<span class="tc-pinned">закреплено</span>' : ''}${draftBadge(t)}</div>
         </div>
-        <span class="tc-grip">${icoGrip(14)}</span>
+        ${draggable ? `<span class="tc-grip">${icoGrip(14)}</span>` : ''}
     </div>`;
 }
 
@@ -50,7 +65,7 @@ function recordingIconHtml(t, videoEnabled) {
     return '';
 }
 
-export function placedThemeHtml(t, videoEnabled, individual = false) {
+export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = true) {
     const pinned = t.is_pinned ? ' pinned' : '';
     const offSchedule = t.off_schedule ? ' off-schedule' : '';
     const draft = t.lesson_draft ? ' is-draft' : '';
@@ -68,13 +83,13 @@ export function placedThemeHtml(t, videoEnabled, individual = false) {
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
-    return `<div class="placed-theme${pinned}${offSchedule}${draft}" draggable="true" data-glid="${t.group_lesson_id}"${t.player_url ? ` data-url="${esc(t.player_url)}"` : ''} title="${esc(t.topic)}${esc(roomTip)}">
+    return `<div class="placed-theme${pinned}${offSchedule}${draft}" draggable="${canTeach}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''} title="${esc(t.topic)}${esc(roomTip)}">
         <div class="pt-bar">
-            <button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>
-            ${recordingIconHtml(t, videoEnabled)}
+            ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
+            ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
             <span class="pt-pin">${icoPinFilled(11)}</span>
             ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
-            ${(canContinue || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
+            ${canTeach && (canContinue || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(t.topic || 'Без названия')}${partLabel(t)}</span>
         ${draftBadge(t)}
@@ -84,15 +99,15 @@ export function placedThemeHtml(t, videoEnabled, individual = false) {
 }
 
 /** Карточка дополнительного занятия для части группы: одна на занятие; «⋮» открывает модалку правки. */
-export function extraCardHtml(x) {
+export function extraCardHtml(x, canTeach = true) {
     const time = (at) => String(at || '').split(' ')[1]?.slice(0, 5) || '';
     const span = x.ends_at ? `${time(x.scheduled_at)}–${time(x.ends_at)}` : time(x.scheduled_at);
-    const names = x.students.map(s => s.name).join(', ');
-    const count = x.students.length;
-    return `<div class="placed-theme placed-extra" data-extra="${esc(x.extra_key)}"${x.player_url ? ` data-url="${esc(x.player_url)}"` : ''} title="${esc(x.topic || 'Доп. занятие')} · ${esc(names)}">
+    const names = (x.students || []).map(s => s.name).join(', ');
+    const count = x.student_count ?? (x.students || []).length;
+    return `<div class="placed-theme placed-extra" data-extra="${esc(x.extra_key)}"${canTeach && x.player_url ? ` data-url="${esc(x.player_url)}"` : ''} title="${esc(x.topic || 'Доп. занятие')}${names ? ` · ${esc(names)}` : ''}">
         <div class="pt-bar">
             <span class="pt-extra-tag">доп.</span>
-            <button type="button" class="pt-more pt-extra-more" data-extra="${esc(x.extra_key)}" aria-label="Изменить дополнительное занятие">⋮</button>
+            ${canTeach ? `<button type="button" class="pt-more pt-extra-more" data-extra="${esc(x.extra_key)}" aria-label="Изменить дополнительное занятие">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(x.topic || 'Без темы')}</span>
         <span class="pt-meta">${esc(span)}${x.room ? ` · ${esc(x.room)}` : ''}</span>
@@ -104,8 +119,15 @@ export function extraCardHtml(x) {
  * Справка по КТП — поповер по кнопке «i» в шапке календаря: все действия с занятиями.
  * Индивидуальная группа и опубликованная КТП (правки заблокированы) получают свои наборы пунктов.
  */
-export function ktpHelpHtml({ individual = false, locked = false, indiMode = false } = {}) {
+export function ktpHelpHtml({ individual = false, locked = false, indiMode = false, canAssignCourse = true, canTeach = true } = {}) {
     const item = (title, text) => `<div class="kh-item"><b>${title}</b><span>${text}</span></div>`;
+
+    if (!canTeach) {
+        return `<div class="j-legend-pop ktp-help">
+            ${item('Сменить курс', 'Выберите курс группы. Если КТП опубликована, сначала снимите публикацию.')}
+            ${item('Расписание', 'Темы на даты назначает преподаватель.')}
+        </div>`;
+    }
 
     // Режим «Индивидуальные занятия»: сквозной календарь занятий на одного ученика по всем группам.
     if (indiMode) {
@@ -128,13 +150,13 @@ export function ktpHelpHtml({ individual = false, locked = false, indiMode = fal
     }
 
     return `<div class="j-legend-pop ktp-help">
-        ${locked ? item('КТП опубликована', 'Перенос и замена тем заблокированы. Чтобы править расписание, снимите публикацию. Дополнительные занятия, записи и дедлайны доступны всегда.') : ''}
+        ${locked ? item('КТП опубликована', 'Перенос тем заблокирован. Чтобы назначать или менять даты, снимите публикацию. Дополнительные занятия, записи и дедлайны доступны всегда.') : ''}
         <span class="jlb-label">Темы</span>
-        ${item('Закрепить тему', 'Перетащите тему из «Темы курса» на дату — она закрепится, остальные темы выстроятся по расписанию кнопкой «Распределить».')}
+        ${item('Закрепить тему', 'Перетащите тему из «Темы курса» на дату — дата назначится только этой теме.')}
         ${item('Перенести', 'Перетащите карточку на другой день. Для дня без занятия по расписанию выберите время группового урока.')}
         ${item('Если день занят', 'При переносе на день с темой спросим: заменить её (она вернётся в пул) или поставить вместе.')}
-        ${item('Снять тему', 'Перетащите карточку обратно в «Темы курса» — следующие темы сдвинутся на её место.')}
-        ${item('Продолжить тему', '«⋮» на карточке → «Продолжить на другую дату»: продолжение встанет следующим занятием, хвост сдвинется. «Убрать продолжение» отменяет.')}
+        ${item('Снять тему', 'Перетащите карточку обратно в «Темы курса» — даты остальных тем не изменятся.')}
+        ${item('Продолжить тему', '«⋮» на карточке → «Продолжить на другую дату»: продолжение появится в банке тем, поставьте его на нужную дату вручную. «Убрать продолжение» отменяет.')}
         ${item('Заменить тему', 'Если провели не ту тему: «⋮» на уже начавшемся занятии → «Заменить тему занятия…». Дата, посещаемость и запись остаются, решения и оценки уедут вместе с темой.')}
         <span class="jlb-label">Дополнительные занятия</span>
         ${item('Поставить', 'Клик по любому дню календаря: выберите учеников из группы, время, кабинет и тему курса. Это одна карточка в календаре группы; программу и расписание она не меняет.')}
@@ -144,23 +166,24 @@ export function ktpHelpHtml({ individual = false, locked = false, indiMode = fal
         ${item('Дедлайны работ', 'Значок календаря на карточке — срок сдачи каждой работы занятия.')}
         ${item('Запись занятия', 'Значок камеры: зелёная — запись есть, красная — занятие прошло, записи нет. Клик — вставить ссылку.')}
         <span class="jlb-label">Расписание</span>
-        ${item('Распределить', 'Расставляет темы без даты по дням расписания группы; «Отменить распределение» снимает расстановку, закреплённые темы остаются.')}
         ${item('Опубликовать', 'Фиксирует КТП: перенос и замена тем блокируются. «Снять публикацию» возвращает правки.')}
-        ${item('Сменить курс', 'Кнопка вверху: назначает группе другой курс (при опубликованной КТП недоступна).')}
+        ${canAssignCourse ? item('Сменить курс', 'Кнопка вверху: назначает группе другой курс (при опубликованной КТП недоступна).') : ''}
     </div>`;
 }
 
 /* Эпик 15: открытая группа — программа опубликована целиком и доступна ученикам
    сразу; дат/drag-drop/публикации нет, показываем темы курса списком. */
-export function openProgramHtml(themes) {
+export function openProgramHtml(themes, groupHead, changeCourse) {
     return `
         <div class="prof-theme-bank ktp-open-program">
+            ${groupHead}
             <div class="tb-head">
-                <h3>Программа курса</h3>
+                <h3>Темы курса</h3>
+                ${changeCourse}
                 <span class="tbh-count">${themes.length} тем · открыто ученикам сразу, расписание не ведётся</span>
             </div>
             <div class="prof-theme-list">${themes.length
-                ? themes.map(themeCardHtml).join('')
+                ? themes.map(t => themeCardHtml(t, false)).join('')
                 : '<div class="tb-empty">В курсе нет уроков.</div>'}</div>
         </div>`;
 }
@@ -180,13 +203,19 @@ export function indiSlotChip(it, selectedGlid) {
 }
 
 /* ── States ───────────────────────────────────────────────────────────── */
-export function emptyStateHtml(g) {
+export function emptyStateHtml(g, canAssignCourse = false) {
+    if (!canAssignCourse) {
+        return `<div class="prof-ktp-empty">
+            <div class="ke-ico">${icoCalendarBoard(34)}</div>
+            <h3>Курс данной группе еще не назначен</h3>
+        </div>`;
+    }
     return `<div class="prof-ktp-empty">
         <div class="ke-ico">
             ${icoCalendarBoard(34)}
         </div>
         <h3>Для группы ${esc(g.name)} не назначен курс</h3>
-        <p>Выберите курс предмета — появятся темы и календарь для распределения.</p>
+        <p>Выберите курс предмета — появятся темы и календарь для ручного размещения.</p>
         <div class="ke-assign">
             <select id="ktpCourseSel" class="ke-course-sel"><option value="">— загрузка курсов… —</option></select>
             <button class="prof-btn prof-btn-primary" id="ktpAssignBtn" disabled>Назначить курс</button>

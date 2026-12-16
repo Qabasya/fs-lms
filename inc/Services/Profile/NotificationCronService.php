@@ -349,7 +349,7 @@ readonly class NotificationCronService {
 					'topic'      => $this->notifications->lessonTopic( $lesson ),
 					'group_name' => $this->notifications->groupName( $lesson->groupId ),
 				),
-				(string) add_query_arg( array( 'screen' => 'journal' ), PageRoutes::UserProfile->url() ),
+				(string) add_query_arg( array( 'screen' => 'journal', 'gid' => $lesson->groupId, 'date' => substr( (string) $lesson->scheduledAt, 0, 10 ) ), PageRoutes::UserProfile->url() ),
 				$lesson->groupId,
 				'group_lesson',
 				$lesson->id

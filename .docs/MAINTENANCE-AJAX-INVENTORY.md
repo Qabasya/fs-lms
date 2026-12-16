@@ -172,8 +172,6 @@
 | `GetGroupActivity` | `inc/Controllers/Group/ScheduleController.php:41` | `program` | Чтение: `LearningEventRepository::listByGroup`/`countByGroup` — SELECT; `ActivityEventDetailResolver::detail` читает занятие/урок и кеширует название в памяти запроса. Сохранить `ManageLmsTeaching` и доступ к группе. |
 | `PublishProgram` | `inc/Controllers/Group/ScheduleController.php:42` | `program` | Изменение КТП/расписания сотрудником; блокировать без Admin (callback вызывает сервис записи) |
 | `UnpublishProgram` | `inc/Controllers/Group/ScheduleController.php:43` | `program` | Изменение КТП/расписания сотрудником; блокировать без Admin (callback вызывает сервис записи) |
-| `ReflowSchedule` | `inc/Controllers/Group/ScheduleController.php:46` | `schedule` | Изменение КТП/расписания сотрудником; блокировать без Admin (callback вызывает сервис записи) |
-| `UnscheduleGroup` | `inc/Controllers/Group/ScheduleController.php:47` | `schedule` | Изменение КТП/расписания сотрудником; блокировать без Admin (callback вызывает сервис записи) |
 | `PinLesson` | `inc/Controllers/Group/ScheduleController.php:48` | `schedule` | Изменение КТП/расписания сотрудником; блокировать без Admin (callback вызывает сервис записи) |
 | `UnpinLesson` | `inc/Controllers/Group/ScheduleController.php:49` | `schedule` | Изменение КТП/расписания сотрудником; блокировать без Admin (callback вызывает сервис записи) |
 | `GetGroupCalendar` | `inc/Controllers/Group/ScheduleController.php:50` | `schedule` | Вызовы `calendar.getCalendar` (inc/Callbacks/Course/LessonScheduleCallbacks.php); эффект всей цепочки не проверен |

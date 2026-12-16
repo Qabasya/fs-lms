@@ -279,31 +279,6 @@ class GroupLessonRepository {
 	}
 
 	/**
-	 * Переносит строку на освободившееся окно занятия целиком: начало, конец и
-	 * кабинет того занятия, которое это окно освободило. В отличие от
-	 * {@see updateSchedule()} кабинет тоже едет за датой — окно принадлежит дню
-	 * расписания, а не строке программы (сдвиг хвоста после возврата темы в пул,
-	 * {@see \Inc\Services\Group\ScheduleReflowService::returnToPool()}).
-	 *
-	 * @param array{scheduled_at:string, ends_at:?string, room_id:?int} $slot Освободившееся окно
-	 */
-	public function moveToSlot( int $id, array $slot ): bool {
-		$result = $this->wpdb->update(
-			$this->table,
-			array_merge(
-				array(
-					'scheduled_at' => $slot['scheduled_at'],
-					'ends_at'      => $slot['ends_at'],
-					'room_id'      => $slot['room_id'],
-				),
-				$this->deadlinesFollowing( $this->find( $id ), $slot['scheduled_at'] )
-			),
-			array( 'id' => $id )
-		);
-		return false !== $result;
-	}
-
-	/**
 	 * Дедлайны работ едут вместе с занятием: при переносе с одной даты на другую
 	 * per-work дедлайны и legacy `homework_due_at` сдвигаются на ту же разницу —
 	 * «сдать к следующему занятию» остаётся ровно таким. Первая постановка на
@@ -340,7 +315,7 @@ class GroupLessonRepository {
 	/**
 	 * Снимает дату/закрепление/кабинет со строки — возвращает тему в пул «Темы
 	 * курса». Используется при вытеснении занятой даты (Этап 3: строгая замена)
-	 * и обнулении хвоста сверх слотов (Этап 1: {@see applySlots()}).
+	 * и ручном возврате темы в банк.
 	 * `teacher_user_id` не трогаем — назначение преподавателя не привязано к дате.
 	 */
 	public function clearSchedule( int $id ): bool {
@@ -355,101 +330,6 @@ class GroupLessonRepository {
 			array( 'id' => $id )
 		);
 		return false !== $result;
-	}
-
-	/** Bulk-assign slots from SessionCalendarService::generate(); skips pinned rows. */
-	public function applySlots( int $groupId, array $slots, bool $strict = false ): void {
-		$rows = $strict ? $this->listByGroup( $groupId, true ) : $this->listByGroup( $groupId );
-		$i    = 0;
-		foreach ( $rows as $row ) {
-			// Индивидуальные и пиннутые привязаны к своей дате, а не к последовательности — не двигаем.
-			if ( $row->isPinned || $row->kind->isIndividual() ) {
-				// Пиннутая строка — курсор слотов сдвигаем за её дату, чтобы следующие
-				// непиннутые темы раскладывались ПОСЛЕ неё, а не с начала периода.
-				if ( $row->isPinned && $row->scheduledAt ) {
-					while ( isset( $slots[ $i ] ) && $slots[ $i ]['scheduled_at'] <= $row->scheduledAt ) {
-						++$i;
-					}
-				}
-				continue;
-			}
-			$status = LessonStatus::fromValueOrDefault( $row->status );
-			// T11.6: состоявшееся занятие (проведено или отмечена посещаемость) фиксирует
-			// свою дату — это факт журнала, но ЗАНИМАЕТ слот в последовательности —
-			// нерассказанный хвост раскладывается после него.
-			if ( $row->isFact() ) {
-				$previous = $i;
-				if ( $row->scheduledAt ) {
-					while ( isset( $slots[ $i ] ) && $slots[ $i ]['scheduled_at'] <= $row->scheduledAt ) {
-						++$i;
-					}
-				}
-				if ( $i === $previous ) {
-					++$i;
-				}
-				continue;
-			}
-			// T11.6: отменённое/перенесённое ОСВОБОЖДАЕТ слот — хвост сдвигается вперёд
-			// (слот не тратится, дата не переписывается).
-			if ( $status->freesSlot() ) {
-				continue;
-			}
-			if ( ! isset( $slots[ $i ] ) ) {
-				// Слотов меньше, чем строк (курс больше периода, T1): хвост не «зависает»
-				// на старой дате (напр. после укорачивания периода) — возвращается в пул
-				// «Темы курса» без даты и закрепления, чтобы автор мог разместить его вручную
-				// или вне расписания (Этап 4). held/индивидуальные сюда не попадают — они уже
-				// отфильтрованы выше.
-				if ( ! $this->clearSchedule( $row->id ) && $strict ) {
-					throw new \RuntimeException( 'Не удалось снять дату занятия.' );
-				}
-				continue;
-			}
-			$updated = $this->wpdb->update(
-				$this->table,
-				array_merge(
-					array(
-						'scheduled_at' => $slots[ $i ]['scheduled_at'],
-						'ends_at'      => $slots[ $i ]['ends_at'],
-						// Кабинет дня недели (Эпик 10): переносится из расписания в занятие.
-						'room_id'      => ! empty( $slots[ $i ]['room'] ) ? (int) $slots[ $i ]['room'] : null,
-					),
-					$this->deadlinesFollowing( $row, $slots[ $i ]['scheduled_at'] )
-				),
-				array( 'id' => $row->id )
-			);
-			if ( false === $updated && $strict ) {
-				throw new \RuntimeException( 'Не удалось изменить дату занятия.' );
-			}
-			$i++;
-		}
-	}
-
-	/**
-	 * Отменяет распределение группы: снимает дату/закрепление/кабинет со всех
-	 * непроведённых групповых занятий (индивидуальные, проведённые и с отмеченной
-	 * посещаемостью — не трогаем, это исторический факт журнала). Темы возвращаются
-	 * в пул «Темы курса».
-	 *
-	 * @return int Количество затронутых строк.
-	 */
-	public function unscheduleAll( int $groupId, bool $strict = false ): int {
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$result = $this->wpdb->query(
-			$this->wpdb->prepare(
-				"UPDATE %i gl SET gl.scheduled_at = NULL, gl.ends_at = NULL, gl.room_id = NULL, gl.is_pinned = 0, gl.status = 'scheduled'
-				 WHERE gl.group_id = %d AND gl.kind != %s AND gl.status != 'held'
-				   AND NOT EXISTS( SELECT 1 FROM %i a WHERE a.group_lesson_id = gl.id )",
-				$this->table,
-				$groupId,
-				LessonKind::Individual->value,
-				TableName::Attendance->prefixed()
-			)
-		);
-		if ( false === $result && $strict ) {
-			throw new \RuntimeException( 'Не удалось снять распределение занятий.' );
-		}
-		return (int) $result;
 	}
 
 	public function setVisibility( int $id, string $visibility, ?string $openedAt ): bool {
@@ -582,7 +462,7 @@ class GroupLessonRepository {
 		);
 	}
 
-	/** План/факт занятия (V4: `held` при привязке записи фиксирует дату от reflow). */
+	/** План/факт занятия (V4: `held` при привязке записи фиксирует факт занятия). */
 	public function setStatus( int $id, LessonStatus $status ): bool {
 		return false !== $this->wpdb->update(
 			$this->table,

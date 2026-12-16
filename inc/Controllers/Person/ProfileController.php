@@ -24,7 +24,7 @@ use Inc\Services\Shared\PluginConfig;
  * ### Основные обязанности:
  *
  * 1. **Маршрутизация и приватность** — редиректы вход↔профиль; гейт отчисленных;
- *    офисные роли (FSOffice/FSMethodist) → в админку WP (фронт-кабинета у них нет).
+ *    методисту также доступна КТП; админка WP остаётся доступной.
  * 2. **Полноэкранный SPA** — перехват template_include и рендер каркаса кабинета.
  *    Состав по роли (сайдбар/экраны/режим) собирает ProfileViewResolver → window.fsProfile
  *    (локализация в Enqueue), сами экраны рисует фронтовый бандл profile.min.js.
@@ -86,7 +86,7 @@ class ProfileController extends BaseController implements ServiceInterface {
 		if ( $loggedIn && $isProfile ) {
 			$user = wp_get_current_user();
 
-			// Роли без фронт-витрины (методист/маркетолог) работают в админке WP.
+			// Роли без фронт-витрины работают в админке WP. Методисту доступна КТП.
 			// FSOffice/FSTeacher/учащиеся/чистый администратор (T12.1) имеют витрину → остаются на /profile/.
 			// Роль берём из resolver->context() — единственный источник истины (в т.ч. для admin-суперсета).
 			if ( null === $this->resolver->viewFor( $this->resolver->context( $user->ID )->role ) ) {

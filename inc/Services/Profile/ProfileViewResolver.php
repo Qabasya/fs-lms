@@ -28,7 +28,7 @@ use Inc\Services\Shared\AvatarService;
  * Маппинг роль → витрина:
  *  - FSTeacher              → TeacherProfileView
  *  - FSStudent / FSParent   → LearnerProfileView
- *  - офисные роли (FSOffice/…) → null (их кабинет — в админке WP, см. ProfileController)
+ *  - FSOffice / FSMethodist → TeacherProfileView (методисту — только КТП)
  *
  * @package Inc\Services\Profile
  */
@@ -59,10 +59,7 @@ class ProfileViewResolver {
 	public function context( int $wpUserId ): ProfileContext {
 		$user  = get_userdata( $wpUserId );
 		$slugs = $user ? (array) $user->roles : array();
-		// Роль С витриной побеждает офисную-без-витрины (методист) в дуал-роли —
-		// иначе методист+преподаватель резолвится в Methodist и теряет /profile/
-		// ({@see UserRole::primaryViewRole()}); чистый методист/маркетолог витрины
-		// не имеет ни при каком раскладе — тогда обычный приоритет primaryForCabinet().
+		// Дуал-роль сохраняет полноценную витрину; чистый методист получает только КТП.
 		$role = UserRole::primaryViewRole( $slugs ) ?? UserRole::primaryForCabinet( $slugs );
 
 		$person   = $this->persons->findByWpUserId( $wpUserId );
@@ -87,11 +84,11 @@ class ProfileViewResolver {
 	}
 
 	/**
-	 * Возвращает витрину для роли, либо null для ролей без фронт-кабинета (офисные).
+	 * Возвращает витрину для роли, либо null для ролей без фронт-кабинета.
 	 */
 	public function viewFor( UserRole $role ): ?ProfileViewInterface {
 		// FSOffice использует ту же витрину с группами, но видит ВСЕ группы (см. jsConfig).
-		if ( UserRole::FSTeacher === $role || UserRole::FSOffice === $role ) {
+		if ( in_array( $role, array( UserRole::FSTeacher, UserRole::FSOffice, UserRole::FSMethodist ), true ) ) {
 			return $this->teacherView;
 		}
 		if ( in_array( $role, array( UserRole::FSStudent, UserRole::FSParent ), true ) ) {
@@ -169,7 +166,7 @@ class ProfileViewResolver {
 			}
 		}
 
-		if ( null !== $this->viewFor( $ctx->role ) ) {
+		if ( UserRole::FSMethodist !== $ctx->role && null !== $this->viewFor( $ctx->role ) ) {
 			$config['homeLayout'] = array(
 				'nonce'   => Nonce::LearnerProfile->create(),
 				'layout'  => $this->layouts->get( $wpUserId, $ctx->role, array_column( array_merge( $config['nav'] ?? array(), $config['examNav'] ?? array() ), 'key' ) ),

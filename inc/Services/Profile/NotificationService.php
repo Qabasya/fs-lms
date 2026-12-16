@@ -329,6 +329,14 @@ readonly class NotificationService {
 			);
 		}
 
+		// Старые уведомления без группы в адресе не должны открывать случайный список работ.
+		if ( NotificationType::ReviewOverdue === $n->type && $n->groupId ) {
+			$url = (string) add_query_arg( array( 'screen' => 'works', 'gid' => $n->groupId ), PageRoutes::UserProfile->url() );
+		}
+		if ( in_array( $n->type, array( NotificationType::JournalOverdue, NotificationType::JournalNotFilled ), true ) && $n->groupId && ! str_contains( $url, 'gid=' ) ) {
+			$url = (string) add_query_arg( array( 'screen' => 'journal', 'gid' => $n->groupId ), PageRoutes::UserProfile->url() );
+		}
+
 		return array(
 			'id'     => $n->id,
 			'type'   => $n->type->value,

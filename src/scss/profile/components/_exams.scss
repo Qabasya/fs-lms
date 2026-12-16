@@ -499,7 +499,7 @@ th.exam-grid-name { z-index: 2; background: var(--surface-2); }
 .prof-ktp-pickers.exam-plan-pickers { gap: t.$spacing-lg; }
 
 /* Шапка «Назначить экзамен»: кнопки, статус и «⋮» — одной высоты с селектами предмета и проведения и по их нижней линии */
-.exam-plan-head { align-items: flex-end; }
+.exam-plan-head { display: flex; align-items: flex-end; gap: rem(14); margin-bottom: rem(16); flex-wrap: wrap; flex-shrink: 0; }
 
 .exam-plan-head > .prof-btn,
 .exam-plan-head > .prof-icon-ghost,

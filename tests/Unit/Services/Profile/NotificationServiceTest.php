@@ -410,6 +410,16 @@ class NotificationServiceTest extends TestCase {
 		self::assertSame( '/profile/?screen=dashboard', $this->service->toClientArray( $dto )['url'] );
 	}
 
+	public function test_overdue_review_notification_opens_its_group(): void {
+		$dto = NotificationDTO::fromArray( array(
+			'id' => 21, 'recipient_user_id' => 9, 'type' => 'review_overdue',
+			'group_id' => 12, 'entity_type' => 'submission', 'entity_id' => 200,
+			'payload' => wp_json_encode( array( 'group_name' => 'КОГЭ-2' ) ),
+			'url' => '/profile/?screen=works', 'created_at' => '2026-07-27 10:00:00',
+		) );
+		self::assertStringContainsString( 'screen=works&gid=12', $this->service->toClientArray( $dto )['url'] );
+	}
+
 	/** Блок B (Tasks.md): ученикам группы — замена преподавателя, а не только замещающему. */
 	public function test_to_client_array_renders_substitute_assigned_student_body(): void {
 		$dto = NotificationDTO::fromArray( array(

@@ -22,7 +22,7 @@ use Inc\Services\Course\RoomAvailabilityService;
  * @package Inc\Services\Group
  *
  * Только чтение: изменяют программу {@see ProgramCompositionService} и
- * {@see ScheduleReflowService}.
+ * {@see LessonScheduleService}.
  */
 readonly class GroupCalendarService {
 
@@ -84,19 +84,15 @@ readonly class GroupCalendarService {
 	 *
 	 * @param int $groupId ID группы
 	 *
-	 * @return array{assigned:bool, course_id:int, period:?array, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, slots_total:int, unplaced:int, themes:array<int,array<string,mixed>>}
+	 * @return array{assigned:bool, course_id:int, period:?array, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, themes:array<int,array<string,mixed>>}
 	 */
-	public function getCalendar( int $groupId ): array {
+	public function getCalendar( int $groupId, bool $canTeach = true ): array {
 		if ( (int) ( $this->groups->findById( $groupId )->self_paced_course_id ?? 0 ) > 0 ) {
 			throw new \InvalidArgumentException( 'Самостоятельный курс не имеет расписания группы.' );
 		}
 
 		$group        = $this->groups->findById( $groupId );
 		$meta         = $this->calendar->periodMeta( $groupId );
-		// Этап 2 (Tasks.md): переполнение периода видно и без нажатия «Распределить» —
-		// баннер должен пережить перезагрузку страницы. Только чтение, БД не трогает.
-		$completeness = $this->calendar->completeness( $groupId );
-
 		// Эффективный кабинет темы (T11.2): кабинет занятия ?? основной кабинет группы.
 		$groupRoomId = ( $group && ! empty( $group->room_id ) ) ? (int) $group->room_id : 0;
 		$roomNames   = array();
@@ -142,39 +138,48 @@ readonly class GroupCalendarService {
 				'room'            => ( $effRoomId && isset( $roomNames[ $effRoomId ] ) ) ? $roomNames[ $effRoomId ] : '',
 				'teacher'         => $teacherId ? ( $teacherNames[ $teacherId ] ?? '' ) : '',
 				// Индикатор записи занятия в КТП (модуль VideoLibrary или ручная ссылка).
-				'recording_url'   => $row->recordingUrl,
-				'recording_link'  => $row->recordingLink,
+				'recording_url'   => $canTeach ? $row->recordingUrl : null,
+				'recording_link'  => $canTeach ? $row->recordingLink : null,
 				'recording_skipped' => $row->recordingSkipped || null !== $row->sessionHeadId,
 				'status'          => $row->status,
-				'player_url'      => $hasContent ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
+				'player_url'      => $canTeach && $hasContent ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
 				// Урок курса ещё черновик — по дате ученикам не откроется, пока его не опубликуют.
 				'lesson_draft'    => $hasContent && ! $this->lessonManager->isPublished( (int) $row->lessonId ),
 			);
+		}
+
+		$extras = $individual ? array() : $this->individual->getExtraLessons( $groupId );
+		if ( ! $canTeach ) {
+			// Только суммарные сведения о дополнительных занятиях, без имён учеников и ссылок.
+			foreach ( $extras as &$extra ) {
+				$extra['student_count'] = count( $extra['students'] ?? array() );
+				unset( $extra['students'], $extra['broadcast_url'], $extra['player_url'] );
+			}
+			unset( $extra );
 		}
 
 		return array(
 			'assigned'      => $group ? ! empty( $group->course_id ) : false,
 			'course_id'     => $group ? (int) ( $group->course_id ?? 0 ) : 0,
 			// Эпик 15: открытая группа — расписание не ведётся, фронт показывает
-			// программу списком вместо КТП-доски (reflow/publish неприменимы).
-			// Индивидуальная группа: дни, время и перенос занятий — вручную; «Распределить» и публикации КТП нет.
+			// программу списком вместо КТП-доски (публикация КТП неприменима).
+			// Индивидуальная группа: дни, время и перенос занятий — вручную, без публикации КТП.
 			'individual'    => $individual,
 			'open'          => $group && AccessMode::Open === AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) ),
 			// Graceful absence (V4): фильтр вешает VideoLibraryController только при
 			// включённом модуле и заполненных S3-ключах — ядро модуль не импортирует,
 			// а просто спрашивает, подписался ли кто-то. Гейтит иконку/попап записи в КТП:
 			// выключен модуль → фронт ведёт себя так, будто про записи занятий вообще не знает.
-			'video_enabled' => has_filter( 'fs_lms_recording_url' ),
+			'can_teach'     => $canTeach,
+			'video_enabled' => $canTeach && has_filter( 'fs_lms_recording_url' ),
 			'period'        => $meta['period'],
 			'holidays'      => $meta['holidays'],
 			'lessonDays'    => $meta['lessonDays'],
 			// T12.4: время занятия по дате ('16:00–17:30') для ячейки календаря КТП.
 			'lessonTimes'   => $meta['lessonTimes'],
-			'slots_total'   => $completeness['slots'],
-			'unplaced'      => $completeness['unplaced'],
 			'themes'        => $themes,
 			// Дополнительные занятия для части группы: одна карточка на занятие, строки учеников сведены по ключу.
-			'extras'        => $individual ? array() : $this->individual->getExtraLessons( $groupId ),
+			'extras'        => $extras,
 			// T1.8: заблокирована ли КТП (опубликована) — фронт скрывает правки.
 			'locked'        => $group ? ( ! empty( $group->program_locked_at ) && ! $individual ) : false,
 			'locked_at'     => $group && ! empty( $group->program_locked_at ) && ! $individual ? (string) $group->program_locked_at : null,

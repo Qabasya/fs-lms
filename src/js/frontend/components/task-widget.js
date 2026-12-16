@@ -465,7 +465,6 @@ function buildMatchingWidget( container, data, isDone ) {
 		const ph         = document.createElement( 'option' );
 		ph.value         = '';
 		ph.textContent   = '— выбрать —';
-		ph.disabled      = true;
 		ph.selected      = true;
 		select.appendChild( ph );
 
@@ -504,7 +503,12 @@ function buildMatchingWidget( container, data, isDone ) {
 			} );
 
 			Array.from( select.options ).forEach( ( opt ) => {
-				if ( '' === opt.value ) { return; } // плейсхолдер
+				if ( '' === opt.value ) {
+					// Пустой вариант всегда доступен: освобождает занятую пару,
+					// даже если все другие ответы уже выбраны в соседних строках.
+					opt.textContent = select.value ? '— сбросить выбор —' : '— выбрать —';
+					return;
+				}
 				if ( opt.value === select.value ) {
 					opt.hidden   = false;
 					opt.disabled = false;

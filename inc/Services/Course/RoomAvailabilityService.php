@@ -32,13 +32,10 @@ class RoomAvailabilityService {
 	 * поэтому окно переводится через {@see ExamTime}.
 	 *
 	 * @param int $excludeGroupLessonId исключить само занятие (напр. при его переносе).
-	 * @param int $excludeGroupId       исключить ВСЕ занятия этой группы (T12.5: своя
-	 *                                  группа не конфликтует сама с собой — две темы
-	 *                                  одной группы в один кабинет/день/время — не конфликт).
 	 * @param int $excludeExamSessionId исключить сеанс экзамена (правка самого сеанса не конфликтует с собой).
 	 */
-	public function isFree( int $roomId, string $start, string $end, int $excludeGroupLessonId = 0, int $excludeGroupId = 0, int $excludeExamSessionId = 0 ): bool {
-		return ! $this->rooms->isBusy( $roomId, $start, $end, $excludeGroupLessonId, $excludeGroupId )
+	public function isFree( int $roomId, string $start, string $end, int $excludeGroupLessonId = 0, int $excludeExamSessionId = 0 ): bool {
+		return ! $this->rooms->isBusy( $roomId, $start, $end, $excludeGroupLessonId )
 			&& ! $this->hasExamConflict( $roomId, $start, $end, $excludeExamSessionId );
 	}
 

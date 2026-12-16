@@ -67,6 +67,7 @@ export function renderWorks(r, opts = {}) {
     state = {
         groups:       Array.isArray(p.groups) ? p.groups : [],
         cfg:          p.works || null,
+        autoSelect: undefined === nav.g,
         filterGroupId: Number(nav.g) || 0, // 0 = группа не выбрана
         filterType:   WORK_TYPE_OPTIONS.some((o) => o.value && o.value === nav.t) ? nav.t : '',
         filterStatus: STATUS_FILTERS.some((s) => s.key && s.key === nav.s) ? nav.s : '',
@@ -86,14 +87,14 @@ export function renderWorks(r, opts = {}) {
     api = createApi(state.cfg);
     if (!state.cfg) { root.innerHTML = empty('Проверка недоступна', 'Экран «Работы» не настроен.'); return; }
 
-    if (undefined === nav.g && p.dashboard) {
+    if (state.autoSelect && p.dashboard) {
         const current = state;
         const dashboard = createApi(p.dashboard);
         dashboard('getDashboard').then(data => {
-            if (state !== current) { return; }
+            if (state !== current || !current.autoSelect) { return; }
             const live = (data.today || []).find(item => item.state === 'now' && item.end && current.groups.some(g => Number(g.id) === Number(item.group_id)));
             if (live) { current.filterGroupId = Number(live.group_id); current.filterType = 'independent'; }
-        }).catch(() => {}).finally(() => { if (state === current) { loadFirstPage(); } });
+        }).catch(() => {}).finally(() => { if (state === current && current.autoSelect) { current.autoSelect = false; loadFirstPage(); } });
     } else {
         loadFirstPage();
     }
@@ -108,7 +109,21 @@ export function applyWorksStatus(status) {
     if (!state || !state.cfg) { return; }
     const key = STATUS_FILTERS.some((s) => s.key === status) ? status : '';
     if (key === state.filterStatus && !state.selected) { return; }
+    state.autoSelect = false;
     state.filterStatus = key;
+    loadFirstPage();
+}
+
+/** Переход с главной: группа и тип не должны наследоваться от прежнего фильтра. */
+export function openWorksFor(groupId) {
+    if (!state?.cfg) return;
+    const g = state.groups.find(group => Number(group.id) === Number(groupId));
+    if (!g) { toast('Группа недоступна', 'error'); return; }
+    state.autoSelect = false;
+    state.filterGroupId = Number(g.id);
+    state.filterType = '';
+    state.filterStatus = 'pending';
+    state.pendingTotal = null;
     loadFirstPage();
 }
 

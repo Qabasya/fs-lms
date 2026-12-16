@@ -15,6 +15,7 @@ use Inc\Enums\Wp\PageRoutes;
 use Inc\Managers\Course\CourseManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
+use Inc\Services\Course\TeacherGroupResolver;
 use Inc\Services\Exam\ExamAccessGuard;
 use Inc\Services\Profile\Learner\LearnerRankingSection;
 
@@ -47,9 +48,13 @@ final class TeacherProfileView implements ProfileViewInterface {
 		private readonly ExamAccessGuard   $examGuard,
 		private readonly RankingAccessService $rankingAccess,
 		private readonly LearnerRankingSection $ranking,
+		private readonly TeacherGroupResolver $teacherGroups,
 	) {}
 
 	public function navigation( ProfileContext $context ): array {
+		if ( UserRole::FSMethodist === $context->role ) {
+			return array( 'nav' => array( array( 'key' => 'ktp', 'label' => 'КТП и расписание' ) ), 'screens' => array( 'ktp' ), 'examNav' => array() );
+		}
 		// T12.7: пункт «Группы» убран из меню — экран остаётся в $screens (маршрут жив),
 		// вход теперь только кликом по группе в сайдбарном блоке «Мои группы» (D10, openGroupsFor).
 		$nav = array(
@@ -95,6 +100,13 @@ final class TeacherProfileView implements ProfileViewInterface {
 
 	public function build( ProfileContext $context ): array {
 		$navigation = $this->navigation( $context );
+		if ( UserRole::FSMethodist === $context->role ) {
+			return array_merge( $navigation, array(
+				'groups' => $this->groupList( $this->groups->findAll(), false ),
+				'schedule' => $this->scheduleConfig( false ),
+				'courses' => $this->coursePickerConfig( $context->wpUserId ),
+			) );
+		}
 		$config = array_merge( $navigation, $this->teacherConfig( $context ) );
 		if ( array() !== $navigation['examNav'] ) {
 			$config['exams'] = $this->examsConfig( $context );
@@ -219,62 +231,13 @@ final class TeacherProfileView implements ProfileViewInterface {
 				// Варианты селекта периода (начавшиеся периоды текущего учебного года), чтобы рейтинг прошлых периодов открывался сразу.
 				'periods' => $this->ranking->periodsFor( current_time( 'mysql' ) ),
 			),
-			'groups'   => array_map(
-				fn( $g ): array => array(
-					'id'          => (int) $g->id,
-					'name'        => ! empty( $g->self_paced_course_id ) ? ( $this->courses->get( (int) $g->self_paced_course_id )?->title ?? 'Самостоятельный курс' ) : $g->name,
-					'self_paced_course_id' => ! empty( $g->self_paced_course_id ) ? (int) $g->self_paced_course_id : null,
-					'course_id' => (int) ( $g->course_id ?? 0 ),
-					'service_course_title' => ! empty( $g->self_paced_course_id ) ? ( $this->courses->get( (int) $g->self_paced_course_id )?->title ?? 'Самостоятельный курс' ) : '',
-					'subject'     => $this->subjectName( (string) $g->subject_key ),
-					'subject_key' => (string) $g->subject_key, // ключ настроенного цвета предмета
-					'avatar'      => $this->courses->avatarUrl( (int) ( $g->course_id ?? 0 ) ), // аватар курса группы
-					'broadcast_url' => (string) ( $g->broadcast_url ?? '' ), // ссылка по умолчанию в модалке доп. занятия
-					// Эпик 15: открытая группа — фронт скрывает КТП/посещаемость.
-					'access_mode' => AccessMode::fromValueOrDefault( (string) ( $g->access_mode ?? '' ) )->value,
-				),
-				$rows
-			),
+			'groups'   => $this->groupList( $this->withCoveringGroups( $rows, $context ) ),
 			// «Мои курсы» (#15-B): курсы, назначенные хотя бы одной из групп выше —
 			// дедуп по course_id, т.к. несколько групп могут вести один курс.
 			'coursesTaught'    => $this->coursesTaught( $rows ),
 			'coursePreviewUrl' => PageRoutes::CoursePreview->url(),
-			'schedule' => array(
-				'nonce'   => Nonce::SaveSchedule->create(),
-				'actions' => array(
-					'getCalendar'   => AjaxHook::GetGroupCalendar->jsAction(),
-					'reflow'        => AjaxHook::ReflowSchedule->jsAction(),
-					'unschedule'    => AjaxHook::UnscheduleGroup->jsAction(),
-					'pin'           => AjaxHook::PinLesson->jsAction(),
-					'unpin'         => AjaxHook::UnpinLesson->jsAction(),
-					'getProgram'    => AjaxHook::GetGroupProgram->jsAction(),
-					'publish'       => AjaxHook::PublishProgram->jsAction(),
-					'unpublish'     => AjaxHook::UnpublishProgram->jsAction(),
-					'getDeadlines'  => AjaxHook::GetWorkDeadlines->jsAction(),
-					'saveDeadlines' => AjaxHook::SaveWorkDeadlines->jsAction(),
-					'setRecordingUrl' => AjaxHook::SetRecordingUrl->jsAction(),
-					'continue'      => AjaxHook::ContinueProgramLesson->jsAction(),
-					'replaceTopic'  => AjaxHook::ReplaceProgramTopic->jsAction(),
-					'removeContinuation' => AjaxHook::RemoveProgramContinuation->jsAction(),
-					'getIndividual'    => AjaxHook::GetIndividualSlots->jsAction(),
-					'lessonCandidates' => AjaxHook::GetLessonCandidates->jsAction(),
-					'assignLesson'     => AjaxHook::AssignIndividualLesson->jsAction(),
-					'createIndividual' => AjaxHook::CreateIndividualLesson->jsAction(),
-					'getFreeRooms'     => AjaxHook::GetFreeRooms->jsAction(),
-					'updateIndividual' => AjaxHook::UpdateIndividualLesson->jsAction(),
-					'updateExtra'      => AjaxHook::UpdateExtraLessons->jsAction(),
-					'deleteExtra'      => AjaxHook::DeleteExtraLessons->jsAction(),
-					'getRoster'        => AjaxHook::GetGroupRoster->jsAction(),
-				),
-			),
-			// Курс-пикер КТП (T11.1) — отдельный блок: `assign_course` требует Nonce::AssignCourse.
-			'courses'  => array(
-				'nonce'   => Nonce::AssignCourse->create(),
-				'actions' => array(
-					'getCourses'   => AjaxHook::GetSubjectCourses->jsAction(),
-					'assignCourse' => AjaxHook::AssignCourse->jsAction(),
-				),
-			),
+			'schedule' => $this->scheduleConfig( true ),
+			'courses' => $this->coursePickerConfig( $context->wpUserId ),
 			'journal'  => array(
 				'nonce'   => Nonce::SaveSchedule->create(),
 				'actions' => array(
@@ -382,6 +345,12 @@ final class TeacherProfileView implements ProfileViewInterface {
 			),
 		);
 
+		// Методист с дополнительной ролью преподавателя видит все группы в КТП,
+		// но список групп остальных экранов остаётся прежним.
+		if ( UserRole::FSOffice !== $context->role && null !== $config['courses'] ) {
+			$config['ktpGroups'] = $this->groupList( $this->groups->findAll(), false );
+		}
+
 		// Экран «Замены» — только офис (кабинет + педагог).
 		if ( UserRole::FSOffice === $context->role ) {
 			$config['substitutions'] = array(
@@ -398,6 +367,90 @@ final class TeacherProfileView implements ProfileViewInterface {
 		}
 
 		return $config;
+	}
+
+	/** Группы с действующим/будущим замещением также присутствуют в переходах с главной. */
+	private function withCoveringGroups( array $rows, ProfileContext $context ): array {
+		if ( UserRole::FSOffice === $context->role ) {
+			return $rows;
+		}
+		$byId = array_column( $rows, null, 'id' );
+		foreach ( $this->teacherGroups->idsFor( $context->wpUserId, false ) as $groupId ) {
+			if ( isset( $byId[ $groupId ] ) ) {
+				continue;
+			}
+			$group = $this->groups->findById( $groupId );
+			if ( $group && empty( $group->self_paced_course_id ) ) {
+				$byId[ $groupId ] = $group;
+			}
+		}
+		return array_values( $byId );
+	}
+
+	private function groupList( array $rows, bool $canTeach = true ): array {
+		return array_map(
+			fn( $g ): array => array(
+				'id'          => (int) $g->id,
+				'name'        => ! empty( $g->self_paced_course_id ) ? ( $this->courses->get( (int) $g->self_paced_course_id )?->title ?? 'Самостоятельный курс' ) : $g->name,
+				'self_paced_course_id' => ! empty( $g->self_paced_course_id ) ? (int) $g->self_paced_course_id : null,
+				'course_id' => (int) ( $g->course_id ?? 0 ),
+				'service_course_title' => ! empty( $g->self_paced_course_id ) ? ( $this->courses->get( (int) $g->self_paced_course_id )?->title ?? 'Самостоятельный курс' ) : '',
+				'subject'     => $this->subjectName( (string) $g->subject_key ),
+				'subject_key' => (string) $g->subject_key, // ключ настроенного цвета предмета
+				'avatar'      => $this->courses->avatarUrl( (int) ( $g->course_id ?? 0 ) ), // аватар курса группы
+				'broadcast_url' => $canTeach ? (string) ( $g->broadcast_url ?? '' ) : '', // ссылка по умолчанию в модалке доп. занятия
+				// Эпик 15: открытая группа — фронт скрывает КТП/посещаемость.
+				'access_mode' => AccessMode::fromValueOrDefault( (string) ( $g->access_mode ?? '' ) )->value,
+			),
+			$rows
+		);
+	}
+
+	private function scheduleConfig( bool $canTeach ): array {
+		$config = array(
+			'nonce'   => Nonce::SaveSchedule->create(),
+			'actions' => array(
+				'getCalendar'   => AjaxHook::GetGroupCalendar->jsAction(),
+				'pin'           => AjaxHook::PinLesson->jsAction(),
+				'unpin'         => AjaxHook::UnpinLesson->jsAction(),
+				'getProgram'    => AjaxHook::GetGroupProgram->jsAction(),
+				'publish'       => AjaxHook::PublishProgram->jsAction(),
+				'unpublish'     => AjaxHook::UnpublishProgram->jsAction(),
+				'getDeadlines'  => AjaxHook::GetWorkDeadlines->jsAction(),
+				'saveDeadlines' => AjaxHook::SaveWorkDeadlines->jsAction(),
+				'setRecordingUrl' => AjaxHook::SetRecordingUrl->jsAction(),
+				'continue'      => AjaxHook::ContinueProgramLesson->jsAction(),
+				'replaceTopic'  => AjaxHook::ReplaceProgramTopic->jsAction(),
+				'removeContinuation' => AjaxHook::RemoveProgramContinuation->jsAction(),
+				'getIndividual'    => AjaxHook::GetIndividualSlots->jsAction(),
+				'lessonCandidates' => AjaxHook::GetLessonCandidates->jsAction(),
+				'assignLesson'     => AjaxHook::AssignIndividualLesson->jsAction(),
+				'createIndividual' => AjaxHook::CreateIndividualLesson->jsAction(),
+				'getFreeRooms'     => AjaxHook::GetFreeRooms->jsAction(),
+				'updateIndividual' => AjaxHook::UpdateIndividualLesson->jsAction(),
+				'updateExtra'      => AjaxHook::UpdateExtraLessons->jsAction(),
+				'deleteExtra'      => AjaxHook::DeleteExtraLessons->jsAction(),
+				'getRoster'        => AjaxHook::GetGroupRoster->jsAction(),
+			),
+		);
+		$config['canTeach'] = $canTeach;
+		if ( ! $canTeach ) {
+			$config['actions'] = array_intersect_key( $config['actions'], array_flip( array( 'getCalendar', 'publish', 'unpublish' ) ) );
+		}
+		return $config;
+	}
+
+	private function coursePickerConfig( int $userId ): ?array {
+		if ( ! user_can( $userId, Capability::AssignGroupCourses->value ) ) {
+			return null;
+		}
+		return array(
+			'nonce' => Nonce::AssignCourse->create(),
+			'actions' => array(
+				'getCourses' => AjaxHook::GetSubjectCourses->jsAction(),
+				'assignCourse' => AjaxHook::AssignCourse->jsAction(),
+			),
+		);
 	}
 
 	/**

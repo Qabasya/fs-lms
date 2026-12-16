@@ -38,7 +38,7 @@ function saveLayout() {
     if (window.fsProfile?.homeLayout) persistHomeLayout(homeLayout);
 }
 
-let nav = { openJournalFor: () => {}, openReview: () => {}, openWorks: () => {}, openSummary: null, openExamConduct: null };
+let nav = { openJournalFor: () => {}, openWorks: () => {}, openKtp: () => {}, openSummary: null, openExamConduct: null };
 
 export function renderDashboard(r, handlers) {
     root = r;
@@ -151,16 +151,13 @@ function render() {
         e.target.click();
     });
 
-    root.querySelectorAll('.prof-work-item[data-grp]').forEach(el =>
-        el.addEventListener('click', () => nav.openJournalFor(el.dataset.grp)));
-    root.querySelectorAll('[data-review]').forEach(el =>
-        el.addEventListener('click', () => nav.openReview()));
-    root.querySelectorAll('[data-alert-works]').forEach(el =>
-        el.addEventListener('click', () => nav.openWorks()));
-    root.querySelectorAll('[data-alert-pid]').forEach(el =>
+    root.querySelectorAll('[data-attention-screen]').forEach(el =>
         el.addEventListener('click', () => {
-            if (nav.openSummary) nav.openSummary(+el.dataset.alertGrp, +el.dataset.alertPid);
-            else nav.openReview();
+            const { attentionScreen: screen, attentionGroup: gid, attentionPerson: pid, attentionDate: date } = el.dataset;
+            if (screen === 'ktp') nav.openKtp(+gid, date);
+            else if (screen === 'journal') nav.openJournalFor(+gid, date);
+            else if (screen === 'works') nav.openWorks(+gid);
+            else if (screen === 'summary' && nav.openSummary) nav.openSummary(+gid, +pid);
         }));
 }
 
@@ -346,37 +343,57 @@ function examRow(x) {
     </div>`;
 }
 
+/** Маршрут каждой строки «Требует внимания»: группа (и ученик/дата) из самой строки. */
+export function attentionTarget(kind, item) {
+    const screen = {
+        missing_topic: 'ktp', journal: 'journal', fill: 'journal',
+        absence: 'summary', homework: 'summary', review: 'works', to_review: 'works',
+    }[kind];
+    if (!screen || !(+item.group_id > 0)) return null;
+    return {
+        screen, groupId: +item.group_id,
+        personId: screen === 'summary' ? +item.person_id : null,
+        date: screen === 'journal' || screen === 'ktp' ? item.date || '' : '',
+    };
+}
+
+function attentionAttrs(kind, item) {
+    const target = attentionTarget(kind, item);
+    if (!target) return '';
+    return `data-attention-screen="${target.screen}" data-attention-group="${target.groupId}" data-attention-person="${target.personId || ''}" data-attention-date="${esc(target.date)}"`;
+}
+
 /* Сигнал администратору: журнал → в журнал группы, ученик → в его сводку,
    непроверенная работа → в «Работы». */
 function alertRow(a) {
     const n = +a.count || 0;
     const view = {
         missing_topic: {
-            attrs: `data-grp="${a.group_id}"`,
+            attrs: attentionAttrs(a.kind, a),
             ico: ['att', icoAlert(18)],
             title: `Преподаватель не назначил тему · ${esc(a.group_name)}`,
             sub: esc(a.teacher_name),
         },
         journal: {
-            attrs: `data-grp="${a.group_id}"`,
+            attrs: attentionAttrs(a.kind, a),
             ico: ['att', icoJournal(18)],
             title: `Преподаватель не заполнил журнал · ${esc(a.group_name)}`,
             sub: [a.teacher_name, a.topic, a.date ? fmtDayMonth(a.date) : ''].filter(Boolean).map(esc).join(' · '),
         },
         absence: {
-            attrs: `data-alert-grp="${a.group_id}" data-alert-pid="${a.person_id}"`,
+            attrs: attentionAttrs(a.kind, a),
             ico: ['att', icoUsers(18)],
             title: `Ученик не посещает занятия · ${esc(a.group_name)}`,
             sub: `${esc(a.student_name)} — пропущено подряд: ${n}`,
         },
         homework: {
-            attrs: `data-alert-grp="${a.group_id}" data-alert-pid="${a.person_id}"`,
+            attrs: attentionAttrs(a.kind, a),
             ico: ['att', icoAlert(18)],
             title: `Ученик не сдаёт работы · ${esc(a.group_name)}`,
             sub: `${esc(a.student_name)} — не сдано подряд ДЗ: ${n}`,
         },
         review: {
-            attrs: 'data-alert-works="1"',
+            attrs: attentionAttrs(a.kind, a),
             ico: ['grade', icoDocCheck(18)],
             title: `Работа не проверена 48 часов · ${esc(a.group_name)}`,
             sub: `${esc(a.teacher_name)}: ${esc(a.student_name)}${a.topic ? ` — «${esc(a.topic)}»` : ''}`,
@@ -396,7 +413,7 @@ function alertRow(a) {
 }
 
 function fillRow(w) {
-    return `<div class="prof-work-item is-clickable" data-grp="${w.group_id}">
+    return `<div class="prof-work-item is-clickable" ${attentionAttrs('fill', w)}>
         <div class="prof-work-ico att">${icoCalendar(18)}</div>
         <div class="prof-work-main">
             <div class="prof-work-title">Заполнить посещаемость · ${esc(w.group_name)}</div>
@@ -408,7 +425,7 @@ function fillRow(w) {
 }
 
 function reviewRow(w) {
-    return `<div class="prof-work-item is-clickable" data-review="1">
+    return `<div class="prof-work-item is-clickable" ${attentionAttrs('to_review', w)}>
         <div class="prof-work-ico grade">
             ${icoBookmark(18)}
         </div>

@@ -21,7 +21,6 @@ use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Group\ProgramCompositionService;
 use Inc\Services\Group\ScheduleEventPublisher;
-use Inc\Services\Group\ScheduleReflowService;
 use Inc\Services\Profile\NotificationService;
 
 class CourseAssignmentService {
@@ -35,7 +34,6 @@ class CourseAssignmentService {
 		private readonly ClockInterface              $clock,
 		private readonly OpenCourseValidator         $openCourseValidator,
 		private readonly GroupLessonUsageGuard       $usageGuard,
-		private readonly ScheduleReflowService       $schedule,
 		private readonly ScheduleEventPublisher      $events,
 		private readonly NotificationService         $notifications,
 		private readonly ProgramCompositionService   $program,
@@ -153,9 +151,7 @@ class CourseAssignmentService {
 	 *
 	 * Урок встаёт в программу туда же, где стоит в курсе: сразу за последней
 	 * строкой предыдущего урока курса (с учётом продолжений темы), а не в конец.
-	 * Если план уже распределён, урок сразу получает дату, а непроведённый хвост
-	 * сдвигается на одно занятие ({@see ScheduleReflowService::placeInserted()}):
-	 * урок, дописанный в конец курса, встаёт следующим занятием после последнего.
+	 * Новый урок остаётся без даты в банке тем для ручного размещения.
 	 *
 	 * Опубликованные (заблокированные) КТП синхронизируются тоже: публикация
 	 * запрещает ручные правки плана, но не доставку изменений курса (T1.8).
@@ -191,12 +187,9 @@ class CourseAssignmentService {
 
 				$position = $this->insertPosition( $groupId, $rows, $courseLessonIds, $index );
 				$this->groupLessons->shiftPositions( $groupId, $position );
-				$rowId = $this->groupLessons->add( $this->programRow( $groupId, $lessonId, $position, $actorUserId, $openMode ) );
+				$this->groupLessons->add( $this->programRow( $groupId, $lessonId, $position, $actorUserId, $openMode ) );
 
 				$this->events->lessonAdded( $groupId, $lessonId, $course->subjectKey, $actorUserId );
-				if ( ! $openMode ) {
-					$this->schedule->placeInserted( $rowId, $actorUserId );
-				}
 
 				$rows = $this->programRows( $groupId );
 				$this->notifyProgramUpdated( $groupId, added: 1 );

@@ -99,19 +99,13 @@ enum UserRole: string {
 	}
 
 	/**
-	 * Первая роль пользователя (по приоритету Office → Teacher → Student → Parent),
-	 * СРЕДИ ТЕХ, у которых вообще есть витрина `/profile/` ({@see \Inc\Services\Profile\ProfileViewResolver::viewFor()}).
-	 * В отличие от {@see primaryForCabinet()}, методиста в приоритет не ставит —
-	 * иначе дуал-роль методист+преподаватель резолвится в Methodist (без витрины)
-	 * и ProfileController молча выгоняет такого пользователя с `/profile/` в
-	 * wp-admin, хотя витрина (учительская) у него есть через вторую роль.
-	 * Возвращает null, если ни одна роль пользователя витрины не имеет
-	 * (чистый методист/маркетолог) — тогда используется {@see primaryForCabinet()}.
+	 * Приоритет полноценной витрины сохраняется (Office → Teacher → Student → Parent).
+	 * Методист без другой роли получает отдельный экран КТП для назначения курсов.
 	 *
 	 * @param string[] $slugs
 	 */
 	public static function primaryViewRole( array $slugs ): ?self {
-		foreach ( array( self::FSOffice, self::FSTeacher, self::FSStudent, self::FSParent ) as $role ) {
+		foreach ( array( self::FSOffice, self::FSTeacher, self::FSStudent, self::FSParent, self::FSMethodist ) as $role ) {
 			if ( in_array( $role->value, $slugs, true ) ) {
 				return $role;
 			}
@@ -212,6 +206,7 @@ enum UserRole: string {
 			),
 			self::FSMethodist => array(
 				Capability::AuthorLmsCourses->value     => true,
+				Capability::AssignGroupCourses->value   => true,
 				Capability::ManageSubjects->value       => true,
 				Capability::ManageExams->value          => true,
 				Capability::ManageExamGuests->value     => true,

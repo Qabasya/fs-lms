@@ -164,8 +164,7 @@ class DashboardServiceTest extends TestCase {
 			array( 'scheduled_at' => '2026-05-27 09:00:00', 'ends_at' => '2026-05-27 09:45:00', 'room' => 2 ),
 			array( 'scheduled_at' => '2026-06-03 09:00:00', 'ends_at' => '2026-06-03 09:45:00', 'room' => 0 ),
 		) );
-		$this->calendar->expects( self::never() )->method( 'reflow' );
-		$this->groupLessons->expects( self::never() )->method( 'applySlots' );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
 
 		$d = $this->service->build( 99, false );
 		$planned = array_values( array_filter( $d['week'], static fn( $item ) => null === $item['group_lesson_id'] ) );

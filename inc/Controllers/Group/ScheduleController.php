@@ -14,7 +14,7 @@ use Inc\Callbacks\Course\ProgramCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
 /**
- * Регистрация AJAX КТП: состав программы, даты/раскладка, индивидуальные
+ * Регистрация AJAX КТП: состав программы, ручное расписание, индивидуальные
  * занятия, ростер и «доставка» занятия — каждый блок в своём Callbacks-классе.
  */
 class ScheduleController extends AjaxController {
@@ -42,9 +42,7 @@ class ScheduleController extends AjaxController {
 			array( AjaxHook::PublishProgram,          $this->program ),
 			array( AjaxHook::UnpublishProgram,        $this->program ),
 
-			// Даты и раскладка
-			array( AjaxHook::ReflowSchedule,          $this->schedule ),
-			array( AjaxHook::UnscheduleGroup,         $this->schedule ),
+			// Ручное управление датами
 			array( AjaxHook::PinLesson,               $this->schedule ),
 			array( AjaxHook::UnpinLesson,             $this->schedule ),
 			array( AjaxHook::GetGroupCalendar,        $this->schedule ),

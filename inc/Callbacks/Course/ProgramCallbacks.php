@@ -26,7 +26,7 @@ use Inc\Shared\Traits\Sanitizer;
  *
  * @package Inc\Callbacks\Course
  *
- * Даты и раскладка — {@see LessonScheduleCallbacks}; индивидуальные занятия —
+ * Ручное управление датами — {@see LessonScheduleCallbacks}; индивидуальные занятия —
  * {@see IndividualLessonCallbacks}; ростер — {@see GroupRosterCallbacks};
  * дедлайны работ и запись занятия — {@see LessonDeliveryCallbacks}.
  */
@@ -64,7 +64,7 @@ class ProgramCallbacks extends BaseController {
 	}
 
 	public function ajaxAssignCourse(): void {
-		$this->authorize( Nonce::AssignCourse, Capability::ManageLmsTeaching );
+		$this->authorize( Nonce::AssignCourse, Capability::AssignGroupCourses );
 		$groupId  = $this->requireInt( 'group_id' );
 		$courseId = $this->requireInt( 'course_id' );
 		$policy   = AssignmentPolicy::fromValueOrDefault( $this->sanitizeKey( 'policy' ) );
@@ -92,7 +92,7 @@ class ProgramCallbacks extends BaseController {
 	 * Params: group_id.
 	 */
 	public function ajaxGetSubjectCourses(): void {
-		$this->authorize( Nonce::AssignCourse, Capability::ManageLmsTeaching );
+		$this->authorize( Nonce::AssignCourse, Capability::AssignGroupCourses );
 		$groupId = $this->requireInt( 'group_id' );
 
 		$this->requireGroupAccess( $groupId );
@@ -105,7 +105,7 @@ class ProgramCallbacks extends BaseController {
 	 * правки программы блокируются до снятия публикации. Params: group_id.
 	 */
 	public function ajaxPublishProgram(): void {
-		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
+		$this->authorizeAny( Nonce::SaveSchedule, array( Capability::ManageLmsTeaching, Capability::AssignGroupCourses ) );
 		$groupId = $this->requireInt( 'group_id' );
 		$userId  = get_current_user_id();
 
@@ -121,7 +121,7 @@ class ProgramCallbacks extends BaseController {
 	 * структуры и расписания программы. Params: group_id.
 	 */
 	public function ajaxUnpublishProgram(): void {
-		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
+		$this->authorizeAny( Nonce::SaveSchedule, array( Capability::ManageLmsTeaching, Capability::AssignGroupCourses ) );
 		$groupId = $this->requireInt( 'group_id' );
 		$userId  = get_current_user_id();
 
@@ -133,7 +133,7 @@ class ProgramCallbacks extends BaseController {
 
 	/**
 	 * Продолжает тему на вторую дату (T12.6, D14): связанная строка встаёт сразу
-	 * за исходной и занимает следующее занятие, непроведённый хвост сдвигается.
+	 * за исходной и остаётся без даты для ручного размещения.
 	 * Разрешено и в опубликованной КТП (T1.8): тему не хватило одного урока —
 	 * это ход учебного года, а не пересборка программы. Params: group_lesson_id.
 	 */
@@ -179,7 +179,7 @@ class ProgramCallbacks extends BaseController {
 
 	/**
 	 * Убирает продолжение темы — вторую дату, созданную «Продолжить на другую дату»:
-	 * окно освобождается, следующие темы подтягиваются назад. Как и само продолжение,
+	 * окно освобождается, даты остальных тем сохраняются. Как и само продолжение,
 	 * разрешено и в опубликованной КТП (T1.8). Нельзя, если занятие уже состоялось или
 	 * по нему есть данные учеников. Params: group_lesson_id.
 	 */

@@ -87,6 +87,43 @@ test( 'сопоставление перемешивает только прав
 	assert.deepEqual(second.api.surveyLayout, first.api.surveyLayout);
 } );
 
+test( 'в заполненном сопоставлении можно сбросить любую пару и поменять ответы местами', () => {
+	const data = { type: 'matching', lefts: [{text:'1'}, {text:'2'}], rights: ['a','b'] };
+	const { container, api } = mount(data, { freshSurvey: false });
+	const [first, second] = container.querySelectorAll('select');
+	api.setAnswer([{left:'1', right:'a'}, {left:'2', right:'b'}]);
+
+	const reset = first.options.find(option => option.value === '');
+	assert.equal(reset.disabled, false);
+	assert.equal(reset.textContent, '— сбросить выбор —');
+	assert.ok(first.options.find(option => option.value === 'b').disabled);
+
+	let changes = 0;
+	api.onChange(() => changes++);
+	first.value = reset.value;
+	first.emit('change');
+	assert.equal(reset.textContent, '— выбрать —');
+	assert.equal(second.options.find(option => option.value === 'a').disabled, false);
+	second.value = 'a';
+	second.emit('change');
+	assert.equal(first.options.find(option => option.value === 'b').disabled, false);
+	first.value = 'b';
+	first.emit('change');
+	assert.deepEqual(JSON.parse(api.collectAnswer()), [{left:'1', right:'b'}, {left:'2', right:'a'}]);
+
+	first.value = '';
+	first.emit('change');
+	second.value = '';
+	second.emit('change');
+	assert.equal(api.hasAnswer(), false);
+	assert.equal(changes, 5);
+	assert.ok([first, second].every(select => select.options.every(option => !option.disabled && !option.hidden)));
+
+	api.setAnswer([{left:'1', right:'b'}, {left:'2', right:'a'}]);
+	api.lock();
+	assert.ok([first, second].every(select => select.disabled));
+} );
+
 test( 'текст, пропуски и плитки пересоздаются пустыми', () => {
 	const configs = [
 		[{ type:'text_answer' }, 'старый ответ'],
