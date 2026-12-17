@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Раздел «Оплаты гостей» (этап 8.8.7): очередь «Оплачено, требуется помощь» и урегулированные заявки.
    Разметка — существующая: prof-seg (сегменты), pr-row (строки), gp-form (форма урегулирования). Сеть — createApi(window.fsProfile.exams).
@@ -88,9 +89,9 @@ function rowHtml(i) {
 function formHtml(i) {
     const targets = i.targets || [];
     return `<div class="gp-form gp-exam exam-payment-form" data-form="${i.application_id}">
-        <label class="gp-field"><span>Как урегулировать</span><select data-f="kind">${KINDS.map(k => `<option value="${k.key}">${esc(k.label)}</option>`).join('')}</select></label>
+        <label class="gp-field"><span>Как урегулировать</span>${fieldPickerHtml(KINDS.map(k => ({ value: k.key, label: k.label })), undefined, 'data-f="kind" aria-label="Как урегулировать"')}</label>
         <label class="gp-field" data-row="session"><span>Сеанс</span>${targets.length
-            ? `<select data-f="session">${targets.map(t => `<option value="${t.id}">${esc(t.label)} · свободно ${t.free}</option>`).join('')}</select>`
+            ? `${fieldPickerHtml(targets.map(t => ({ value: t.id, label: `${t.label} · свободно ${t.free}` })), undefined, 'data-f="session" aria-label="Сеанс"')}`
             : '<b class="gp-fixed">В проведении нет сеанса со свободным местом</b>'}</label>
         <label class="gp-field" data-row="amount" hidden><span>Сумма возврата, ₽</span><input type="text" inputmode="decimal" data-f="amount" value="${esc(i.amount || '')}"></label>
         <label class="gp-field gp-field--top"><span>Причина</span><textarea data-f="reason" rows="3" maxlength="500"></textarea></label>

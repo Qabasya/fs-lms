@@ -38,13 +38,14 @@
   /* Одна высота у всех селектов: кнопка с чипом выше текстовой (чип 26 + отступы 16 + бордюр 2). */
   min-height: rem(44);
 }
+.kp-field-picker { justify-content: space-between; text-align: left; min-width: 0; }
 .kp-btn:hover { border-color: var(--accent-soft-2); background: var(--surface-2); }
 .kp-btn:disabled { cursor: default; color: var(--muted-2); background: var(--surface-2); box-shadow: none; }
 .kp-btn:disabled:hover { border-color: var(--line); }
 .kp-chip { width: rem(28); height: rem(26); border-radius: rem(7); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: rem(11); font-weight: 700; color: var(--ink-inverse); }
 .kp-txt { @include rows.single-line; }
 
-/* Стрелка выпадашки — как у нативных select кабинета (cab-select-arrow-skin): тёмный треугольник
+/* Стрелка выпадашки: тёмный треугольник
    10×5 в 10px от правой границы. Svg 20×20 (треугольник внутри — 10 из 20), поэтому поля
    втягиваем: правый край треугольника сидит в 5px от края svg. */
 .kp-caret { width: rem(20); height: rem(20); color: var(--ink-2); margin: 0 rem(-7) 0 rem(-3); flex-shrink: 0; }
@@ -240,8 +241,7 @@
 
 /* T11.1: курс-пикер в пустом состоянии КТП */
 .ke-assign { display: flex; align-items: center; gap: rem(8); margin-top: rem(14); flex-wrap: wrap; justify-content: center; }
-.ke-course-sel { min-width: rem(220); height: rem(38); padding: 0 rem(10); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: rem(13.5); cursor: pointer; }
-.ke-course-sel:focus { @include field-focus; }
+.ke-course-sel { min-width: min(100%, #{rem(220)}); }
 
 .ktp-change-course {
   padding: rem(12) rem(16); margin-bottom: rem(14); flex-shrink: 0;

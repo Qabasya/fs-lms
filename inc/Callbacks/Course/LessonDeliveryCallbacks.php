@@ -61,6 +61,8 @@ class LessonDeliveryCallbacks extends BaseController {
 		$workIds       = $this->sanitizeIntList( 'work_ids' );
 		$userId        = get_current_user_id();
 
+		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
+
 		$this->worksResolver->setExtraWorks( $groupLessonId, $workIds, $userId );
 		$this->success();
 	}
@@ -75,7 +77,7 @@ class LessonDeliveryCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 
-		$row = $this->requireProgramRow( $groupLessonId );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		$works = array();
 		foreach ( $this->worksResolver->resolve( $row ) as $work ) {
@@ -100,7 +102,7 @@ class LessonDeliveryCallbacks extends BaseController {
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$rawDeadlines  = $this->sanitizeText( 'deadlines' );
 
-		$this->requireProgramRow( $groupLessonId );
+		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		$decoded = json_decode( $rawDeadlines, true );
 		if ( ! is_array( $decoded ) ) {
@@ -143,7 +145,7 @@ class LessonDeliveryCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 
-		$row = $this->requireProgramRow( $groupLessonId );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		// Дополнительное занятие для части группы — по строке на ученика: запись общая для всех его строк.
 		$siblingIds = $this->groupLessons->extraSiblingIds( $row );

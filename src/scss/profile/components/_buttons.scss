@@ -54,12 +54,6 @@
 
 .prof-child-pick strong { color: var(--ink); font-weight: 600; }
 
-.prof-child-pick select {
-  height: rem(34); padding: 0 rem(10); border: 1px solid var(--line); border-radius: var(--radius-xs);
-  font: inherit; font-size: rem(13); color: var(--ink); background: var(--surface);
-}
-.prof-child-pick select:focus { @include field-focus; }
-
 .prof-att-mark {
   min-width: rem(34); height: rem(24); padding: 0 rem(8); display: inline-flex; align-items: center; justify-content: center;
   border-radius: rem(12); font-size: rem(12); font-weight: 700;

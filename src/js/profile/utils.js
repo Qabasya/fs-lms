@@ -198,6 +198,38 @@ export function openCtxMenu(anchor, items, onPick, opts = {}) {
     }
     keepMenuInViewport(menu, r, 6);
     ctxOnClose = null;
+    if (opts.keyboard) {
+        const choices = [...menu.querySelectorAll('.ctx-item')];
+        menu.setAttribute('role', 'listbox');
+        anchor.setAttribute('aria-expanded', 'true');
+        choices.forEach((choice, index) => {
+            choice.tabIndex = -1;
+            choice.setAttribute('role', 'option');
+            choice.setAttribute('aria-selected', String(choice.classList.contains('on')));
+            choice.addEventListener('keydown', e => {
+                if (e.key === 'Escape' || e.key === 'Tab') {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+                    closeCtxMenu();
+                    return;
+                }
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    choice.click();
+                    return;
+                }
+                const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: choices.length - 1 }[e.key];
+                if (next === undefined) return;
+                e.preventDefault();
+                choices[Math.max(0, Math.min(next, choices.length - 1))].focus();
+            });
+        });
+        (choices.find(choice => choice.classList.contains('on')) || choices[0])?.focus();
+        ctxOnClose = () => {
+            menu.removeAttribute('role');
+            anchor.setAttribute('aria-expanded', 'false');
+            if (anchor.isConnected && menu.contains(document.activeElement)) anchor.focus();
+        };
+    }
 }
 
 /**

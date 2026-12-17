@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Переключатель ребёнка родителя — общий для экранов `learner-*`
    (главная, курсы, оценки, посещаемость, «Мои экзамены»).
@@ -35,9 +36,7 @@ export function childPickHtml() {
     }
     const cur = childId || children[0].personId;
     return `<label class="prof-child-pick">Ученик:
-        <select id="learnerChild">
-            ${children.map(c => `<option value="${c.personId}" ${String(c.personId) === String(cur) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
-        </select>
+        ${fieldPickerHtml(children.map(c => ({ value: c.personId, label: c.name })), cur, 'id="learnerChild" aria-label="Ученик"')}
     </label>`;
 }
 

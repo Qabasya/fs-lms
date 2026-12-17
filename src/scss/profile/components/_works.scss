@@ -20,18 +20,6 @@
   margin-bottom: rem(16);
 }
 
-.wk-select {
-  height: rem(38);
-  padding: 0 rem(12);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: rem(13.5);
-}
-.wk-select:focus { @include field-focus; }
-
 /* Число сдач, ждущих проверки, у быстрого фильтра «Ждут проверки». */
 .wk-badge {
   @include ui.cab-badge(8);

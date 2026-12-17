@@ -215,7 +215,7 @@
   input:not([type="checkbox"]) { flex: 1 1 $exam-source-input-width; min-width: $exam-source-input-width; height: $exam-source-input-height; padding: 0 t.$spacing-sm; font: inherit; font-size: t.$font-size-sm; border: 1px solid var(--line); border-radius: t.$border-radius-sm; }
 
   // Скидка по ссылке: те же размеры и рамка, что у полей ввода строки.
-  select { flex: 0 0 auto; height: $exam-source-input-height; padding: 0 t.$spacing-sm; font: inherit; font-size: t.$font-size-sm; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: t.$border-radius-sm; }
+  .kp-field-picker { flex: 0 0 auto; min-height: $exam-source-input-height; }
 
 }
 
@@ -272,8 +272,7 @@
   .exam-conduct-sessions .kp-btn { width: $exam-session-pick-width; max-width: 100%; }
   .exam-conduct-sessions .kp-txt { flex: 1; }
 
-  .kp-btn,
-  .exam-conduct-event select { height: $exam-filter-height; box-sizing: border-box; }
+  .kp-btn { height: $exam-filter-height; box-sizing: border-box; }
 }
 .exam-conduct-titlebar { display: flex; align-items: center; justify-content: space-between; gap: t.$spacing-md; }
 .exam-conduct-title { margin: 0; font-size: t.$font-size-lead; font-weight: t.$font-bold; color: var(--ink); }
@@ -380,25 +379,19 @@
 .exam-results-filters { display: flex; flex-wrap: nowrap; align-items: center; gap: t.$spacing-sm; }
 
 /* Списки панели фильтров — до 200px; на узких экранах сжимаются, а не переносятся: ряд занимает почти всю ширину контейнера */
-.exam-results-filters select { flex: 0 1 $exam-filter-select-width; min-width: 0; }
+.exam-results-filters .kp-field-picker { flex: 0 1 $exam-filter-select-width; min-width: 0; }
 .exam-results-filters .prof-seg { flex: none; }
 
 @media (max-width: $breakpoint-mobile) {
   .exam-results-filters { flex-wrap: wrap; }
-  .exam-results-filters select { flex: 1 1 $exam-filter-select-width; }
+  .exam-results-filters .kp-field-picker { flex: 1 1 $exam-filter-select-width; }
 }
 
 /* Название проведения может быть длиннее свободного места рядом с подписью. */
-.exam-conduct-event select { min-width: 0; }
+.exam-conduct-event .kp-field-picker { min-width: 0; }
 
-.exam-conduct-event select,
-.exam-results-filters select {
-  max-width: 100%; height: $exam-filter-height; padding: 0 t.$spacing-md;
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
-  font: inherit; font-size: t.$font-size-base; color: var(--ink-2); background: var(--surface); cursor: pointer;
-
-  &:focus { @include field-focus; }
-}
+.exam-conduct-event .kp-field-picker,
+.exam-results-filters .kp-field-picker { max-width: 100%; }
 
 /* Печать списка участников (8.9): на печати виден только лист, остальной кабинет скрыт */
 .exam-print-sheet { display: none; }

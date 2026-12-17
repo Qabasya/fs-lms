@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Замены (офис, Эпики 5+9) — одно решение = одна форма: КОГО заменяем,
    КТО заменяет, В КАКОМ кабинете и НА КАКОЙ период. Педагог пишется в
@@ -89,8 +90,8 @@ function formCard() {
     const teacher = d.group_teacher;
     const teacherOpts = d.teachers
         .filter(t => !teacher || t.id !== teacher.id)   // сам себя заменить не может
-        .map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
-    const roomOpts = d.rooms.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+        .map(t => ({ value: t.id, label: t.name }));
+    const roomOpts = d.rooms.map(r => ({ value: r.id, label: r.name }));
 
     const who = teacher
         ? `<div class="subs-who">Заменяем: <b>${esc(teacher.name)}</b> <span class="subs-who-note">— штатный преподаватель группы</span></div>`
@@ -104,14 +105,10 @@ function formCard() {
         ${who}
         <form class="subs-form" data-form="sub">
             <label class="subs-field subs-field--grow"><span>Замещающий</span>
-                <select name="substitute_teacher_id" required${disabled}>
-                    <option value="">— выберите —</option>${teacherOpts}
-                </select>
+                ${fieldPickerHtml([{ value: '', label: '— выберите —' }, ...teacherOpts], '', 'name="substitute_teacher_id" aria-label="Замещающий"' + disabled)}
             </label>
             <label class="subs-field subs-field--grow"><span>Кабинет на период</span>
-                <select name="room_id"${disabled}>
-                    <option value="">— не менять —</option>${roomOpts}
-                </select>
+                ${fieldPickerHtml([{ value: '', label: '— не менять —' }, ...roomOpts], '', 'name="room_id" aria-label="Кабинет на период"' + disabled)}
             </label>
             <label class="subs-field"><span>С</span><input type="date" name="valid_from" value="${todayStr()}" required${disabled}></label>
             <label class="subs-field"><span>По</span><input type="date" name="valid_to" value="${todayStr(14)}" required${disabled}></label>

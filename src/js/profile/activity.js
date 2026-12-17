@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Активность группы — три вкладки на одном экране:
 
@@ -281,10 +282,7 @@ function attemptsBody() {
         return `<div class="prof-card"><div class="rev-empty">В программе группы нет занятий.</div></div>`;
     }
 
-    const options = state.lessons.map(l => `
-        <option value="${l.id}"${l.id === state.lessonId ? ' selected' : ''}>
-            ${esc((l.date ? fmtDate(l.date) + ' · ' : '') + l.topic)}
-        </option>`).join('');
+    const options = state.lessons.map(l => ({ value: l.id, label: (l.date ? fmtDate(l.date) + ' · ' : '') + l.topic }));
 
     const report = state.attempts ?? { steps: [], works: [], exams: [] };
     const blocks = [
@@ -297,7 +295,7 @@ function attemptsBody() {
     <div class="prof-card">
         <div class="prof-card-head">
             <h3>Решения задач</h3>
-            <select class="act-lesson-select" id="actLesson">${options}</select>
+            ${fieldPickerHtml(options, state.lessonId, 'id="actLesson" aria-label="Занятие"', 'act-lesson-select')}
         </div>
         <div class="act-steps">${blocks || '<div class="rev-empty">По этому занятию решений пока нет.</div>'}</div>
     </div>`;

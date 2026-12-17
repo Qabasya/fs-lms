@@ -72,7 +72,7 @@ class LessonScheduleCallbacks extends BaseController {
 		$together      = 'together' === $this->sanitizeKey( 'on_conflict' );
 		$userId        = get_current_user_id();
 
-		$row = $this->requireProgramRow( $groupLessonId );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
 		if ( '' === $scheduledAt ) {
@@ -98,7 +98,7 @@ class LessonScheduleCallbacks extends BaseController {
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$userId        = get_current_user_id();
 
-		$row = $this->requireProgramRow( $groupLessonId );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
 		try {
@@ -138,7 +138,7 @@ class LessonScheduleCallbacks extends BaseController {
 		if ( '' === $scheduledAt ) {
 			$this->error( __( 'Не указана дата занятия.', 'fs-lms' ) );
 		}
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		$this->success( array( 'rooms' => $this->calendar->freeRoomsForGroup( $groupId, $scheduledAt, $endsAt, $shared ) ) );
 	}

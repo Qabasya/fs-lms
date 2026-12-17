@@ -16,7 +16,8 @@ function mount(firstCalendar) {
             elements.clear();
             for (const [, id] of html.matchAll(/id="([^"]+)"/g)) {
                 elements.set(id, {
-                    value: '', disabled: false, listeners: {},
+                    value: '', disabled: false, listeners: {}, dataset: {},
+                    querySelector() { return { textContent: '' }; },
                     addEventListener(event, handler) { this.listeners[event] = handler; },
                 });
             }

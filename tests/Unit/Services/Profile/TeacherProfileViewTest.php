@@ -57,6 +57,24 @@ class TeacherProfileViewTest extends TestCase {
 		self::assertSame( 'assign_course', $this->view->build( $ctx )['courses']['actions']['assignCourse'] );
 	}
 
+	public function test_teacher_ktp_group_list_contains_only_own_and_covering_groups(): void {
+		$own = (object) array( 'id' => 5, 'name' => 'Своя', 'subject_key' => 'inf_ege', 'teacher_id' => 1 );
+		$covering = (object) array( 'id' => 7, 'name' => 'Замена', 'subject_key' => 'inf_ege', 'teacher_id' => 2 );
+		$groups = $this->createMock( GroupsRepository::class );
+		$groups->expects( $this->never() )->method( 'findAll' );
+		$groups->method( 'findByTeacherId' )->with( 1 )->willReturn( array( $own ) );
+		$groups->method( 'findById' )->with( 7 )->willReturn( $covering );
+		$resolver = $this->createMock( \Inc\Services\Course\TeacherGroupResolver::class );
+		$resolver->method( 'idsFor' )->with( 1, false )->willReturn( array( 5, 7 ) );
+		$view = new TeacherProfileView( $groups, $this->createMock( CourseManager::class ), $this->subjects, $this->guard, $this->createStub( \Inc\Services\Profile\RankingAccessService::class ), $this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ), $resolver );
+		$GLOBALS['_test_user_can'][1] = UserRole::FSTeacher->capabilities();
+
+		$built = $view->build( new ProfileContext( 1, null, UserRole::FSTeacher, null, false ) );
+		self::assertSame( array( 5, 7 ), array_column( $built['groups'], 'id' ) );
+		self::assertArrayNotHasKey( 'ktpGroups', $built );
+		self::assertNull( $built['courses'] );
+	}
+
 	public function test_methodist_has_ktp_without_teaching_tools(): void {
 		$this->grant( 1, Capability::AssignGroupCourses );
 		$built = $this->view->build( new ProfileContext( 1, null, UserRole::FSMethodist, null, false ) );

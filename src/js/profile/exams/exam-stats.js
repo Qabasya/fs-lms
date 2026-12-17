@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Раздел «Статистика» (этап 10): показатели проведения и таблица «ученики × задания».
    Все числа приходят с сервера — клиент ничего не усредняет и не складывает. Таблица (баллы за задания, первичный и вторичный балл,
@@ -69,9 +70,8 @@ async function load() {
     render();
 }
 
-function options(list, current, labelOf, allLabel) {
-    return `<option value="0">${esc(allLabel)}</option>` + list.map(x =>
-        `<option value="${x.id}"${Number(current) === x.id ? ' selected' : ''}>${esc(labelOf(x))}</option>`).join('');
+function options(list, labelOf, allLabel) {
+    return [{ value: 0, label: allLabel }, ...list.map(x => ({ value: x.id, label: labelOf(x) }))];
 }
 
 /** Среднее или «—»; подпись под ним — размер выборки («по 5 работам»). */
@@ -103,8 +103,8 @@ function render() {
         <div class="exam-stats">
             ${subjectPickerHtml(examSubjects(), currentSubject(), 'examStatsSubjectBtn')}
             <div class="exam-results-filters">
-                <select data-filter="event_id" aria-label="Проведение">${options(f.events, query.event_id, e => e.title, 'Все проведения')}</select>
-                ${f.sessions.length ? `<select data-filter="session_id" aria-label="Сеанс">${options(f.sessions, query.session_id, s => `${fmtDate(s.date)} · ${s.time_start}`, 'Все сеансы')}</select>` : ''}
+                ${fieldPickerHtml(options(f.events, e => e.title, 'Все проведения'), query.event_id, 'data-filter="event_id" aria-label="Проведение"')}
+                ${f.sessions.length ? `${fieldPickerHtml(options(f.sessions, s => `${fmtDate(s.date)} · ${s.time_start}`, 'Все сеансы'), query.session_id, 'data-filter="session_id" aria-label="Сеанс"')}` : ''}
                 ${audienceSegHtml(query.audience)}
                 ${searchHtml(query.audience, view.search, 'examStatsSearch')}${groupSelectHtml(tableRows(), query.audience, view.group)}${schoolSelectHtml(tableRows(), query.audience, view.school)}
             </div>

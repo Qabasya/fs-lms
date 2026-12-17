@@ -1,3 +1,4 @@
+import { initFieldPickers } from './picker.js';
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
@@ -674,6 +675,7 @@ export function initProfile() {
     initTrialBanner();
     initCollapse();
     initSegmented();
+    initFieldPickers();
     initNewTabLinks();
 
     // Deep-link на экран: /profile/?screen=student-lessons (ссылки из плеера курса, T14.13).

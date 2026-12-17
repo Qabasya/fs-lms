@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    «Управление ссылками» (этап 4.6): источники приглашений проведения — школа, класс, преподаватель — и их ссылки.
    Панель справа (половина экрана), открывается из «Настроек проведения» при включённой записи гостей по ссылкам школ.
@@ -134,7 +135,7 @@ export function renderSourcesSection(container, o) {
                 ? `<div class="es-add">
                     <span class="es-school-field"><input type="text" id="srcSchool" placeholder="Школа" maxlength="255" aria-label="Школа" autocomplete="off"></span>
                     <input type="text" id="srcTeacher" placeholder="ФИО преподавателя" maxlength="255" aria-label="ФИО преподавателя">
-                    <select id="srcDiscount" aria-label="Скидка по ссылке" title="Скидка для учеников, пришедших по этой ссылке. 100% — запись без оплаты. Гость видит, что скидка действует из-за ссылки преподавателя">${DISCOUNT_STEPS.map(p => `<option value="${p}">${discountLabel(p)}</option>`).join('')}</select>
+                    ${fieldPickerHtml(DISCOUNT_STEPS.map(p => ({ value: p, label: discountLabel(p) })), undefined, 'id="srcDiscount" aria-label="Скидка по ссылке" title="Скидка для учеников, пришедших по этой ссылке. 100% — запись без оплаты. Гость видит, что скидка действует из-за ссылки преподавателя"')}
                     <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-src="add">Добавить</button>
                 </div>`
                 : '<div class="es-empty">Выберите основной вариант проведения: от него зависит класс.</div>'}`;

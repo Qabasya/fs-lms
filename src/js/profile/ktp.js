@@ -1,3 +1,4 @@
+import { setFieldPickerOptions } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    КТП / Расписание — реальные данные через AJAX (Эпик 1).
    Источник: window.fsProfile.{groups, schedule:{nonce,actions}, ajax.url}.
@@ -236,12 +237,12 @@ async function wireCoursePicker(replacing) {
         const d = await coursesApi('getCourses', { group_id: groupId });
         if (!isCurrent()) return;
         const courses = ((d && d.courses) || []).filter(c => !replacing || Number(c.id) !== Number(currentCourseId));
-        sel.innerHTML = courses.length
-            ? '<option value="">— выберите курс —</option>' + courses.map(c => `<option value="${c.id}">${esc(c.title)}</option>`).join('')
-            : `<option value="">${replacing ? 'Других курсов по этому предмету нет' : 'Нет курсов по этому предмету'}</option>`;
+        setFieldPickerOptions(sel, courses.length
+            ? [{ value: '', label: '— выберите курс —' }, ...courses.map(c => ({ value: c.id, label: c.title }))]
+            : [{ value: '', label: replacing ? 'Других курсов по этому предмету нет' : 'Нет курсов по этому предмету' }]);
     } catch (e) {
         if (!isCurrent()) return;
-        sel.innerHTML = '<option value="">Не удалось загрузить курсы</option>';
+        setFieldPickerOptions(sel, [{ value: '', label: 'Не удалось загрузить курсы' }]);
         toast(e.message, 'error');
     }
 

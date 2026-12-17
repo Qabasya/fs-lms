@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    КТП: HTML-шаблоны карточек и состояний. Без DOM-манипуляций и стейта:
    всё нужное (флаги, выбранный слот) приходит параметрами от ядра.
@@ -217,7 +218,7 @@ export function emptyStateHtml(g, canAssignCourse = false) {
         <h3>Для группы ${esc(g.name)} не назначен курс</h3>
         <p>Выберите курс предмета — появятся темы и календарь для ручного размещения.</p>
         <div class="ke-assign">
-            <select id="ktpCourseSel" class="ke-course-sel"><option value="">— загрузка курсов… —</option></select>
+            ${fieldPickerHtml([{ value: '', label: '— загрузка курсов… —' }], '', 'id="ktpCourseSel" aria-label="Курс"', 'ke-course-sel')}
             <button class="prof-btn prof-btn-primary" id="ktpAssignBtn" disabled>Назначить курс</button>
         </div>
     </div>`;
@@ -227,7 +228,7 @@ export function changeCourseHtml() {
     return `<div class="ktp-change-course">
         <p>Выберите новый курс. Темы без данных учеников будут заменены; занятия с посещаемостью и решениями останутся в КТП и журнале.</p>
         <div class="ke-assign">
-            <select id="ktpCourseSel" class="ke-course-sel" aria-label="Новый курс"><option value="">— загрузка курсов… —</option></select>
+            ${fieldPickerHtml([{ value: '', label: '— загрузка курсов… —' }], '', 'id="ktpCourseSel" aria-label="Новый курс"', 'ke-course-sel')}
             <button type="button" class="prof-btn prof-btn-primary" id="ktpAssignBtn" disabled>Сменить курс</button>
             <button type="button" class="prof-btn" id="ktpCancelChange">Отмена</button>
         </div>

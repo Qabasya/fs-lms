@@ -142,7 +142,7 @@ class ProgramCallbacks extends BaseController {
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$userId        = get_current_user_id();
 
-		$this->requireProgramRow( $groupLessonId );
+		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		$id = $this->program->continueLesson( $groupLessonId, $userId );
 		if ( 0 === $id ) {
@@ -165,7 +165,7 @@ class ProgramCallbacks extends BaseController {
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$poolId        = $this->requireInt( 'pool_group_lesson_id' );
 
-		$this->requireProgramRow( $groupLessonId );
+		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		try {
 			$warnings = $this->program->swapTopic( $groupLessonId, $poolId, get_current_user_id() );
@@ -187,7 +187,7 @@ class ProgramCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 
-		$this->requireProgramRow( $groupLessonId );
+		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		try {
 			$this->program->removeContinuation( $groupLessonId, get_current_user_id() );
@@ -203,7 +203,7 @@ class ProgramCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupId = $this->requireInt( 'group_id' );
 
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		$this->success( $this->program->getProgram( $groupId ) );
 	}
@@ -214,7 +214,7 @@ class ProgramCallbacks extends BaseController {
 		$page    = max( 1, $this->sanitizeInt( 'page' ) );
 		$actions = ActivityFeed::fromValueOrDefault( $this->sanitizeKey( 'feed' ) )->actions();
 
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		$events = $this->eventRepo->listByGroup( $groupId, $page, 20, $actions );
 

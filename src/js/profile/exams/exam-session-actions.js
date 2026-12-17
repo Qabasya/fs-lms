@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Перенос и отмена сеанса с участниками (этап 8.3.6). Поповер `prof-grade-pop` + `gp-form`, как остальные формы экзаменов.
    Общий для экрана «Назначить экзамен» (форма сеанса) и «Проведение экзамена»: одно место, два вызова.
@@ -16,10 +17,8 @@ import { confirmDialog } from '../../common/components/confirm-dialog.js';
 const STALE_CODE = 'X-STALE';
 const STALE_TEXT = 'Сеанс изменили в другой вкладке. Обновите страницу.';
 
-function roomOptions(rooms, selectedId) {
-    return rooms.map(r =>
-        `<option value="${r.id}" ${String(r.id) === String(selectedId) ? 'selected' : ''}>${esc(r.name)} · ${r.seats} ${plural(r.seats, 'место', 'места', 'мест')}</option>`
-    ).join('');
+function roomOptions(rooms) {
+    return rooms.map(r => ({ value: r.id, label: `${r.name} · ${r.seats} ${plural(r.seats, 'место', 'места', 'мест')}` }));
 }
 
 /** Каркас формы: заголовок, поля, причина, ошибка, кнопки. Возвращает { pop, $, showError, setBusy } или null без поповера. */
@@ -65,7 +64,7 @@ export function openMoveSessionForm(o) {
         fieldsHtml: `
             <label class="gp-field"><span>Дата</span><input type="date" id="esMoveDate" value="${esc(session.date)}"></label>
             <label class="gp-field"><span>Время начала</span><input type="time" id="esMoveTime" value="${esc(session.time_start)}"></label>
-            <label class="gp-field"><span>Кабинет</span><select id="esMoveRoom">${roomOptions(rooms, session.room_id)}</select></label>`,
+            <label class="gp-field"><span>Кабинет</span>${fieldPickerHtml(roomOptions(rooms), session.room_id, 'id="esMoveRoom" aria-label="Кабинет"')}</label>`,
     });
     if (!form) { return; }
 

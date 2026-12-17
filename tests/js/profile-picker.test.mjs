@@ -6,7 +6,7 @@ import { installCtxMenu } from './ctx-menu-stub.mjs';
 /* Пикеры кабинета (picker.js): единый вид выбора из списка и порядок пунктов. */
 
 globalThis.window = { fsProfile: { groups: [], avatars: {} } };
-const { groupPickerBtnHtml, openGroupPicker, openOptionPicker, optionPickerBtnHtml } = await import('../../src/js/profile/picker.js');
+const { groupPickerBtnHtml, openGroupPicker, openOptionPicker, optionPickerBtnHtml, fieldPickerHtml, setFieldPickerOptions, initFieldPickers } = await import('../../src/js/profile/picker.js');
 
 const anchor = { getBoundingClientRect: () => ({ left: 10, right: 210, top: 10, bottom: 40, width: 200 }) };
 const groups = [
@@ -97,4 +97,57 @@ test('самостоятельный курс обозначен отдельн�
     assert.deepEqual(menu.labels(), ['КОГЭ-1', 'КОГЭ-2', 'Курс: Python']);
     menu.pick('8');
     assert.deepEqual(picked, [8]);
+});
+
+test('пикер формы сохраняет выбранное значение, экранирует подписи и поддерживает disabled', () => {
+    const html = fieldPickerHtml([{ value: 0, label: 'Все' }, { value: 42, label: 'Курс "А" <B>' }], 42, 'id="course" disabled');
+    assert.match(html, /class="kp-btn kp-field-picker /);
+    assert.match(html, /value="42" id="course" disabled/);
+    assert.match(html, /Курс &quot;А&quot; &lt;B&gt;<\/span>/);
+    assert.doesNotMatch(html, /<select\b/);
+});
+
+test('обновление списков сохраняет значение и подпись, включая пустой вариант', () => {
+    const label = { textContent: '' };
+    const btn = { dataset: {}, value: '', querySelector: () => label };
+    const options = [{ value: '', label: 'Все сеансы' }, { value: 2, label: 'Сеанс 2' }];
+    setFieldPickerOptions(btn, options, 2);
+    assert.equal(btn.value, '2');
+    assert.equal(label.textContent, 'Сеанс 2');
+    assert.deepEqual(JSON.parse(btn.dataset.fieldPicker), [{ value: '', label: 'Все сеансы' }, { value: '2', label: 'Сеанс 2' }]);
+    setFieldPickerOptions(btn, options, 99);
+    assert.equal(btn.value, '');
+    assert.equal(label.textContent, 'Все сеансы');
+});
+
+test('выбор из пикера формы отправляет change только при смене; устаревшие и заблокированные списки игнорируются', () => {
+    const menu = installCtxMenu();
+    const handlers = {};
+    document.addEventListener = (name, cb) => { handlers[name] = cb; };
+    const changes = [];
+    const label = { textContent: '' };
+    const btn = {
+        ...anchor, dataset: {}, value: '', isConnected: true, disabled: false,
+        querySelector: () => label, setAttribute() {}, focus() {},
+        dispatchEvent: event => { changes.push([event.type, btn.value]); },
+    };
+    const click = () => handlers.click({ target: { closest: () => btn } });
+    const options = [{ value: '', label: 'Все' }, { value: 2, label: 'Второй' }];
+    setFieldPickerOptions(btn, options);
+    initFieldPickers();
+    click();
+    menu.pick('');
+    assert.deepEqual(changes, []);
+    click();
+    menu.pick('2');
+    assert.deepEqual(changes, [['change', '2']]);
+    assert.equal(label.textContent, 'Второй');
+    click();
+    setFieldPickerOptions(btn, [{ value: '3', label: 'Третий' }]);
+    menu.pick('');
+    assert.equal(btn.value, '3');
+    btn.disabled = true;
+    click();
+    assert.equal(menu.isOpen(), false);
+    assert.equal(changes.length, 1);
 });

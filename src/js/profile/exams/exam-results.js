@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Раздел «Результаты» (этап 8.7): работы проведений предмета с фильтрами и очередью проверки.
    Разметка — существующая: prof-seg (статус), prof-card (панели), prof-state-pill; работы — таблица exam-results-table.
@@ -123,14 +124,12 @@ async function loadReports() {
     }
 }
 
-function optionsHtml(list, current, valueKey, labelKey, allLabel) {
-    return `<option value="0">${esc(allLabel)}</option>` + list.map(x =>
-        `<option value="${x[valueKey]}"${Number(current) === Number(x[valueKey]) ? ' selected' : ''}>${esc(x[labelKey])}</option>`).join('');
+function filterOptions(list, valueKey, labelKey, allLabel) {
+    return [{ value: 0, label: allLabel }, ...list.map(x => ({ value: x[valueKey], label: x[labelKey] }))];
 }
 
-function schoolOptionsHtml(schools, current) {
-    return '<option value="">Все школы</option>' + schools.map(s =>
-        `<option value="${esc(s)}"${current === s ? ' selected' : ''}>${esc(s)}</option>`).join('');
+function schoolOptions(schools) {
+    return [{ value: '', label: 'Все школы' }, ...schools.map(s => ({ value: s, label: s }))];
 }
 
 /** Значение колонки для сортировки: строка или число; null — пусто (такие строки всегда внизу). */
@@ -171,13 +170,13 @@ function render() {
             <div class="prof-seg exam-results-segs" role="tablist">${SEGMENTS.map(s =>
                 `<button type="button" role="tab" class="${query.status === s.key ? 'on' : ''}" data-status="${s.key}">${esc(s.label)}</button>`).join('')}</div>
             <div class="exam-results-filters">
-                <select data-filter="event_id" aria-label="Проведение">${optionsHtml(f.events, query.event_id, 'id', 'title', 'Все проведения')}</select>
-                ${sessions.length ? `<select data-filter="session_id" aria-label="Сеанс">${optionsHtml(sessions, query.session_id, 'id', 'label', 'Все сеансы')}</select>` : ''}
+                ${fieldPickerHtml(filterOptions(f.events, 'id', 'title', 'Все проведения'), query.event_id, 'data-filter="event_id" aria-label="Проведение"')}
+                ${sessions.length ? `${fieldPickerHtml(filterOptions(sessions, 'id', 'label', 'Все сеансы'), query.session_id, 'data-filter="session_id" aria-label="Сеанс"')}` : ''}
                 <div class="prof-seg" role="group" aria-label="Участники">${AUDIENCES.map(a =>
                     `<button type="button" class="${query.audience === a.key ? 'on' : ''}" data-audience="${a.key}">${esc(a.label)}</button>`).join('')}</div>
-                ${'guest' !== query.audience && f.groups.length ? `<select data-filter="group_id" aria-label="Группа">${optionsHtml(f.groups, query.group_id, 'id', 'label', 'Все группы')}</select>` : ''}
-                ${f.schools.length ? `<select data-filter="school" aria-label="Школа">${schoolOptionsHtml(f.schools, query.school)}</select>` : ''}
-                ${'student' !== query.audience && f.sources.length ? `<select data-filter="source_id" aria-label="Источник">${optionsHtml(f.sources, query.source_id, 'id', 'label', 'Все источники')}</select>` : ''}
+                ${'guest' !== query.audience && f.groups.length ? `${fieldPickerHtml(filterOptions(f.groups, 'id', 'label', 'Все группы'), query.group_id, 'data-filter="group_id" aria-label="Группа"')}` : ''}
+                ${f.schools.length ? `${fieldPickerHtml(schoolOptions(f.schools), query.school, 'data-filter="school" aria-label="Школа"')}` : ''}
+                ${'student' !== query.audience && f.sources.length ? `${fieldPickerHtml(filterOptions(f.sources, 'id', 'label', 'Все источники'), query.source_id, 'data-filter="source_id" aria-label="Источник"')}` : ''}
             </div>
             ${toolbar()}
             ${reportsPanel()}
@@ -214,7 +213,7 @@ function reportsPanel() {
     const form = reportForm ? `<div class="gp-form gp-exam exam-report-form">
             <div class="gp-title">Новый отчёт</div>
             <label class="gp-field"><span>Название</span><input type="text" id="repTitle" maxlength="255" placeholder="Например, Школа № 5, 11 класс"></label>
-            <label class="gp-field"><span>Получатель</span><select id="repSource"><option value="0">Без получателя</option>${reports.sources.map(s => `<option value="${s.id}">${esc(s.label)}</option>`).join('')}</select></label>
+            <label class="gp-field"><span>Получатель</span>${fieldPickerHtml([{ value: 0, label: 'Без получателя' }, ...reports.sources.map(s => ({ value: s.id, label: s.label }))], 0, 'id="repSource" aria-label="Получатель"')}</label>
             <label class="gp-field"><span>Срок, дней</span><input type="number" id="repDays" min="1" max="90" value="90"></label>
             <div class="gp-error" id="repError" role="alert" hidden></div>
             <div class="gp-row">

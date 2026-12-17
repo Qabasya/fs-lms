@@ -46,16 +46,28 @@ class LessonDeliveryCallbacksTest extends TestCase {
 	}
 
 	public function test_set_extra_works_passes_int_list(): void {
+		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
+		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( true );
 		$this->works->expects( $this->once() )->method( 'setExtraWorks' )->with( 42, array( 501, 502 ), $this->anything() );
 		$_POST = array( 'group_lesson_id' => '42', 'work_ids' => array( '501', '502' ) );
 
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxSetLessonExtraWorks() )->success );
 	}
 
+	public function test_set_extra_works_denied_for_foreign_group_even_with_authoring_access(): void {
+		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( false );
+		$this->works->expects( $this->never() )->method( 'setExtraWorks' );
+		$_POST = array( 'group_lesson_id' => '42', 'work_ids' => array( '501' ) );
+
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxSetLessonExtraWorks() )->success );
+	}
+
 	public function test_get_work_deadlines_returns_effective_works_with_current_deadlines(): void {
 		$row = $this->programRow( array( 501 => '2026-08-01 12:00:00' ) );
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $row );
-		$this->guard->method( 'canManage' )->with( 5, $this->anything() )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( true );
 		$this->works->method( 'resolve' )->with( $row )->willReturn( array(
 			$this->work( 501, 'Практика №1' ),
 			$this->work( 502, 'Практика №2' ),
@@ -72,7 +84,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_get_work_deadlines_denied_when_not_manager(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->works->expects( $this->never() )->method( 'resolve' );
 		$_POST = array( 'group_lesson_id' => '42' );
 
@@ -88,7 +100,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_save_work_deadlines_delegates_sanitized_map(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->with( 5, $this->anything() )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( true );
 		$this->groupLessons->expects( $this->once() )->method( 'setWorkDeadlines' )
 			->with( 42, array( 501 => '2026-08-01 12:00:00' ) );
 		$_POST = array(
@@ -101,7 +113,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_save_work_deadlines_denied_when_not_manager(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->groupLessons->expects( $this->never() )->method( 'setWorkDeadlines' );
 		$_POST = array( 'group_lesson_id' => '42', 'deadlines' => '{}' );
 
@@ -110,7 +122,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_save_work_deadlines_rejects_malformed_json(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->never() )->method( 'setWorkDeadlines' );
 		$_POST = array( 'group_lesson_id' => '42', 'deadlines' => 'not-json' );
 
@@ -120,7 +132,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 	/** T1.8: дедлайны — delivery, не структура/расписание — работают даже при lock КТП. */
 	public function test_save_work_deadlines_not_blocked_when_program_locked(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->program->method( 'isProgramLocked' )->willReturn( true );
 		$this->groupLessons->expects( $this->once() )->method( 'setWorkDeadlines' );
 		$_POST = array( 'group_lesson_id' => '42', 'deadlines' => json_encode( array( '501' => '2026-08-01 12:00:00' ) ) );
@@ -130,7 +142,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_set_recording_url_saves_pointer(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->with( 5, $this->anything() )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( true );
 		$this->groupLessons->expects( $this->once() )
 			->method( 'setRecordingUrl' )
 			->with( 42, 's3://bucket/videos/rec.webm' );
@@ -146,7 +158,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 	/** Доп. занятие для части группы: ссылка пишется во все строки учеников, а не в одну. */
 	public function test_set_recording_url_applies_to_all_rows_of_extra_lesson(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->method( 'extraSiblingIds' )->willReturn( array( 42, 43, 44 ) );
 		$this->groupLessons->expects( $this->exactly( 3 ) )->method( 'setRecordingUrl' );
 
@@ -157,7 +169,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_set_recording_url_empty_clears_pointer(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->once() )->method( 'setRecordingUrl' )->with( 42, null );
 
 		$_POST = array( 'group_lesson_id' => '42', 'recording_url' => '' );
@@ -171,7 +183,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 	/** Tasks.md З1: прямая ссылка на облако — во внешнюю ссылку, указатель хранилища не трогается. */
 	public function test_set_recording_url_routes_http_to_link(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->never() )->method( 'setRecordingUrl' );
 		$this->groupLessons->expects( $this->once() )
 			->method( 'setRecordingLink' )
@@ -187,7 +199,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_set_recording_url_rejects_unknown_pointer_scheme(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->never() )->method( 'setRecordingUrl' );
 
 		$_POST = array( 'group_lesson_id' => '42', 'recording_url' => 'ftp://example.com/rec' );
@@ -197,7 +209,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_set_recording_url_denied_for_foreign_group(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->groupLessons->expects( $this->never() )->method( 'setRecordingUrl' );
 
 		$_POST = array( 'group_lesson_id' => '42', 'recording_url' => 'https://example.com/rec.mp4' );
@@ -208,7 +220,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 	/** Одно поле «Запись занятия»: s3:// уходит в указатель, облачная ссылка снимается. */
 	public function test_set_recording_single_field_routes_s3_to_pointer(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->once() )->method( 'setRecordingUrl' )->with( 42, 's3://bucket/videos/a.mp4' );
 		$this->groupLessons->expects( $this->once() )->method( 'setRecordingLink' )->with( 42, null );
 
@@ -219,7 +231,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_set_recording_single_field_routes_https_to_link(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->once() )->method( 'setRecordingUrl' )->with( 42, null );
 		$this->groupLessons->expects( $this->once() )->method( 'setRecordingLink' )->with( 42, 'https://disk.example.com/rec' );
 
@@ -230,7 +242,7 @@ class LessonDeliveryCallbacksTest extends TestCase {
 
 	public function test_set_recording_single_field_rejects_other_scheme(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->groupLessons->expects( $this->never() )->method( 'setRecordingUrl' );
 
 		$_POST = array( 'group_lesson_id' => '42', 'recording' => 'ftp://example.com/rec' );

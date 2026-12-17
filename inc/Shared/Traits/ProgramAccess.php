@@ -35,12 +35,13 @@ trait ProgramAccess {
 	/**
 	 * Прерывает ответ, если у текущего пользователя нет доступа к группе.
 	 *
-	 * @param int $groupId ID группы
+	 * @param int  $groupId ID группы
+	 * @param bool $teachingOnly Только преподавательский доступ
 	 *
 	 * @return void
 	 */
-	protected function requireGroupAccess( int $groupId ): void {
-		if ( $this->accessGuard()->isSelfPacedGroup( $groupId ) || ! $this->accessGuard()->canManage( $groupId, get_current_user_id() ) ) {
+	protected function requireGroupAccess( int $groupId, bool $teachingOnly = false ): void {
+		if ( ! $this->hasProgramAccess( $groupId, $teachingOnly ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 	}
@@ -50,17 +51,29 @@ trait ProgramAccess {
 	 *
 	 * @param int         $groupLessonId ID строки программы
 	 * @param string|null $message       Текст ошибки (по умолчанию — про доступ к группе)
+	 * @param bool        $teachingOnly  Только преподавательский доступ
 	 *
 	 * @return GroupLessonDTO
 	 */
-	protected function requireProgramRow( int $groupLessonId, ?string $message = null ): GroupLessonDTO {
+	protected function requireProgramRow( int $groupLessonId, ?string $message = null, bool $teachingOnly = false ): GroupLessonDTO {
 		$row = $this->programService()->getProgramRow( $groupLessonId );
 
-		if ( null === $row || $this->accessGuard()->isSelfPacedGroup( $row->groupId ) || ! $this->accessGuard()->canManage( $row->groupId, get_current_user_id() ) ) {
+		if ( null === $row || ! $this->hasProgramAccess( $row->groupId, $teachingOnly ) ) {
 			$this->error( $message ?? __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 
 		return $row;
+	}
+
+	/** Право назначения курса не даёт прав проведения занятий чужой группы. */
+	private function hasProgramAccess( int $groupId, bool $teachingOnly ): bool {
+		$guard = $this->accessGuard();
+		if ( $guard->isSelfPacedGroup( $groupId ) ) {
+			return false;
+		}
+
+		$userId = get_current_user_id();
+		return $teachingOnly ? $guard->canTeachGroup( $groupId, $userId ) : $guard->canManage( $groupId, $userId );
 	}
 
 	/**

@@ -1,3 +1,4 @@
+import { fieldPickerHtml, setFieldPickerOptions } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Общая модалка индивидуального занятия (B2). Одно окно для создания и правки.
    Поля: группа, ученик, дата, время, кабинет, тема (урок банка → lesson_id).
@@ -57,20 +58,18 @@ export function openIndiModal( o ) {
         <div class="gp-title">${ edit ? 'Правка занятия' : ( extra ? 'Правка доп. занятия' : ( multi ? 'Доп. занятие' : 'Инд. занятие' ) ) }</div>
         ${ groupFixed
             ? `<input type="hidden" id="giGroup" value="${ initGroup }">`
-            : `<label class="gp-field"><span>Группа</span><select id="giGroup">${
-                groups.map( g => `<option value="${ g.id }" ${ g.id === initGroup ? 'selected' : '' }>${ esc( g.name ) }</option>` ).join( '' )
-            }</select></label>` }
+            : `<label class="gp-field"><span>Группа</span>${fieldPickerHtml(groups.map(g => ({ value: g.id, label: g.name })), initGroup, 'id="giGroup" aria-label="Группа"')}</label>` }
         ${ multi
             ? `<div class="gp-field gp-field--students"><span>Ученики</span><div class="gp-multi" id="giStudents"><em>загрузка…</em></div></div>`
             : studentFixed
             ? `<div class="gp-field"><span>Ученик</span><b class="gp-fixed">${ esc( fx.student.name || '' ) }</b><input type="hidden" id="giStudent" value="${ initStudent }"></div>`
-            : `<label class="gp-field"><span>Ученик</span><select id="giStudent"><option value="">— загрузка… —</option></select></label>` }
+            : `<label class="gp-field"><span>Ученик</span>${fieldPickerHtml([{ value: '', label: '— загрузка… —' }], '', 'id="giStudent" aria-label="Ученик"')}</label>` }
         ${ dateFixed
             ? `<div class="gp-field"><span>Дата</span><b class="gp-fixed">${ esc( fmtDate( initDate ) ) }</b><input type="hidden" id="giDate" value="${ initDate }"></div>`
             : `<label class="gp-field"><span>Дата</span><input type="date" id="giDate" value="${ initDate }"></label>` }
         <div class="gp-field"><span>Время</span><div class="gp-time"><input type="time" id="giTime" value="${ initTime }"><span class="gp-dash">–</span><input type="time" id="giTimeEnd" value="${ initTimeEnd }"></div></div>
-        <label class="gp-field"><span>Кабинет</span><select id="giRoom"><option value="">Без кабинета</option></select></label>
-        <label class="gp-field"><span>Тема</span><select id="giLesson"><option value="">— без темы —</option></select></label>
+        <label class="gp-field"><span>Кабинет</span>${fieldPickerHtml([{ value: '', label: 'Без кабинета' }], '', 'id="giRoom" aria-label="Кабинет"')}</label>
+        <label class="gp-field"><span>Тема</span>${fieldPickerHtml([{ value: '', label: '— без темы —' }], '', 'id="giLesson" aria-label="Тема"')}</label>
         ${ multi ? `<label class="gp-field"><span>Ссылка на трансляцию</span><input type="url" id="giStream" value="${ esc( initStream ) }" placeholder="https://…"></label>` : '' }
         <div class="gp-row">
             <button class="prof-btn prof-btn-sm prof-btn-primary" data-gi="save">${ edit || extra ? 'Сохранить' : 'Создать' }</button>
@@ -97,30 +96,29 @@ export function openIndiModal( o ) {
     const loadRooms = async () => {
         const sel = $( '#giRoom' );
         const at  = scheduledAt();
-        if ( ! at ) { sel.innerHTML = '<option value="0">Без кабинета</option>'; return; }
-        sel.innerHTML = '<option value="">— загрузка… —</option>';
+        if ( ! at ) { setFieldPickerOptions(sel, [{ value: '0', label: 'Без кабинета' }]); return; }
+        setFieldPickerOptions(sel, [{ value: '', label: '— загрузка… —' }]);
         try {
             // Доп. занятия делят кабинет с другими занятиями (по 2 ученика из четырёх групп в одной аудитории): занятость экзаменом скрывает кабинет, занятость занятиями — нет.
             const d = await api( 'getFreeRooms', Object.assign( { group_id: groupId(), scheduled_at: at, ends_at: endsAt() }, multi ? { shared: 1 } : {} ) );
             const rooms = ( d && d.rooms ) || [];
-            sel.innerHTML = '<option value="0">Без кабинета</option>' +
-                rooms.map( r => `<option value="${ r.id }" ${ String( r.id ) === initRoom ? 'selected' : '' }>${ esc( r.name ) }</option>` ).join( '' );
-            if ( ( edit || extra ) && initRoom && ! sel.querySelector( `option[value="${ initRoom }"]` ) ) {
-                sel.insertAdjacentHTML( 'beforeend', `<option value="${ initRoom }" selected>${ esc( ( edit || extra ).room_name || ( edit || extra ).room || 'Кабинет' ) }</option>` );
+            const options = [{ value: '0', label: 'Без кабинета' }, ...rooms.map(r => ({ value: r.id, label: r.name }))];
+            if ((edit || extra) && initRoom && !rooms.some(r => String(r.id) === initRoom)) {
+                options.push({ value: initRoom, label: (edit || extra).room_name || (edit || extra).room || 'Кабинет' });
             }
-        } catch { sel.innerHTML = '<option value="0">Без кабинета</option>'; }
+            setFieldPickerOptions(sel, options, initRoom);
+        } catch { setFieldPickerOptions(sel, [{ value: '0', label: 'Без кабинета' }]); }
     };
 
     // Темы (уроки предмета группы, курс-первыми).
     const loadLessons = async () => {
         const sel = $( '#giLesson' );
-        sel.innerHTML = '<option value="">— загрузка… —</option>';
+        setFieldPickerOptions(sel, [{ value: '', label: '— загрузка… —' }]);
         try {
             const d = await api( 'lessonCandidates', multi ? { group_id: groupId(), course_only: 1 } : { group_id: groupId() } );
             const lessons = ( d && d.lessons ) || [];
-            sel.innerHTML = '<option value="">— без темы —</option>' +
-                lessons.map( l => `<option value="${ l.id }" ${ String( l.id ) === initLesson ? 'selected' : '' }>${ esc( l.title || 'Без названия' ) }</option>` ).join( '' );
-        } catch { sel.innerHTML = '<option value="">— без темы —</option>'; }
+            setFieldPickerOptions(sel, [{ value: '', label: '— без темы —' }, ...lessons.map(l => ({ value: l.id, label: l.title || 'Без названия' }))], initLesson);
+        } catch { setFieldPickerOptions(sel, [{ value: '', label: '— без темы —' }]); }
     };
 
     // Ученики выбранной группы (если ученик не фиксирован).
@@ -128,14 +126,14 @@ export function openIndiModal( o ) {
         if ( multi ) { return loadStudentChecks(); }
         if ( studentFixed ) { return; }
         const sel = $( '#giStudent' );
-        sel.innerHTML = '<option value="">— загрузка… —</option>';
+        setFieldPickerOptions(sel, [{ value: '', label: '— загрузка… —' }]);
         try {
             const d = await api( 'getRoster', { group_id: groupId() } );
             const students = ( d && d.students ) || [];
-            sel.innerHTML = students.length
-                ? students.map( s => `<option value="${ s.person_id }" ${ s.person_id === initStudent ? 'selected' : '' }>${ esc( s.name ) }</option>` ).join( '' )
-                : '<option value="">— нет учеников —</option>';
-        } catch { sel.innerHTML = '<option value="">— ошибка —</option>'; }
+            setFieldPickerOptions(sel, students.length
+                ? students.map(s => ({ value: s.person_id, label: s.name }))
+                : [{ value: '', label: '— нет учеников —' }], initStudent);
+        } catch { setFieldPickerOptions(sel, [{ value: '', label: '— ошибка —' }]); }
     };
 
     // Ученики группы: кнопка открывает меню (prof-ctx-menu) — у каждого имени справа флажок, первая строка «Все».

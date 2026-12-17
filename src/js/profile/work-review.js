@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Деталь работы/экзамена — полноэкранная страница проверки (Tasks.md, D2).
    Раньше жила модалкой `sum-modal` внутри «Сводки по ученику» (summary.js);
@@ -267,14 +268,12 @@ function attemptPickerBlock(history, currentRound, maxAttempts) {
         const ok = h.tasks.filter(t => 'correct' === t.verdict).length;
         const cur = h.round === currentRound ? ' · текущая' : '';
         const dur = fmtDuration(h.duration_sec);
-        return `<option value="${h.round}"${h.round === currentRound ? ' selected' : ''}>` +
-            esc(`Попытка ${h.round} · ${fmtDateTime(h.submitted_at)}${dur ? ' · ' + dur : ''} · ${ok}/${h.tasks.length}${cur}`) +
-            '</option>';
-    }).join('');
+        return { value: h.round, label: `Попытка ${h.round} · ${fmtDateTime(h.submitted_at)}${dur ? ' · ' + dur : ''} · ${ok}/${h.tasks.length}${cur}` };
+    });
 
     return `<div class="wr-attempts">
         <label class="wr-attempts-label" for="wrAttemptPick">Попытка</label>
-        <select class="wk-select wr-attempt-select" id="wrAttemptPick">${options}</select>
+        ${fieldPickerHtml(options, currentRound, 'id="wrAttemptPick" aria-label="Попытка"', 'wr-attempt-select')}
         <span class="wr-attempts-count">${esc(attemptsCountText(history.length, maxAttempts))}</span>
     </div>`;
 }
@@ -503,7 +502,7 @@ function attachmentBlock(d) {
  */
 function setGradeLocked(box, locked) {
     box.classList.toggle('is-graded', locked);
-    box.querySelectorAll('input, select, textarea').forEach(el => { el.disabled = locked; });
+    box.querySelectorAll('input, [data-field-picker], textarea').forEach(el => { el.disabled = locked; });
     const old = box.querySelector('.stg-save');
     old.classList.toggle('prof-btn-danger', locked);
     old.classList.toggle('prof-btn-primary', !locked);

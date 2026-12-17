@@ -414,7 +414,7 @@
 .fs-oge-rubric__score { display: block; font-weight: 600; color: var(--ink); margin-bottom: rem(2); }
 .fs-oge-rubric__desc { display: block; line-height: 1.5; }
 .sum-task-grade--oge-rubric { flex-direction: column; align-items: stretch; gap: rem(6); }
-.stg-oge-score { width: rem(120); height: rem(32); padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-xs); font: inherit; color: var(--ink); }
+.stg-oge-score { width: rem(120); }
 .sum-task-grade--criteria .stg-fb { margin-top: rem(4); }
 
 .sum-task-grade--criteria .stg-fb,

@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Экран «Проведение экзамена» (этап 8.1–8.2): доска сеанса — кто записан, кто начал, кто сдал, кто не явился, сколько осталось.
    Разметка — существующая: prof-seg (переключатель сеансов), prof-stat-tile (плитки), pr-row (участники), prof-state-pill, ctx-меню,
@@ -367,8 +368,7 @@ function eventSwitcher() {
     const events = board.events || [];
     if (events.length < 2) { return ''; }
     return `<div class="exam-conduct-event"><span class="kp-label">Проведение</span>
-        <select data-event aria-label="Проведение">${events.map(e =>
-            `<option value="${e.session_id}"${e.id === board.event.id ? ' selected' : ''}>${esc(e.title)}</option>`).join('')}</select></div>`;
+        ${fieldPickerHtml(events.map(e => ({ value: e.session_id, label: e.title })), events.find(e => e.id === board.event.id)?.session_id, 'data-event aria-label="Проведение"')}</div>`;
 }
 
 /** «Пн» для даты ISO (локальный день без сдвига часового пояса). */
@@ -796,8 +796,7 @@ function openTransferForm(anchor, row) {
         title: 'Назначить другой сеанс',
         submit: 'Перенести',
         fieldsHtml: options.length
-            ? `<label class="gp-field"><span>Сеанс</span><select id="ecTarget">${options.map(x =>
-                `<option value="${x.id}">${esc(fmtDate(x.date))} · ${esc(x.time_start)} · ${x.free} ${plural(x.free, 'место', 'места', 'мест')}</option>`).join('')}</select></label>`
+            ? `<label class="gp-field"><span>Сеанс</span>${fieldPickerHtml(options.map(x => ({ value: x.id, label: `${fmtDate(x.date)} · ${x.time_start} · ${x.free} ${plural(x.free, 'место', 'места', 'мест')}` })), undefined, 'id="ecTarget" aria-label="Сеанс"')}</label>`
             : '<div class="gp-warn">Нет другого сеанса со свободным местом.</div>',
         onSubmit: async (reason, $) => {
             const target = $('#ecTarget');
@@ -917,7 +916,7 @@ function renderGuestTab(pop, body) {
         ? `<label class="gp-field"><span>${label}</span><input type="tel" name="${name}" inputmode="tel" autocomplete="off" placeholder="+7 (___) ___-__-__"${required ? ' required' : ''}></label>`
         : `<label class="gp-field"><span>${label}</span><input type="text" name="${name}" maxlength="100"${required ? ' required' : ''}></label>`;
     body.innerHTML = `<form id="ecGuestForm">
-        <label class="gp-field"><span>Источник</span><select name="source_id">${board.sources.map(x => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select></label>
+        <label class="gp-field"><span>Источник</span>${fieldPickerHtml(board.sources.map(x => ({ value: x.id, label: x.label })), undefined, 'name="source_id" aria-label="Источник"')}</label>
         ${field('last_name', 'Фамилия', true)}${field('first_name', 'Имя', true)}${field('middle_name', 'Отчество')}${field('phone', 'Телефон')}${field('messenger', 'Мессенджер')}
         <label class="gp-field gp-field--check gp-field--line"><input type="checkbox" name="consents[]" value="pd_processing" checked><span>Согласие на обработку персональных данных получено</span></label>
         <label class="gp-field gp-field--check gp-field--line"><input type="checkbox" name="consents[]" value="pd_transfer" checked><span>Согласие на передачу результата школе получено</span></label>
@@ -941,6 +940,7 @@ function renderGuestTab(pop, body) {
         if ('7' === phoneDigits && '+7 (' === form.elements.phone.value) { form.elements.phone.value = ''; }
         else if (phoneDigits && 11 !== phoneDigits.length) { showError('Укажите телефон полностью: 11 цифр.'); return; }
         const data = new FormData(form);
+        data.set('source_id', form.querySelector('[name="source_id"]').value);
         const params = { session_id: sessionId, request_key: requestKey, confirmed };
         data.forEach((v, k) => { if ('consents[]' !== k) { params[k] = v; } });
         params.consents = data.getAll('consents[]');

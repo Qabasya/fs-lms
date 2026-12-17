@@ -94,8 +94,8 @@
 }
 
 .subs-field--grow { flex: 1 1 rem(160); }
+.subs-field .kp-field-picker { max-width: none; }
 
-.subs-field select,
 .subs-field input,
 .subs-reason {
   height: rem(34);
@@ -112,7 +112,6 @@
   flex: 1 1 100%;
 }
 
-.subs-field select:focus,
 .subs-field input:focus,
 .subs-reason:focus {
   outline: none;
