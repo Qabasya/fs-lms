@@ -35,8 +35,9 @@ function draftBadge(t) {
         : '';
 }
 
-export function themeCardHtml(t, draggable = true) {
-    return `<div class="prof-theme-card" draggable="${draggable}" data-glid="${t.group_lesson_id}">
+export function themeCardHtml(t, draggable = true, locked = false) {
+    draggable = draggable && !locked;
+    return `<div class="prof-theme-card${locked ? ' ktp-drag-locked' : ''}" draggable="${draggable}" data-glid="${t.group_lesson_id}">
         <span class="tc-num">${esc(t.n)}${partLabel(t)}</span>
         <div class="tc-body">
             <div class="tc-title">${esc(t.topic || 'Без названия')}</div>
@@ -66,7 +67,7 @@ function recordingIconHtml(t, videoEnabled) {
     return '';
 }
 
-export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = true) {
+export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = true, locked = false) {
     const pinned = t.is_pinned ? ' pinned' : '';
     const offSchedule = t.off_schedule ? ' off-schedule' : '';
     const draft = t.lesson_draft ? ' is-draft' : '';
@@ -84,7 +85,7 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
-    return `<div class="placed-theme${pinned}${offSchedule}${draft}" draggable="${canTeach}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''} title="${esc(t.topic)}${esc(roomTip)}">
+    return `<div class="placed-theme${pinned}${offSchedule}${draft}${locked ? ' ktp-drag-locked' : ''}" draggable="${canTeach && !locked}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}${locked ? '' : ` title="${esc(t.topic)}${esc(roomTip)}"`}>
         <div class="pt-bar">
             ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}

@@ -48,7 +48,8 @@
 .ranking-table tr[data-score-row]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Общий тултип вне scroll-контейнера таблицы, чтобы не обрезался. */
-.j-works-tip.ranking-score-tip {
+.j-works-tip.ranking-score-tip,
+.j-works-tip.ktp-lock-tip {
   width: max-content;
   min-width: 0;
   max-width: calc(100vw - 20px);

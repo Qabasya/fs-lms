@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, emptyStateHtml, openProgramHtml, ktpHelpHtml } from '../../src/js/profile/ktp/ktp-templates.js';
+import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, emptyStateHtml, openProgramHtml, ktpHelpHtml, themeCardHtml, placedThemeHtml, extraCardHtml } from '../../src/js/profile/ktp/ktp-templates.js';
 
 test('публикация КТП переключается одной кнопкой с общей шириной', () => {
     const draft = publicationButtonHtml({ assigned: true, locked: false });
@@ -35,4 +35,21 @@ test('назначение и смена курса доступны тольк�
     assert.match(changeCourseButtonHtml(true, false), /Сменить курс/);
     assert.match(changeCourseButtonHtml(true, true), /disabled/);
     assert.doesNotMatch(ktpHelpHtml({ canAssignCourse: false }), /Сменить курс/);
+});
+
+test('публикация КТП блокирует перетаскивание и тем банка, и занятий календаря', () => {
+    const theme = { group_lesson_id: 42, n: 1, topic: 'Тема', part: 1, total_parts: 1, player_url: '/lesson/?gl=42' };
+    const lockedBank = themeCardHtml(theme, true, true);
+    const lockedCalendar = placedThemeHtml(theme, false, false, true, true);
+    assert.match(lockedBank, /ktp-drag-locked" draggable="false"/);
+    assert.doesNotMatch(lockedBank, /tc-grip/);
+    assert.match(lockedCalendar, /ktp-drag-locked" draggable="false"/);
+    assert.doesNotMatch(lockedCalendar, /title="Тема"/);
+    assert.match(lockedCalendar, /data-url="\/lesson\/\?gl=42"/);
+    assert.match(lockedCalendar, /pt-deadlines/);
+    assert.match(lockedCalendar, /pt-more/);
+    assert.match(themeCardHtml(theme, true, false), /draggable="true"/);
+    assert.match(placedThemeHtml(theme, false, false, true, false), /draggable="true"/);
+    assert.doesNotMatch(placedThemeHtml(theme, false, false, true, false), /ktp-drag-locked/);
+    assert.doesNotMatch(extraCardHtml({ extra_key: 'x', topic: 'Дополнительное' }), /ktp-drag-locked/);
 });

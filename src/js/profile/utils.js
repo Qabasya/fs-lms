@@ -367,3 +367,14 @@ export function closeGradePop() {
         if (backdrop) backdrop.classList.remove('open', 'dim');
     }
 }
+
+
+/** Плавающий тултип следует за курсором и разворачивается у границ окна. */
+export function cursorTooltipPosition(x, y, width, height, viewportWidth, viewportHeight) {
+    const gap = 12;
+    const margin = 10;
+    const clamp = (value, max) => Math.max(margin, Math.min(value, max - margin));
+    const left = x + gap + width <= viewportWidth - margin ? x + gap : x - gap - width;
+    const top = y + gap + height <= viewportHeight - margin ? y + gap : y - gap - height;
+    return { left: clamp(left, viewportWidth - width), top: clamp(top, viewportHeight - height) };
+}

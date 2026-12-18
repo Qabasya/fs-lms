@@ -10,7 +10,7 @@ import { setFieldPickerOptions } from './picker.js';
    ktp-popovers (поповеры темы), ktp-individual (инд. занятия).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, fmtDayMonth, openCtxMenuRaw } from './utils.js';
+import { esc, toast, fmtDayMonth, openCtxMenuRaw, cursorTooltipPosition } from './utils.js';
 import { icoChevronLeft, icoChevronRight, icoInfo } from '../common/icons.js';
 import { confirmDialog } from '../common/components/confirm-dialog.js';
 import { createApi } from './api.js';
@@ -186,8 +186,13 @@ function render() {
                 </div>
             </div>` : emptyStateHtml(g, state.canAssignCourse)}
         </div>`}
+        ${assigned && locked && !open ? '<div class="j-works-tip ktp-lock-tip" id="ktpLockTip" role="tooltip" hidden>Сначала снимите публикацию КТП</div>' : ''}
     </div>`;
 
+    if (assigned && locked && !open) {
+        wireLockedThemeTooltip(document.getElementById('ktpBank'));
+        wireLockedThemeTooltip(document.getElementById('ktpGrid'));
+    }
     document.getElementById('ktpGroupBtn').onclick = openGroupMenu;
     const helpBtn = document.getElementById('ktpHelpBtn');
     if (helpBtn) {
@@ -275,12 +280,32 @@ async function wireCoursePicker(replacing) {
     });
 }
 
+/** Белый тултип за пределами прокручиваемой области банка/календаря. */
+function wireLockedThemeTooltip(container) {
+    const tip = document.getElementById('ktpLockTip');
+    if (!container || !tip) return;
+    const hide = () => { tip.hidden = true; };
+    container.addEventListener('pointermove', event => {
+        if (!event.target.closest('.ktp-drag-locked') || event.target.closest('button, [title]')) {
+            hide();
+            return;
+        }
+        tip.hidden = false;
+        const { left, top } = cursorTooltipPosition(event.clientX, event.clientY, tip.offsetWidth, tip.offsetHeight, window.innerWidth, window.innerHeight);
+        tip.style.left = left + 'px';
+        tip.style.top = top + 'px';
+    });
+    container.addEventListener('pointerleave', hide);
+    container.addEventListener('pointerdown', hide);
+    container.addEventListener('scroll', hide, true);
+}
+
 function renderBank() {
     const bank = document.getElementById('ktpBank');
     if (!bank) return;
     const unplaced = state.data.themes.filter(t => !t.scheduled_at);
     bank.innerHTML = unplaced.length
-        ? unplaced.map(t => themeCardHtml(t, canTeachCalendar() && !isLocked())).join('')
+        ? unplaced.map(t => themeCardHtml(t, canTeachCalendar(), isLocked())).join('')
         : `<div class="tb-empty">Все темы распределены по датам.</div>`;
     const count = document.getElementById('ktpBankCount');
     if (count) {
@@ -300,6 +325,8 @@ function renderBank() {
 }
 
 function renderCalendar() {
+    const tip = document.getElementById('ktpLockTip');
+    if (tip) tip.hidden = true;
     if (!state.months.length) return;
     const { y, m } = state.months[state.cursor];
     document.getElementById('ktpMonth').textContent = `${MONTHS_RU[m]} ${y}`;
@@ -347,7 +374,7 @@ function renderCalendar() {
                 ${isHol ? `<span class="kd-tag hol">вых</span>` : ''}
                 ${isLesson && !isHol ? `<span class="kd-lesson">${lessonTimes[ds] ? esc(lessonTimes[ds]) : 'урок'}</span>` : ''}
             </div>
-            ${dayThemes.map(t => placedThemeHtml(t, state.data.video_enabled, individual, canTeachCalendar())).join('')}
+            ${dayThemes.map(t => placedThemeHtml(t, state.data.video_enabled, individual, canTeachCalendar(), isLocked())).join('')}
             ${(extraByDate[ds] || []).map(x => extraCardHtml(x, canTeachCalendar())).join('')}
         </div>`;
     }

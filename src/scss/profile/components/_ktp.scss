@@ -178,6 +178,13 @@
   border-radius: rem(5); padding: rem(5) rem(7); font-size: rem(11); line-height: 1.25; cursor: grab;
   position: relative; box-shadow: var(--shadow-sm); min-width: 0;
 }
+
+.prof-theme-card[draggable="false"],
+.placed-theme[draggable="false"] { cursor: default; }
+
+.prof-theme-card.ktp-drag-locked,
+.placed-theme.ktp-drag-locked { cursor: not-allowed; }
+
 .placed-theme.pinned { border-left-color: var(--accent); }
 .placed-theme .pt-num { font-weight: 700; color: var(--ok-ink); }
 .placed-theme.pinned .pt-num { color: var(--accent-700); }
