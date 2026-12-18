@@ -133,10 +133,13 @@ class PiiController extends AjaxController {
 			return $template;
 		}
 
-		// Получение токена из URL
-		$token = sanitize_key( get_query_var( 'fs_lms_token' ) );
-		// Метаданные одноразовой ссылки: путь к файлу, имя, тип
-		$meta = $this->transients->get( TransientKey::Export, $token );
+		// Токен регистрозависимый: sanitize_key() переводит его в нижний регистр,
+		// из-за чего при Redis/object cache сохранённый транзиент не находится.
+		$token = get_query_var( 'fs_lms_token' );
+		// Проверяем формат, не изменяя значение, выданное OneTimeDownloadService.
+		$meta = is_string( $token ) && preg_match( '/\A[a-zA-Z0-9]{32}\z/', $token )
+			? $this->transients->get( TransientKey::Export, $token )
+			: false;
 
 		// Проверка существования файла
 		if ( ! is_array( $meta ) || empty( $meta['file'] ) || ! file_exists( (string) $meta['file'] ) ) {
