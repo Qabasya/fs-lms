@@ -7,7 +7,6 @@
 
 /* Тост — единый примитив кабинета+плеера (cabinet/_ui: .prof-toast ≡ .toast). */
 .prof-toast { @include cab-toast($z-toast); }
-.prof-toast.error svg { color: var(--err); }
 
 .prof-ctx-backdrop { position: fixed; inset: 0; z-index: $z-ctx; display: none; }
 .prof-ctx-backdrop.open { display: block; }

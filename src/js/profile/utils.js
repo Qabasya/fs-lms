@@ -9,7 +9,8 @@ export { esc };
 
 /* Shared utilities: toast, HTML escaping, formatting, context menu state */
 
-import { PATH_CHECK, PATH_CROSS, icoCheck } from '../common/icons.js';
+import { showSlotToast } from '../common/components/toast.js';
+import { icoCheck } from '../common/icons.js';
 
 /**
  * Последняя несданная работа среди дедлайнов ученика: с самым поздним сроком
@@ -21,24 +22,9 @@ export function lastDeadline(deadlines) {
         .reduce((best, d) => (!best || String(d.due_at) > String(best.due_at) ? d : best), null);
 }
 
-let toastTimer;
-
-/**
- * Показывает тост. type='ok' (по умолчанию) — зелёная галка; type='error' —
- * красный крестик (НБ-4). Иконка/цвет переключаются на общем элементе #profToast.
- */
 export function toast(msg, type = 'ok') {
-    const t = document.getElementById('profToast');
-    if (!t) return;
-    t.classList.toggle('error', type === 'error');
-    const path = t.querySelector('svg path');
-    if (path) { path.setAttribute('d', type === 'error' ? PATH_CROSS : PATH_CHECK); }
-    t.querySelector('span').textContent = msg;
-    t.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2000);
+    showSlotToast(document.getElementById('profToast'), msg, { type });
 }
-
 
 /* ── Formatting (shared across screens) ────────────────────────── */
 

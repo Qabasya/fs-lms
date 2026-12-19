@@ -1,3 +1,29 @@
+import { icoCheck, icoCross } from '../icons.js';
+
+const timers = new WeakMap();
+
+/** Single message slot shared by the profile and player. Only pass trusted icon markup. */
+export function showSlotToast( element, message, { type = 'ok', duration = 2000, icon = null } = {} ) {
+	if ( ! element ) { return; }
+	const error = type === 'error';
+	const svg = element.querySelector( 'svg' );
+	if ( svg ) {
+		const template = element.ownerDocument.createElement( 'template' );
+		template.innerHTML = ( icon ?? ( error ? icoCross( 14 ) : icoCheck( 14 ) ) ).trim();
+		svg.replaceWith( template.content.firstChild );
+	}
+	element.setAttribute( 'role', error ? 'alert' : 'status' );
+	element.setAttribute( 'aria-atomic', 'true' );
+	element.querySelector( 'span' ).textContent = message;
+	element.classList.toggle( 'is-error', error );
+	element.classList.add( 'show' );
+	clearTimeout( timers.get( element ) );
+	timers.set( element, setTimeout( () => {
+		element.classList.remove( 'show' );
+		timers.delete( element );
+	}, duration ) );
+}
+
 let container = null;
 
 function getContainer() {

@@ -43,6 +43,9 @@ test('публикация КТП блокирует перетаскивани�
     const lockedCalendar = placedThemeHtml(theme, false, false, true, true);
     assert.match(lockedBank, /ktp-drag-locked" draggable="false"/);
     assert.doesNotMatch(lockedBank, /tc-grip/);
+    assert.match(lockedBank, /data-tooltip="Сначала снимите публикацию КТП" data-tooltip-placement="cursor" tabindex="0"/);
+    assert.doesNotMatch(themeCardHtml(theme), /data-tooltip/);
+    assert.doesNotMatch(lockedCalendar, /data-tooltip|Сначала снимите публикацию/);
     assert.match(lockedCalendar, /draggable="false"/);
     assert.doesNotMatch(lockedCalendar, /ktp-drag-locked/);
     assert.doesNotMatch(lockedCalendar, /title="Тема"/);

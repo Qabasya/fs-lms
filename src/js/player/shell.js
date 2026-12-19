@@ -1,7 +1,7 @@
 /**
  * Оболочка плеера (D18): тост, data-toast заглушки топбара. UI-слой без AJAX.
  */
-import { ICO } from './icons.js';
+import { showSlotToast } from '../common/components/toast.js';
 import { BACK_STORAGE_KEY, profileReturnUrl, profileReferrer } from './nav-link.js';
 
 /**
@@ -13,22 +13,11 @@ import { BACK_STORAGE_KEY, profileReturnUrl, profileReferrer } from './nav-link.
  * @param {?string}          icon  Необязательная SVG-иконка из общего набора.
  */
 export function toast( msg, kind = 'ok', icon = null ) {
-	const el = document.getElementById( 'fsToast' );
-	if ( ! el ) { return; }
-	const isError = 'error' === kind;
-
-	el.querySelector( 'svg' )?.replaceWith( iconNode( icon ?? ( isError ? ICO.cross( 14 ) : ICO.check( 14 ) ) ) );
-	el.querySelector( 'span' ).textContent = msg;
-	el.classList.toggle( 'is-error', isError );
-	el.classList.add( 'show' );
-	clearTimeout( toast._t );
-	toast._t = setTimeout( () => el.classList.remove( 'show' ), isError ? 9000 : 2200 );
-}
-
-function iconNode( svgHtml ) {
-	const tpl = document.createElement( 'template' );
-	tpl.innerHTML = svgHtml.trim();
-	return tpl.content.firstChild;
+	showSlotToast( document.getElementById( 'fsToast' ), msg, {
+		type: kind,
+		duration: kind === 'error' ? 9000 : 2200,
+		icon,
+	} );
 }
 
 export function initShell() {

@@ -151,3 +151,33 @@ test('выбор из пикера формы отправляет change тол
     assert.equal(menu.isOpen(), false);
     assert.equal(changes.length, 1);
 });
+
+test('повторное подключение пикеров и демонтаж не дублируют обработчики', () => {
+    const bindings = new Set();
+    const root = {
+        addEventListener(type, handler) { bindings.add(handler); },
+        removeEventListener(type, handler) { bindings.delete(handler); },
+    };
+    const cleanup = initFieldPickers(root);
+    for (let i = 0; i < 5; i++) assert.equal(initFieldPickers(root), cleanup);
+    assert.equal(bindings.size, 2);
+    cleanup();
+    assert.equal(bindings.size, 0);
+    const next = initFieldPickers(root);
+    cleanup();
+    assert.equal(bindings.size, 2);
+    next();
+    assert.equal(bindings.size, 0);
+});
+
+test('общая кнопка экранирует подписи и атрибуты, пустой ростер не показывает стрелку', async () => {
+    const { studentPickerBtnHtml, pickerButtonHtml } = await import('../../src/js/profile/picker.js');
+    const empty = studentPickerBtnHtml(null, [], 'student');
+    assert.match(empty, /id="student" disabled/);
+    assert.doesNotMatch(empty, /kp-caret/);
+    const title = 'Длинное название '.repeat(20) + '<А & Б>';
+    const html = pickerButtonHtml(title, { id: 'test" onclick="bad', ariaLabel: '"Выбор"' });
+    assert.match(html, /&lt;А &amp; Б&gt;/);
+    assert.match(html, /aria-label="&quot;Выбор&quot;"/);
+    assert.doesNotMatch(html, / onclick="bad/);
+});

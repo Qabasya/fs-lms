@@ -10,8 +10,9 @@
    indiMonths, indiCursor, indiSelected, indiCandidates) живут в state ядра.
    ══════════════════════════════════════════════════════════════════════ */
 
+import { pickerButtonHtml } from '../picker.js';
 import { esc, toast, openCtxMenuRaw } from '../utils.js';
-import { icoChevronLeft, icoChevronRight, icoCaret, icoInfo } from '../../common/icons.js';
+import { icoChevronLeft, icoChevronRight, icoInfo } from '../../common/icons.js';
 import { DOW_RU, MONTHS_RU } from '../constants.js';
 import { openIndiModal } from '../indi-modal.js';
 import { indiMonths, indiInitialCursor, shiftIndiMonth } from './ktp-calendar-model.js';
@@ -52,11 +53,7 @@ function renderIndividual(ctx) {
     <div class="prof-ktp prof-ktp-indi">
         <div class="prof-ktp-grid">
             <div class="prof-theme-bank">
-                ${groupBankHeadHtml(`<button type="button" class="kp-btn" id="ktpGroupBtn">
-                    <span class="kp-chip chip-indi">Инд</span>
-                    <span class="kp-txt">Индивидуальные занятия</span>
-                    ${icoCaret(12, 'kp-caret')}
-                </button>`)}
+                ${groupBankHeadHtml(pickerButtonHtml('Индивидуальные занятия', { id: 'ktpGroupBtn', chip: '<span class="kp-chip chip-indi">Инд</span>' }))}
                 <div class="tb-head"><h3>Уроки</h3><span class="tbh-count" id="indiBankHint"></span></div>
                 ${items.length ? `<input type="text" class="indi-search" id="indiSearch" placeholder="Поиск урока по названию…" ${state.indiSelected ? '' : 'disabled'}>
                 <div class="prof-theme-list" id="indiBank"></div>` : '<div class="tb-empty">Нет занятий.</div>'}

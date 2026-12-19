@@ -1,6 +1,6 @@
 # FS UI — контракты компонентов (этап 1, рабочая редакция)
 
-База: `eac3e04d`, master `ed10ffda` (v1.2.51), 19 декабря 2026 года. Библиотека развивается на существующих PHP-рендерерах, SCSS и модулях JS. Это не новый фронтенд-фреймворк. Не внедрять дубликат компонента на экран, если его назначение уже покрывается библиотекой.
+База: `6e84e9e6`, master `7ab85ef6` (v1.2.54), 19 декабря 2026 года. Библиотека развивается на существующих PHP-рендерерах, SCSS и модулях JS. Это не новый фронтенд-фреймворк. Не внедрять дубликат компонента на экран, если его назначение уже покрывается библиотекой.
 
 ## Канонические точки входа
 
@@ -10,12 +10,12 @@
 | Field | `render_fs_field`, `render_fs_input_field`, `_field.scss`, адаптер `.fs-form-group` для модалок | Пилот периодов и кабинетов; остальная разметка и стили требуют миграции |
 | Select | `render_fs_select`; сложный поиск остаётся Picker | Пилот групп и отчисления, существующие фильтры совместимы; Picker ещё не объединён |
 | Checkbox / Toggle | `UI/toggle.php`, `common/components/toggle.js`, нативный checkbox для выбора | Проверить контракты и стили |
-| Tooltip | `common/components/tooltip.js` и `_tooltip.scss` | Админские plain-text подсказки объединены; курсор, попадание в viewport, кабинет и сложные popover ещё проверить |
+| Tooltip | `common/components/tooltip.js` и `_tooltip.scss` | Общий слой в админке, рейтинге, журнале и банке КТП. Осталась визуальная проверка |
 | Table | `render_fs_table` и `_tables.scss` | Периоды и кабинеты используют схему колонок; AJAX комнаты пока старый рендер, сортировка и пагинация требуют отдельного контракта |
 | Pagination / Filters | `render_fs_pagination`, `.fs-filter-bar`, `render_fs_select`; WP pagination | Проверить потребителей и общие состояния |
 | Menu / Popover | `row_actions.php`, `row-actions.js`, нативный popover; специализированный Picker | Начат паритет команд и жизненный цикл; позиционирование и клавиатура требуют браузерной проверки |
 | Modal / Drawer | `admin/modules/modal-base.js`, `common/components/confirm-dialog.js` | Объединение слоёв и фокуса ещё предстоит |
-| Toast / Alert | `common/components/toast.js`, административный re-export; закреплённый alert и уведомление — отдельная семантика | Свести адаптеры кабинета и плеера после проверки |
+| Toast / Alert | `common/components/toast.js`, `shared/cabinet/_ui.scss` | Кабинет и плеер используют showSlotToast. Стек showToast и закреплённые предупреждения имеют отдельное поведение |
 | Badge | `UI/badge.php`, `common/components/badge.js`, `_badge.scss` | PHP/JS-контракт шести цветов, безопасный текст, исправлена смена класса. Кабинетные варианты отдельно сверить |
 | Card / Empty | `render_fs_card`, `render_fs_empty`, соответствующие SCSS | Введены scoped токены для карточки; проверить вторичные реализации |
 | Tabs / Navigation | Различать ссылку, вкладку с панелью, переключатель значения и аккордеон | Общее поведение и доступность ещё собрать |
@@ -80,9 +80,19 @@ render_fs_table( [
 - JS: `renderBadge('Готово', 'green', 'optional-class')` из `common/components/badge.js`; `fsBadge` — совместимый реэкспорт. Передавать сырой текст, не `escapeHtml`.
 - Цвета: green, blue, gray, yellow, red, purple. Неизвестный → gray. `BadgeComponent.update($element, text, color)` снимает все шесть классов, сохраняя остальные. PHP и JS используют общие SCSS-состояния; размер существующего бейджа оставлен прежним.
 
-## Tooltip (административный текстовый пилот)
+## Tooltip
 
-`<span class="fs-tip" tabindex="0" data-tooltip="Подсказка">Название</span>` либо ссылка с теми же class/data (нативный focus, без tabindex). Старый `.fs-lms-tooltip-wrap` с `.fs-lms-tooltip-body` поддерживается. На показе тело получает уникальный ID, `role=tooltip`, связывается через `aria-describedby`; текст устанавливается через textContent. Открыта одна подсказка, Escape закрывает её, Enter/Space не перехватываются. `TooltipComponent.init(root)`/`destroy(root)` снимает собственные namespaced-обработчики, повторно подключать после каждой строки не нужно. Не вкладывать интерактивные элементы, для них Popover. Пока позиционирование привязано к элементу и остаётся внутри DOM; проверка/исправление обрезания в прокрутке, края viewport и перенос курсорных подсказок кабинета являются незавершёнными задачами этапа 1.
+Для подписи у элемента использовать `.fs-tip[data-tooltip]`, для слежения за курсором — `data-tooltip="Текст" data-tooltip-placement="cursor"`. Сохранена поддержка `.fs-lms-tooltip-wrap` с `.fs-lms-tooltip-body`. Триггер доступен по Tab. Для нефокусируемой карточки добавить tabindex="0". Не дублировать title. Интерактивное содержимое помещать в Popover.
+
+`TooltipComponent.init(document)` создаёт один слой в body с role=tooltip. Текст задаётся через textContent. Координаты обновляются через CSSOM с учётом границ окна. Фокус привязывает подсказку к элементу. Escape, прокрутка и удаление строки закрывают её с сохранением чужих aria-describedby. Enter и Space не перехватываются. При замене строк повторный init не нужен. При демонтаже приложения вызвать destroy(document).
+
+## Пикер поля и уведомления SPA
+
+В profile/picker.js общий pickerButtonHtml принимает текст и объект с id, ariaLabel, disabled, className. chip и attrs предназначены только для доверенной разметки. Подпись передавать без предварительного экранирования. Для типовых списков использовать предметные обёртки, optionPickerBtnHtml или fieldPickerHtml.
+
+`initFieldPickers(root)` возвращает функцию очистки. В кабинете один корень document, не подключать вложенные корни одновременно. Для замены списка использовать setFieldPickerOptions. Выбор из устаревшего меню игнорируется.
+
+`showSlotToast(element, message, { type, duration, icon })` заменяет текст и таймер только в указанном контейнере. Стандартный тип ok (status), ошибка error (alert). Передавать только доверенные SVG из набора иконок. Обёртки toast сохраняют 2000 мс в профиле и 2200/9000 мс в плеере. Тесты — ui-toast.test.mjs, profile-picker.test.mjs, ktp-header.test.mjs.
 
 ## Проверки и исходные ограничения
 

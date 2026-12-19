@@ -8,6 +8,21 @@ import { icoCaret } from '../common/icons.js';
 
 const CARET = icoCaret(12, 'kp-caret');
 
+/** Shared trigger. Only trusted renderers supply chip and attrs, the label is plain text. */
+export function pickerButtonHtml(label, { id, chip = '', ariaLabel = '', disabled = false, className = '', attrs = '' } = {}) {
+    const classes = className ? 'kp-btn ' + className : 'kp-btn';
+    const attributes = [
+        id && `id="${esc(id)}"`,
+        ariaLabel && `aria-label="${esc(ariaLabel)}"`,
+        disabled && 'disabled',
+        attrs,
+    ].filter(Boolean).join(' ');
+    return `<button type="button" class="${esc(classes)}" ${attributes}>
+        ${chip}<span class="kp-txt">${esc(label)}</span>
+        ${disabled ? '' : CARET}
+    </button>`;
+}
+
 /** Цвет чипа группы: по её предмету; группы вне сайдбара (офис) — по subject_key из ответа. */
 function groupChipBg(group) {
     return chipBg(group.subject_key || groupSubjectKey(group.id));
@@ -15,11 +30,7 @@ function groupChipBg(group) {
 
 /** Кнопка выбора направления (предмета): чип цвета предмета + название. */
 export function subjectPickerBtnHtml(subject, btnId) {
-    return `<button type="button" class="kp-btn" id="${btnId}">
-        ${chipHtml('kp-chip', subject.key, subject.name)}
-        <span class="kp-txt">${esc(subject.name)}</span>
-        ${CARET}
-    </button>`;
+    return pickerButtonHtml(subject.name, { id: btnId, chip: chipHtml('kp-chip', subject.key, subject.name) });
 }
 
 /** Меню выбора направления; onPick получает ключ предмета (только при смене). */
@@ -41,11 +52,8 @@ export function openSubjectPicker(anchor, subjects, currentKey, onPick) {
 
 /** Кнопка выбора группы (чип с цветом группы и название). */
 export function groupPickerBtnHtml(group, btnId) {
-    return `<button type="button" class="kp-btn" id="${btnId}">
-        ${Number(group.id) ? chipHtml('kp-chip', group.subject_key || groupSubjectKey(group.id), group.name, group.id, group.avatar) : ''}
-        <span class="kp-txt">${esc(group.name)}</span>
-        ${CARET}
-    </button>`;
+    const chip = Number(group.id) ? chipHtml('kp-chip', group.subject_key || groupSubjectKey(group.id), group.name, group.id, group.avatar) : '';
+    return pickerButtonHtml(group.name, { id: btnId, chip });
 }
 
 /**
@@ -57,10 +65,7 @@ export function groupPickerBtnHtml(group, btnId) {
  * @param {string} [ariaLabel] Название выбора для скринридера («Тип работы»)
  */
 export function optionPickerBtnHtml(text, btnId, ariaLabel = '') {
-    return `<button type="button" class="kp-btn" id="${btnId}"${ariaLabel ? ` aria-label="${esc(ariaLabel)}"` : ''}>
-        <span class="kp-txt">${esc(text)}</span>
-        ${CARET}
-    </button>`;
+    return pickerButtonHtml(text, { id: btnId, ariaLabel });
 }
 
 /**
@@ -82,13 +87,10 @@ export function openOptionPicker(anchor, options, currentValue, onPick, opts = {
     );
 }
 
-/** Кнопка выбора ученика (чип-инициалы); без ростера — задизейблена. */
+/** Кнопка выбора ученика; без ростера — задизейблена. */
 export function studentPickerBtnHtml(student, roster, btnId) {
     const hasRoster = roster && roster.length;
-    return `<button type="button" class="kp-btn" id="${btnId}" ${hasRoster ? '' : 'disabled'}>
-        <span class="kp-txt">${student ? esc(student.name) : '— нет активных учеников —'}</span>
-        ${hasRoster ? CARET : ''}
-    </button>`;
+    return pickerButtonHtml(student ? student.name : '— нет активных учеников —', { id: btnId, disabled: !hasRoster });
 }
 
 /**
@@ -150,9 +152,10 @@ function fieldPickerModel(options, value) {
 /** attrs contains only caller-controlled markup (id, name, data-* and aria-label). */
 export function fieldPickerHtml(options, value, attrs = '', className = '') {
     const { items, current } = fieldPickerModel(options, value);
-    return `<button type="button" class="kp-btn kp-field-picker ${className}" aria-haspopup="listbox" aria-expanded="false" data-field-picker="${esc(JSON.stringify(items))}" value="${esc(current.value)}" ${attrs}>
-        <span class="kp-txt">${esc(current.label)}</span>${CARET}
-    </button>`;
+    return pickerButtonHtml(current.label, {
+        className: `kp-field-picker ${className}`,
+        attrs: `aria-haspopup="listbox" aria-expanded="false" data-field-picker="${esc(JSON.stringify(items))}" value="${esc(current.value)}" ${attrs}`,
+    });
 }
 
 /** Refresh options without emitting change, just as replacing a native list did. */
@@ -163,8 +166,11 @@ export function setFieldPickerOptions(button, options, value) {
     button.querySelector('.kp-txt').textContent = current.label;
 }
 
+const fieldPickerBindings = new WeakMap();
+
 /** One delegated handler covers rerendered screens and dynamically opened forms. */
-export function initFieldPickers() {
+export function initFieldPickers(root = document) {
+    if (fieldPickerBindings.has(root)) return fieldPickerBindings.get(root);
     const open = button => {
         if (!button || button.disabled) return;
         const serialized = button.dataset.fieldPicker;
@@ -177,11 +183,22 @@ export function initFieldPickers() {
             button.dispatchEvent(new Event('change', { bubbles: true }));
         }, { keyboard: true });
     };
-    document.addEventListener('click', event => open(event.target.closest('button[data-field-picker]')));
-    document.addEventListener('keydown', event => {
-        const button = event.target.closest('button[data-field-picker]');
+    const findButton = event => event.target.closest?.('button[data-field-picker]');
+    const click = event => open(findButton(event));
+    const keydown = event => {
+        const button = findButton(event);
         if (!button || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
         event.preventDefault();
         open(button);
-    });
+    };
+    root.addEventListener('click', click);
+    root.addEventListener('keydown', keydown);
+    const destroy = () => {
+        if (fieldPickerBindings.get(root) !== destroy) return;
+        root.removeEventListener('click', click);
+        root.removeEventListener('keydown', keydown);
+        fieldPickerBindings.delete(root);
+    };
+    fieldPickerBindings.set(root, destroy);
+    return destroy;
 }

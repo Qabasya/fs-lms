@@ -9,8 +9,9 @@
    Права проверяет сервер; клиент только прячет недоступное. Сеть — createApi(window.fsProfile.exams).
    ══════════════════════════════════════════════════════════════════════ */
 
+import { pickerButtonHtml } from '../picker.js';
 import { esc, toast, emptyState, openCtxMenu, openCtxMenuRaw, closeCtxMenu, fmtDayMonth, chipHtml } from '../utils.js';
-import { icoChevronLeft, icoChevronRight, icoCalendarBoard, icoAlert, icoCaret, icoPlus } from '../../common/icons.js';
+import { icoChevronLeft, icoChevronRight, icoCalendarBoard, icoAlert, icoPlus } from '../../common/icons.js';
 import { confirmDialog } from '../../common/components/confirm-dialog.js';
 import { createApi } from '../api.js';
 import { DOW_RU, MONTHS_RU } from '../constants.js';
@@ -89,14 +90,10 @@ const isEditable = () => !!plan.event && ('draft' === plan.event.status || 'publ
 /* ── Разметка ─────────────────────────────────────────────────────────── */
 function eventPickerHtml() {
     const e = plan.event;
-    const label = e ? `${esc(e.title)} · ${fmtDayMonth(e.period_from)}–${fmtDayMonth(e.period_to)}` : 'Нет проведений';
+    const label = e ? `${e.title} · ${fmtDayMonth(e.period_from)}–${fmtDayMonth(e.period_to)}` : 'Нет проведений';
     const subject = examSubjects().find(s => s.key === currentSubject());
     return `<div class="prof-ktp-pick"><span class="kp-label">Проведение</span>
-        <button type="button" class="kp-btn" id="examEventBtn">
-            ${chipHtml('kp-chip', currentSubject(), subject ? subject.name : '')}
-            <span class="kp-txt">${label}</span>
-            ${icoCaret(12, 'kp-caret')}
-        </button></div>`;
+        ${pickerButtonHtml(label, { id: 'examEventBtn', chip: chipHtml('kp-chip', currentSubject(), subject ? subject.name : '') })}</div>`;
 }
 
 function headHtml() {

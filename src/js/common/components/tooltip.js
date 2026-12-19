@@ -1,4 +1,4 @@
-const selector = '[data-tooltip], .fs-lms-tooltip-wrap';
+const selector = '.fs-tip[data-tooltip], [data-tooltip-placement][data-tooltip], .fs-lms-tooltip-wrap';
 const controllers = new WeakMap();
 const gap = 12;
 const margin = 10;

@@ -37,7 +37,7 @@ function draftBadge(t) {
 
 export function themeCardHtml(t, draggable = true, locked = false) {
     draggable = draggable && !locked;
-    return `<div class="prof-theme-card${locked ? ' ktp-drag-locked' : ''}" draggable="${draggable}" data-glid="${t.group_lesson_id}">
+    return `<div class="prof-theme-card${locked ? ' ktp-drag-locked' : ''}" draggable="${draggable}" data-glid="${t.group_lesson_id}"${locked ? ' data-tooltip="Сначала снимите публикацию КТП" data-tooltip-placement="cursor" tabindex="0"' : ''}>
         <span class="tc-num">${esc(t.n)}${partLabel(t)}</span>
         <div class="tc-body">
             <div class="tc-title">${esc(t.topic || 'Без названия')}</div>

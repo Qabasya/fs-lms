@@ -1,4 +1,4 @@
-import { fieldPickerHtml } from '../picker.js';
+import { fieldPickerHtml, optionPickerBtnHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Экран «Проведение экзамена» (этап 8.1–8.2): доска сеанса — кто записан, кто начал, кто сдал, кто не явился, сколько осталось.
    Разметка — существующая: prof-seg (переключатель сеансов), prof-stat-tile (плитки), pr-row (участники), prof-state-pill, ctx-меню,
@@ -11,7 +11,7 @@ import { fieldPickerHtml } from '../picker.js';
 
 import { esc, toast, emptyState, openCtxMenu, openGradePopPositioned, closeGradePop, plural, fmtDate } from '../utils.js';
 import { ajaxErrorText } from '../../common/utils.js';
-import { icoCalendarBoard, icoAlert, icoCaret } from '../../common/icons.js';
+import { icoCalendarBoard, icoAlert } from '../../common/icons.js';
 import { confirmDialog } from '../../common/components/confirm-dialog.js';
 import { createApi } from '../api.js';
 import { DOW_JS } from '../constants.js';
@@ -391,9 +391,7 @@ function sessionSwitcher() {
     if (board.sessions.length < 2) { return ''; }
     const current = board.sessions.find(x => x.id === sessionId) || board.sessions[0];
     const text = allSessions ? ALL_SESSIONS_LABEL : sessionLabel(current);
-    return `<div class="prof-ktp-pick exam-conduct-sessions"><span class="kp-label">Сеанс</span><button type="button" class="kp-btn" id="examConductSessionBtn" aria-label="Сеанс">
-        <span class="kp-txt">${esc(text)}</span>${icoCaret(12, 'kp-caret')}
-    </button></div>`;
+    return `<div class="prof-ktp-pick exam-conduct-sessions"><span class="kp-label">Сеанс</span>${optionPickerBtnHtml(text, 'examConductSessionBtn', 'Сеанс')}</div>`;
 }
 
 /** Показатели плиток по строкам под фильтрами; правила подсчёта — как у `ExamConductViewService::tiles()` (отменённые записи не считаются). */
