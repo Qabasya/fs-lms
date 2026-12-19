@@ -102,7 +102,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 		$navigation = $this->navigation( $context );
 		if ( UserRole::FSMethodist === $context->role ) {
 			return array_merge( $navigation, array(
-				'groups' => $this->groupList( $this->groups->findAll(), false ),
+				'groups' => $this->groupList( $this->assignedGroupRows( $context ), false ),
 				'schedule' => $this->scheduleConfig( false ),
 				'courses' => $this->coursePickerConfig( $context->wpUserId ),
 			) );
@@ -231,7 +231,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				// Варианты селекта периода (начавшиеся периоды текущего учебного года), чтобы рейтинг прошлых периодов открывался сразу.
 				'periods' => $this->ranking->periodsFor( current_time( 'mysql' ) ),
 			),
-			'groups'   => $this->groupList( $this->withCoveringGroups( $rows, $context ) ),
+			'groups'   => $this->groupList( UserRole::FSOffice === $context->role ? $rows : $this->withCoveringGroups( $rows, $context ) ),
 			// «Мои курсы» (#15-B): курсы, назначенные хотя бы одной из групп выше —
 			// дедуп по course_id, т.к. несколько групп могут вести один курс.
 			'coursesTaught'    => $this->coursesTaught( $rows ),
@@ -345,10 +345,10 @@ final class TeacherProfileView implements ProfileViewInterface {
 			),
 		);
 
-		// Методист с дополнительной ролью преподавателя видит все группы в КТП,
-		// но список групп остальных экранов остаётся прежним.
-		if ( UserRole::FSOffice !== $context->role && null !== $config['courses'] ) {
-			$config['ktpGroups'] = $this->groupList( $this->groups->findAll(), false );
+		// Только реальная LMS-роль администратора платформы видит все группы в КТП.
+		// Чистый WP-администратор получает офисную витрину, но не эту привилегию селекта.
+		if ( UserRole::FSOffice === $context->role && ! in_array( UserRole::FSOffice->value, get_userdata( $context->wpUserId )->roles ?? array(), true ) ) {
+			$config['ktpGroups'] = $this->groupList( $this->assignedGroupRows( $context ) );
 		}
 
 		// Экран «Замены» — только офис (кабинет + педагог).
@@ -369,11 +369,13 @@ final class TeacherProfileView implements ProfileViewInterface {
 		return $config;
 	}
 
+	/** Свои группы и группы с действующим/будущим замещением. */
+	private function assignedGroupRows( ProfileContext $context ): array {
+		return $this->withCoveringGroups( $this->groups->findByTeacherId( $context->wpUserId ), $context );
+	}
+
 	/** Группы с действующим/будущим замещением также присутствуют в переходах с главной. */
 	private function withCoveringGroups( array $rows, ProfileContext $context ): array {
-		if ( UserRole::FSOffice === $context->role ) {
-			return $rows;
-		}
 		$byId = array_column( $rows, null, 'id' );
 		foreach ( $this->teacherGroups->idsFor( $context->wpUserId, false ) as $groupId ) {
 			if ( isset( $byId[ $groupId ] ) ) {

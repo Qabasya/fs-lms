@@ -38,7 +38,7 @@ class TeacherProfileViewTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
-		unset( $GLOBALS['_test_user_can'] );
+		unset( $GLOBALS['_test_user_can'], $GLOBALS['_fs_test_userdata'] );
 		parent::tearDown();
 	}
 
@@ -73,6 +73,39 @@ class TeacherProfileViewTest extends TestCase {
 		self::assertSame( array( 5, 7 ), array_column( $built['groups'], 'id' ) );
 		self::assertArrayNotHasKey( 'ktpGroups', $built );
 		self::assertNull( $built['courses'] );
+
+		// Дуал-роль преподаватель + методист не расширяет список групп.
+		$GLOBALS['_test_user_can'][1] += UserRole::FSMethodist->capabilities();
+		$built = $view->build( new ProfileContext( 1, null, UserRole::FSTeacher, null, false ) );
+		self::assertSame( array( 5, 7 ), array_column( $built['groups'], 'id' ) );
+		self::assertArrayNotHasKey( 'ktpGroups', $built );
+		self::assertSame( 'assign_course', $built['courses']['actions']['assignCourse'] );
+
+		$built = $view->build( new ProfileContext( 1, null, UserRole::FSMethodist, null, false ) );
+		self::assertSame( array( 5, 7 ), array_column( $built['groups'], 'id' ) );
+		self::assertFalse( $built['schedule']['canTeach'] );
+	}
+
+	public function test_only_platform_admin_gets_all_ktp_groups(): void {
+		$own = (object) array( 'id' => 5, 'name' => 'Своя', 'subject_key' => 'inf_ege', 'teacher_id' => 1 );
+		$other = (object) array( 'id' => 8, 'name' => 'Чужая', 'subject_key' => 'inf_ege', 'teacher_id' => 2 );
+		$groups = $this->createMock( GroupsRepository::class );
+		$groups->method( 'findAll' )->willReturn( array( $own, $other ) );
+		$groups->method( 'findByTeacherId' )->with( 1 )->willReturn( array( $own ) );
+		$view = new TeacherProfileView( $groups, $this->createMock( CourseManager::class ), $this->subjects, $this->guard, $this->createStub( \Inc\Services\Profile\RankingAccessService::class ), $this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ), $this->createStub( \Inc\Services\Course\TeacherGroupResolver::class ) );
+		$user = new \WP_User();
+		$user->roles = array( UserRole::FSOffice->value );
+		$GLOBALS['_fs_test_userdata'][1] = $user;
+		$context = new ProfileContext( 1, null, UserRole::FSOffice, null, false );
+		$built = $view->build( $context );
+		self::assertSame( array( 5, 8 ), array_column( $built['groups'], 'id' ) );
+		self::assertArrayNotHasKey( 'ktpGroups', $built );
+
+		// WP-администратор без LMS-роли сохраняет офисную витрину, но КТП ограничена.
+		$user->roles = array( 'administrator' );
+		$built = $view->build( $context );
+		self::assertSame( array( 5, 8 ), array_column( $built['groups'], 'id' ) );
+		self::assertSame( array( 5 ), array_column( $built['ktpGroups'], 'id' ) );
 	}
 
 	public function test_methodist_has_ktp_without_teaching_tools(): void {

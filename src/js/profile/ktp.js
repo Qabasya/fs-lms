@@ -38,7 +38,7 @@ export function renderKTP(r) {
     const p = window.fsProfile || {};
     state = {
         groups:  ordinaryGroups(p.ktpGroups || p.groups),
-        teachingGroups: ordinaryGroups(p.groups),
+        teachingGroups: ordinaryGroups(p.ktpGroups || p.groups),
         canTeach: p.schedule?.canTeach !== false,
         canAssignCourse: !!p.courses,
         sched:   p.schedule || null,
