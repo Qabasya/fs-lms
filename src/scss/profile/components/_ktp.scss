@@ -182,8 +182,7 @@
 .prof-theme-card[draggable="false"],
 .placed-theme[draggable="false"] { cursor: default; }
 
-.prof-theme-card.ktp-drag-locked,
-.placed-theme.ktp-drag-locked { cursor: not-allowed; }
+.prof-theme-card.ktp-drag-locked { cursor: not-allowed; }
 
 .placed-theme.pinned { border-left-color: var(--accent); }
 .placed-theme .pt-num { font-weight: 700; color: var(--ok-ink); }

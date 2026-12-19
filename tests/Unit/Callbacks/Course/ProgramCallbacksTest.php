@@ -190,23 +190,23 @@ class ProgramCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() )->success );
 	}
 
-	/** Теме не хватило урока — продлить можно и в опубликованной КТП. */
-	public function test_continue_program_lesson_allowed_when_program_locked(): void {
+	public function test_published_program_rejects_all_topic_edits(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
 		$this->guard->method( 'canTeachGroup' )->willReturn( true );
-		$this->program->method( 'isProgramLocked' )->willReturn( true );
-		$this->program->expects( $this->once() )->method( 'continueLesson' )->willReturn( 43 );
-		$_POST = array( 'group_lesson_id' => '42' );
-
-		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() )->success );
+		$this->program->expects( $this->exactly( 3 ) )->method( 'isProgramLocked' )->with( 5 )->willReturn( true );
+		foreach ( array( 'continueLesson', 'removeContinuation', 'swapTopic' ) as $method ) {
+			$this->program->expects( $this->never() )->method( $method );
+		}
+		$_POST = array( 'group_lesson_id' => '42', 'pool_group_lesson_id' => '44' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() )->success );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxRemoveProgramContinuation() )->success );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxReplaceProgramTopic() )->success );
 	}
 
-	/* ── Убрать продолжение ──────────────────────────────────────────────── */
-
-	public function test_remove_continuation_delegates_and_works_on_locked_program(): void {
+	public function test_remove_continuation_delegates_on_unlocked_program(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
 		$this->guard->method( 'canTeachGroup' )->willReturn( true );
-		$this->program->method( 'isProgramLocked' )->willReturn( true );
+		$this->program->method( 'isProgramLocked' )->willReturn( false );
 		$this->program->expects( $this->once() )->method( 'removeContinuation' )->with( 42, $this->anything() );
 		$_POST = array( 'group_lesson_id' => '42' );
 

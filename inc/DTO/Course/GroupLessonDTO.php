@@ -147,17 +147,17 @@ readonly class GroupLessonDTO {
 	}
 
 	/**
-	 * Занятие закончилось: проведено, есть запись или прошло время окончания
+	 * Для трансляции факт посещения не завершает занятие с датой. Учитываем запись и конец слота
 	 * (без `ends_at` — час от начала, как в {@see \Inc\Services\Course\RoomAssignmentService}).
 	 *
 	 * @param string $now Текущее время сайта 'Y-m-d H:i:s'
 	 */
 	public function isOver( string $now ): bool {
-		if ( $this->isFact() || $this->hasRecording() ) {
+		if ( $this->hasRecording() ) {
 			return true;
 		}
-		if ( null === $this->scheduledAt ) {
-			return false;
+		if ( null === $this->scheduledAt || '' === $this->scheduledAt ) {
+			return $this->isFact();
 		}
 
 		$end = $this->endsAt ?? ( new \DateTimeImmutable( $this->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );

@@ -134,15 +134,15 @@ class ProgramCallbacks extends BaseController {
 	/**
 	 * Продолжает тему на вторую дату (T12.6, D14): связанная строка встаёт сразу
 	 * за исходной и остаётся без даты для ручного размещения.
-	 * Разрешено и в опубликованной КТП (T1.8): тему не хватило одного урока —
-	 * это ход учебного года, а не пересборка программы. Params: group_lesson_id.
+	 * Требуется снять публикацию. Params: group_lesson_id.
 	 */
 	public function ajaxContinueProgramLesson(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$userId        = get_current_user_id();
 
-		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
+		$this->denyIfProgramLocked( $row->groupId );
 
 		$id = $this->program->continueLesson( $groupLessonId, $userId );
 		if ( 0 === $id ) {
@@ -165,7 +165,8 @@ class ProgramCallbacks extends BaseController {
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$poolId        = $this->requireInt( 'pool_group_lesson_id' );
 
-		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
+		$this->denyIfProgramLocked( $row->groupId );
 
 		try {
 			$warnings = $this->program->swapTopic( $groupLessonId, $poolId, get_current_user_id() );
@@ -180,14 +181,15 @@ class ProgramCallbacks extends BaseController {
 	/**
 	 * Убирает продолжение темы — вторую дату, созданную «Продолжить на другую дату»:
 	 * окно освобождается, даты остальных тем сохраняются. Как и само продолжение,
-	 * разрешено и в опубликованной КТП (T1.8). Нельзя, если занятие уже состоялось или
+	 * требует снятия публикации. Нельзя, если занятие уже состоялось или
 	 * по нему есть данные учеников. Params: group_lesson_id.
 	 */
 	public function ajaxRemoveProgramContinuation(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 
-		$this->requireProgramRow( $groupLessonId, teachingOnly: true );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
+		$this->denyIfProgramLocked( $row->groupId );
 
 		try {
 			$this->program->removeContinuation( $groupLessonId, get_current_user_id() );

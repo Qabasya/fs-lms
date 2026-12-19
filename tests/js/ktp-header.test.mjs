@@ -43,11 +43,16 @@ test('публикация КТП блокирует перетаскивани�
     const lockedCalendar = placedThemeHtml(theme, false, false, true, true);
     assert.match(lockedBank, /ktp-drag-locked" draggable="false"/);
     assert.doesNotMatch(lockedBank, /tc-grip/);
-    assert.match(lockedCalendar, /ktp-drag-locked" draggable="false"/);
+    assert.match(lockedCalendar, /draggable="false"/);
+    assert.doesNotMatch(lockedCalendar, /ktp-drag-locked/);
     assert.doesNotMatch(lockedCalendar, /title="Тема"/);
     assert.match(lockedCalendar, /data-url="\/lesson\/\?gl=42"/);
     assert.match(lockedCalendar, /pt-deadlines/);
-    assert.match(lockedCalendar, /pt-more/);
+    assert.doesNotMatch(lockedCalendar, /pt-more/);
+    assert.doesNotMatch(ktpHelpHtml({ locked: true }), /Продолжить тему|Заменить тему/);
+    assert.match(placedThemeHtml(theme, false), /pt-more/);
+    assert.doesNotMatch(placedThemeHtml({ ...theme, status: 'held', is_over: false }, false), /pt-recording--err/);
+    assert.match(placedThemeHtml({ ...theme, status: 'held', is_over: true }, false), /pt-recording--err/);
     assert.match(themeCardHtml(theme, true, false), /draggable="true"/);
     assert.match(placedThemeHtml(theme, false, false, true, false), /draggable="true"/);
     assert.doesNotMatch(placedThemeHtml(theme, false, false, true, false), /ktp-drag-locked/);

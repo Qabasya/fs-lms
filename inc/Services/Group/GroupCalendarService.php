@@ -107,6 +107,7 @@ readonly class GroupCalendarService {
 		// Индивидуальная группа: штатного расписания нет, любой день — обычный, «вне расписания» не бывает.
 		$individual = $this->program->isIndividualGroup( $groupId );
 
+		$now          = current_time( 'mysql' );
 		$themes       = array();
 		$teacherNames = array(); // кэш id→display_name.
 		foreach ( $entries as $entry ) {
@@ -142,6 +143,7 @@ readonly class GroupCalendarService {
 				'recording_link'  => $canTeach ? $row->recordingLink : null,
 				'recording_skipped' => $row->recordingSkipped || null !== $row->sessionHeadId,
 				'status'          => $row->status,
+				'is_over'         => $row->isOver( $now ),
 				'player_url'      => $canTeach && $hasContent ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
 				// Урок курса ещё черновик — по дате ученикам не откроется, пока его не опубликуют.
 				'lesson_draft'    => $hasContent && ! $this->lessonManager->isPublished( (int) $row->lessonId ),
