@@ -1,0 +1,17 @@
+@use 'variables' as *;
+
+// Scoped semantic tokens. Defaults match the existing admin UI. Future theme
+// settings can override these on the plugin container, not on WordPress :root.
+.fs-admin-ui {
+  --fs-ui-surface: #{$color-bg-modal};
+  --fs-ui-text: #{$color-text-primary};
+  --fs-ui-muted: #{$color-text-secondary};
+  --fs-ui-border: #{$color-border-input};
+  --fs-ui-accent: var(--color-primary);
+  --fs-ui-danger: #{$color-danger};
+  --fs-ui-control-height: #{$input-height};
+  --fs-ui-control-height-compact: #{$input-height-sm};
+  --fs-ui-control-radius: #{$border-radius-sm};
+  --fs-ui-card-radius: #{$border-radius-lg};
+  --fs-ui-field-gap: #{$spacing-xl};
+}

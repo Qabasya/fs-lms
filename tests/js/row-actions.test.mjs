@@ -26,3 +26,10 @@ test( 'Oversized menus use the larger side, stay inside the visual viewport and 
     assert.deepEqual( menuPlacement( { top: 180, bottom: 204, right: 280 }, 240, 150, viewport ),
         { top: 40, left: 40, maxHeight: 136 } );
 } );
+
+test('link commands keep safe navigation attributes, but cannot execute arbitrary URLs', () => {
+    const html = renderRowActions([{ label: 'А & Б', href: '/admin.php?page=abc&tab=1', title: 'Открыть', 'data-id': 0 }]);
+    assert.match(html, /<a href="\/admin\.php\?page=abc&amp;tab=1" title="Открыть" data-id="0">А &amp; Б<\/a>/);
+    assert.match(renderRowActions([{ label: 'bad', href: 'java\nscript:alert(1)' }]), /href=""/);
+    assert.doesNotMatch(renderRowActions([{ label: 'bad', href: '/safe', onclick: 'alert(1)' }]), /onclick/);
+});

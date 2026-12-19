@@ -1,3 +1,4 @@
+import { TooltipComponent } from '../common/components/tooltip.js';
 import { initFieldPickers } from './picker.js';
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
@@ -676,6 +677,7 @@ export function initProfile() {
     initCollapse();
     initSegmented();
     initFieldPickers();
+    TooltipComponent.init();
     initNewTabLinks();
 
     // Deep-link на экран: /profile/?screen=student-lessons (ссылки из плеера курса, T14.13).

@@ -15,6 +15,7 @@ declare( strict_types=1 );
 $page_slug = sanitize_key( $_GET['page'] ?? 'fs_lms_groups' ); // phpcs:ignore
 $base_url  = add_query_arg( array( 'page' => $page_slug, 'period_filter' => $selected_period_id ), admin_url( 'admin.php' ) );
 require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 ?>
 
 <div class="wrap">
@@ -145,7 +146,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 						<strong><?php echo esc_html( $group['title'] ); ?></strong>
 						<?php if ( $group['is_shared'] ) : ?>
 							<?php $type = \Inc\Enums\Course\GroupType::fromStorage( $group['access_mode'], $group['is_shared'] ); ?>
-							<span class="fs-badge is-blue"><?php echo esc_html( $type->label() ); ?></span>
+							<?php render_fs_badge( $type->label(), 'blue' ); ?>
 						<?php endif; ?>
 					</td>
 					<td><?php echo esc_html( $group['period_name'] ); ?></td>

@@ -5,8 +5,10 @@
 $text  = $template_data['text'] ?? '';
 $color = $template_data['color'] ?? 'gray';
 $class = $template_data['class'] ?? '';
+$color = in_array( $color, [ 'green', 'blue', 'gray', 'yellow', 'red', 'purple' ], true ) ? $color : 'gray';
+$classes = trim( 'fs-badge is-' . $color . ' ' . $class );
 ?>
 
-<span class="fs-badge is-<?php echo esc_attr($color); ?> <?php echo esc_attr($class); ?>">
+<span class="<?php echo esc_attr( $classes ); ?>">
     <?php echo esc_html($text); ?>
 </span>

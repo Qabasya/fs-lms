@@ -86,7 +86,15 @@
 
 @media (max-width: $breakpoint-mobile) {
   .fs-lms-modal-content {
-    // Отступы по краям экрана + уменьшенная высота
+    // Match the specificity of desktop size modifiers so they cannot shrink
+    // a mobile dialog to 15/30/45/65vw.
+    &.fs-modal-sm,
+    &.fs-modal-md,
+    &.fs-modal-lg,
+    &.fs-modal-xl {
+      max-width: calc(100% - rem(40));
+    }
+
     max-width: calc(100% - rem(40));
     max-height: calc(100vh - rem(40));
 

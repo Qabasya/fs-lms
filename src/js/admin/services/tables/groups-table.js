@@ -306,7 +306,7 @@ export const GroupsTable = {
             rows += `<tr>
                 <td>${ escapeHtml(s.name) }</td>
                 <td>${ escapeHtml(s.parent_name) }</td>
-                <td>${ fsBadge( escapeHtml(s.status), badgeColor(s.status_key) ) }</td>
+                <td>${ fsBadge( s.status, badgeColor(s.status_key) ) }</td>
                 <td>${ escapeHtml(s.contract_no) }</td>
             </tr>`;
         });

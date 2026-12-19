@@ -47,7 +47,7 @@ abstract class BaseField implements FieldInterface {
 	 * @param string $text Plain text shown in the popup.
 	 */
 	protected static function tooltip( string $text ): string {
-		return '<span class="fs-lms-tooltip-wrap" tabindex="0" aria-expanded="false">'
+		return '<span class="fs-lms-tooltip-wrap" tabindex="0">'
 			. '<span class="fs-lms-tooltip-icon" aria-hidden="true">?</span>'
 			. '<span class="fs-lms-tooltip-body" role="tooltip">' . esc_html( $text ) . '</span>'
 			. '</span>';

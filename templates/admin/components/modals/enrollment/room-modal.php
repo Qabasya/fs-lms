@@ -11,8 +11,9 @@ defined( 'ABSPATH' ) || exit;
  */
 
 $active_subjects = $active_subjects ?? array();
+require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 ?>
-<div id="fs-room-modal" class="fs-lms-modal hidden">
+<div id="fs-room-modal" class="fs-lms-modal hidden fs-admin-ui">
     <div class="fs-lms-modal-backdrop"></div>
 
     <div class="fs-lms-modal-content fs-modal-md">
@@ -24,16 +25,18 @@ $active_subjects = $active_subjects ?? array();
         <div class="fs-lms-modal-body">
             <form id="fs-room-form" autocomplete="off">
 
-                <div class="fs-form-group">
-                    <label for="room_name">Название кабинета (например: Каб. 305)</label>
-                    <input type="text" id="room_name" placeholder="Введите название кабинета..." required>
-                </div>
+                <?php render_fs_input_field( [
+                    'id' => 'room_name', 'variant' => 'modal',
+                    'label' => 'Название кабинета (например: Каб. 305)',
+                    'placeholder' => 'Введите название кабинета...', 'required' => true,
+                ] ); ?>
 
-                <div class="fs-form-group">
-                    <label for="room_seats">Вместимость (мест)</label>
-                    <input type="number" id="room_seats" min="0" max="500" step="1" value="0">
-                    <p class="description">Используется как число мест в сеансе экзамена. 0 — вместимость не задана, кабинет нельзя выбрать для экзамена.</p>
-                </div>
+                <?php render_fs_input_field( [
+                    'id' => 'room_seats', 'variant' => 'modal',
+                    'label' => 'Вместимость (мест)', 'type' => 'number',
+                    'min' => 0, 'max' => 500, 'step' => 1, 'value' => 0,
+                    'help' => 'Используется как число мест в сеансе экзамена. 0 — вместимость не задана, кабинет нельзя выбрать для экзамена.',
+                ] ); ?>
 
                 <input type="hidden" id="room_id" value="">
 

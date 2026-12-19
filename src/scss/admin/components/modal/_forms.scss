@@ -6,7 +6,7 @@
    ================================================================= */
 
 .fs-form-group {
-  margin-bottom: $spacing-xl;
+  margin-bottom: var(--fs-ui-field-gap, #{$spacing-xl});
 
   &:last-child {
     margin-bottom: 0;
@@ -17,7 +17,7 @@
     display: block;
     font-weight: $font-semibold;
     margin-bottom: $spacing-sm;
-    color: $color-text-primary;
+    color: var(--fs-ui-text, #{$color-text-primary});
     font-size: $font-size-sm;
   }
 
@@ -26,14 +26,14 @@
 
   @each $type in $input-types {
     input[type="#{$type}"] {
-      @include wp-input($height: $input-height-sm, $radius: $border-radius-sm, $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
+      @include wp-input($height: var(--fs-ui-control-height-compact, #{$input-height-sm}), $radius: var(--fs-ui-control-radius, #{$border-radius-sm}), $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
     }
   }
 
   // Select и textarea
   select,
   textarea {
-    @include wp-input($height: $input-height-sm, $radius: $border-radius-sm, $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
+    @include wp-input($height: var(--fs-ui-control-height-compact, #{$input-height-sm}), $radius: var(--fs-ui-control-radius, #{$border-radius-sm}), $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
   }
 
   // Одинаковая ширина основных полей (название/период/предмет/преподаватель) —
@@ -60,7 +60,7 @@
   .description {
     font-size: $font-size-base;
     font-style: italic;
-    color: $color-text-secondary;
+    color: var(--fs-ui-muted, #{$color-text-secondary});
     margin-top: $spacing-xs;
     line-height: 1.4;
   }

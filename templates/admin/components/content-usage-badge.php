@@ -26,7 +26,7 @@ if ( ! empty( $paths ) ) {
 				: '';
 			$parts[] = '<a href="' . esc_url( $url ) . '"' . $tip_attrs . '>' . $label . '</a>';
 		} elseif ( $has_tip ) {
-			$parts[] = '<span class="fs-tip" data-tooltip="' . esc_attr( $path['tooltip'] ) . '">' . $label . '</span>';
+			$parts[] = '<span class="fs-tip" tabindex="0" data-tooltip="' . esc_attr( $path['tooltip'] ) . '">' . $label . '</span>';
 		} else {
 			$parts[] = $label;
 		}

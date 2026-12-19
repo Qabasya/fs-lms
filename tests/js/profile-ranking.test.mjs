@@ -185,9 +185,9 @@ test('ученик может открыть расчёт только по со
     assert.match(html, /<tr[^>]*data-score-row="12"[^>]*>/);
     assert.doesNotMatch(html, /data-score-row="11"/);
     assert.doesNotMatch(html, /ranking-own-info|ranking-own-name/);
-    assert.match(html, /<tr[^>]*data-score-row="12"[^>]*aria-describedby="rankingOwnScoreTip"/);
-    assert.equal((html.match(/aria-describedby="rankingOwnScoreTip"/g) || []).length, 1);
-    assert.match(html, /class="j-works-tip ranking-score-tip" id="rankingOwnScoreTip" role="tooltip" hidden>Показать расчёт моих баллов/);
+    assert.match(html, /<tr[^>]*data-score-row="12"[^>]*data-tooltip="Показать расчёт моих баллов"/);
+    assert.equal((html.match(/data-tooltip="Показать расчёт моих баллов"/g) || []).length, 1);
+    assert.match(html, /data-tooltip-placement="cursor"/);
     assert.doesNotMatch(html, /title="Показать расчёт моих баллов"/);
     const oldColors = window.fsProfile.subjectColors;
     try {

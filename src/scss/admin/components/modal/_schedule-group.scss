@@ -127,6 +127,8 @@
 
   // Узкие экраны — в один столбец
   @media (max-width: $bp-wp) {
+    .fs-lms-modal-content { max-width: calc(100% - rem(40)); }
+
     .fs-group-meta,
     .fs-schedule-day-row {
       grid-template-columns: 1fr;

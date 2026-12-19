@@ -25,7 +25,7 @@
 // ── Поля ввода с фокус-стилем (стиль WP).
 //    Параметры покрывают и модальный form-input (height/radius/fs/transition/box-sizing)
 @mixin wp-input(
-  $focus-color: var(--color-primary),
+  $focus-color: var(--fs-ui-accent, var(--color-primary)),
   $height: null,
   $radius: rem(2),
   $fs: $font-size-base,
@@ -37,7 +37,7 @@
   @if $height { height: $height; }
 
   padding: 0 $spacing-md;
-  border: 1px solid $color-border-input;
+  border: 1px solid var(--fs-ui-border, #{$color-border-input});
   border-radius: $radius;
 
   @if $box-sizing { box-sizing: $box-sizing; }

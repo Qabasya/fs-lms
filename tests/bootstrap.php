@@ -820,6 +820,7 @@ function fs_test_capture_json(callable $fn): FsTestJsonResponse {
 // i18n / escaping — заглушки (возвращают вход без изменений).
 if (!function_exists('__'))           { function __($text, $domain = null) { return $text; } }
 if (!function_exists('_e'))           { function _e($text, $domain = null): void { echo $text; } }
+if (!function_exists('settings_errors')) { function settings_errors(): void {} }
 if (!function_exists('esc_html'))     { function esc_html($text) { return $text; } }
 if (!function_exists('esc_html_e'))   { function esc_html_e($text, $domain = null): void { echo $text; } }
 if (!function_exists('esc_attr_e'))   { function esc_attr_e($text, $domain = null): void { echo $text; } }

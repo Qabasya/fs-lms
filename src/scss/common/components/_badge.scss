@@ -16,8 +16,8 @@
 
   // Цветовые схемы
   &.is-green {
-    background-color: rgb(198, 225, 198);
-    color: rgb(44, 71, 0);
+    background-color: $badge-green-bg;
+    color: $badge-green-text;
   }
 
   &.is-blue {
@@ -38,5 +38,10 @@
   &.is-red {
     background-color: $wp-admin-red-bg;
     color: $wp-admin-red-text;
+  }
+
+  &.is-purple {
+    background-color: $wp-admin-purple-bg;
+    color: $wp-admin-purple-text;
   }
 }

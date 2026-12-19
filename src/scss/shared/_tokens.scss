@@ -223,6 +223,9 @@ $wp-admin-blue-bg: #c5d9ed; // blue 5
 $wp-admin-blue-bg-light: #f0f6fc; // blue 0
 $wp-admin-blue-text: #0a4b78; // 70
 
+// Legacy badge colors retained until theme migration (same visual output).
+$badge-green-bg: #c6e1c6;
+$badge-green-text: #2c4700;
 $wp-admin-green: #008a20; // green 50
 $wp-admin-green-dk: #006b18; // green 60
 $wp-admin-green-bg: #b8e6bf; // green 5

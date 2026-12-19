@@ -122,7 +122,7 @@ export const RoomModalManager = {
      * @return {void}
      */
     _renderRows(rooms, groups) {
-        const $list = $('#the-list');
+        const $list = $('#fs-rooms-list');
         if (!$list.length) { return; }
 
         if (!rooms.length) {

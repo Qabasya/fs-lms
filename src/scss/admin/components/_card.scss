@@ -7,9 +7,9 @@
 @use '../variables' as *;
 
 .fs-card {
-  background: $color-bg-modal;
-  border: 1px solid $color-border-input;
-  border-radius: $border-radius-lg;
+  background: var(--fs-ui-surface, #{$color-bg-modal});
+  border: 1px solid var(--fs-ui-border, #{$color-border-input});
+  border-radius: var(--fs-ui-card-radius, #{$border-radius-lg});
   box-shadow: $shadow-card;
   overflow: hidden;
 

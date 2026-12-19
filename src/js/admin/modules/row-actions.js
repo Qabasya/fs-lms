@@ -4,11 +4,18 @@ let nextMenu = 0;
 
 /** Dynamic table rows use the same command attributes and markup as render_fs_row_actions(). */
 export function renderRowActions( commands ) {
-    const buttons = commands.filter( Boolean ).map( ( { label, ...attributes } ) => {
+    const buttons = commands.filter( Boolean ).map( ( { label, href, ...attributes } ) => {
         const attrs = Object.entries( attributes )
-            .filter( ( [ key ] ) => key === 'class' || /^data-[a-z0-9-]+$/.test( key ) )
-            .map( ( [ key, value ] ) => `${ key }="${ escapeHtml( value ) }"` ).join( ' ' );
-        return `<button type="button" ${ attrs }>${ escapeHtml( label ) }</button>`;
+            .filter( ( [ key ] ) => ['class', 'title', 'target'].includes(key) || /^data-[a-z0-9-]+$/.test( key ) )
+            .map( ( [ key, value ] ) => ` ${ key }="${ escapeHtml( value ) }"` ).join( '' );
+        if ( href !== undefined && href !== null ) {
+            // Navigation only. Reject executable URLs even when the caller uses server data.
+            const url = String(href).trim().replace(/[\u0000-\u001f]/g, '').replace(/ /g, '%20');
+            const scheme = url.match(/^([a-z][a-z0-9+.-]*):/i)?.[1];
+            const safe = !scheme || ['http', 'https', 'mailto', 'tel'].includes(scheme.toLowerCase());
+            return `<a href="${escapeHtml(safe ? url : '')}"${attrs}>${escapeHtml(label)}</a>`;
+        }
+        return `<button type="button"${attrs}>${ escapeHtml( label ) }</button>`;
     } );
     const primary = buttons.shift();
     if ( ! primary ) return '';
@@ -31,8 +38,13 @@ export function menuPlacement( rect, height, width, viewport ) {
     };
 }
 
+let rowActionsController;
+
 export const RowActions = {
     init() {
+        if (rowActionsController) return;
+        rowActionsController = new AbortController();
+        const { signal } = rowActionsController;
         let active;
         const viewport = window.visualViewport;
         function place() {
@@ -57,7 +69,7 @@ export const RowActions = {
         }
         document.addEventListener( 'fs-menu-resize', ( event ) => {
             if ( event.target === active ) place();
-        } );
+        }, { signal } );
         // Capture also covers menus inserted by AJAX and closes the menu before a modal opens.
         document.addEventListener( 'beforetoggle', ( event ) => {
             if ( ! event.target.matches( '.fs-row-menu' ) ) return;
@@ -67,15 +79,19 @@ export const RowActions = {
             } else if ( active === event.target ) {
                 active = null;
             }
-        }, true );
+        }, { capture: true, signal } );
         document.addEventListener( 'click', ( event ) => {
             event.target.closest( '.fs-row-menu button:not([data-keep-open]), .fs-row-menu a' )?.closest( '.fs-row-menu' ).hidePopover();
-        }, true );
+        }, { capture: true, signal } );
         window.addEventListener( 'scroll', ( event ) => {
             if ( event.target !== active ) place();
-        }, true );
-        window.addEventListener( 'resize', place );
-        viewport?.addEventListener( 'resize', place );
-        viewport?.addEventListener( 'scroll', place );
+        }, { capture: true, signal } );
+        window.addEventListener( 'resize', place, { signal } );
+        viewport?.addEventListener( 'resize', place, { signal } );
+        viewport?.addEventListener( 'scroll', place, { signal } );
+    },
+    destroy() {
+        rowActionsController?.abort();
+        rowActionsController = undefined;
     },
 };

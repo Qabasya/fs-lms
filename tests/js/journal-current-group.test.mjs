@@ -101,3 +101,19 @@ test('уведомление выбирает нужный месяц, позд�
     assert.match(journalRoot.innerHTML, /Нужный месяц/);
     assert.doesNotMatch(journalRoot.innerHTML, /Чужая группа|Другой месяц/);
 });
+
+test('нет темы: столбец целиком использует общий белый тултип, без browser title', async () => {
+    window.location.href = 'https://example.test/profile/?journal_g=1';
+    window.FS_LMS_API.request = async () => ({
+        students: [{ person_id: 17, name: 'Ученик' }],
+        lessons: [{ group_lesson_id: null, date: '2000-10-01', no_topic: true }],
+        attendance: {},
+    });
+    const grid = { addEventListener() {}, querySelector() { return null; } };
+    const journalRoot = { innerHTML: '', querySelector(selector) { return selector === '.jgrid' || selector === '#jScroll' ? grid : null; }, querySelectorAll() { return []; } };
+    await renderJournal(journalRoot);
+    await new Promise(setImmediate);
+    assert.match(journalRoot.innerHTML, /<th[^>]*data-tooltip="Для занятия не назначена тема!"[^>]*>/);
+    assert.match(journalRoot.innerHTML, /<td[^>]*data-tooltip="Для занятия не назначена тема!"[^>]*>/);
+    assert.doesNotMatch(journalRoot.innerHTML, /title="Для занятия не назначена тема!"/);
+});

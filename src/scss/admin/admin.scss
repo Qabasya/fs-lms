@@ -1,6 +1,7 @@
 @use 'variables' as *;
 @use 'wp-bridge'; // :root-мост --color-primary → wp-admin-theme-color (вынесен из variables, Р1.4)
 @use 'mixins' as m;
+@use 'ui-theme';
 
 // ── Примитивы дизайн-системы (Фаза 1)
 @use 'components/card';

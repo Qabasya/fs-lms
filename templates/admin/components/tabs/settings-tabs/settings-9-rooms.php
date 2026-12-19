@@ -15,7 +15,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
-<div id="tab-rooms" class="tab-pane active">
+<div id="tab-rooms" class="tab-pane active fs-admin-ui">
 
 	<div class="fs-page-header">
 		<div class="fs-page-header__content">
@@ -36,26 +36,31 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 	<?php else : ?>
 
-		<table class="wp-list-table widefat fixed striped fs-table fs-table--boilerplate">
-			<thead>
-			<tr>
-				<th class=" column-title tw-30">Название кабинета</th>
-				<th class=" column-title">Мест</th>
-				<th class=" column-title column-primary">Группы</th>
-				<th class="column-title column-primary tw-7">Действия</th>
-			</tr>
-			</thead>
-
-			<tbody id="the-list">
-			<?php foreach ( $rooms as $room ) : ?>
-				<?php
-				$row_id       = (int) $room->id;
-				$row_name     = $room->name;
-				$row_subjects = implode( ',', $room->allowedSubjects );
-				$groups       = $rooms_groups[ $row_id ] ?? array();
-				?>
-				<tr id="room-row-<?php echo $row_id; ?>">
-					<td class="column-title">
+		<?php
+		$rows = [];
+		foreach ( $rooms as $room ) {
+			$row_id = (int) $room->id;
+			$rows[] = [
+				'room' => $room, 'row_id' => $row_id, 'row_name' => $room->name,
+				'row_subjects' => implode( ',', $room->allowedSubjects ),
+				'groups' => $rooms_groups[ $row_id ] ?? [],
+			];
+		}
+		render_fs_table( [
+			'class' => 'widefat fixed striped fs-table fs-table--boilerplate',
+			'label' => 'Кабинеты',
+			'body_id' => 'fs-rooms-list',
+			'rows' => $rows,
+			'row_id' => static fn( array $row ): string => 'room-row-' . $row['row_id'],
+			'columns' => [
+				'name' => [
+					'label' => 'Название кабинета', 'header_class' => 'column-title', 'width' => 'tw-30', 'cell_class' => 'column-title',
+					'render' => static function ( array $row ): void {
+						$row_id = $row['row_id'];
+						$row_name = $row['row_name'];
+						$room = $row['room'];
+						$row_subjects = $row['row_subjects'];
+						?>
 						<strong>
 							<a class="row-title js-edit-room"
 								href="#"
@@ -66,24 +71,40 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 								<?php echo esc_html( $room->name ); ?>
 							</a>
 						</strong>
-					</td>
-
-					<td>
+						<?php
+					},
+				],
+				'seats' => [
+					'label' => 'Мест', 'header_class' => 'column-title',
+					'render' => static function ( array $row ): void {
+						$room = $row['room'];
+						?>
 						<?php echo $room->seats > 0 ? (int) $room->seats : '—'; ?>
-					</td>
-
-					<td>
+						<?php
+					},
+				],
+				'groups' => [
+					'label' => 'Группы', 'header_class' => 'column-title column-primary',
+					'render' => static function ( array $row ): void {
+						$groups = $row['groups'];
+						?>
 						<?php if ( empty( $groups ) ) : ?>
 							<span class="fs-dashicon fs-dashicon--muted">—</span>
 						<?php else : ?>
 							<?php foreach ( $groups as $i => $grp ) : ?>
-								<span class="fs-tip" data-tooltip="<?php echo esc_attr( '' !== $grp['schedule'] ? $grp['schedule'] : 'Расписание не задано' ); ?>"><?php echo esc_html( $grp['name'] ); ?></span><?php echo $i < count( $groups ) - 1 ? ', ' : ''; ?>
+								<span class="fs-tip" tabindex="0" data-tooltip="<?php echo esc_attr( '' !== $grp['schedule'] ? $grp['schedule'] : 'Расписание не задано' ); ?>"><?php echo esc_html( $grp['name'] ); ?></span><?php echo $i < count( $groups ) - 1 ? ', ' : ''; ?>
 							<?php endforeach; ?>
 						<?php endif; ?>
-					</td>
-
-					<td class="column-actions">
 						<?php
+					},
+				],
+				'actions' => [
+					'label' => 'Действия', 'header_class' => 'column-title column-primary', 'width' => 'tw-7', 'cell_class' => 'column-actions',
+					'render' => static function ( array $row ): void {
+						$row_id = $row['row_id'];
+						$row_name = $row['row_name'];
+						$room = $row['room'];
+						$row_subjects = $row['row_subjects'];
 						render_fs_row_actions( array(
 							array(
 								'label' => __( 'Изменить', 'fs-lms' ),
@@ -100,25 +121,12 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 								'data-name' => $row_name,
 							),
 						) );
-						?>
-					</td>
-				</tr>
-			<?php endforeach; ?>
-			</tbody>
-
-			<!-- Футер с плюсиком «Добавить кабинет» (по образцу периодов) -->
-			<tfoot>
-			<tr class="fs-add-row-tr">
-				<td colspan="4">
-					<button type="button"
-							class="button-link scss-add-item js-add-room"
-							title="Добавить кабинет">
-						<span class="dashicons dashicons-plus"></span>
-					</button>
-				</td>
-			</tr>
-			</tfoot>
-		</table>
+					},
+				],
+			],
+			'footer' => static fn() => render_fs_add_button( 'js-add-room', 'Добавить кабинет' ),
+		] );
+		?>
 
 	<?php endif; ?>
 

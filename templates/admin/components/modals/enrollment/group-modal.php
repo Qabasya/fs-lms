@@ -11,10 +11,12 @@
 use Inc\Enums\Course\GroupType;
 use Inc\Enums\Course\WeekDay;
 
+require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+
 
 ?>
 
-<div id="fs-lms-group-modal" class="fs-lms-modal hidden">
+<div id="fs-lms-group-modal" class="fs-lms-modal hidden fs-admin-ui">
 	<div class="fs-lms-modal-backdrop"></div>
 
 	<div class="fs-lms-modal-content fs-modal-md">
@@ -32,41 +34,40 @@ use Inc\Enums\Course\WeekDay;
 						<input type="text" id="group-title" name="title" placeholder="Например: Робо-1..." required data-edit-readonly>
 					</div>
 
-					<div class="fs-form-group">
-						<label for="group-period">Учебный период</label>
-						<select id="group-period" name="period_id" required data-edit-readonly>
-							<option value="">-- Выберите период --</option>
-							<?php foreach ( $academic_periods ?? [] as $id => $period ) : ?>
-								<option value="<?php echo esc_attr( (string) $id ); ?>">
-									<?php echo esc_html( $period['name'] ?? $id ); ?>
-								</option>
-							<?php endforeach; ?>
-						</select>
-					</div>
+					<?php
+					$options = [];
+					foreach ( $academic_periods ?? [] as $id => $period ) {
+						$options[ $id ] = $period['name'] ?? (string) $id;
+					}
+					render_fs_select( [
+						'id' => 'group-period', 'name' => 'period_id', 'variant' => 'modal',
+						'label' => 'Учебный период', 'all_label' => '-- Выберите период --', 'options' => $options,
+						'required' => true, 'attributes' => [ 'data-edit-readonly' => true ],
+					] );
+					?>
 
-					<div class="fs-form-group">
-						<label for="group-subject">Предмет</label>
-						<select id="group-subject" name="subject_id" required data-edit-readonly>
-							<option value="">-- Выберите предмет --</option>
-							<?php foreach ( $active_subjects ?? $subjects ?? [] as $id => $subject ) : ?>
-								<option value="<?php echo esc_attr( (string) $id ); ?>">
-									<?php echo esc_html( $subject->name ?? $id ); ?>
-								</option>
-							<?php endforeach; ?>
-						</select>
-					</div>
+					<?php
+					$options = [];
+					foreach ( $active_subjects ?? $subjects ?? [] as $id => $subject ) {
+						$options[ $id ] = $subject->name ?? (string) $id;
+					}
+					render_fs_select( [
+						'id' => 'group-subject', 'name' => 'subject_id', 'variant' => 'modal',
+						'label' => 'Предмет', 'all_label' => '-- Выберите предмет --', 'options' => $options,
+						'required' => true, 'attributes' => [ 'data-edit-readonly' => true ],
+					] );
+					?>
 
-					<div class="fs-form-group">
-						<label for="group-teacher">Преподаватель</label>
-						<select id="group-teacher" name="teacher_id">
-							<option value="">— Не назначен —</option>
-							<?php foreach ( $teachers ?? [] as $teacher ) : ?>
-								<option value="<?php echo esc_attr( (string) $teacher->id ); ?>">
-									<?php echo esc_html( $teacher->displayName ); ?>
-								</option>
-							<?php endforeach; ?>
-						</select>
-					</div>
+					<?php
+					$options = [];
+					foreach ( $teachers ?? [] as $teacher ) {
+						$options[ $teacher->id ] = $teacher->displayName;
+					}
+					render_fs_select( [
+						'id' => 'group-teacher', 'name' => 'teacher_id', 'variant' => 'modal',
+						'label' => 'Преподаватель', 'all_label' => '— Не назначен —', 'options' => $options,
+					] );
+					?>
 
 					<div class="fs-form-group fs-group-room-row">
 						<label for="group-room" title="Кабинет по умолчанию для занятий группы; у отдельного дня расписания можно указать свой.">Основной кабинет</label>

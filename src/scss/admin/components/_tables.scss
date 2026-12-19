@@ -20,7 +20,7 @@
     font-weight: $font-semibold;
     text-align: left;
     font-size: $font-size-base;
-    color: $color-text-primary;
+    color: var(--fs-ui-text, #{$color-text-primary});
     vertical-align: middle;
 
     // Чекбокс массового выбора — line-height = высота строки центрирует инлайн-элемент надёжнее чем vertical-align
@@ -77,6 +77,19 @@
   .column-actions {
     text-align: left;
     .row-actions { @include m.row-action-links; }
+  }
+}
+
+// Renderer-owned tables are not WP_List_Table: keep native table geometry,
+// including column widths, and scroll locally instead of hiding data on mobile.
+.fs-table-scroll {
+  min-width: 0;
+  max-width: 100%;
+
+  @media (max-width: $bp-wp) {
+    overflow-x: auto;
+
+    > .fs-table { min-width: rem(640); }
   }
 }
 
@@ -254,42 +267,6 @@
   text-align: center;
   padding: $spacing-xl $spacing-md;
   color: $color-text-secondary;
-}
-
-// ── USAGE TIP: plain-text тултип в колонке «Используется»
-// ──────────────────────────────────────────────────────────────
-
-.fs-tip {
-  position: relative;
-
-  // Только для не-ссылок: пунктирное подчёркивание как визуальный сигнал тултипа
-  &:not(a) {
-    cursor: default;
-    text-decoration: underline;
-    text-decoration-style: dotted;
-    text-underline-offset: rem(2);
-    text-decoration-color: $color-secondary;
-  }
-
-  &[data-tooltip]::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    bottom: calc(100% + rem(5));
-    left: 50%;
-    transform: translateX(-50%);
-    background: $color-text-primary;
-    color: $color-text-inverse;
-    padding: $spacing-xs $spacing-sm;
-    border-radius: $border-radius-sm;
-    font-size: $font-size-code;
-    white-space: nowrap;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-    z-index: 9999;
-  }
-
-  &[data-tooltip]:hover::after { opacity: 1; }
 }
 
 // ── INLINE EDIT ROW: Быстрое редактирование

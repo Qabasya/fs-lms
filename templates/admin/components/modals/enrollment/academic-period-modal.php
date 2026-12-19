@@ -1,4 +1,7 @@
-<div id="fs-academic-period-modal" class="fs-lms-modal hidden">
+<?php
+require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
+?>
+<div id="fs-academic-period-modal" class="fs-lms-modal hidden fs-admin-ui">
     <div class="fs-lms-modal-backdrop"></div>
 
     <div class="fs-lms-modal-content fs-modal-md">
@@ -12,25 +15,26 @@
 
 
 
-                <div class="fs-form-group">
-                    <label for="period_name">Название периода (например: Осенний триместр 2026)</label>
-                    <input type="text" id="period_name" placeholder="Введите название периода..." required>
-                </div>
+                <?php render_fs_input_field( [
+                    'id' => 'period_name', 'variant' => 'modal',
+                    'label' => 'Название периода (например: Осенний триместр 2026)',
+                    'placeholder' => 'Введите название периода...', 'required' => true,
+                ] ); ?>
 
                 <!-- Технический ключ генерируется автоматически из названия; пользователю не показывается.
                      Скрытое поле хранит ключ только при редактировании существующего периода. -->
                 <input type="hidden" id="period_id" value="">
 
                 <div class="fs-form-row">
-                    <div class="fs-form-group">
-                        <label for="period_start_date">Дата начала</label>
-                        <input type="date" id="period_start_date" required>
-                    </div>
+                    <?php render_fs_input_field( [
+                        'id' => 'period_start_date', 'variant' => 'modal',
+                        'label' => 'Дата начала', 'type' => 'date', 'required' => true,
+                    ] ); ?>
 
-                    <div class="fs-form-group">
-                        <label for="period_end_date">Дата окончания</label>
-                        <input type="date" id="period_end_date" required>
-                    </div>
+                    <?php render_fs_input_field( [
+                        'id' => 'period_end_date', 'variant' => 'modal',
+                        'label' => 'Дата окончания', 'type' => 'date', 'required' => true,
+                    ] ); ?>
                 </div>
 
                 <div class="fs-form-group">

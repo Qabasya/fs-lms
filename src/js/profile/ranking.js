@@ -1,3 +1,4 @@
+import { TooltipComponent } from '../common/components/tooltip.js';
 import { createApi } from './api.js';
 import { esc, profileUrl, openGradePopModal, closeGradePop, subjectColorClass, cursorTooltipPosition } from './utils.js';
 import { subjectPickerBtnHtml, openSubjectPicker, groupPickerBtnHtml, openGroupPicker, optionPickerBtnHtml, openOptionPicker } from './picker.js';
@@ -65,7 +66,7 @@ export function rankingTableHtml(data, canOpenSummary = false, learner = false) 
     const rowAttributes = row => {
         const self = isSelf(row);
         const clickable = (!learner || self) && Array.isArray(row.breakdown);
-        return `${self ? ' class="ranking-self"' : ''}${clickable ? ` data-score-row="${Number(row.person_id)}" tabindex="0" role="button" aria-label="${learner ? 'Показать расчёт моих баллов' : `Расчёт баллов: ${esc(row.name)}`}"${learner ? ' aria-describedby="rankingOwnScoreTip"' : ''}` : ''}`;
+        return `${self ? ' class="ranking-self"' : ''}${clickable ? ` data-score-row="${Number(row.person_id)}" tabindex="0" role="button" aria-label="${learner ? 'Показать расчёт моих баллов' : `Расчёт баллов: ${esc(row.name)}`}"${learner ? ' data-tooltip="Показать расчёт моих баллов" data-tooltip-placement="cursor"' : ''}` : ''}`;
     };
     const nameCell = (row) => {
         const inner = `<span class="cn-name">${esc(row.name || '—')}</span>`;
@@ -89,7 +90,7 @@ export function rankingTableHtml(data, canOpenSummary = false, learner = false) 
             <td class="cell-c">${row.completion_percent == null ? '—' : `${scoreNumber(row.completion_percent)}%`}</td>
             <td class="cell-rank"><span class="ranking-rank"><span class="ranking-rank-value">${row.rank == null ? '—' : esc(String(row.rank))}</span>${rankTrendHtml(row.trend)}</span></td>
         </tr>`).join('') : '<tr><td class="cell-empty" colspan="5">Нет активных учеников в выбранной группе.</td></tr>'}</tbody>
-    </table></div></div>${learner && rows.some(row => isSelf(row) && Array.isArray(row.breakdown)) ? '<div class="j-works-tip ranking-score-tip" id="rankingOwnScoreTip" role="tooltip" hidden>Показать расчёт моих баллов</div>' : ''}`;
+    </table></div></div>`;
 }
 
 /**
@@ -125,38 +126,9 @@ export function renderRanking(root, handlers = {}, screen = 'ranking') {
     function render(message = '') {
         const content = message ? `<p class="ranking-message" role="status">${esc(message)}</p>` : rankingTableHtml(data, 'function' === typeof handlers.openSummary, screen === 'student-ranking');
         shell.innerHTML = `<div class="sum-head">${rankingPickersHtml(subject, groups, groupId, periods, periodFrom, showSubject, viewerGroupId)}</div>${content}`;
-        const scoreTip = shell.querySelector('#rankingOwnScoreTip');
-        const hideScoreTip = () => { if (scoreTip) scoreTip.hidden = true; };
-        const moveScoreTip = event => {
-            if (!scoreTip || scoreTip.hidden) return;
-            const { left, top } = rankingScoreTipPosition(event.clientX, event.clientY, scoreTip.offsetWidth, scoreTip.offsetHeight, window.innerWidth, window.innerHeight);
-            scoreTip.style.left = left + 'px';
-            scoreTip.style.top = top + 'px';
-        };
-        const showScoreTip = (button, event = null) => {
-            if (!scoreTip) return;
-            scoreTip.hidden = false;
-            if (event) {
-                moveScoreTip(event);
-                return;
-            }
-            const anchor = button.querySelector('.cell-name') || button;
-            const rect = anchor.getBoundingClientRect();
-            const below = rect.top - scoreTip.offsetHeight - 6 < 10;
-            scoreTip.style.left = Math.max(10, Math.min(rect.left + (rect.width - scoreTip.offsetWidth) / 2, window.innerWidth - scoreTip.offsetWidth - 10)) + 'px';
-            scoreTip.style.top = (below ? rect.bottom + 6 : rect.top - scoreTip.offsetHeight - 6) + 'px';
-        };
-        shell.querySelector('.j-scroll')?.addEventListener('scroll', hideScoreTip);
         shell.querySelectorAll('[data-score-row]').forEach(button => {
-            if (scoreTip) {
-                button.addEventListener('mouseenter', event => showScoreTip(button, event));
-                button.addEventListener('mousemove', moveScoreTip);
-                button.addEventListener('mouseleave', hideScoreTip);
-                button.addEventListener('focus', () => showScoreTip(button));
-                button.addEventListener('blur', hideScoreTip);
-            }
             const open = () => {
-                hideScoreTip();
+                TooltipComponent.hide();
                 const row = data.rows.find(item => Number(item.person_id) === Number(button.dataset.scoreRow));
                 if (!row) return;
                 const pop = document.getElementById('profGradePop');

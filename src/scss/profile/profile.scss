@@ -21,6 +21,7 @@
 
 // Изолированный бандл не грузит common.min.css — переиспользуем партиал напрямую.
 @use '../common/components/confirm-dialog';
+@use '../common/components/tooltip' with ($cabinet: true);
 @use 'components/notifications';
 @use 'components/journal';
 @use 'components/roster';

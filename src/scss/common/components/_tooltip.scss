@@ -1,6 +1,25 @@
 @use '../../shared/tokens' as *;
 @use '../mixins' as m;
 
+$cabinet: false !default;
+$tooltip-surface: $color-bg-modal;
+$tooltip-text: $color-text-primary;
+$tooltip-muted: $color-text-secondary;
+$tooltip-inverse: $color-text-inverse;
+$tooltip-border: $color-border-footer;
+$tooltip-radius: $border-radius-md;
+$tooltip-shadow: $shadow-toast;
+
+@if $cabinet {
+  $tooltip-surface: var(--surface);
+  $tooltip-text: var(--ink);
+  $tooltip-muted: var(--muted);
+  $tooltip-inverse: var(--ink-inverse);
+  $tooltip-border: var(--line);
+  $tooltip-radius: var(--radius-sm);
+  $tooltip-shadow: var(--shadow-pop);
+}
+
 .fs-lms-label-row {
   display: flex;
   align-items: center;
@@ -13,13 +32,6 @@
   display: inline-flex;
   align-items: center;
   cursor: default;
-
-  &:hover .fs-lms-tooltip-body,
-  &:focus .fs-lms-tooltip-body {
-    opacity: 1;
-    visibility: visible;
-    transform: translateX(-50%) translateY(0);
-  }
 }
 
 .fs-lms-tooltip-icon {
@@ -28,12 +40,30 @@
   width: rem(16);
   height: rem(16);
   border-radius: 50%;
-  background: $color-text-secondary;
-  color: $color-text-inverse;
+  background: $tooltip-muted;
+  color: $tooltip-inverse;
   font-size: $font-size-2xs;
   font-weight: $font-bold;
   line-height: 1;
   flex-shrink: 0;
+}
+
+// Shared visual contract for the portal and legacy no-JS fallback.
+.fs-lms-tooltip-body,
+.fs-ui-tooltip-layer {
+  z-index: $z-tooltip;
+  box-sizing: border-box;
+  padding: $spacing-sm $spacing-md;
+  background: $tooltip-surface;
+  color: $tooltip-text;
+  border: 1px solid $tooltip-border;
+  border-radius: $tooltip-radius;
+  font-size: $font-size-xs;
+  line-height: $line-height-base;
+  box-shadow: $tooltip-shadow;
+  pointer-events: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .fs-lms-tooltip-body {
@@ -42,26 +72,48 @@
   left: 50%;
   transform: translateX(-50%) translateY(rem(4));
   width: rem(280);
-  padding: $spacing-sm $spacing-md;
-
-  @include m.dark-bubble;
-
-  font-size: $font-size-xs;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25); // одиночный поповер-шэдоу
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.15s, transform 0.15s;
-  z-index: $z-tooltip;
-  pointer-events: none;
-  white-space: normal;
+}
 
-  &::after {
-    content: '';
-    position: absolute;
-    top: 100%;
-    left: 50%;
-    transform: translateX(-50%);
-    border: rem(5) solid transparent;
-    border-top-color: $color-text-primary;
+.fs-tip {
+  position: relative;
+
+  &:not(a) {
+    cursor: default;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: rem(2);
+    text-decoration-color: $tooltip-muted;
   }
+
+  .fs-lms-tooltip-body {
+    width: max-content;
+    max-width: min(rem(280), calc(100vw - $spacing-xl));
+    text-decoration: none;
+  }
+}
+
+// JS owns visibility after initialization, so Escape works even during hover.
+.fs-lms-tooltip-wrap:not(.is-tooltip-ready):hover > .fs-lms-tooltip-body,
+.fs-lms-tooltip-wrap:not(.is-tooltip-ready):focus > .fs-lms-tooltip-body {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-lms-tooltip-body { transition: none; }
+}
+
+// Portalled to document.body: independent of table/Modal overflow and sticky cells.
+.fs-ui-tooltip-layer {
+  position: fixed;
+  width: max-content;
+  max-width: min(rem(280), calc(100vw - $spacing-xl));
+  max-height: calc(100dvh - $spacing-xl);
+  overflow: hidden;
+
+  &[hidden] { display: none; }
 }

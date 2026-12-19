@@ -7,9 +7,11 @@
  */
 
 use Inc\Enums\Enrollment\ExpulsionReasons;
+
+require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 ?>
 
-<div id="fs-expel-modal" class="fs-lms-modal hidden" aria-modal="true" role="dialog">
+<div id="fs-expel-modal" class="fs-lms-modal hidden fs-admin-ui" aria-modal="true" role="dialog">
 	<div class="fs-lms-modal-backdrop"></div>
 
 	<div class="fs-lms-modal-content fs-modal-sm">
@@ -36,20 +38,19 @@ use Inc\Enums\Enrollment\ExpulsionReasons;
 					</select>
 				</div>
 
-                <div class="fs-form-group">
-                    <label for="expel-reason">Причина отчисления</label>
-
-                    <select id="expel-reason" name="reason" data-other-value="<?php echo esc_attr( ExpulsionReasons::Other->value ); ?>">
-                        <option value="">Выберите причину</option>
-
-                        <?php foreach ( ExpulsionReasons::cases() as $reason ) : ?>
-                            <?php if ( ExpulsionReasons::Transfer === $reason ) { continue; } ?>
-                            <option value="<?php echo esc_attr( $reason->value ); ?>">
-                                <?php echo esc_html( $reason->value ); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
+                <?php
+                $options = [];
+                foreach ( ExpulsionReasons::cases() as $reason ) {
+                    if ( ExpulsionReasons::Transfer !== $reason ) {
+                        $options[ $reason->value ] = $reason->value;
+                    }
+                }
+                render_fs_select( [
+                    'id' => 'expel-reason', 'name' => 'reason', 'variant' => 'modal',
+                    'label' => 'Причина отчисления', 'all_label' => 'Выберите причину', 'options' => $options,
+                    'attributes' => [ 'data-other-value' => ExpulsionReasons::Other->value ],
+                ] );
+                ?>
 
                 <div class="fs-form-group" id="fs-expel-custom-reason-wrap" hidden>
                     <label for="expel-custom-reason">Уточните причину</label>

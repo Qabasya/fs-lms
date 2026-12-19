@@ -186,7 +186,6 @@ function render() {
     grid.addEventListener('click', onGridClick);
     grid.addEventListener('keydown', onGridKey);
     grid.addEventListener('mouseover', onCellHover);
-    grid.addEventListener('mousemove', e => { if (e.target.closest('.no-topic, .no-topic-tooltip')) onCellHover(e); });
     grid.addEventListener('keydown', e => { if (e.key === 'Escape') hideWorksTip(); });
     grid.addEventListener('mouseleave', hideWorksTip);
     grid.addEventListener('focusin', onCellHover);
@@ -264,6 +263,8 @@ function filterBar() {
     </div>`;
 }
 
+const missingTopicTooltip = 'data-tooltip="Для занятия не назначена тема!" data-tooltip-placement="cursor"';
+
 function lessonHead(l, i) {
     // Эпик 15: открытая группа — занятия без дат, в шапке порядковый номер урока.
     if (state.data.open || !l.date) {
@@ -278,7 +279,7 @@ function lessonHead(l, i) {
     const roomTip = l.room ? ` · ауд. ${l.room}` : '';
     // T12.6 (D14): продолжение темы — второй столбец той же темы, помечается «(прод.)».
     const contTag = l.is_continuation ? ' (прод.)' : '';
-    return `<th class="hd-col${future ? ' future' : ''}${l.no_topic ? ' no-topic' : ''}" ${l.group_lesson_id == null ? '' : `data-glid="${l.group_lesson_id}"`} ${l.no_topic ? '' : `title="${esc(l.topic)}${esc(contTag)} · ${l.date}${roomTip}${future ? ' · ещё не прошло' : ''}"`}>
+    return `<th class="hd-col${future ? ' future' : ''}${l.no_topic ? ' no-topic' : ''}" ${l.group_lesson_id == null ? '' : `data-glid="${l.group_lesson_id}"`} ${l.no_topic ? missingTopicTooltip : `title="${esc(l.topic)}${esc(contTag)} · ${l.date}${roomTip}${future ? ' · ещё не прошло' : ''}"`}>
         <div class="hd-date">${dd}.${m}${l.no_topic ? `<span class="hd-warning" tabindex="0" aria-label="Для занятия не назначена тема!">${icoAlert(16)}</span>` : ''}</div>
         ${l.is_continuation ? '<div class="hd-cont">прод.</div>' : ''}
         ${l.extra_students ? '<div class="hd-cont">доп.</div>' : ''}
@@ -307,10 +308,10 @@ function worksFor(glid, pid) {
 
 function attCell(pid, l, r, c) {
     const glid = l.group_lesson_id;
-    if (glid == null) { return `<td class="gc na${l.no_topic ? ' no-topic' : ''}" data-r="${r}" data-c="${c}" tabindex="-1"></td>`; }
+    if (glid == null) { return `<td class="gc na${l.no_topic ? ' no-topic' : ''}"${l.no_topic ? ` ${missingTopicTooltip}` : ''} data-r="${r}" data-c="${c}" tabindex="-1"></td>`; }
     // Дополнительное занятие для части группы: ученик не участвует — ячейка пустая и не отмечается.
     if (l.extra_students && !l.extra_students.includes(pid)) {
-        return `<td class="gc na${l.no_topic ? ' no-topic-tooltip' : ''}" data-glid="${glid}" data-pid="${pid}" data-r="${r}" data-c="${c}" tabindex="-1"></td>`;
+        return `<td class="gc na${l.no_topic ? ' no-topic-tooltip' : ''}"${l.no_topic ? ` ${missingTopicTooltip}` : ''} data-glid="${glid}" data-pid="${pid}" data-r="${r}" data-c="${c}" tabindex="-1"></td>`;
     }
     const open = !!state.data.open;
     // Эпик 15 (продолжение): открытая группа — учитель посещаемость не отмечает
@@ -336,25 +337,13 @@ function attCell(pid, l, r, c) {
     const needsAttention = works.some(w => w.display === 'pending' || w.overdue);
     const dot = works.length ? `<span class="cw-dot${needsAttention ? ' cw-dot--warn' : ''}"></span>` : '';
 
-    return `<td class="${cls.join(' ')}" data-glid="${glid}" data-pid="${pid}" data-r="${r}" data-c="${c}" tabindex="-1">${att}${dot}</td>`;
+    return `<td class="${cls.join(' ')}"${l.no_topic && !open ? ` ${missingTopicTooltip}` : ''} data-glid="${glid}" data-pid="${pid}" data-r="${r}" data-c="${c}" tabindex="-1">${att}${dot}</td>`;
 }
 
 /* ── Всплывашка результатов работ ─────────────────────────────────────── */
 function onCellHover(e) {
     const missing = e.target.closest('th.no-topic, td.no-topic, td.no-topic-tooltip');
-    if (missing) {
-        const tip = document.getElementById('jWorksTip');
-        if (!tip) return;
-        tip.dataset.cell = 'no-topic';
-        tip.textContent = 'Для занятия не назначена тема!';
-        tip.hidden = false;
-        const r = missing.getBoundingClientRect();
-        const x = e.type === 'focusin' ? r.left : e.clientX;
-        const y = e.type === 'focusin' ? r.bottom : e.clientY;
-        tip.style.left = Math.max(8, Math.min(x + 12, window.innerWidth - tip.offsetWidth - 8)) + 'px';
-        tip.style.top = Math.max(8, Math.min(y + 12, window.innerHeight - tip.offsetHeight - 8)) + 'px';
-        return;
-    }
+    if (missing) { hideWorksTip(); return; }
 
     const td = e.target.closest('td.gc[data-glid]');
     if (!td) { hideWorksTip(); return; }

@@ -133,37 +133,166 @@ function render_fs_page_header( array $args = [] ): void {
 	<?php
 }
 
+/** Render only explicitly supported control attributes. No inline styles or events. */
+function render_fs_control_attributes( array $args ): void {
+	foreach ( [ 'id', 'name', 'class', 'form', 'placeholder', 'min', 'max', 'step', 'maxlength', 'value', 'type' ] as $key ) {
+		if ( isset( $args[ $key ] ) && '' !== (string) $args[ $key ] ) {
+			printf( ' %s="%s"', $key, esc_attr( (string) $args[ $key ] ) );
+		}
+	}
+	foreach ( [ 'required', 'disabled', 'multiple', 'readonly' ] as $key ) {
+		if ( ! empty( $args[ $key ] ) ) {
+			echo ' ' . $key;
+		}
+	}
+	foreach ( $args['attributes'] ?? [] as $key => $value ) {
+		if ( ! preg_match( '/^(?:data|aria)-[a-z][a-z0-9_-]*$/D', (string) $key ) || ! is_scalar( $value ) ) {
+			continue;
+		}
+		printf( ' %s="%s"', $key, esc_attr( is_bool( $value ) ? ( $value ? 'true' : 'false' ) : (string) $value ) );
+	}
+}
+
 /**
- * Render a filter <select> for WP admin list-table filter bars (restrict_manage_posts).
- *
- * @param array{
- *   name:       string,
- *   options:    array<string|int, string>,
- *   selected?:  string|int,
- *   all_label?: string,
- * } $args
+ * Field layout with a trusted control callback. The modal variant retains legacy
+ * geometry until modal consumers migrate. Help and error are plain text.
+ */
+function render_fs_field( array $args, callable $control ): void {
+	$id = (string) $args['id'];
+	$modal = ( $args['variant'] ?? '' ) === 'modal';
+	$help = (string) ( $args['help'] ?? '' );
+	$error = (string) ( $args['error'] ?? '' );
+	$attributes = $args['attributes'] ?? [];
+	$described = [ $attributes['aria-describedby'] ?? '' ];
+	if ( '' !== $help ) {
+		$described[] = $id . '-help';
+	}
+	if ( '' !== $error ) {
+		$described[] = $id . '-error';
+		$attributes['aria-invalid'] = 'true';
+	}
+	$described = trim( implode( ' ', $described ) );
+	if ( '' !== $described ) {
+		$attributes['aria-describedby'] = $described;
+	}
+	$args['attributes'] = $attributes;
+	?>
+	<div class="<?php echo $modal ? 'fs-form-group' : 'fs-field'; ?>">
+		<label for="<?php echo esc_attr( $id ); ?>"<?php if ( ! $modal ) : ?> class="fs-field__label"<?php endif; ?>><?php echo esc_html( $args['label'] ); ?></label>
+		<?php if ( ! $modal ) : ?><div class="fs-field__control"><?php endif; ?>
+		<?php $control( $args ); ?>
+		<?php if ( ! $modal ) : ?></div><?php endif; ?>
+		<?php if ( '' !== $help ) : ?>
+			<p class="<?php echo $modal ? 'description' : 'fs-field__desc'; ?>" id="<?php echo esc_attr( $id . '-help' ); ?>"><?php echo esc_html( $help ); ?></p>
+		<?php endif; ?>
+		<?php if ( '' !== $error ) : ?>
+			<p class="fs-field__error is-visible" id="<?php echo esc_attr( $id . '-error' ); ?>" role="alert"><?php echo esc_html( $error ); ?></p>
+		<?php endif; ?>
+	</div>
+	<?php
+}
+
+/** Native input with a common field wrapper. No arbitrary HTML attributes. */
+function render_fs_input_field( array $args ): void {
+	render_fs_field( $args, static function ( array $control ): void {
+		$control['type'] = $control['type'] ?? 'text';
+		echo '<input';
+		render_fs_control_attributes( $control );
+		echo '>';
+	} );
+}
+
+/**
+ * Native select. Existing filter calls with name/options/selected/all_label
+ * continue to render a bare select. A label opts into the field wrapper (id required).
+ * For a multiple select pass selected as an array; name including [] is caller-owned.
  */
 function render_fs_select( array $args ): void {
-	$a = array_merge( [
-		'name'      => '',
-		'options'   => [],
-		'selected'  => '',
-		'all_label' => '',
-	], $args );
+	$render = static function ( array $a ): void {
+		$values = array_map( 'strval', (array) ( $a['selected'] ?? '' ) );
+		$empty_label = (string) ( $a['all_label'] ?? $a['placeholder'] ?? '' );
+		unset( $a['placeholder'] ); // A native select has an empty option, not a placeholder attribute.
+		echo '<select';
+		render_fs_control_attributes( $a );
+		echo '>';
+		if ( '' !== $empty_label ) {
+			printf( '<option value=""%s>%s</option>', in_array( '', $values, true ) ? ' selected="selected"' : '', esc_html( $empty_label ) );
+		}
+		foreach ( $a['options'] ?? [] as $value => $label ) {
+			if ( '' === (string) $value && '' !== $empty_label ) {
+				continue;
+			}
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( (string) $value ),
+				in_array( (string) $value, $values, true ) ? ' selected="selected"' : '',
+				esc_html( (string) $label )
+			);
+		}
+		echo '</select>';
+	};
+	if ( isset( $args['label'] ) ) {
+		render_fs_field( $args, $render );
+	} else {
+		$render( $args );
+	}
+}
 
-	printf( '<select name="%s">', esc_attr( $a['name'] ) );
-	if ( '' !== (string) $a['all_label'] ) {
-		echo '<option value="">' . esc_html( $a['all_label'] ) . '</option>';
+/**
+ * Common server-rendered table. Columns are declared once for both header and body.
+ * `render` callbacks echo trusted markup; cells without a callback are escaped text.
+ * Filter out inaccessible columns before passing them here (no hidden private data).
+ * Native WP_List_Table grids keep their own renderer.
+ */
+function render_fs_table( array $args ): void {
+	$columns = $args['columns'];
+	if ( [] === $columns ) {
+		return;
 	}
-	foreach ( $a['options'] as $value => $label ) {
-		printf(
-			'<option value="%s"%s>%s</option>',
-			esc_attr( (string) $value ),
-			selected( (string) $a['selected'], (string) $value, false ),
-			esc_html( $label )
-		);
-	}
-	echo '</select>';
+	$rows = $args['rows'] ?? [];
+	?>
+	<div class="fs-table-scroll" tabindex="0" role="region" aria-label="<?php echo esc_attr( $args['label'] ?? 'Таблица' ); ?>">
+	<table class="<?php echo esc_attr( $args['class'] ?? 'widefat fixed striped fs-table' ); ?>">
+		<thead><tr>
+			<?php foreach ( $columns as $column ) : ?>
+				<th scope="col" class="<?php echo esc_attr( trim( ( $column['header_class'] ?? '' ) . ' ' . ( $column['width'] ?? '' ) ) ); ?>"><?php echo esc_html( $column['label'] ); ?></th>
+			<?php endforeach; ?>
+		</tr></thead>
+		<tbody<?php if ( ! empty( $args['body_id'] ) ) : ?> id="<?php echo esc_attr( $args['body_id'] ); ?>"<?php endif; ?>>
+			<?php foreach ( $rows as $row ) : ?>
+				<tr<?php if ( isset( $args['row_id'] ) ) : ?> id="<?php echo esc_attr( (string) ( $args['row_id'] )( $row ) ); ?>"<?php endif; ?>>
+					<?php foreach ( $columns as $key => $column ) : ?>
+						<td<?php if ( ! empty( $column['cell_class'] ) ) : ?> class="<?php echo esc_attr( $column['cell_class'] ); ?>"<?php endif; ?>>
+							<?php if ( isset( $column['render'] ) ) : ?>
+								<?php ( $column['render'] )( $row ); ?>
+							<?php else : ?>
+								<?php echo esc_html( (string) ( $row[ $key ] ?? '' ) ); ?>
+							<?php endif; ?>
+						</td>
+					<?php endforeach; ?>
+				</tr>
+			<?php endforeach; ?>
+			<?php if ( [] === $rows ) : ?>
+				<tr class="no-items"><td colspan="<?php echo count( $columns ); ?>"><?php echo esc_html( $args['empty'] ?? 'Нет записей.' ); ?></td></tr>
+			<?php endif; ?>
+		</tbody>
+		<?php if ( isset( $args['footer'] ) ) : ?>
+			<tfoot><tr class="fs-add-row-tr"><td colspan="<?php echo count( $columns ); ?>">
+				<?php ( $args['footer'] )(); ?>
+			</td></tr></tfoot>
+		<?php endif; ?>
+	</table>
+	</div>
+	<?php
+}
+
+/** Icon-only add action used by table footers. */
+function render_fs_add_button( string $class, string $label ): void {
+	?>
+	<button type="button" class="button-link scss-add-item <?php echo esc_attr( $class ); ?>" title="<?php echo esc_attr( $label ); ?>" aria-label="<?php echo esc_attr( $label ); ?>">
+		<span class="dashicons dashicons-plus" aria-hidden="true"></span>
+	</button>
+	<?php
 }
 
 /**

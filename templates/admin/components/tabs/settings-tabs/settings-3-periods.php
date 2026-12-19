@@ -12,7 +12,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 ?>
 
-<div id="tab-academic-periods" class="tab-pane active">
+<div id="tab-academic-periods" class="tab-pane active fs-admin-ui">
 
 	<div class="fs-page-header">
 		<div class="fs-page-header__content">
@@ -33,33 +33,38 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
 	<?php else : ?>
 
-		<table class="wp-list-table widefat fixed striped fs-table fs-table--boilerplate">
-			<thead>
-			<tr>
-				<th class=" column-title tw-30">Название периода</th>
-				<th class=" column-title column-primary">Кол-во групп</th>
-				<th class=" column-title column-primary">Сроки проведения</th>
-				<th class=" column-title column-primary">Статус</th>
-				<th class="column-title column-primary tw-7">Действия</th>
-			</tr>
-			</thead>
-
-			<tbody id="the-list">
-			<?php foreach ( $academic_periods as $period ) : ?>
-				<?php
-				$is_current = (bool) ( $period['is_current'] ?? false );
-				$row_id     = (string) $period['id'];
-				$row_name   = (string) $period['name'];
-				$start_date = ! empty( $period['start_date'] ) ? trim( (string) $period['start_date'] ) : '';
-				$end_date   = ! empty( $period['end_date'] ) ? trim( (string) $period['end_date'] ) : '';
-				$group_count = (int) ( $period_group_counts[ $period['id'] ] ?? 0 );
-
-				// Безопасное форматирование даты через встроенные механизмы WP
-				$start_display = ! empty( $start_date ) && strtotime( $start_date ) ? wp_date( 'd.m.Y', strtotime( $start_date ) ) : '—';
-				$end_display   = ! empty( $end_date ) && strtotime( $end_date ) ? wp_date( 'd.m.Y', strtotime( $end_date ) ) : '—';
-				?>
-				<tr id="period-row-<?php echo esc_attr( $row_id ); ?>">
-					<td class="column-title">
+		<?php
+		$rows = [];
+		foreach ( $academic_periods as $period ) {
+			$row_id = (string) $period['id'];
+			$start_date = trim( (string) ( $period['start_date'] ?? '' ) );
+			$end_date = trim( (string) ( $period['end_date'] ?? '' ) );
+			$rows[] = [
+				'period' => $period, 'row_id' => $row_id, 'row_name' => (string) $period['name'],
+				'is_current' => (bool) ( $period['is_current'] ?? false ),
+				'start_date' => $start_date, 'end_date' => $end_date,
+				'group_count' => (int) ( $period_group_counts[ $row_id ] ?? 0 ),
+				'start_display' => $start_date && strtotime( $start_date ) ? wp_date( 'd.m.Y', strtotime( $start_date ) ) : '—',
+				'end_display' => $end_date && strtotime( $end_date ) ? wp_date( 'd.m.Y', strtotime( $end_date ) ) : '—',
+			];
+		}
+		render_fs_table( [
+			'class' => 'widefat fixed striped fs-table fs-table--boilerplate',
+			'label' => 'Учебные периоды',
+			'body_id' => 'fs-periods-list',
+			'rows' => $rows,
+			'row_id' => static fn( array $row ): string => 'period-row-' . $row['row_id'],
+			'columns' => [
+				'name' => [
+					'label' => 'Название периода', 'header_class' => 'column-title', 'width' => 'tw-30', 'cell_class' => 'column-title',
+					'render' => static function ( array $row ): void {
+						$row_id = $row['row_id'];
+						$row_name = $row['row_name'];
+						$start_date = $row['start_date'];
+						$end_date = $row['end_date'];
+						$period = $row['period'];
+						$is_current = $row['is_current'];
+						?>
 						<strong>
 							<a class="row-title js-edit-period"
 								href="#"
@@ -72,30 +77,50 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 								<?php echo esc_html( $period['name'] ); ?>
 							</a>
 						</strong>
-					</td>
-
-					<td>
+						<?php
+					},
+				],
+				'count' => [
+					'label' => 'Кол-во групп', 'header_class' => 'column-title column-primary',
+					'render' => static function ( array $row ): void {
+						$group_count = $row['group_count'];
+						?>
 						<span class="dashicons dashicons-groups fs-dashicon fs-dashicon--muted"></span>
 						<?php echo esc_html( (string) $group_count ); ?>
-					</td>
-
-					<td>
+						<?php
+					},
+				],
+				'dates' => [
+					'label' => 'Сроки проведения', 'header_class' => 'column-title column-primary',
+					'render' => static function ( array $row ): void {
+						$start_display = $row['start_display'];
+						$end_display = $row['end_display'];
+						?>
 						<span class="dashicons dashicons-calendar-alt fs-dashicon fs-dashicon--muted"></span>
 						<code><?php echo esc_html( "{$start_display} — {$end_display}" ); ?></code>
-					</td>
-
-					<td>
 						<?php
+					},
+				],
+				'status' => [
+					'label' => 'Статус', 'header_class' => 'column-title column-primary',
+					'render' => static function ( array $row ): void {
+						$is_current = $row['is_current'];
 						if ( true === $is_current ) {
 							render_fs_badge( 'Текущий', 'green' );
 						} else {
 							render_fs_badge( 'Архив', 'blue' );
 						}
-						?>
-					</td>
-
-					<td class="column-actions">
-						<?php
+					},
+				],
+				'actions' => [
+					'label' => 'Действия', 'header_class' => 'column-title column-primary', 'width' => 'tw-7', 'cell_class' => 'column-actions',
+					'render' => static function ( array $row ): void {
+						$row_id = $row['row_id'];
+						$row_name = $row['row_name'];
+						$start_date = $row['start_date'];
+						$end_date = $row['end_date'];
+						$period = $row['period'];
+						$is_current = $row['is_current'];
 						render_fs_row_actions( array(
 							array(
 								'label' => __( 'Изменить', 'fs-lms' ),
@@ -114,25 +139,12 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 								'data-name' => $row_name,
 							),
 						) );
-						?>
-					</td>
-				</tr>
-			<?php endforeach; ?>
-			</tbody>
-
-			<!-- Добавлен футер с плюсиком "Добавить новый период" по образцу Subjects -->
-			<tfoot>
-			<tr class="fs-add-row-tr">
-				<td colspan="5">
-					<button type="button"
-							class="button-link scss-add-item js-add-period"
-							title="Добавить новый период">
-						<span class="dashicons dashicons-plus"></span>
-					</button>
-				</td>
-			</tr>
-			</tfoot>
-		</table>
+					},
+				],
+			],
+			'footer' => static fn() => render_fs_add_button( 'js-add-period', 'Добавить новый период' ),
+		] );
+		?>
 
 	<?php endif; ?>
 
