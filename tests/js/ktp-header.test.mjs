@@ -61,3 +61,14 @@ test('публикация КТП блокирует перетаскивани�
     assert.doesNotMatch(placedThemeHtml(theme, false, false, true, false), /ktp-drag-locked/);
     assert.doesNotMatch(extraCardHtml({ extra_key: 'x', topic: 'Дополнительное' }), /ktp-drag-locked/);
 });
+
+test('указатель перехода в календаре доступен только на занятиях со ссылкой и правом открытия', () => {
+    const lesson = { group_lesson_id: 1, n: 1, topic: 'Тема', player_url: '/lesson/' };
+    for (const locked of [false, true]) {
+        assert.match(placedThemeHtml(lesson, false, false, true, locked), /^<div [^>]*data-url="\/lesson\/"/);
+        assert.doesNotMatch(placedThemeHtml(lesson, false, false, false, locked), /^<div [^>]*data-url/);
+        assert.doesNotMatch(placedThemeHtml({ ...lesson, player_url: '' }, false, false, true, locked), /^<div [^>]*data-url/);
+    }
+    assert.match(extraCardHtml(lesson, true), /^<div [^>]*data-url="\/lesson\/"/);
+    assert.doesNotMatch(extraCardHtml(lesson, false), /^<div [^>]*data-url/);
+});

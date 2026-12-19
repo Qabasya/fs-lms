@@ -184,9 +184,11 @@ export function openCtxMenu(anchor, items, onPick, opts = {}) {
     }
     keepMenuInViewport(menu, r, 6);
     ctxOnClose = null;
-    if (opts.keyboard) {
+    if (opts.keyboard || anchor.getAttribute?.('aria-haspopup') === 'listbox') {
         const choices = [...menu.querySelectorAll('.ctx-item')];
         menu.setAttribute('role', 'listbox');
+        menu.setAttribute('aria-label', anchor.getAttribute?.('aria-label') || anchor.textContent?.trim() || 'Выбор');
+        anchor.setAttribute('aria-controls', 'profCtxMenu');
         anchor.setAttribute('aria-expanded', 'true');
         choices.forEach((choice, index) => {
             choice.tabIndex = -1;
@@ -212,6 +214,8 @@ export function openCtxMenu(anchor, items, onPick, opts = {}) {
         (choices.find(choice => choice.classList.contains('on')) || choices[0])?.focus();
         ctxOnClose = () => {
             menu.removeAttribute('role');
+            menu.removeAttribute('aria-label');
+            anchor.removeAttribute('aria-controls');
             anchor.setAttribute('aria-expanded', 'false');
             if (anchor.isConnected && menu.contains(document.activeElement)) anchor.focus();
         };
@@ -261,12 +265,14 @@ export function openCtxMenuRaw(html, anchor, onClose, opts = {}) {
 export function closeCtxMenu() {
     const menu = document.getElementById('profCtxMenu');
     const backdrop = document.getElementById('profCtxBackdrop');
+    const onClose = ctxOnClose;
+    ctxOnClose = null;
+    if (onClose) onClose();
     if (menu) menu.classList.remove('open');
     const gradePop = document.getElementById('profGradePop');
     if (!gradePop || !gradePop.classList.contains('open')) {
         if (backdrop) backdrop.classList.remove('open');
     }
-    if (ctxOnClose) { ctxOnClose(); ctxOnClose = null; }
 }
 
 /* ── Grade popover (shared) ────────────────────────────────────── */

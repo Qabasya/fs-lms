@@ -7,18 +7,23 @@
  * @returns {{ values: () => string[], labels: () => string[], active: () => string[], isOpen: () => boolean, pick: (value: string) => void }}
  */
 export function installCtxMenu() {
-    const shown = { html: '', handlers: new Map(), open: false };
+    const shown = { html: '', handlers: new Map(), keys: new Map(), open: false };
     const menu = {
         classList: { toggle() {}, add() { shown.open = true; }, remove() { shown.open = false; } },
         style: {},
-        setAttribute() {}, removeAttribute() {}, contains() { return false; },
-        set innerHTML(html) { shown.html = html; shown.handlers.clear(); },
+        setAttribute() {}, removeAttribute() {}, contains(el) { return el?.parentElement === menu; },
+        set innerHTML(html) { shown.html = html; shown.handlers.clear(); shown.keys.clear(); },
         get innerHTML() { return shown.html; },
         querySelectorAll: () => [...shown.html.matchAll(/data-v="([^"]*)"/g)].map((m) => ({
             dataset: { v: m[1] },
             classList: { contains: cls => cls === 'on' && shown.html.includes(`class="ctx-item on" data-v="${m[1]}"`) },
-            setAttribute() {}, focus() {},
-            addEventListener: (type, callback) => type === 'click' && shown.handlers.set(m[1], callback),
+            parentElement: menu,
+            setAttribute() {}, focus() { document.activeElement = this; },
+            click() { shown.handlers.get(m[1])?.(); },
+            addEventListener(type, callback) {
+                if (type === 'click') shown.handlers.set(m[1], callback);
+                if (type === 'keydown') shown.keys.set(m[1], callback);
+            },
         })),
         getBoundingClientRect: () => ({ width: 200, height: 100, left: 0, right: 200, top: 0, bottom: 100 }),
     };
@@ -32,6 +37,7 @@ export function installCtxMenu() {
         labels: () => [...shown.html.matchAll(/class="ctx-lbl">([^<]*)</g)].map((m) => m[1]),
         active: () => [...shown.html.matchAll(/class="ctx-item on" data-v="([^"]*)"/g)].map((m) => m[1]),
         isOpen: () => shown.open,
+        key: key => shown.keys.get(document.activeElement.dataset.v)({ key, preventDefault() {}, stopPropagation() {} }),
         pick: (value) => shown.handlers.get(value)?.(),
     };
 }

@@ -77,7 +77,7 @@ test('выбор из списка значений: пустое значени
 test('кнопка выбора из списка — тот же kp-btn, что у группы, с подписью и названием для скринридера', () => {
     const html = optionPickerBtnHtml('Все <типы>', 'wkTypeBtn', 'Тип работы');
 
-    assert.match(html, /<button type="button" class="kp-btn" id="wkTypeBtn" aria-label="Тип работы">/);
+    assert.match(html, /<button type="button" class="kp-btn" id="wkTypeBtn" aria-label="Тип работы" aria-haspopup="listbox" aria-expanded="false">/);
     assert.match(html, /<span class="kp-txt">Все &lt;типы&gt;<\/span>/);
     assert.match(html, /kp-caret/);
 });
@@ -128,7 +128,7 @@ test('выбор из пикера формы отправляет change тол
     const label = { textContent: '' };
     const btn = {
         ...anchor, dataset: {}, value: '', isConnected: true, disabled: false,
-        querySelector: () => label, setAttribute() {}, focus() {},
+        querySelector: () => label, setAttribute() {}, removeAttribute() {}, focus() {},
         dispatchEvent: event => { changes.push([event.type, btn.value]); },
     };
     const click = () => handlers.click({ target: { closest: () => btn } });
@@ -173,11 +173,85 @@ test('повторное подключение пикеров и демонта
 test('общая кнопка экранирует подписи и атрибуты, пустой ростер не показывает стрелку', async () => {
     const { studentPickerBtnHtml, pickerButtonHtml } = await import('../../src/js/profile/picker.js');
     const empty = studentPickerBtnHtml(null, [], 'student');
-    assert.match(empty, /id="student" disabled/);
+    assert.match(empty, /id="student"[^>]* disabled/);
     assert.doesNotMatch(empty, /kp-caret/);
     const title = 'Длинное название '.repeat(20) + '<А & Б>';
     const html = pickerButtonHtml(title, { id: 'test" onclick="bad', ariaLabel: '"Выбор"' });
     assert.match(html, /&lt;А &amp; Б&gt;/);
     assert.match(html, /aria-label="&quot;Выбор&quot;"/);
     assert.doesNotMatch(html, / onclick="bad/);
+});
+
+test('загрузка поля учитывает последний запрос, повтор после ошибки и демонтаж', async () => {
+    const { beginFieldPickerLoad } = await import('../../src/js/profile/picker.js');
+    const label = {};
+    const attrs = new Map();
+    const button = {
+        disabled: false, isConnected: true, dataset: {},
+        querySelector: () => label,
+        setAttribute: (key, value) => attrs.set(key, value),
+        removeAttribute: key => attrs.delete(key),
+    };
+    const handlers = {};
+    const cleanup = initFieldPickers({
+        addEventListener(name, fn) { handlers[name] = fn; },
+        removeEventListener(name) { delete handlers[name]; },
+    });
+    let finish;
+    const retry = () => { finish = beginFieldPickerLoad(button, retry); };
+    const stale = beginFieldPickerLoad(button, retry);
+    retry();
+    assert.equal(button.disabled, true);
+    assert.equal(attrs.get('aria-busy'), 'true');
+    finish([], '', 'Ошибка');
+    assert.equal(button.disabled, false);
+    assert.equal(attrs.get('aria-invalid'), 'true');
+    assert.match(label.textContent, /Повторить/);
+    handlers.click({ target: { closest: () => button } });
+    assert.equal(button.disabled, true);
+    finish([{ value: 0, label: 'Без кабинета' }]);
+    stale([{ value: 12, label: 'Старый кабинет' }]);
+    assert.equal(button.value, '0');
+    assert.equal(button.disabled, false);
+    assert.equal(attrs.size, 0);
+    retry();
+    button.isConnected = false;
+    finish([{ value: 5, label: 'Удалённое поле' }]);
+    assert.notEqual(button.value, '5');
+    cleanup();
+});
+
+test('стрелка открывает список, Escape возвращает фокус, Enter выбирает один раз', () => {
+    const menu = installCtxMenu();
+    const attrs = new Map([['aria-haspopup', 'listbox']]);
+    const picks = [];
+    const button = {
+        ...anchor, isConnected: true,
+        setAttribute: (key, value) => attrs.set(key, value),
+        getAttribute: key => attrs.get(key),
+        removeAttribute: key => attrs.delete(key),
+        focus() { document.activeElement = this; },
+        click() { openOptionPicker(this, [{ value: '1', label: 'А' }, { value: '2', label: 'Б' }], '2', v => picks.push(v)); },
+    };
+    const handlers = {};
+    const cleanup = initFieldPickers({
+        addEventListener(name, fn) { handlers[name] = fn; },
+        removeEventListener(name) { delete handlers[name]; },
+    });
+    handlers.keydown({ target: { closest: () => button }, key: 'ArrowDown', preventDefault() {} });
+    assert.equal(attrs.get('aria-expanded'), 'true');
+    assert.equal(document.activeElement.dataset.v, '2');
+    menu.key('Home');
+    assert.equal(document.activeElement.dataset.v, '1');
+    menu.key('Escape');
+    assert.equal(document.activeElement, button);
+    assert.equal(attrs.get('aria-expanded'), 'false');
+    assert.equal(attrs.has('aria-controls'), false);
+    assert.deepEqual(picks, []);
+    button.click();
+    menu.key('ArrowUp');
+    menu.key('Enter');
+    assert.deepEqual(picks, ['1']);
+    assert.equal(document.activeElement, button);
+    cleanup();
 });

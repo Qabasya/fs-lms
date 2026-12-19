@@ -14,6 +14,7 @@ export function pickerButtonHtml(label, { id, chip = '', ariaLabel = '', disable
     const attributes = [
         id && `id="${esc(id)}"`,
         ariaLabel && `aria-label="${esc(ariaLabel)}"`,
+        'aria-haspopup="listbox" aria-expanded="false"',
         disabled && 'disabled',
         attrs,
     ].filter(Boolean).join(' ');
@@ -154,7 +155,7 @@ export function fieldPickerHtml(options, value, attrs = '', className = '') {
     const { items, current } = fieldPickerModel(options, value);
     return pickerButtonHtml(current.label, {
         className: `kp-field-picker ${className}`,
-        attrs: `aria-haspopup="listbox" aria-expanded="false" data-field-picker="${esc(JSON.stringify(items))}" value="${esc(current.value)}" ${attrs}`,
+        attrs: `data-field-picker="${esc(JSON.stringify(items))}" value="${esc(current.value)}" ${attrs}`,
     });
 }
 
@@ -166,6 +167,34 @@ export function setFieldPickerOptions(button, options, value) {
     button.querySelector('.kp-txt').textContent = current.label;
 }
 
+const pendingLoads = new WeakMap();
+
+/** Only the last request may update a field. Failed fields retry on activation. */
+export function beginFieldPickerLoad(button, retry) {
+    const previous = pendingLoads.get(button);
+    const request = { disabled: previous?.disabled ?? button.disabled };
+    pendingLoads.set(button, request);
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.removeAttribute('aria-invalid');
+    button.removeAttribute('aria-description');
+    setFieldPickerOptions(button, [{ value: '', label: 'Загрузка…' }]);
+    return (options, value, error = '') => {
+        if (pendingLoads.get(button) !== request || !button.isConnected || request.retry) return;
+        button.removeAttribute('aria-busy');
+        button.disabled = request.disabled;
+        if (error) {
+            request.retry = retry;
+            button.setAttribute('aria-invalid', 'true');
+            button.setAttribute('aria-description', error + '. Нажмите, чтобы повторить');
+            setFieldPickerOptions(button, [{ value: '', label: error + ' · Повторить' }]);
+            return;
+        }
+        pendingLoads.delete(button);
+        setFieldPickerOptions(button, options, value);
+    };
+}
+
 const fieldPickerBindings = new WeakMap();
 
 /** One delegated handler covers rerendered screens and dynamically opened forms. */
@@ -173,6 +202,8 @@ export function initFieldPickers(root = document) {
     if (fieldPickerBindings.has(root)) return fieldPickerBindings.get(root);
     const open = button => {
         if (!button || button.disabled) return;
+        const retry = pendingLoads.get(button)?.retry;
+        if (retry) { retry(); return; }
         const serialized = button.dataset.fieldPicker;
         const options = JSON.parse(serialized);
         if (!options.length) return;
@@ -186,10 +217,11 @@ export function initFieldPickers(root = document) {
     const findButton = event => event.target.closest?.('button[data-field-picker]');
     const click = event => open(findButton(event));
     const keydown = event => {
-        const button = findButton(event);
-        if (!button || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        if (event.defaultPrevented || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        const button = event.target.closest?.('button.kp-btn[aria-haspopup="listbox"]');
+        if (!button || button.disabled || button.getAttribute('aria-expanded') === 'true') return;
         event.preventDefault();
-        open(button);
+        button.click();
     };
     root.addEventListener('click', click);
     root.addEventListener('keydown', keydown);

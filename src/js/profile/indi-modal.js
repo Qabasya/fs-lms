@@ -1,4 +1,4 @@
-import { fieldPickerHtml, setFieldPickerOptions } from './picker.js';
+import { fieldPickerHtml, beginFieldPickerLoad } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Общая модалка индивидуального занятия (B2). Одно окно для создания и правки.
    Поля: группа, ученик, дата, время, кабинет, тема (урок банка → lesson_id).
@@ -95,9 +95,9 @@ export function openIndiModal( o ) {
     // добавляем принудительно (он «занят» самим этим занятием).
     const loadRooms = async () => {
         const sel = $( '#giRoom' );
+        const finish = beginFieldPickerLoad(sel, loadRooms);
         const at  = scheduledAt();
-        if ( ! at ) { setFieldPickerOptions(sel, [{ value: '0', label: 'Без кабинета' }]); return; }
-        setFieldPickerOptions(sel, [{ value: '', label: '— загрузка… —' }]);
+        if ( ! at ) { finish([{ value: '0', label: 'Без кабинета' }]); return; }
         try {
             // Доп. занятия делят кабинет с другими занятиями (по 2 ученика из четырёх групп в одной аудитории): занятость экзаменом скрывает кабинет, занятость занятиями — нет.
             const d = await api( 'getFreeRooms', Object.assign( { group_id: groupId(), scheduled_at: at, ends_at: endsAt() }, multi ? { shared: 1 } : {} ) );
@@ -106,19 +106,19 @@ export function openIndiModal( o ) {
             if ((edit || extra) && initRoom && !rooms.some(r => String(r.id) === initRoom)) {
                 options.push({ value: initRoom, label: (edit || extra).room_name || (edit || extra).room || 'Кабинет' });
             }
-            setFieldPickerOptions(sel, options, initRoom);
-        } catch { setFieldPickerOptions(sel, [{ value: '0', label: 'Без кабинета' }]); }
+            finish(options, initRoom);
+        } catch { finish([], '', 'Ошибка загрузки кабинетов'); }
     };
 
     // Темы (уроки предмета группы, курс-первыми).
     const loadLessons = async () => {
         const sel = $( '#giLesson' );
-        setFieldPickerOptions(sel, [{ value: '', label: '— загрузка… —' }]);
+        const finish = beginFieldPickerLoad(sel, loadLessons);
         try {
             const d = await api( 'lessonCandidates', multi ? { group_id: groupId(), course_only: 1 } : { group_id: groupId() } );
             const lessons = ( d && d.lessons ) || [];
-            setFieldPickerOptions(sel, [{ value: '', label: '— без темы —' }, ...lessons.map(l => ({ value: l.id, label: l.title || 'Без названия' }))], initLesson);
-        } catch { setFieldPickerOptions(sel, [{ value: '', label: '— без темы —' }]); }
+            finish([{ value: '', label: '— без темы —' }, ...lessons.map(l => ({ value: l.id, label: l.title || 'Без названия' }))], initLesson);
+        } catch { finish([], '', 'Ошибка загрузки тем'); }
     };
 
     // Ученики выбранной группы (если ученик не фиксирован).
@@ -126,14 +126,14 @@ export function openIndiModal( o ) {
         if ( multi ) { return loadStudentChecks(); }
         if ( studentFixed ) { return; }
         const sel = $( '#giStudent' );
-        setFieldPickerOptions(sel, [{ value: '', label: '— загрузка… —' }]);
+        const finish = beginFieldPickerLoad(sel, loadStudents);
         try {
             const d = await api( 'getRoster', { group_id: groupId() } );
             const students = ( d && d.students ) || [];
-            setFieldPickerOptions(sel, students.length
+            finish(students.length
                 ? students.map(s => ({ value: s.person_id, label: s.name }))
                 : [{ value: '', label: '— нет учеников —' }], initStudent);
-        } catch { setFieldPickerOptions(sel, [{ value: '', label: '— ошибка —' }]); }
+        } catch { finish([], '', 'Ошибка загрузки учеников'); }
     };
 
     // Ученики группы: кнопка открывает меню (prof-ctx-menu) — у каждого имени справа флажок, первая строка «Все».
@@ -202,6 +202,9 @@ export function openIndiModal( o ) {
         } );
     }
     $( '[data-gi="save"]' ).addEventListener( 'click', async () => {
+        if ($('.kp-field-picker[aria-busy="true"]')) { toast('Дождитесь загрузки списков', 'error'); return; }
+        const failed = $('.kp-field-picker[aria-invalid="true"]');
+        if (failed) { failed.focus(); toast('Повторите загрузку списка', 'error'); return; }
         const at        = scheduledAt();
         const chosen    = multi ? selectedStudents() : [];
         const studentId = multi ? 0 : ( studentFixed ? initStudent : ( Number( $( '#giStudent' ).value ) || 0 ) );
