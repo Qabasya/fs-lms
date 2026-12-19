@@ -191,7 +191,6 @@ function render() {
 
     if (assigned && locked && !open) {
         wireLockedThemeTooltip(document.getElementById('ktpBank'));
-        wireLockedThemeTooltip(document.getElementById('ktpGrid'));
     }
     document.getElementById('ktpGroupBtn').onclick = openGroupMenu;
     const helpBtn = document.getElementById('ktpHelpBtn');

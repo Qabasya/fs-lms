@@ -104,7 +104,7 @@ class LessonPlayerServiceTest extends TestCase {
 		self::assertNull( $this->service->buildView( 42, $this->makeGroupLesson() ) );
 	}
 
-	private function makeGroupLesson( int $id = 1, int $lessonId = 10, ?string $recordingUrl = null, ?string $recordingLink = null, string $status = 'scheduled' ): GroupLessonDTO {
+	private function makeGroupLesson( int $id = 1, int $lessonId = 10, ?string $recordingUrl = null, ?string $recordingLink = null, string $status = 'scheduled', ?string $start = null, bool $attendance = false ): GroupLessonDTO {
 		return new GroupLessonDTO(
 			id               : $id,
 			groupId          : 5,
@@ -112,7 +112,8 @@ class LessonPlayerServiceTest extends TestCase {
 			position         : 1,
 			workIdsSnapshot  : null,
 			extraWorkIds     : array(),
-			scheduledAt      : null,
+			scheduledAt      : $start,
+			hasAttendance    : $attendance,
 			endsAt           : null,
 			isPinned         : false,
 			teacherUserId    : null,
@@ -211,6 +212,16 @@ class LessonPlayerServiceTest extends TestCase {
 		$view = $teacher ? $this->service->buildTeacherView( $groupLesson ) : $this->service->buildView( 1, $groupLesson );
 
 		return $view['steps'];
+	}
+
+	public function test_attendance_keeps_the_live_step_and_header_until_end(): void {
+		$row = $this->makeGroupLesson( start: '2024-01-01 11:30:00', attendance: true );
+		$url = 'https://stream.example.com/live';
+		$steps = $this->liveSteps( $row, $url, true );
+		self::assertTrue( $row->isFact() );
+		self::assertSame( 'live', $steps[0]['render']['phase'] );
+		self::assertSame( $url, $this->service->liveStreamUrl( $row, array( 'steps' => $steps ) ) );
+		self::assertTrue( $row->isOver( '2024-01-01 12:30:00' ) );
 	}
 
 	public function test_live_step_during_lesson_shows_group_stream_first(): void {

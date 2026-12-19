@@ -58,7 +58,7 @@ function recordingIconHtml(t, videoEnabled) {
         return `<button type="button" class="pt-recording pt-recording--ok" data-glid="${t.group_lesson_id}" data-url="${esc(t.recording_url || '')}" data-link="${esc(t.recording_link || '')}" title="Есть запись занятия — изменить ссылку" aria-label="Запись занятия есть">${icoCamera(13, 'var(--ok)')}</button>`;
     }
     // Шаг «Трансляция» отменён: записи не будет, красная камера не нужна.
-    if ('held' === t.status && !t.recording_skipped) {
+    if ('held' === t.status && t.is_over !== false && !t.recording_skipped) {
         const hint = videoEnabled
             ? 'Занятие прошло, записи нет — дождитесь авто-привязки или добавьте ссылку вручную'
             : 'Занятие прошло, записи нет — добавить ссылку вручную';
@@ -71,7 +71,6 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     const pinned = t.is_pinned ? ' pinned' : '';
     const offSchedule = t.off_schedule ? ' off-schedule' : '';
     const draft = t.lesson_draft ? ' is-draft' : '';
-    const roomTip = t.room ? ` · ${t.room}` : '';
     // T12.6: «Продолжить» — только у «родной» строки без продолжения (part 1 из 1); у самого
     // продолжения (part 2+) в ⋮ другой пункт — «Убрать продолжение».
     const total = t.total_parts || 1;
@@ -85,13 +84,13 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
-    return `<div class="placed-theme${pinned}${offSchedule}${draft}${locked ? ' ktp-drag-locked' : ''}" draggable="${canTeach && !locked}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}${locked ? '' : ` title="${esc(t.topic)}${esc(roomTip)}"`}>
+    return `<div class="placed-theme${pinned}${offSchedule}${draft}" draggable="${canTeach && !locked}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
         <div class="pt-bar">
             ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
             <span class="pt-pin">${icoPinFilled(11)}</span>
             ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
-            ${canTeach && (canContinue || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
+            ${canTeach && !locked && (canContinue || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(t.topic || 'Без названия')}${partLabel(t)}</span>
         ${draftBadge(t)}
@@ -152,14 +151,14 @@ export function ktpHelpHtml({ individual = false, locked = false, indiMode = fal
     }
 
     return `<div class="j-legend-pop ktp-help">
-        ${locked ? item('КТП опубликована', 'Перенос тем заблокирован. Чтобы назначать или менять даты, снимите публикацию. Дополнительные занятия, записи и дедлайны доступны всегда.') : ''}
-        <span class="jlb-label">Темы</span>
+        ${locked ? item('КТП опубликована', 'Чтобы менять курс, темы, продолжения и даты, снимите публикацию. Дополнительные занятия, записи и дедлайны доступны всегда.') : ''}
+        ${locked ? '' : `<span class="jlb-label">Темы</span>
         ${item('Закрепить тему', 'Перетащите тему из «Темы курса» на дату — дата назначится только этой теме.')}
         ${item('Перенести', 'Перетащите карточку на другой день. Для дня без занятия по расписанию выберите время группового урока.')}
         ${item('Если день занят', 'При переносе на день с темой спросим: заменить её (она вернётся в пул) или поставить вместе.')}
         ${item('Снять тему', 'Перетащите карточку обратно в «Темы курса» — даты остальных тем не изменятся.')}
         ${item('Продолжить тему', '«⋮» на карточке → «Продолжить на другую дату»: продолжение появится в банке тем, поставьте его на нужную дату вручную. «Убрать продолжение» отменяет.')}
-        ${item('Заменить тему', 'Если провели не ту тему: «⋮» на уже начавшемся занятии → «Заменить тему занятия…». Дата, посещаемость и запись остаются, решения и оценки уедут вместе с темой.')}
+        ${item('Заменить тему', 'Если провели не ту тему: «⋮» на уже начавшемся занятии → «Заменить тему занятия…». Дата, посещаемость и запись остаются, решения и оценки уедут вместе с темой.')}`}
         <span class="jlb-label">Дополнительные занятия</span>
         ${item('Поставить', 'Клик по любому дню календаря: выберите учеников из группы, время, кабинет и тему курса. Это одна карточка в календаре группы; программу и расписание она не меняет.')}
         ${item('Изменить', '«⋮» на карточке: состав учеников, дата, время, кабинет и тема. Ученика с решениями или отметками посещаемости убрать нельзя.')}
