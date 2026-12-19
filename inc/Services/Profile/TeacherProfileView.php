@@ -102,7 +102,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 		$navigation = $this->navigation( $context );
 		if ( UserRole::FSMethodist === $context->role ) {
 			return array_merge( $navigation, array(
-				'groups' => $this->groupList( $this->assignedGroupRows( $context ), false ),
+				'groups' => $this->groupList( $this->isWpAdministrator( $context ) ? $this->groups->findAll() : $this->assignedGroupRows( $context ), false ),
 				'schedule' => $this->scheduleConfig( false ),
 				'courses' => $this->coursePickerConfig( $context->wpUserId ),
 			) );
@@ -345,10 +345,10 @@ final class TeacherProfileView implements ProfileViewInterface {
 			),
 		);
 
-		// Только реальная LMS-роль администратора платформы видит все группы в КТП.
-		// Чистый WP-администратор получает офисную витрину, но не эту привилегию селекта.
-		if ( UserRole::FSOffice === $context->role && ! in_array( UserRole::FSOffice->value, get_userdata( $context->wpUserId )->roles ?? array(), true ) ) {
-			$config['ktpGroups'] = $this->groupList( $this->assignedGroupRows( $context ) );
+		// Витрина офиса уже содержит все группы. Для администратора с витриной
+		// преподавателя расширяем только КТП, сохраняя остальные списки.
+		if ( UserRole::FSTeacher === $context->role && $this->isWpAdministrator( $context ) ) {
+			$config['ktpGroups'] = $this->groupList( $this->groups->findAll() );
 		}
 
 		// Экран «Замены» — только офис (кабинет + педагог).
@@ -367,6 +367,11 @@ final class TeacherProfileView implements ProfileViewInterface {
 		}
 
 		return $config;
+	}
+
+	/** В WordPress администратор имеет права платформы и без явной роли lms_office. */
+	private function isWpAdministrator( ProfileContext $context ): bool {
+		return in_array( 'administrator', get_userdata( $context->wpUserId )->roles ?? array(), true );
 	}
 
 	/** Свои группы и группы с действующим/будущим замещением. */

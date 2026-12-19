@@ -86,26 +86,42 @@ class TeacherProfileViewTest extends TestCase {
 		self::assertFalse( $built['schedule']['canTeach'] );
 	}
 
-	public function test_only_platform_admin_gets_all_ktp_groups(): void {
+	public function test_admin_ktp_scope_survives_additional_roles(): void {
 		$own = (object) array( 'id' => 5, 'name' => 'Своя', 'subject_key' => 'inf_ege', 'teacher_id' => 1 );
 		$other = (object) array( 'id' => 8, 'name' => 'Чужая', 'subject_key' => 'inf_ege', 'teacher_id' => 2 );
 		$groups = $this->createMock( GroupsRepository::class );
 		$groups->method( 'findAll' )->willReturn( array( $own, $other ) );
-		$groups->method( 'findByTeacherId' )->with( 1 )->willReturn( array( $own ) );
+		$groups->method( 'findByTeacherId' )->with( 1 )->willReturn( array() );
 		$view = new TeacherProfileView( $groups, $this->createMock( CourseManager::class ), $this->subjects, $this->guard, $this->createStub( \Inc\Services\Profile\RankingAccessService::class ), $this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ), $this->createStub( \Inc\Services\Course\TeacherGroupResolver::class ) );
 		$user = new \WP_User();
-		$user->roles = array( UserRole::FSOffice->value );
 		$GLOBALS['_fs_test_userdata'][1] = $user;
-		$context = new ProfileContext( 1, null, UserRole::FSOffice, null, false );
-		$built = $view->build( $context );
-		self::assertSame( array( 5, 8 ), array_column( $built['groups'], 'id' ) );
-		self::assertArrayNotHasKey( 'ktpGroups', $built );
+		foreach ( array(
+			array( UserRole::FSOffice->value, UserRole::FSMethodist->value ),
+			array( UserRole::FSTeacher->value, UserRole::FSMethodist->value, UserRole::FSOffice->value ),
+			array( 'administrator' ),
+			array( 'administrator', UserRole::FSMethodist->value ),
+			array( 'administrator', UserRole::FSTeacher->value, UserRole::FSMethodist->value ),
+		) as $roles ) {
+			$user->roles = $roles;
+			$role = UserRole::primaryViewRole( $roles ) ?? UserRole::primaryForCabinet( $roles );
+			$built = $view->build( new ProfileContext( 1, null, $role, null, false ) );
+			self::assertSame( array( 5, 8 ), array_column( $built['ktpGroups'] ?? $built['groups'], 'id' ), implode( ', ', $roles ) );
+			if ( UserRole::FSTeacher === $role ) {
+				self::assertSame( array(), $built['groups'] );
+			}
+			if ( UserRole::FSMethodist === $role ) {
+				self::assertFalse( $built['schedule']['canTeach'] );
+			}
+		}
+	}
 
-		// WP-администратор без LMS-роли сохраняет офисную витрину, но КТП ограничена.
-		$user->roles = array( 'administrator' );
-		$built = $view->build( $context );
-		self::assertSame( array( 5, 8 ), array_column( $built['groups'], 'id' ) );
-		self::assertSame( array( 5 ), array_column( $built['ktpGroups'], 'id' ) );
+	public function test_methodist_without_assignments_has_no_groups_even_with_course_rights(): void {
+		$user = new \WP_User();
+		$user->roles = array( UserRole::FSMethodist->value );
+		$GLOBALS['_fs_test_userdata'][1] = $user;
+		$GLOBALS['_test_user_can'][1] = UserRole::FSMethodist->capabilities();
+		$built = $this->view->build( new ProfileContext( 1, null, UserRole::FSMethodist, null, false ) );
+		self::assertSame( array(), $built['ktpGroups'] ?? $built['groups'] );
 	}
 
 	public function test_methodist_has_ktp_without_teaching_tools(): void {
