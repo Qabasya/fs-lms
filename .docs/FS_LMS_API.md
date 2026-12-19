@@ -160,7 +160,7 @@ def sign(secret: str, body: str = "") -> dict[str, str]:
    ближайшее по `|recorded_at − scheduled_at|`; равноудалённые кандидаты → неоднозначность → unmatched.
 4. **Матч:** upsert строки реестра (`fs_lms_video_recordings`) + запись указателя в
    `group_lessons.recording_url` + занятие помечается **`status='held'`** («запись есть → занятие
-   состоялось») — это фиксирует его дату от пересборок КТП (`reflow` не трогает `held`).
+   состоялось») — это фиксирует факт проведения в журнале.
 5. **Нет кандидата / неоднозначность:** видео регистрируется в реестре со статусом `unmatched`,
    ответ всё равно `200`. Такое занятие попадает в алёрт «Занятия без записи» (З3): блок в секции
    модуля («Настройки → Конфигурация») + `admin_notices` со счётчиком — оттуда запись привязывают
@@ -219,12 +219,16 @@ def sign(secret: str, body: str = "") -> dict[str, str]:
 window.fsProfile = {
   ajax:          { url: '…/admin-ajax.php' },
   groups:        [ { id, name, subject }, … ],
-  schedule:      { nonce, actions: { getCalendar, reflow, pin, getProgram, assignCourse } }, // КТП
+  schedule:      { nonce, canTeach, actions: { getCalendar, pin, unpin, publish, unpublish, getProgram } }, // КТП; только разрешённые действия
+  courses:       { nonce, actions: { getCourses, assignCourse } }, // только assign_lms_group_courses
   journal:       { nonce, actions: { getJournal, saveAttendance, bulkAttendance } },         // Журнал
   review:        { nonce, actions: { getSubmissions, saveGrade, returnSubmission } },        // Проверка работ
   notifications: { nonce, actions: { list, count, markRead, markAllRead } },                 // Колокольчик (общий для всех ролей)
 };
 ```
+
+В КТП темы размещаются вручную; автоматическое распределение и массовый сброс расписания удалены из всех слоёв.
+Методист без права проведения получает только данные календаря (без записей и имён учеников дополнительных занятий) и действия назначения курса, публикации/снятия публикации.
 
 **Использование в экране** (журнал/КТП/проверка — одинаково):
 

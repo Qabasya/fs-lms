@@ -34,7 +34,7 @@ class IndividualLessonCallbacksTest extends TestCase {
 	}
 
 	public function test_create_individual_lesson_delegates_and_returns_id(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->individual->expects( $this->once() )
 			->method( 'createIndividualLesson' )
 			->with( 1, 9001, '2026-05-20 15:00:00', null, null, null, null, $this->anything(), null )
@@ -48,7 +48,7 @@ class IndividualLessonCallbacksTest extends TestCase {
 	}
 
 	public function test_create_individual_lesson_denied_when_not_manager(): void {
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->individual->expects( $this->never() )->method( 'createIndividualLesson' );
 		$_POST = array( 'group_id' => '1', 'student_person_id' => '9001', 'scheduled_at' => '2026-05-20 15:00:00' );
 
@@ -56,7 +56,7 @@ class IndividualLessonCallbacksTest extends TestCase {
 	}
 
 	public function test_create_individual_lesson_surfaces_service_error(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->individual->method( 'createIndividualLesson' )
 			->willThrowException( new \InvalidArgumentException( 'Ученик не состоит в этой группе.' ) );
 		$_POST = array( 'group_id' => '1', 'student_person_id' => '9001', 'scheduled_at' => '2026-05-20 15:00:00' );
@@ -65,7 +65,7 @@ class IndividualLessonCallbacksTest extends TestCase {
 	}
 
 	public function test_get_individual_slots_returns_items(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->individual->method( 'getIndividualProgram' )->with( 1 )
 			->willReturn( array( array( 'group_lesson_id' => 15, 'student_name' => 'Антонов Артём' ) ) );
 		$_POST = array( 'group_id' => '1' );
@@ -78,7 +78,7 @@ class IndividualLessonCallbacksTest extends TestCase {
 
 	public function test_update_individual_lesson_passes_only_present_fields(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->individual->expects( $this->once() )
 			->method( 'updateIndividualLesson' )
 			->with( 42, null, null, 0, null, null, $this->anything() );

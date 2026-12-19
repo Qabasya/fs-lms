@@ -90,10 +90,10 @@ const item = (lessonId, workId, extra = {}) => ({
 });
 
 /** Подготавливает окружение и запускает экран; `handler(action, params)` отвечает вместо сервера. */
-async function setup(handler, { groups = [], selected = 1, dashboard = false } = {}) {
+async function setup(handler, { groups = [], selected = 1, dashboard = false, type = '' } = {}) {
     const calls = [];
     globalThis.window = {
-        location: { href: `http://localhost/profile/${selected === null ? '' : `?works_g=${selected}`}` },
+        location: { href: `http://localhost/profile/${selected === null ? '' : `?works_g=${selected}${type ? `&works_t=${type}` : ''}`}` },
         fsProfile: {
             works: { nonce: 'nonce', actions: { getPassedWorks: 'passed', getPassedStudents: 'students', creditWork: 'credit', uncreditWork: 'uncredit' } },
             groups,
@@ -101,7 +101,7 @@ async function setup(handler, { groups = [], selected = 1, dashboard = false } =
         },
     };
     const menu = installCtxMenu();
-    const { renderWorks, applyWorksStatus } = await import('../../src/js/profile/works.js');
+    const { renderWorks, applyWorksStatus, openWorksFor } = await import('../../src/js/profile/works.js');
     const { FS_LMS_API, clearApiCache } = await import('../../src/js/profile/api.js');
     clearApiCache();
     window.FS_LMS_API = FS_LMS_API;
@@ -113,7 +113,7 @@ async function setup(handler, { groups = [], selected = 1, dashboard = false } =
     renderWorks(root);
     await tick();
 
-    return { root, calls, applyWorksStatus, menu };
+    return { root, calls, applyWorksStatus, openWorksFor, menu };
 }
 
 const students = (overrides = []) => [
@@ -382,4 +382,27 @@ test('ошибка первой порции показывает сообщен
 
     assert.equal(calls.length, 2);
     assert.match(root.html, /Работа 3/);
+});
+
+test('из внимания открывается указанная группа и сбрасываются старые фильтры', async () => {
+    const groups = [{id: 1, name: 'КЕГЭ-6'}, {id: 2, name: 'КОГЭ-2'}];
+    const { root, calls, openWorksFor } = await setup(() => ({ items: [], next: null, pending_total: 1 }), { groups, type: 'independent' });
+    assert.equal(calls[0].params.type, 'independent');
+    openWorksFor(2);
+    await tick();
+    assert.deepEqual(calls.at(-1).params, { group_id: 2, type: '', status: 'pending', sort: '', cursor: '' });
+    assert.match(root.html, /КОГЭ-2/);
+});
+
+test('поздний ответ главной не меняет группу из уведомления на текущее занятие', async () => {
+    const groups = [{id: 1, name: 'КЕГЭ-6'}, {id: 2, name: 'КОГЭ-2'}];
+    let resolveDashboard;
+    const dashboard = new Promise(resolve => { resolveDashboard = resolve; });
+    const { root, calls, openWorksFor } = await setup(action => action === 'dashboard' ? dashboard : { items: [], next: null }, { groups, selected: null, dashboard: true });
+    openWorksFor(2);
+    await tick();
+    resolveDashboard({ today: [{ state: 'now', end: '18:00', group_id: 1 }] });
+    await tick();
+    assert.deepEqual(calls.filter(call => call.action === 'passed').map(call => call.params.group_id), [2]);
+    assert.match(root.html, /КОГЭ-2/);
 });

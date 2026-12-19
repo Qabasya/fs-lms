@@ -10,7 +10,7 @@ use Inc\Enums\Wp\Nonce;
 use Inc\Services\Course\GroupAccessGuard;
 use Inc\Services\Group\GroupCalendarService;
 use Inc\Services\Group\ProgramCompositionService;
-use Inc\Services\Group\ScheduleReflowService;
+use Inc\Services\Group\LessonScheduleService;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\ProgramAccess;
 use Inc\Shared\Traits\Sanitizer;
@@ -18,8 +18,8 @@ use Inc\Shared\Traits\Sanitizer;
 /**
  * Class LessonScheduleCallbacks
  *
- * AJAX дат КТП: постановка занятия на дату, закрепление темы на день,
- * авто-раскладка и чтение календаря группы.
+ * AJAX дат КТП: ручная постановка занятия на дату, возврат темы в банк
+ * и чтение календаря группы.
  *
  * @package Inc\Callbacks\Course
  *
@@ -32,13 +32,13 @@ class LessonScheduleCallbacks extends BaseController {
 	use Sanitizer;
 
 	/**
-	 * @param ScheduleReflowService     $schedule Даты и раскладка
+	 * @param LessonScheduleService     $schedule Ручное управление датами
 	 * @param GroupCalendarService      $calendar Представление КТП и свободные кабинеты
 	 * @param ProgramCompositionService $program  Строки программы и состояние публикации
 	 * @param GroupAccessGuard          $guard    Доступ к группе
 	 */
 	public function __construct(
-		private readonly ScheduleReflowService     $schedule,
+		private readonly LessonScheduleService     $schedule,
 		private readonly GroupCalendarService      $calendar,
 		private readonly ProgramCompositionService $program,
 		private readonly GroupAccessGuard          $guard,
@@ -54,45 +54,6 @@ class LessonScheduleCallbacks extends BaseController {
 		return $this->program;
 	}
 
-
-	/**
-	 * Авто-распределение тем по слотам периода (кнопка «Распределить» в КТП).
-	 * Params: group_id
-	 */
-	public function ajaxReflowSchedule(): void {
-		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
-		$groupId = $this->requireInt( 'group_id' );
-		$userId  = get_current_user_id();
-
-		$this->requireGroupAccess( $groupId );
-		$this->denyIfIndividualGroup( $groupId, __( 'Автораспределения в индивидуальной группе нет — занятия ставятся вручную.', 'fs-lms' ) );
-		$this->denyIfProgramLocked( $groupId );
-
-		$result = $this->schedule->reflow( $groupId, $userId );
-		$this->success( array(
-			'room_conflicts' => $result->conflicts,
-			'slots_total'    => $result->slots,
-			'unplaced'       => $result->unplaced,
-		) );
-	}
-
-	/**
-	 * Отменяет распределение (кнопка «Отменить распределение» в КТП): снимает
-	 * даты/закрепление со всех непроведённых занятий группы — темы возвращаются
-	 * в пул «Темы курса». Params: group_id
-	 */
-	public function ajaxUnscheduleGroup(): void {
-		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
-		$groupId = $this->requireInt( 'group_id' );
-		$userId  = get_current_user_id();
-
-		$this->requireGroupAccess( $groupId );
-		$this->denyIfIndividualGroup( $groupId, __( 'В индивидуальной группе занятия ставятся вручную — снимать распределение нечего.', 'fs-lms' ) );
-		$this->denyIfProgramLocked( $groupId );
-
-		$affected = $this->schedule->unschedule( $groupId, $userId );
-		$this->success( array( 'affected' => $affected ) );
-	}
 
 	/**
 	 * Закрепляет тему на дату (drag-drop темы на день календаря). `ends_at`
@@ -111,7 +72,7 @@ class LessonScheduleCallbacks extends BaseController {
 		$together      = 'together' === $this->sanitizeKey( 'on_conflict' );
 		$userId        = get_current_user_id();
 
-		$row = $this->requireProgramRow( $groupLessonId );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
 		if ( '' === $scheduledAt ) {
@@ -130,25 +91,24 @@ class LessonScheduleCallbacks extends BaseController {
 
 	/**
 	 * Возвращает тему в пул «Темы курса» (drag размещённой темы обратно в банк):
-	 * дата снимается, а занятия, стоявшие после неё, сдвигаются на одно окно
-	 * вперёд. Params: group_lesson_id
+	 * дата снимается, остальные занятия остаются на своих датах. Params: group_lesson_id
 	 */
 	public function ajaxUnpinLesson(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$userId        = get_current_user_id();
 
-		$row = $this->requireProgramRow( $groupLessonId );
+		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
 		try {
-			$shifted = $this->schedule->returnToPool( $groupLessonId, $userId );
+			$this->schedule->returnToPool( $groupLessonId, $userId );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;
 		}
 
-		$this->success( array( 'shifted' => $shifted ) );
+		$this->success();
 	}
 
 	/**
@@ -156,12 +116,12 @@ class LessonScheduleCallbacks extends BaseController {
 	 * Params: group_id
 	 */
 	public function ajaxGetGroupCalendar(): void {
-		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
+		$this->authorizeAny( Nonce::SaveSchedule, array( Capability::ManageLmsTeaching, Capability::AssignGroupCourses ) );
 		$groupId = $this->requireInt( 'group_id' );
 
 		$this->requireGroupAccess( $groupId );
 
-		$this->success( $this->calendar->getCalendar( $groupId ) );
+		$this->success( $this->calendar->getCalendar( $groupId, $this->guard->canTeachGroup( $groupId, get_current_user_id() ) ) );
 	}
 
 	/**
@@ -178,7 +138,7 @@ class LessonScheduleCallbacks extends BaseController {
 		if ( '' === $scheduledAt ) {
 			$this->error( __( 'Не указана дата занятия.', 'fs-lms' ) );
 		}
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		$this->success( array( 'rooms' => $this->calendar->freeRoomsForGroup( $groupId, $scheduledAt, $endsAt, $shared ) ) );
 	}

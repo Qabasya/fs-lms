@@ -275,8 +275,6 @@ enum AjaxHook: string {
 	case UnpublishProgram        = 'unpublish_program'; // params: group_id — снять публикацию КТП (T1.8)
 
 	// ==== КТП / расписание (ЛК преподавателя, Эпик 1) ====
-	case ReflowSchedule          = 'reflow_schedule';    // params: group_id — авто-распределение тем по слотам периода
-	case UnscheduleGroup         = 'unschedule_group';   // params: group_id — отменить распределение, вернуть темы в пул
 	case PinLesson               = 'pin_lesson';         // params: group_lesson_id, scheduled_at — закрепить тему на дату
 	case UnpinLesson             = 'unpin_lesson';       // params: group_lesson_id — вернуть тему в пул, хвост сдвинуть на её место
 	case GetGroupCalendar        = 'get_group_calendar'; // params: group_id — слоты периода + выходные + размещённые темы

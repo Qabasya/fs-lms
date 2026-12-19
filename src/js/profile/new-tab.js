@@ -9,7 +9,7 @@ import { openCtxMenu, profileUrl, toast } from './utils.js';
 import { copyToClipboard } from '../common/utils.js';
 
 const TARGET = [
-    '.prof-screen [data-href]', '.prof-screen [data-url]', '.prof-screen [data-alert-pid]', '.prof-screen [data-src-id]',
+    '.prof-screen [data-href]', '.prof-screen [data-url]', '.prof-screen [data-alert-pid]', '.prof-screen [data-attention-screen]', '.prof-screen [data-src-id]',
     // Сайдбар (меню, группы, курсы) и карточки «Главной», ведущие в журнал группы.
     '.prof-nav-item[data-go]', '.prof-group-item[data-grp]', '.prof-course-item[data-course]', '.prof-screen[data-screen="dashboard"] [data-grp]',
 ].join(', ');
@@ -23,6 +23,12 @@ export function hrefOf(el) {
     if (el.matches('.prof-nav-item[data-go]')) { return profileUrl({ screen: el.dataset.go }); }
     if (el.matches('.prof-group-item[data-grp]')) { return profileUrl({ screen: 'groups', gid: el.dataset.grp }); }
     if (el.matches('.prof-course-item[data-course]')) { return profileUrl({ screen: 'teacher-courses', course: el.dataset.course }); }
+    if (el.dataset.attentionScreen && el.dataset.attentionGroup) {
+        const params = { screen: el.dataset.attentionScreen, gid: el.dataset.attentionGroup };
+        if (el.dataset.attentionPerson) params.pid = el.dataset.attentionPerson;
+        if (el.dataset.attentionDate) params.date = el.dataset.attentionDate;
+        return profileUrl(params);
+    }
     if (el.dataset.alertPid) {
         return profileUrl({ screen: 'summary', gid: el.dataset.alertGrp, pid: el.dataset.alertPid });
     }

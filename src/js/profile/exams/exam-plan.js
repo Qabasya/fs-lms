@@ -103,7 +103,7 @@ function headHtml() {
     const e = plan.event;
     const subjects = examSubjects();
     const canPublish = e && 'draft' === e.status && e.sessions.length > 0;
-    return `<div class="prof-ktp-head exam-plan-head">
+    return `<div class="exam-plan-head">
         <div class="prof-ktp-pickers exam-plan-pickers">
             ${subjectPickerHtml(subjects, currentSubject(), 'examPlanSubjectBtn')}
             ${eventPickerHtml()}

@@ -46,6 +46,9 @@ enum Capability: string {
 	/** Право управления статьями LMS */
 	case ManageLmsArticles = 'manage_lms_articles';
 
+	/** Назначение и смена курса обычной группы в КТП (методист). */
+	case AssignGroupCourses = 'assign_lms_group_courses';
+
 	/** Право проведения обучения (оценивание, журнал, расписание) */
 	case ManageLmsTeaching = 'manage_lms_teaching';
 

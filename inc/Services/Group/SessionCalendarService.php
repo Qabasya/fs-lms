@@ -4,28 +4,21 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Group;
 
-use Inc\DTO\Course\ScheduleReflowResultDTO;
 use Inc\Enums\Course\AccessMode;
-use Inc\Enums\Course\LessonStatus;
 use Inc\Repositories\OptionsRepositories\AcademicPeriodRepository;
-use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
-use Inc\Services\Course\RoomAvailabilityService;
-use Inc\Shared\PluginLogger;
 
 /**
  * Генерирует упорядоченные слоты-занятия из повторяющегося расписания группы.
  *
  * Алгоритм: разворот group.meetings[] × [period.start..period.end] − holidays[]
- * → datetime-слоты по порядку; `is_pinned` строки не сдвигаются при reflow.
+ * → datetime-слоты по порядку. Не назначает темы и не изменяет БД.
  */
 class SessionCalendarService {
 
 	public function __construct(
 		private readonly GroupsRepository        $groups,
-		private readonly GroupLessonRepository   $groupLessons,
 		private readonly AcademicPeriodRepository $periods,
-		private readonly RoomAvailabilityService $roomAvailability,
 	) {}
 
 	/**
@@ -97,97 +90,6 @@ class SessionCalendarService {
 		usort( $slots, static fn( $a, $b ) => strcmp( $a['scheduled_at'], $b['scheduled_at'] ) );
 
 		return $slots;
-	}
-
-	/**
-	 * Перераспределяет даты уроков группы по сгенерированным слотам.
-	 * Пинованные строки (`is_pinned=1`) не сдвигаются.
-	 * Хвост уроков, выходящих за период, логируется как warning (Этап 1: сам хвост
-	 * вернёт в пул `applySlots()`).
-	 *
-	 * @param int $groupId
-	 */
-	public function reflow( int $groupId, bool $strict = false ): ScheduleReflowResultDTO {
-		$slots     = $this->generate( $groupId );
-		$consuming = $this->consumingCount( $groupId );
-		$unplaced  = max( 0, $consuming - count( $slots ) );
-
-		if ( $unplaced > 0 ) {
-			PluginLogger::warning(
-				'SessionCalendarService',
-				'Слотов меньше, чем уроков в программе — хвост останется без даты.',
-				array( 'group_id' => $groupId, 'lessons' => $consuming, 'slots' => count( $slots ) )
-			);
-		}
-
-		// T11.4: если кабинет слота занят ДРУГОЙ группой или сеансом экзамена в это время — снимаем его
-		// (исключаем свою группу, чтобы не считать собственные переносимые занятия).
-		$conflicts = 0;
-		foreach ( $slots as $i => $slot ) {
-			$roomId = (int) ( $slot['room'] ?? 0 );
-			if ( $roomId <= 0 ) {
-				continue;
-			}
-			if ( ! $this->roomAvailability->isFree( $roomId, $slot['scheduled_at'], $slot['ends_at'], 0, $groupId ) ) {
-				$slots[ $i ]['room'] = 0;
-				++$conflicts;
-			}
-		}
-		if ( $conflicts > 0 ) {
-			PluginLogger::warning(
-				'SessionCalendarService',
-				'Кабинет занят другой группой — снят с занятия при раскладке.',
-				array( 'group_id' => $groupId, 'conflicts' => $conflicts )
-			);
-		}
-
-		if ( $strict ) {
-			$this->groupLessons->applySlots( $groupId, $slots, true );
-		} else {
-			$this->groupLessons->applySlots( $groupId, $slots );
-		}
-
-		return new ScheduleReflowResultDTO(
-			conflicts: $conflicts,
-			slots    : count( $slots ),
-			consuming: $consuming,
-			unplaced : $unplaced,
-		);
-	}
-
-	/**
-	 * Укомплектованность периода (Этап 2, Tasks.md): сколько слотов сгенерировано,
-	 * сколько строк претендует на слот и сколько не поместится. Только чтение —
-	 * не трогает БД, в отличие от {@see reflow()}; нужен для баннера в календаре,
-	 * который должен жить и без нажатия «Распределить».
-	 *
-	 * @return array{slots:int, consuming:int, unplaced:int}
-	 */
-	public function completeness( int $groupId ): array {
-		$slots     = count( $this->generate( $groupId ) );
-		$consuming = $this->consumingCount( $groupId );
-
-		return array(
-			'slots'     => $slots,
-			'consuming' => $consuming,
-			'unplaced'  => max( 0, $consuming - $slots ),
-		);
-	}
-
-	/**
-	 * Строки, претендующие на слот последовательности: групповые непиннутые
-	 * занятия, не освобождающие слот (scheduled + held); отменённые/перенесённые
-	 * и индивидуальные — нет (T11.6).
-	 */
-	private function consumingCount( int $groupId ): int {
-		$rows = $this->groupLessons->listByGroup( $groupId );
-
-		return count( array_filter(
-			$rows,
-			static fn( $r ) => ! $r->isPinned
-				&& ! $r->kind->isIndividual()
-				&& ! LessonStatus::fromValueOrDefault( $r->status )->freesSlot()
-		) );
 	}
 
 	/**

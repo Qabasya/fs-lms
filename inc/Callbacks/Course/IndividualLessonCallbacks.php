@@ -71,7 +71,7 @@ class IndividualLessonCallbacks extends BaseController {
 		if ( '' === $scheduledAt ) {
 			$this->error( __( 'Не указана дата занятия.', 'fs-lms' ) );
 		}
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		try {
 			$broadcastUrl = $this->sanitizeHttpUrlOrNull( 'broadcast_url' );
@@ -101,7 +101,7 @@ class IndividualLessonCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupId = $this->requireInt( 'group_id' );
 
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		$this->success( array( 'items' => $this->individual->getIndividualProgram( $groupId ) ) );
 	}
@@ -116,7 +116,7 @@ class IndividualLessonCallbacks extends BaseController {
 		$search  = $this->sanitizeText( 'search' );
 		$courseOnly = $this->sanitizeBool( 'course_only' );
 
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		$this->success( array( 'lessons' => $this->individual->lessonCandidatesForGroup( $groupId, $search, $courseOnly ) ) );
 	}
@@ -131,7 +131,7 @@ class IndividualLessonCallbacks extends BaseController {
 		$lessonId      = $this->requireInt( 'lesson_id' );
 		$userId        = get_current_user_id();
 
-		$this->requireProgramRow( $groupLessonId, __( 'Нет доступа к занятию.', 'fs-lms' ) );
+		$this->requireProgramRow( $groupLessonId, __( 'Нет доступа к занятию.', 'fs-lms' ), teachingOnly: true );
 
 		try {
 			$this->individual->assignLessonToIndividual( $groupLessonId, $lessonId, $userId );
@@ -157,7 +157,7 @@ class IndividualLessonCallbacks extends BaseController {
 		$lessonId        = $this->optionalInt( 'lesson_id' );
 		$userId          = get_current_user_id();
 
-		$this->requireProgramRow( $groupLessonId, __( 'Нет доступа к занятию.', 'fs-lms' ) );
+		$this->requireProgramRow( $groupLessonId, __( 'Нет доступа к занятию.', 'fs-lms' ), teachingOnly: true );
 
 		try {
 			$this->individual->updateIndividualLesson( $groupLessonId, $scheduledAt, $endsAt, $roomId, $studentPersonId, $lessonId, $userId );
@@ -189,7 +189,7 @@ class IndividualLessonCallbacks extends BaseController {
 		if ( '' === $scheduledAt ) {
 			$this->error( __( 'Не указана дата занятия.', 'fs-lms' ) );
 		}
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		try {
 			$broadcastUrl = $this->sanitizeHttpUrlOrNull( 'broadcast_url' );
@@ -210,7 +210,7 @@ class IndividualLessonCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupId  = $this->requireInt( 'group_id' );
 		$extraKey = $this->requireKey( 'extra_key' );
-		$this->requireGroupAccess( $groupId );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
 		try {
 			$this->individual->deleteExtraLessons( $groupId, $extraKey, get_current_user_id() );

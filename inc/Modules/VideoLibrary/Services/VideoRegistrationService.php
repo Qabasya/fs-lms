@@ -190,7 +190,7 @@ class VideoRegistrationService {
 		foreach ( $this->lessonIds( $groupLessonId ) as $id ) {
 			$this->groupLessons->setRecordingUrl( $id, $pointer );
 
-			// «Запись есть → занятие состоялось»: held фиксирует дату от reflow.
+			// «Запись есть → занятие состоялось»: held отмечает факт проведения.
 			// cancelled/moved не перетираем — статус выставлен осознанно.
 			$lesson = $this->groupLessons->find( $id );
 			if ( null !== $lesson && LessonStatus::Scheduled->value === $lesson->status ) {

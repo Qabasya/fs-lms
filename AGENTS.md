@@ -53,7 +53,7 @@ npx gulp styles:common    # common CSS only
 
 **КТП (`inc/Callbacks/Course/`)** разложена по ответственностям, и сервисный слой зеркалит
 это разбиение один-в-один: `ProgramCallbacks` ↔ `ProgramCompositionService`,
-`LessonScheduleCallbacks` ↔ `ScheduleReflowService`, `IndividualLessonCallbacks` ↔
+`LessonScheduleCallbacks` ↔ `LessonScheduleService`, `IndividualLessonCallbacks` ↔
 `IndividualLessonService`, `GroupRosterCallbacks`/`LessonDeliveryCallbacks` ↔
 `GroupCalendarService` + `ScheduleEventPublisher`. Новый коллбек КТП обязан попадать в
 существующую ответственность, а не заводить свою.

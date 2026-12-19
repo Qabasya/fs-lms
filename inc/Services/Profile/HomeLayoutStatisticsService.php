@@ -70,6 +70,9 @@ class HomeLayoutStatisticsService {
 		$automatic = 0;
 		foreach ( $this->repository->savedLayouts() as $row ) {
 			$role = UserRole::primaryViewRole( $row['roles'] );
+			if ( UserRole::FSMethodist === $role ) {
+				continue; // У методиста только КТП, нет дашборда.
+			}
 			if ( null === $role && UserRole::FSOffice !== UserRole::primaryForCabinet( $row['roles'] ) ) {
 				continue;
 			}

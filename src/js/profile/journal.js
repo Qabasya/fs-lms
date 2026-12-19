@@ -21,6 +21,7 @@ import { groupPickerBtnHtml, openGroupPicker } from './picker.js';
 let root = null;
 let state = null;
 let api = null;
+let journalRequest = 0;
 
 /** @param {{ openSummary?: (groupId: number, personId: number) => void }} [handlers] */
 export async function renderJournal(r, handlers = {}) {
@@ -61,19 +62,24 @@ export async function renderJournal(r, handlers = {}) {
 }
 
 /** Вызывается из сайдбара (app.js) при выборе группы. */
-export function setJournalGroup(gid) {
-    if (!state) return;
+export function setJournalGroup(gid, date = '') {
+    const group = state?.groups.find(g => Number(g.id) === Number(gid));
+    if (!group) return;
     state.autoSelect = false;
-    state.groupId = gid;
-    state.pendingMonth = null;
+    state.groupId = group.id;
+    state.pendingMonth = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : null;
     load();
 }
 
 async function load() {
     if (!state.groupId) { root.innerHTML = emptyHtml('Нет группы', ''); return; }
+    const request = ++journalRequest;
     try {
-        state.data = await api('getJournal', { group_id: state.groupId });
+        const data = await api('getJournal', { group_id: state.groupId });
+        if (request !== journalRequest) return;
+        state.data = data;
     } catch (e) {
+        if (request !== journalRequest) return;
         root.innerHTML = emptyHtml('Не удалось загрузить журнал', e.message);
         return;
     }

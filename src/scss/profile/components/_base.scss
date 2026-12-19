@@ -10,8 +10,6 @@
 
 body { @include cab-body; }
 
-@include cab-select-arrow;
-
 /* Общие состояния загрузки/пустоты — используются в нескольких экранах
    (dashboard/substitutions/learner). */
 .rev-loading, .rev-empty, .prof-indi-empty {

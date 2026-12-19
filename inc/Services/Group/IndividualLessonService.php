@@ -27,7 +27,7 @@ use Inc\Shared\Traits\TransactionRunner;
  * Class IndividualLessonService
  *
  * Индивидуальные занятия группы (D3): занятие на одного ученика, привязанное
- * к дате, вне программы группы и вне раскладки reflow.
+ * к дате, вне программы группы.
  *
  * @package Inc\Services\Group
  *
@@ -69,7 +69,7 @@ readonly class IndividualLessonService {
 	/**
 	 * Создаёт индивидуальное занятие на одного ученика (D3): `kind='individual'`,
 	 * привязано к дате (`is_pinned`), НЕ входит в программу группы и НЕ участвует
-	 * в раскладке `reflow`.
+	 * в программе курса.
 	 *
 	 * @param int         $groupId         ID группы
 	 * @param int         $studentPersonId Ученик (обязан состоять в группе)

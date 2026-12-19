@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Фильтры списка участников экзамена: «Проведение экзамена» и «Статистика» (панель `exam-results-filters`, как в «Результатах»).
    Кого показывать (все / ученики / гости), поиск по ФИО, группа — для учеников, школа — для гостей.
@@ -44,9 +45,9 @@ export function groupSelectHtml(rows, audience, current, withUnregistered = fals
     const groups = sortedUnique(rows.filter(r => 'student' === r.audience).map(r => r.group));
     const extra = withUnregistered && 'student' === audience;
     if (!groups.length && !extra) { return ''; }
-    return `<select data-view="group" aria-label="Группа"><option value="">Все группы</option>${groups.map(g =>
-        `<option value="${esc(g)}"${current === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}${extra
-        ? `<option value="${UNREGISTERED}"${UNREGISTERED === current ? ' selected' : ''}>Незаписавшиеся</option>` : ''}</select>`;
+    const options = [{ value: '', label: 'Все группы' }, ...groups.map(g => ({ value: g, label: g }))];
+    if (extra) options.push({ value: UNREGISTERED, label: 'Незаписавшиеся' });
+    return fieldPickerHtml(options, current, 'data-view="group" aria-label="Группа"');
 }
 
 /** Школы — когда показаны гости: самозапись и школы из ссылок преподавателей. */
@@ -56,9 +57,10 @@ export function schoolSelectHtml(rows, audience, current) {
     const schools = sortedUnique(guests.map(r => r.school));
     const hasSelf = guests.some(r => !r.school);
     if (!schools.length && !hasSelf) { return ''; }
-    return `<select data-view="school" aria-label="Школа"><option value="">Все школы</option>
-        ${hasSelf ? `<option value="${SELF_REGISTERED}"${SELF_REGISTERED === current ? ' selected' : ''}>Самозапись</option>` : ''}
-        ${schools.map(sc => `<option value="${esc(sc)}"${current === sc ? ' selected' : ''}>${esc(sc)}</option>`).join('')}</select>`;
+    const options = [{ value: '', label: 'Все школы' }];
+    if (hasSelf) options.push({ value: SELF_REGISTERED, label: 'Самозапись' });
+    options.push(...schools.map(sc => ({ value: sc, label: sc })));
+    return fieldPickerHtml(options, current, 'data-view="school" aria-label="Школа"');
 }
 
 /**

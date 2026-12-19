@@ -22,7 +22,6 @@ use Inc\Services\Course\GroupLessonUsageGuard;
 use Inc\Services\Course\OpenCourseValidator;
 use Inc\Services\Group\ProgramCompositionService;
 use Inc\Services\Group\ScheduleEventPublisher;
-use Inc\Services\Group\ScheduleReflowService;
 use Inc\Services\Profile\NotificationService;
 use PHPUnit\Framework\TestCase;
 
@@ -37,7 +36,6 @@ class CourseAssignmentServiceTest extends TestCase {
 	private LessonManager&\PHPUnit\Framework\MockObject\MockObject $lessonManager;
 	private OpenCourseValidator&\PHPUnit\Framework\MockObject\MockObject $openCourseValidator;
 	private GroupLessonUsageGuard&\PHPUnit\Framework\MockObject\MockObject $usageGuard;
-	private ScheduleReflowService&\PHPUnit\Framework\MockObject\MockObject $schedule;
 	private ScheduleEventPublisher&\PHPUnit\Framework\MockObject\MockObject $events;
 	private NotificationService&\PHPUnit\Framework\MockObject\MockObject $notifications;
 	private ProgramCompositionService&\PHPUnit\Framework\MockObject\MockObject $program;
@@ -53,7 +51,6 @@ class CourseAssignmentServiceTest extends TestCase {
 		$this->lessonManager       = $this->createMock( LessonManager::class );
 		$this->openCourseValidator = $this->createMock( OpenCourseValidator::class );
 		$this->usageGuard          = $this->createMock( GroupLessonUsageGuard::class );
-		$this->schedule            = $this->createMock( ScheduleReflowService::class );
 		$this->events              = $this->createMock( ScheduleEventPublisher::class );
 		$this->notifications       = $this->createMock( NotificationService::class );
 		$this->program             = $this->createMock( ProgramCompositionService::class );
@@ -70,7 +67,6 @@ class CourseAssignmentServiceTest extends TestCase {
 			$clock,
 			$this->openCourseValidator,
 			$this->usageGuard,
-			$this->schedule,
 			$this->events,
 			$this->notifications,
 			$this->program,
@@ -161,7 +157,7 @@ class CourseAssignmentServiceTest extends TestCase {
 		$this->usageGuard->method( 'isSafeToRemove' )->willReturn( false );
 
 		$this->groupLessons->expects( self::once() )->method( 'add' )
-			->with( self::callback( static fn( GroupLessonInputDTO $d ) => 20 === $d->lessonId && 1 === $d->position ) );
+			->with( self::callback( static fn( GroupLessonInputDTO $d ) => 20 === $d->lessonId && 1 === $d->position && null === $d->scheduledAt ) );
 
 		self::assertSame( 1, $this->service->assign( 1, 5, 99, AssignmentPolicy::Replace ) );
 	}
@@ -404,9 +400,8 @@ class CourseAssignmentServiceTest extends TestCase {
 
 		$this->groupLessons->expects( self::once() )->method( 'shiftPositions' )->with( 1, 2 );
 		$this->groupLessons->expects( self::once() )->method( 'add' )
-			->with( self::callback( fn( GroupLessonInputDTO $d ) => 15 === $d->lessonId && 2 === $d->position ) )
+			->with( self::callback( fn( GroupLessonInputDTO $d ) => 15 === $d->lessonId && 2 === $d->position && null === $d->scheduledAt ) )
 			->willReturn( 300 );
-		$this->schedule->expects( self::once() )->method( 'placeInserted' )->with( 300, 99 );
 		$this->events->expects( self::once() )->method( 'lessonAdded' )->with( 1, 15, 'inf', 99 );
 
 		self::assertSame( 1, $this->service->syncCourseLessons( 5, 99 ) );
@@ -421,9 +416,8 @@ class CourseAssignmentServiceTest extends TestCase {
 		) );
 
 		$this->groupLessons->expects( self::once() )->method( 'add' )
-			->with( self::callback( fn( GroupLessonInputDTO $d ) => 20 === $d->lessonId && 1 === $d->position ) )
+			->with( self::callback( fn( GroupLessonInputDTO $d ) => 20 === $d->lessonId && 1 === $d->position && null === $d->scheduledAt ) )
 			->willReturn( 300 );
-		$this->schedule->expects( self::once() )->method( 'placeInserted' )->with( 300, 99 );
 
 		self::assertSame( 1, $this->service->syncCourseLessons( 5, 99 ) );
 	}
@@ -490,7 +484,6 @@ class CourseAssignmentServiceTest extends TestCase {
 		$this->lessonManager->method( 'isPublished' )->willReturn( true );
 
 		$this->groupLessons->expects( self::once() )->method( 'add' )->willReturn( 300 );
-		$this->schedule->expects( self::never() )->method( 'placeInserted' );
 
 		self::assertSame( 1, $this->service->syncCourseLessons( 5, 99 ) );
 	}

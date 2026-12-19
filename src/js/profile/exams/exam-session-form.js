@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Форма сеанса экзамена (этап 4.3): одна форма для кнопки «+ Сеанс», для перетаскивания варианта на день и для правки.
    Поповер `prof-grade-pop` + `gp-form` — как у индивидуального занятия (indi-modal.js).
@@ -24,21 +25,17 @@ const LOCKED_TEXT = 'Сеанс уже начат: время, вариант и
 const PEOPLE_TEXT = 'В сеансе есть участники: перенос и отмена — с причиной, участники получат уведомление.';
 const STALE_TEXT = 'Сеанс изменили в другой вкладке. Обновите календарь.';
 
-function variantOptions(variants, selectedId) {
-    return variants.map(v =>
-        `<option value="${v.id}" ${String(v.id) === String(selectedId) ? 'selected' : ''}>${esc(v.title)}</option>`
-    ).join('');
+function variantOptions(variants) {
+    return variants.map(v => ({ value: v.id, label: v.title }));
 }
 
-/* Кабинет сеанса, который уже нельзя выбрать (отключён, без вместимости), остаётся в списке — иначе правка тихо сменила бы его. */
-function roomOptions(rooms, selectedId, edit) {
-    const list = rooms.map(r =>
-        `<option value="${r.id}" ${String(r.id) === String(selectedId) ? 'selected' : ''}>${esc(r.name)} · ${r.seats} ${plural(r.seats, 'место', 'места', 'мест')}</option>`
-    );
+/* Кабинет сеанса, который уже нельзя выбрать (отключён, без вместимости), остаётся в списке. */
+function roomOptions(rooms, edit) {
+    const list = rooms.map(r => ({ value: r.id, label: `${r.name} · ${r.seats} ${plural(r.seats, 'место', 'места', 'мест')}` }));
     if (edit && edit.room_id && !rooms.some(r => String(r.id) === String(edit.room_id))) {
-        list.push(`<option value="${edit.room_id}" selected>${esc(edit.room_name || 'Кабинет')}</option>`);
+        list.push({ value: edit.room_id, label: edit.room_name || 'Кабинет' });
     }
-    return '<option value="">— выберите кабинет —</option>' + list.join('');
+    return [{ value: '', label: '— выберите кабинет —' }, ...list];
 }
 
 export function openSessionForm(o) {
@@ -73,10 +70,10 @@ export function openSessionForm(o) {
             ? `<div class="gp-field"><span>Дата</span><b class="gp-fixed">${esc(fmtDate(initDate))}</b><input type="hidden" id="esDate" value="${esc(initDate)}"></div>`
             : `<label class="gp-field"><span>Дата</span><input type="date" id="esDate" value="${esc(initDate)}" min="${esc(event.period_from)}" max="${esc(event.period_to)}"${lockAttr}></label>`}
         <div class="gp-field"><span>Время</span><div class="gp-time"><input type="time" id="esTime" value="${esc(initTime)}" aria-label="Время начала"${lockAttr}><span class="gp-dash">–</span><b class="gp-fixed" id="esEnd" title="Окончание: по длительности варианта"></b></div></div>
-        <label class="gp-field"><span>Вариант</span><select id="esVariant"${lockAttr}>${variantOptions(variants, initVariant)}</select></label>
+        <label class="gp-field"><span>Вариант</span>${fieldPickerHtml(variantOptions(variants), initVariant, 'id="esVariant" aria-label="Вариант"' + lockAttr)}</label>
         ${variantAvailabilityHtml(o.unavailableVariants)}
         <div class="gp-field" id="esAdditionalRow" hidden><span>Дополнительные варианты</span><div id="esAdditional"></div></div>
-        <label class="gp-field"><span>Кабинет</span><select id="esRoom"${lockAttr}>${roomOptions(rooms, initRoom, edit)}</select></label>
+        <label class="gp-field"><span>Кабинет</span>${fieldPickerHtml(roomOptions(rooms, edit), initRoom, 'id="esRoom" aria-label="Кабинет"' + lockAttr)}</label>
         <label class="gp-field"><span>Отображать у учеников</span><input type="checkbox" id="esVisible" ${initVisible || !guestsOn ? 'checked' : ''}${!guestsOn || cancelled ? ' disabled' : ''}></label>
         ${guestsOn ? '' : '<div class="gp-hint">Скрыть сеанс от учеников можно, когда в настройках проведения включена запись гостей по ссылкам школ.</div>'}
         <div class="gp-error" id="esError" role="alert" hidden></div>

@@ -28,6 +28,20 @@ class GroupAccessGuard {
 		) {
 			return true;
 		}
+		return $this->isTeacherOrSubstitute( $groupId, $userId );
+	}
+
+	/** Данные проведения занятия не выдаются лишь на основании права авторинга/назначения курса. */
+	public function canTeachGroup( int $groupId, int $userId ): bool {
+		if ( ! user_can( $userId, Capability::ManageLmsTeaching->value ) ) {
+			return false;
+		}
+		return user_can( $userId, Capability::Admin->value )
+			|| user_can( $userId, Capability::ManageLmsPlatform->value )
+			|| $this->isTeacherOrSubstitute( $groupId, $userId );
+	}
+
+	private function isTeacherOrSubstitute( int $groupId, int $userId ): bool {
 		$group = $this->groups->findById( $groupId );
 		if ( $group && (int) $group->teacher_id === $userId ) {
 			return true;

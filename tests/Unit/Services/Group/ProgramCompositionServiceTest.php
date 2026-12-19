@@ -12,7 +12,7 @@ use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Course\GroupLessonUsageGuard;
 use Inc\Services\Group\ProgramCompositionService;
 use Inc\Services\Group\ScheduleEventPublisher;
-use Inc\Services\Group\ScheduleReflowService;
+use Inc\Services\Group\LessonScheduleService;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\GroupLessonFixtures;
 
@@ -27,7 +27,7 @@ class ProgramCompositionServiceTest extends TestCase {
 	private LessonManager&\PHPUnit\Framework\MockObject\MockObject $lessonManager;
 	private GroupsRepository&\PHPUnit\Framework\MockObject\MockObject $groups;
 	private LogEventDispatcherInterface&\PHPUnit\Framework\MockObject\MockObject $dispatcher;
-	private ScheduleReflowService&\PHPUnit\Framework\MockObject\MockObject $schedule;
+	private LessonScheduleService&\PHPUnit\Framework\MockObject\MockObject $schedule;
 	private GroupLessonUsageGuard&\PHPUnit\Framework\MockObject\MockObject $usage;
 	private ProgramCompositionService $service;
 
@@ -37,7 +37,7 @@ class ProgramCompositionServiceTest extends TestCase {
 		$this->lessonManager = $this->createMock( LessonManager::class );
 		$this->groups        = $this->createMock( GroupsRepository::class );
 		$this->dispatcher    = $this->createMock( LogEventDispatcherInterface::class );
-		$this->schedule      = $this->createMock( ScheduleReflowService::class );
+		$this->schedule      = $this->createMock( LessonScheduleService::class );
 		$this->usage         = $this->createMock( GroupLessonUsageGuard::class );
 
 		$this->service = new ProgramCompositionService(
@@ -86,12 +86,11 @@ class ProgramCompositionServiceTest extends TestCase {
 			) )
 			->willReturn( 43 );
 		// Исходная тема без даты — продолжение ждёт в пуле вместе с ней.
-		$this->schedule->expects( self::never() )->method( 'placeInserted' );
 
 		self::assertSame( 43, $this->service->continueLesson( 42, 99 ) );
 	}
 
-	public function test_continue_scheduled_lesson_takes_next_session(): void {
+	public function test_continue_scheduled_lesson_waits_for_manual_date(): void {
 		$origin = new \Inc\DTO\Course\GroupLessonDTO(
 			id: 42, groupId: 5, lessonId: 10, position: 6, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: '2026-10-08 10:00:00', endsAt: null, isPinned: false, teacherUserId: null,
@@ -99,9 +98,8 @@ class ProgramCompositionServiceTest extends TestCase {
 			createdByUserId: null, updatedByUserId: null,
 		);
 		$this->groupLessons->method( 'find' )->willReturn( $origin );
-		$this->groupLessons->method( 'add' )->willReturn( 43 );
-
-		$this->schedule->expects( self::once() )->method( 'placeInserted' )->with( 43, 99 );
+		$this->groupLessons->expects( self::once() )->method( 'add' )->with( self::callback( static fn( $dto ) => null === $dto->scheduledAt ) )->willReturn( 43 );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
 
 		self::assertSame( 43, $this->service->continueLesson( 42, 99 ) );
 	}
@@ -163,10 +161,10 @@ class ProgramCompositionServiceTest extends TestCase {
 		$this->lessonManager->method( 'get' )->willReturn( $this->makeLesson( 'inf' ) );
 		$this->usage->method( 'isSafeToRemove' )->willReturn( true );
 
-		// Окно освобождается и хвост подтягивается ДО удаления строки.
+		// Дата продолжения освобождается ДО удаления строки; другие занятия не сдвигаются.
 		$calls = array();
 		$this->schedule->expects( self::once() )->method( 'returnToPool' )->with( 43, 99 )
-			->willReturnCallback( function () use ( &$calls ): int { $calls[] = 'pool'; return 2; } );
+			->willReturnCallback( function () use ( &$calls ): void { $calls[] = 'pool'; } );
 		$this->groupLessons->expects( self::once() )->method( 'remove' )->with( 43 )
 			->willReturnCallback( function () use ( &$calls ): bool { $calls[] = 'remove'; return true; } );
 		$this->dispatcher->expects( self::once() )->method( 'dispatch' )->with( LogEvent::LessonRemovedFromProgram, self::anything() );

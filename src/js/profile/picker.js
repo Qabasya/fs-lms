@@ -72,12 +72,13 @@ export function optionPickerBtnHtml(text, btnId, ariaLabel = '') {
  * @param {string}                               currentValue
  * @param {(value: string) => void}              onPick
  */
-export function openOptionPicker(anchor, options, currentValue, onPick) {
+export function openOptionPicker(anchor, options, currentValue, onPick, opts = {}) {
     if (!anchor) return;
     openCtxMenu(
         anchor,
         options.map(o => ({ v: o.value, label: o.label, active: o.value === currentValue })),
-        v => { if (v !== currentValue) onPick(v); }
+        v => { if (v !== currentValue) onPick(v); },
+        opts
     );
 }
 
@@ -137,4 +138,50 @@ export function openStudentPicker(anchor, roster, currentId, onPick) {
             if (id !== currentId) onPick(id);
         }
     );
+}
+
+/** Picker with a form-like value and change event, including dynamically loaded options. */
+function fieldPickerModel(options, value) {
+    const items = options.map(o => ({ value: String(o.value), label: String(o.label) }));
+    const current = items.find(o => o.value === String(value)) || items[0] || { value: '', label: '—' };
+    return { items, current };
+}
+
+/** attrs contains only caller-controlled markup (id, name, data-* and aria-label). */
+export function fieldPickerHtml(options, value, attrs = '', className = '') {
+    const { items, current } = fieldPickerModel(options, value);
+    return `<button type="button" class="kp-btn kp-field-picker ${className}" aria-haspopup="listbox" aria-expanded="false" data-field-picker="${esc(JSON.stringify(items))}" value="${esc(current.value)}" ${attrs}>
+        <span class="kp-txt">${esc(current.label)}</span>${CARET}
+    </button>`;
+}
+
+/** Refresh options without emitting change, just as replacing a native list did. */
+export function setFieldPickerOptions(button, options, value) {
+    const { items, current } = fieldPickerModel(options, value);
+    button.dataset.fieldPicker = JSON.stringify(items);
+    button.value = current.value;
+    button.querySelector('.kp-txt').textContent = current.label;
+}
+
+/** One delegated handler covers rerendered screens and dynamically opened forms. */
+export function initFieldPickers() {
+    const open = button => {
+        if (!button || button.disabled) return;
+        const serialized = button.dataset.fieldPicker;
+        const options = JSON.parse(serialized);
+        if (!options.length) return;
+        openOptionPicker(button, options, button.value, value => {
+            if (!button.isConnected || button.disabled || button.dataset.fieldPicker !== serialized) return;
+            button.value = value;
+            button.querySelector('.kp-txt').textContent = options.find(o => o.value === value).label;
+            button.dispatchEvent(new Event('change', { bubbles: true }));
+        }, { keyboard: true });
+    };
+    document.addEventListener('click', event => open(event.target.closest('button[data-field-picker]')));
+    document.addEventListener('keydown', event => {
+        const button = event.target.closest('button[data-field-picker]');
+        if (!button || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        event.preventDefault();
+        open(button);
+    });
 }

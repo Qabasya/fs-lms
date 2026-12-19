@@ -84,7 +84,7 @@ export async function openSummaryFor(groupId, personId) {
     if (!g) { return; }
     state.subjectKey = g.subject_key;
     state.groupId = g.id;
-    state.personId = groupStudents().some(s => s.person_id === +personId) ? +personId : (groupStudents()[0]?.person_id ?? null);
+    state.personId = groupStudents().some(s => s.person_id === +personId) ? +personId : null;
     state.tab = 'lessons';
     loadSummary();
 }
@@ -115,6 +115,7 @@ async function loadSummary() {
         if (key !== `${state.groupId}:${state.personId}`) { return; }
         state.data = data;
     } catch (e) {
+        if (key !== `${state.groupId}:${state.personId}`) return;
         root.innerHTML = empty('Не удалось загрузить сводку', e.message);
         return;
     }

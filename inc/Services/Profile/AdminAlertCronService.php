@@ -67,7 +67,7 @@ class AdminAlertCronService {
 		$items = $this->dashboard->missingTopics( 0, true );
 		$this->attentionLog?->record( array( 'alerts' => $items, 'to_fill' => array(), 'to_review' => array() ), true );
 		foreach ( $items as $item ) {
-			$url = (string) add_query_arg( array( 'screen' => 'ktp', 'gid' => $item['group_id'] ), PageRoutes::UserProfile->url() );
+			$url = (string) add_query_arg( array( 'screen' => 'ktp', 'gid' => $item['group_id'], 'date' => $item['date'] ), PageRoutes::UserProfile->url() );
 			$this->notifications->push( $admins, NotificationType::MissingTopic, 'missing_topic:' . $item['key'], $item, $url, $item['group_id'] );
 			$this->notifications->push( array( (int) $item['teacher_id'] ), NotificationType::MissingTopicTeacher, 'missing_topic_teacher:' . $item['key'], $item, $url, $item['group_id'] );
 		}
@@ -88,7 +88,7 @@ class AdminAlertCronService {
 					'topic'        => $j['topic'],
 					'group_name'   => $j['group_name'],
 				),
-				$this->screenUrl( 'journal' ),
+				(string) add_query_arg( array( 'screen' => 'journal', 'gid' => $lesson->groupId, 'date' => substr( (string) $lesson->scheduledAt, 0, 10 ) ), PageRoutes::UserProfile->url() ),
 				$lesson->groupId,
 				'group_lesson',
 				$lesson->id
@@ -119,7 +119,7 @@ class AdminAlertCronService {
 					'count'        => $h['count'],
 					'group_name'   => $h['group_name'],
 				),
-				$this->screenUrl( 'summary' ),
+				(string) add_query_arg( array( 'screen' => 'summary', 'gid' => $h['group_id'], 'pid' => $h['person_id'] ), PageRoutes::UserProfile->url() ),
 				$h['group_id']
 			);
 		}
@@ -140,7 +140,7 @@ class AdminAlertCronService {
 					'topic'        => $r['topic'],
 					'group_name'   => $r['group_name'],
 				),
-				$this->screenUrl( 'works' ),
+				(string) add_query_arg( array( 'screen' => 'works', 'gid' => $r['group_id'] ), PageRoutes::UserProfile->url() ),
 				$r['group_id'],
 				'submission',
 				$r['submission_id']

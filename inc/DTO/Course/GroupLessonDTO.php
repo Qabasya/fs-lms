@@ -18,7 +18,7 @@ readonly class GroupLessonDTO {
 	 * @param int[]    $extraWorkIds       доп. работы только для этой группы
 	 * @param string|null $scheduledAt
 	 * @param string|null $endsAt
-	 * @param bool     $isPinned           фиксирует дату при reflow
+	 * @param bool     $isPinned           дата закреплена вручную
 	 * @param int|null $teacherUserId
 	 * @param string   $visibility         hidden|open|archived
 	 * @param string|null $openedAt
@@ -132,7 +132,7 @@ readonly class GroupLessonDTO {
 
 	/**
 	 * Занятие состоялось — это факт журнала, а не пункт плана: проведено
-	 * (`held`) или по нему отмечена посещаемость. Операции КТП (раскладка,
+	 * (`held`) или по нему отмечена посещаемость. Операции КТП (перенос,
 	 * возврат в пул, вытеснение, сдвиг хвоста) дату такого занятия не меняют
 	 * и не снимают — иначе отметки журнала уехали бы на другое число или
 	 * пропали из него вместе со столбцом.

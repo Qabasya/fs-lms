@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    «Настройки проведения» (этап 4.5): название, описание для участника, период «с — по», окно записи, основной вариант,
    запись гостей по ссылкам школ (сами ссылки — в панели «Управление ссылками» рядом с кнопкой настроек, exam-plan.js / exam-sources.js); форма отмены проведения с обязательной причиной.
@@ -17,10 +18,8 @@ import { variantAvailabilityHtml } from './exam-common.js';
 const STALE_CODE = 'X-STALE';
 const STALE_TEXT = 'Проведение изменили в другой вкладке. Обновите страницу.';
 
-function variantOptions(variants, selectedId) {
-    return '<option value="">— не выбран —</option>' + variants.map(v =>
-        `<option value="${v.id}" ${String(v.id) === String(selectedId) ? 'selected' : ''}>${esc(v.title)}</option>`
-    ).join('');
+function variantOptions(variants) {
+    return [{ value: '', label: '— не выбран —' }, ...variants.map(v => ({ value: v.id, label: v.title }))];
 }
 
 function fieldError(name) {
@@ -65,7 +64,7 @@ export function openEventForm(o) {
             <input type="datetime-local" id="evCloses" value="${esc(toDateTimeLocal(event ? event.registration_closes_at : ''))}" aria-label="Запись открыта по">
         </div></div>
         ${fieldError('registration_opens_at')}
-        <label class="gp-field"><span>Основной вариант</span><select id="evVariant">${variantOptions(variants, event ? event.default_assessment_id : '')}</select></label>
+        <label class="gp-field"><span>Основной вариант</span>${fieldPickerHtml(variantOptions(variants), event?.default_assessment_id ?? '', 'id="evVariant" aria-label="Основной вариант"')}</label>
         ${variantAvailabilityHtml(o.unavailableVariants)}
         ${guestReady ? `<label class="gp-field gp-field--check"><input type="checkbox" id="evGuests" ${guestsOn ? 'checked' : ''}${launch.ready || guestsOn ? '' : ' disabled'}><span>Запись гостей по ссылкам школ</span></label>` : ''}
         ${guestReady ? launchChecklistHtml(launch) : ''}

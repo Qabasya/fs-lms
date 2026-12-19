@@ -27,7 +27,9 @@
 
 @keyframes profCtxIn { from { opacity: 0; transform: translateY(rem(-4)); } to { opacity: 1; transform: translateY(0); } }
 .ctx-item { @include rows.menu-option; }
-.ctx-item:hover { background: var(--surface-2); }
+
+.ctx-item:hover,
+.ctx-item[role="option"]:focus { background: var(--surface-2); }
 .ctx-item.danger { color: var(--err); }
 .ctx-item.danger:hover { background: var(--err-soft); }
 .ctx-item svg { stroke: currentcolor; flex-shrink: 0; }
@@ -90,7 +92,7 @@
 @media (min-width: #{$breakpoint-mobile + 1}) {
   .prof-grade-pop.open .gp-field:not(.gp-field--check) { justify-content: flex-start; gap: rem(12); }
   .prof-grade-pop.open .gp-field:not(.gp-field--check) > span:first-child { flex: 0 0 rem(150); }
-  .prof-grade-pop.open .gp-field > :is(input:not([type="checkbox"]), select, textarea, .gp-time, .gp-fixed) { flex: 1 1 0; min-width: 0; text-align: left; }
+  .prof-grade-pop.open .gp-field > :is(input:not([type="checkbox"]), .kp-field-picker, textarea, .gp-time, .gp-fixed) { flex: 1 1 0; min-width: 0; text-align: left; }
 }
 
 /* Модальный режим: по центру вьюпорта, поверх затемнения; на узком экране — на всю ширину */
@@ -137,7 +139,7 @@ body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
   .prof-grade-pop.is-modal .gp-field > span { flex: 0 0 auto; }
 
   .prof-grade-pop.is-modal .gp-field > input:not([type="checkbox"]),
-  .prof-grade-pop.is-modal .gp-field > select,
+  .prof-grade-pop.is-modal .gp-field > .kp-field-picker,
   .prof-grade-pop.is-modal .gp-field > textarea { flex: 0 0 auto; width: 100%; min-width: 0; }
   .prof-grade-pop.is-modal .gp-field > .gp-time { flex-direction: column; align-items: stretch; }
   .prof-grade-pop.is-modal .gp-field > .gp-time .gp-dash { display: none; }
@@ -151,12 +153,10 @@ body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
 .gp-row .prof-btn { flex: 1; }
 .gp-field { display: flex; align-items: center; justify-content: space-between; gap: rem(8); margin-bottom: rem(8); font-size: rem(12); color: var(--muted); }
 
-.gp-field input,
-.gp-field select { flex: 1 1 rem(160); height: rem(32); padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-xs); font: inherit; font-size: rem(13); color: var(--ink); background: var(--surface); }
-.gp-field select { cursor: pointer; }
+.gp-field input { flex: 1 1 rem(160); height: rem(32); padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-xs); font: inherit; font-size: rem(13); color: var(--ink); background: var(--surface); }
+.gp-field > .kp-field-picker { flex: 1 1 rem(160); min-width: 0; max-width: none; }
 
-.gp-field input:focus,
-.gp-field select:focus { @include field-focus; }
+.gp-field input:focus { @include field-focus; }
 .gp-fixed { flex: 1 1 rem(160); text-align: right; font-size: rem(13); font-weight: 600; color: var(--ink); }
 
 /* Модалка инд. занятия (B2) и модалка урока вне расписания (Этап 4, ★): метки
@@ -174,7 +174,7 @@ body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
 .gp-offsched .gp-field > span { flex: 0 0 rem(92); text-align: left; font-weight: 500; }
 
 .gp-indi .gp-field input,
-.gp-indi .gp-field select,
+.gp-indi .gp-field .kp-field-picker,
 .gp-indi .gp-fixed,
 .gp-offsched .gp-field input,
 .gp-offsched .gp-fixed { flex: 1 1 auto; width: auto; height: rem(36); }

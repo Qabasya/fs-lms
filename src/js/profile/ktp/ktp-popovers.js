@@ -113,11 +113,8 @@ function openRecordingPopover(glid, anchorEl, currentUrl, currentLink, api, relo
 }
 
 /* ── Продолжение темы на вторую дату (T12.6, D14) ─────────────────────────
-   «⋮» на размещённой теме → «Продолжить на другую дату» → вторая часть темы
-   встаёт следующим занятием, непроведённые темы после неё сдвигаются на одно
-   занятие вперёд (сервер, ScheduleReflowService::placeInserted). У самого
-   продолжения «⋮» ведёт обратно — «Убрать продолжение»: дата освобождается, темы
-   после неё подтягиваются назад (ProgramCompositionService::removeContinuation). */
+   Вторая часть появляется в банке тем. Удаление продолжения освобождает
+   дату, не изменяя остальные занятия. */
 export function attachThemeActionsClick(btn, api, reload, onEdit, getPool) {
     btn.addEventListener('click', e => {
         e.stopPropagation(); // не открывать поповер дедлайнов родительской темы
@@ -167,10 +164,10 @@ function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool
         try {
             if ('remove' === act) {
                 await api('removeContinuation', { group_lesson_id: glid });
-                toast('Продолжение убрано — следующие темы подтянуты назад');
+                toast('Продолжение убрано');
             } else {
                 await api('continue', { group_lesson_id: glid });
-                toast('Тема продолжена на следующее занятие — следующие темы сдвинуты');
+                toast('Продолжение добавлено в банк тем — назначьте дату вручную');
             }
             await reload();
         } catch (e) { toast(e.message, 'error'); }

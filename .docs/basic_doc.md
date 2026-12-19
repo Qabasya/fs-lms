@@ -2044,7 +2044,7 @@ JS красит виджет (зелёный/красный, пофрагмен�
 - `SessionCalendarService`:
   - `generate(groupId)` — разворачивает `meetings × период − каникулы` в датированные слоты;
     время слота берётся из расписания группы (не хардкод);
-  - `reflow(groupId)` — раскладывает темы (`group_lessons.position`) по слотам **по порядку**;
+  - темы курса назначаются на даты вручную через `LessonScheduleService`;
     закреплённые вручную (`is_pinned`) держат свою дату, остальное переразливается вокруг.
 - Привязка тем «по порядку, а не по дате» — отмена занятия/праздник сдвигают хвост сами.
 
@@ -2198,7 +2198,7 @@ src/js/profile/profile.js → app.js: строит сайдбар, генери�
 | `dashboard` «Главная» | `dashboard.js` | Кросс-групповой агрегат: расписание сегодня/неделя, ворклист «заполнить/проверить», стат-плитки, маркеры замен | `dashboard{getDashboard}` |
 | `journal` «Журнал» | `journal.js` | Сетка ученики × занятия: посещаемость + оценки по типам (СР/ПР/ДЗ/КР/ЭКЗ) | `journal{getJournal, saveAttendance, bulkAttendance}` |
 | `summary` «Сводка по ученику» | `summary.js` | Срез по одному ученику + проверка работ и оценивание попыток | `summary{getRoster, getSummary}`, `review{getDetail, saveGrade, returnSubmission}`, `attemptGrade{gradeAttempt}` |
-| `ktp` «КТП и расписание» | `ktp.js` | Банк тем + календарь: drag → `pin`, «Распределить» → `reflow`, публикация КТП, дедлайны, индивидуальные занятия (`INDI_ID = -1`) | `schedule{getCalendar, reflow, pin, getProgram, publish/unpublish, get/saveDeadlines, continue, getIndividual, lessonCandidates, assignLesson}`, `courses{getCourses, assignCourse}` |
+| `ktp` «КТП и расписание» | `ktp.js` | Банк тем + календарь: drag → `pin`, возврат темы в банк → `unpin`, публикация КТП, дедлайны, индивидуальные занятия (`INDI_ID = -1`) | `schedule{getCalendar, pin, unpin, getProgram, publish/unpublish, get/saveDeadlines, continue, getIndividual, lessonCandidates, assignLesson}`, `courses{getCourses, assignCourse}` |
 | `groups` (ростер; без пункта меню — вход кликом по группе) | `groups.js` | Состав группы, создание индивидуального занятия, свободные кабинеты | `roster{getRoster, createIndividual, getFreeRooms}` |
 | `activity` «Активность» | `activity.js` | Две вкладки: лента событий обучения (постранично) и история попыток занятия тремя блоками — задания урока, работы, контрольные | `activity.events{getEvents}`, `activity.program{getProgram}`, `activity.attempts{getAttempts}` |
 | `substitutions` «Замены» (только офис) | `substitutions.js` | Назначить/снять замену, override кабинета | `substitutions{getData, assign, revoke, setRoom}` |

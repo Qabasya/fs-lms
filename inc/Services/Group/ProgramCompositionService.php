@@ -24,7 +24,7 @@ use Inc\Shared\Traits\TransactionRunner;
  *
  * - **Здесь** — добавление/дублирование/продолжение/удаление тем, порядок,
  *   нумерация тем с учётом продолжений и публикация (lock) КТП.
- * - Даты и раскладка — {@see ScheduleReflowService}.
+ * - Ручное расписание — {@see LessonScheduleService}.
  * - Индивидуальные занятия — {@see IndividualLessonService} (в программу группы
  *   они не входят, D3).
  * - Представление КТП для фронта — {@see GroupCalendarService}.
@@ -38,7 +38,7 @@ readonly class ProgramCompositionService {
 	 * @param LessonManager          $lessonManager Банк уроков
 	 * @param GroupsRepository       $groups       Группы
 	 * @param ScheduleEventPublisher $events       Публикация событий обучения
-	 * @param ScheduleReflowService  $schedule     Даты: постановка вставленной темы
+	 * @param LessonScheduleService  $schedule     Даты: возврат темы в банк
 	 * @param GroupLessonUsageGuard  $usage        Есть ли по занятию прогресс/сдачи (можно ли убрать строку)
 	 */
 	public function __construct(
@@ -46,7 +46,7 @@ readonly class ProgramCompositionService {
 		private LessonManager          $lessonManager,
 		private GroupsRepository       $groups,
 		private ScheduleEventPublisher $events,
-		private ScheduleReflowService  $schedule,
+		private LessonScheduleService  $schedule,
 		private GroupLessonUsageGuard  $usage,
 		private ?RankingTopicSwapService $rankingSwap = null,
 		private bool $captureRankingAssignments = true,
@@ -60,10 +60,8 @@ readonly class ProgramCompositionService {
 	 * поддерживаются, а повторный клик не должен плодить вторую копию.
 	 * Лишнее продолжение убирается через {@see removeContinuation()}.
 	 *
-	 * Продолжение встаёт в программу сразу за исходной строкой, а не в конец: если
-	 * исходная тема уже на дате, вторая часть занимает следующее занятие, а
-	 * непроведённый хвост сдвигается на одно окно ({@see ScheduleReflowService::placeInserted()}).
-	 * Исходная без даты — продолжение ждёт в пуле вместе с ней.
+	 * Продолжение встаёт в программу сразу за исходной строкой, а не в конец,
+	 * и ждёт ручного назначения даты в банке тем.
 	 *
 	 * @param int $groupLessonId ID исходной строки
 	 * @param int $actorUserId   Автор изменения
@@ -93,17 +91,13 @@ readonly class ProgramCompositionService {
 
 		$this->events->lessonAdded( $row->groupId, $row->lessonId, $this->subjectOf( $row->lessonId ), $actorUserId );
 
-		if ( null !== $row->scheduledAt ) {
-			$this->schedule->placeInserted( $newId, $actorUserId );
-		}
 
 		return $newId;
 	}
 
 	/**
 	 * Убирает продолжение темы (обратная операция к {@see continueLesson()}): строка
-	 * исчезает из программы, окно, которое она занимала, освобождается, а занятия
-	 * после него подтягиваются на одно окно назад — так же, как при возврате темы в пул.
+	 * исчезает из программы, окно, которое она занимала, освобождается без изменения дат остальных занятий.
 	 *
 	 * Нельзя, если занятие уже состоялось (проведено или отмечена посещаемость) или по нему
 	 * есть прогресс учеников, сдачи, попытки заданий: удаление потеряло бы данные.
@@ -132,7 +126,7 @@ readonly class ProgramCompositionService {
 			throw new \InvalidArgumentException( 'По этому занятию уже есть прогресс или сдачи учеников — убрать его нельзя.' );
 		}
 
-		// Дата освобождается, хвост подтягивается (нет даты — строка просто ждала в пуле).
+		// Дата освобождается (нет даты — строка просто ждала в пуле).
 		$this->schedule->returnToPool( $groupLessonId, $actorUserId );
 		$this->groupLessons->remove( $groupLessonId );
 

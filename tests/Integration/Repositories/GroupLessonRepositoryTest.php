@@ -272,63 +272,15 @@ class GroupLessonRepositoryTest extends TestCase {
 		self::assertSame( [], $dto->extraWorkIds );
 	}
 
-	/* ── applySlots (T11.6: раскладка по status) ─────────────────────────── */
-
-	/** Пиннутые и индивидуальные не двигаются и слот не тратят. */
-	public function test_apply_slots_skips_pinned_and_individual(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'is_pinned' => 1 ] ),
-			$this->slotRow( 2, 1, [ 'kind' => 'individual' ] ),
-			$this->slotRow( 3, 2 ),
-		] );
-
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-01 10:00:00' ), $this->slot( '2026-09-03 10:00:00' ) ] );
-
-		self::assertCount( 1, $this->wpdb->updates );
-		self::assertSame( 3, $this->wpdb->updates[0]['where']['id'] );
-		self::assertSame( '2026-09-01 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-	}
-
-	/** held фиксирует свою дату (не переписывается), но занимает слот последовательности. */
-	public function test_apply_slots_held_keeps_date_and_consumes_slot(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'status' => 'held', 'scheduled_at' => '2026-09-01 10:00:00' ] ),
-			$this->slotRow( 2, 1 ), // scheduled
-		] );
-
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-01 10:00:00' ), $this->slot( '2026-09-03 10:00:00' ) ] );
-
-		// held-строка не обновляется; scheduled-строка получает ВТОРОЙ слот (хвост после проведённого).
-		self::assertCount( 1, $this->wpdb->updates );
-		self::assertSame( 2, $this->wpdb->updates[0]['where']['id'] );
-		self::assertSame( '2026-09-03 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-	}
-
-	/** Занятие с отмеченной посещаемостью — факт журнала: дата не переписывается, слот занят. */
-	public function test_apply_slots_keeps_date_of_lesson_with_attendance(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'scheduled_at' => '2026-08-28 10:00:00', 'has_attendance' => 1 ] ),
-			$this->slotRow( 2, 1 ),
-		] );
-
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-01 10:00:00' ), $this->slot( '2026-09-03 10:00:00' ) ] );
-
-		self::assertCount( 1, $this->wpdb->updates );
-		self::assertSame( 2, $this->wpdb->updates[0]['where']['id'] );
-		self::assertSame( '2026-09-03 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-	}
-
-	/** Раскладка переносит занятие — дедлайны его работ едут на ту же разницу. */
-	public function test_apply_slots_shifts_deadlines_with_lesson(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [
+	/** Ручной перенос занятия — дедлайны его работ едут на ту же разницу. */
+	public function test_update_schedule_shifts_deadlines_with_lesson(): void {
+		$this->wpdb->queueRow( $this->slotRow( 1, 0, [
 				'scheduled_at'    => '2026-09-01 10:00:00',
 				'work_deadlines'  => '{"50":"2026-09-07 23:59:00"}',
 				'homework_due_at' => '2026-09-08 10:00:00',
-			] ),
-		] );
+		] ) );
 
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-08 10:00:00' ) ] );
+		$this->repo->updateSchedule( 1, '2026-09-08 10:00:00', null );
 
 		$data = $this->wpdb->updates[0]['data'];
 		self::assertSame( '2026-09-08 10:00:00', $data['scheduled_at'] );
@@ -337,132 +289,12 @@ class GroupLessonRepositoryTest extends TestCase {
 	}
 
 	/** Первая постановка на дату (строка была в пуле) — дедлайны не трогаются. */
-	public function test_apply_slots_first_placement_keeps_deadlines(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'scheduled_at' => null, 'work_deadlines' => '{"50":"2026-09-07 23:59:00"}' ] ),
-		] );
+	public function test_update_schedule_first_placement_keeps_deadlines(): void {
+		$this->wpdb->queueRow( $this->slotRow( 1, 0, [ 'scheduled_at' => null, 'work_deadlines' => '{"50":"2026-09-07 23:59:00"}' ] ) );
 
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-08 10:00:00' ) ] );
+		$this->repo->updateSchedule( 1, '2026-09-08 10:00:00', null );
 
 		self::assertArrayNotHasKey( 'work_deadlines', $this->wpdb->updates[0]['data'] );
-	}
-
-	/** cancelled/moved освобождают слот — хвост сдвигается вперёд (слот не тратится). */
-	public function test_apply_slots_freed_status_shifts_tail_forward(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'status' => 'cancelled' ] ),
-			$this->slotRow( 2, 1 ), // scheduled
-		] );
-
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-01 10:00:00' ), $this->slot( '2026-09-03 10:00:00' ) ] );
-
-		// cancelled не обновляется; scheduled получает ПЕРВЫЙ слот (хвост сдвинулся вперёд).
-		self::assertCount( 1, $this->wpdb->updates );
-		self::assertSame( 2, $this->wpdb->updates[0]['where']['id'] );
-		self::assertSame( '2026-09-01 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-	}
-
-	/**
-	 * Если первый урок закреплён вручную на дату — остальные раскладываются
-	 * ПОСЛЕ неё, а не с начала слотов периода (баг: перетаскивание первого
-	 * урока распределяло все остальные от начала периода).
-	 */
-	public function test_apply_slots_distributes_after_pinned_first_lesson(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'is_pinned' => 1, 'scheduled_at' => '2026-09-03 10:00:00' ] ),
-			$this->slotRow( 2, 1 ),
-			$this->slotRow( 3, 2 ),
-		] );
-
-		$this->repo->applySlots( 5, [
-			$this->slot( '2026-09-01 10:00:00' ), // до закреплённой даты — не используется
-			$this->slot( '2026-09-03 10:00:00' ), // совпадает с закреплённой датой — не используется
-			$this->slot( '2026-09-05 10:00:00' ), // первый слот ПОСЛЕ закреплённой даты
-			$this->slot( '2026-09-08 10:00:00' ),
-		] );
-
-		self::assertCount( 2, $this->wpdb->updates );
-		self::assertSame( 2, $this->wpdb->updates[0]['where']['id'] );
-		self::assertSame( '2026-09-05 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-		self::assertSame( 3, $this->wpdb->updates[1]['where']['id'] );
-		self::assertSame( '2026-09-08 10:00:00', $this->wpdb->updates[1]['data']['scheduled_at'] );
-	}
-
-	/** Первый урок НЕ закреплён — раскладка идёт с начала слотов периода (штатное поведение). */
-	public function test_apply_slots_distributes_from_start_when_first_lesson_unpinned(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0 ),
-			$this->slotRow( 2, 1 ),
-		] );
-
-		$this->repo->applySlots( 5, [
-			$this->slot( '2026-09-01 10:00:00' ),
-			$this->slot( '2026-09-03 10:00:00' ),
-		] );
-
-		self::assertCount( 2, $this->wpdb->updates );
-		self::assertSame( '2026-09-01 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-		self::assertSame( '2026-09-03 10:00:00', $this->wpdb->updates[1]['data']['scheduled_at'] );
-	}
-
-	/**
-	 * Слотов меньше, чем строк (курс больше периода, или период укоротили и у
-	 * хвоста остались даты вне нового периода) — хвост возвращается в пул «Темы
-	 * курса», а не сохраняет устаревшую дату (T1, Этап 1).
-	 */
-	public function test_apply_slots_tail_beyond_slots_is_returned_to_pool(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0 ),
-			$this->slotRow( 2, 1, [ 'scheduled_at' => '2026-10-01 10:00:00' ] ), // устаревшая дата
-			$this->slotRow( 3, 2, [ 'scheduled_at' => '2026-10-08 10:00:00' ] ), // тоже устаревшая
-		] );
-
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-01 10:00:00' ) ] );
-
-		self::assertCount( 3, $this->wpdb->updates );
-		self::assertSame( 1, $this->wpdb->updates[0]['where']['id'] );
-		self::assertSame( '2026-09-01 10:00:00', $this->wpdb->updates[0]['data']['scheduled_at'] );
-
-		// Строка 2 — слот кончился, хвост обнуляется, а не сохраняет старую дату.
-		self::assertSame( 2, $this->wpdb->updates[1]['where']['id'] );
-		self::assertNull( $this->wpdb->updates[1]['data']['scheduled_at'] );
-		self::assertNull( $this->wpdb->updates[1]['data']['ends_at'] );
-		self::assertNull( $this->wpdb->updates[1]['data']['room_id'] );
-		self::assertSame( 0, $this->wpdb->updates[1]['data']['is_pinned'] );
-
-		// Строка 3 — тоже без слота, обнуляется.
-		self::assertSame( 3, $this->wpdb->updates[2]['where']['id'] );
-		self::assertNull( $this->wpdb->updates[2]['data']['scheduled_at'] );
-	}
-
-	/** held — исторический факт, слотов не хватает и на него, но дату не трогаем. */
-	public function test_apply_slots_held_beyond_slots_keeps_its_date(): void {
-		$this->wpdb->queueResults( [
-			$this->slotRow( 1, 0, [ 'status' => 'held', 'scheduled_at' => '2026-09-01 10:00:00' ] ),
-			$this->slotRow( 2, 1 ), // scheduled — слотов не хватит и на неё
-		] );
-
-		$this->repo->applySlots( 5, [ $this->slot( '2026-09-01 10:00:00' ) ] );
-
-		// held занял единственный слот; строка 2 идёт в пул.
-		self::assertCount( 1, $this->wpdb->updates );
-		self::assertSame( 2, $this->wpdb->updates[0]['where']['id'] );
-		self::assertNull( $this->wpdb->updates[0]['data']['scheduled_at'] );
-	}
-
-	public function test_unschedule_all_resets_dates_and_excludes_individual_and_held(): void {
-		$this->wpdb->queueQuery( 2 );
-
-		$affected = $this->repo->unscheduleAll( 5 );
-
-		self::assertSame( 2, $affected );
-		$q = $this->wpdb->lastQuery();
-		self::assertStringContainsString( 'group_id = 5', $q );
-		self::assertStringContainsString( "kind != 'individual'", $q );
-		self::assertStringContainsString( "status != 'held'", $q );
-		self::assertStringContainsString( 'NOT EXISTS( SELECT 1 FROM `wp_fs_lms_attendance`', $q );
-		self::assertStringContainsString( 'scheduled_at = NULL', $q );
-		self::assertStringContainsString( 'is_pinned = 0', $q );
 	}
 
 	/* ── V4 (VideoLibrary): выборки дня + писатели recording_url/status ───── */
@@ -525,11 +357,6 @@ class GroupLessonRepositoryTest extends TestCase {
 			'kind'         => 'group',
 			'status'       => 'scheduled',
 		], $over );
-	}
-
-	/** @return array{scheduled_at:string,ends_at:string,room:int} */
-	private function slot( string $scheduledAt ): array {
-		return [ 'scheduled_at' => $scheduledAt, 'ends_at' => $scheduledAt, 'room' => 0 ];
 	}
 
 	public function test_list_starting_between_filters_scheduled_status_and_window(): void {

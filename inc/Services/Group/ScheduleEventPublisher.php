@@ -16,7 +16,7 @@ use Inc\Enums\Log\LogEvent;
  *
  * @package Inc\Services\Group
  *
- * Сервисы КТП ({@see ProgramCompositionService}, {@see ScheduleReflowService},
+ * Сервисы КТП ({@see ProgramCompositionService}, {@see LessonScheduleService},
  * {@see IndividualLessonService}) описывают, ЧТО произошло; как это ложится
  * в {@see LearningEvent} — знает только этот класс.
  */
@@ -30,7 +30,7 @@ readonly class ScheduleEventPublisher {
 	) {}
 
 	/**
-	 * Расписание группы изменилось целиком (реордер, reflow, публикация КТП).
+	 * Расписание группы изменилось целиком (реордер, публикация КТП).
 	 *
 	 * @param int $groupId     ID группы
 	 * @param int $actorUserId Автор изменения

@@ -93,15 +93,7 @@
 
 /* ── Решения задач ────────────────────────────────────────────────────── */
 
-.act-lesson-select {
-  max-width: rem(340);
-  padding: rem(5) rem(10);
-  border: 1px solid var(--line-3);
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: rem(13);
-}
+.act-lesson-select { max-width: rem(340); }
 
 .act-step {
   padding: rem(12) 0;

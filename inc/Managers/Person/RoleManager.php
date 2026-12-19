@@ -29,6 +29,7 @@ use Inc\Enums\Access\UserRole;
  * | ManageLmsRoles        |   ✓   |            |               |             |
  * | AuthorLmsCourses      |   ✓   |     ✓      |       ✓       |             |
  * | ManageLmsArticles     |   ✓   |     ✓      |               |             |
+ * | AssignGroupCourses    |   ✓   |            |       ✓       |             |
  * | ManageLmsTeaching     |   ✓   |     ✓      |               |      ✓      |
  * | ManageSchedule        |   ✓   |     ✓      |               |             |
  * | ManageApplications    |   ✓   |     ✓      |               |             |
@@ -98,6 +99,7 @@ class RoleManager {
 			$admin->add_cap( Capability::ManageSubjects->value );
 			$admin->add_cap( Capability::ManageLmsRoles->value );
 			$admin->add_cap( Capability::AuthorLmsCourses->value );
+			$admin->add_cap( Capability::AssignGroupCourses->value );
 			$admin->add_cap( Capability::ManageLmsArticles->value );
 			$admin->add_cap( Capability::ManageLmsTeaching->value );
 			$admin->add_cap( Capability::ManageSchedule->value );

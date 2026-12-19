@@ -205,7 +205,7 @@ class AttendanceService {
 			NotificationType::AbsenceStreak,
 			sprintf( 'absent_streak_admin:%d:%d', $studentPersonId, $first ),
 			$payload,
-			(string) add_query_arg( array( 'screen' => 'summary' ), PageRoutes::UserProfile->url() ),
+			(string) add_query_arg( array( 'screen' => 'summary', 'gid' => $groupId, 'pid' => $studentPersonId ), PageRoutes::UserProfile->url() ),
 			$groupId
 		);
 

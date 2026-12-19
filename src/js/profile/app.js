@@ -1,3 +1,4 @@
+import { initFieldPickers } from './picker.js';
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
@@ -9,7 +10,7 @@ import { renderDashboard, enterDashboardCustomize } from './dashboard.js';
 import { renderJournal, setJournalGroup } from './journal.js';
 import { renderGroups, setGroupsGroup } from './groups.js';
 import { renderSummary, openSummaryFor } from './summary.js';
-import { renderWorks, applyWorksStatus } from './works.js';
+import { renderWorks, openWorksFor } from './works.js';
 import { renderWorkReview, openWorkReview, getReturnTo } from './work-review.js';
 import { renderSubstitutions } from './substitutions.js';
 import { renderKTP, selectKtpGroup } from './ktp.js';
@@ -61,11 +62,15 @@ function learnerScreen(name) {
 const SCREENS = {
     dashboard:            (root) => renderDashboard(root, {
         openJournalFor,
-        openReview: () => go('summary'),
-        // Тревога главной «Работы без проверки» ведёт в «Работы» сразу с фильтром «Ждут проверки».
-        openWorks: () => {
-            if (cfg.screens.includes('works')) { applyWorksStatus('pending'); }
-            go(cfg.screens.includes('works') ? 'works' : 'summary');
+        openKtp: (gid, date) => {
+            if (!cfg.screens.includes('ktp')) return;
+            go('ktp');
+            selectKtpGroup(gid, date);
+        },
+        openWorks: (gid) => {
+            if (!cfg.screens.includes('works')) return;
+            go('works');
+            openWorksFor(gid);
         },
         // Сеанс экзамена с «Главной» ведёт в «Проведение экзамена» этого сеанса (4.7); без права экранов экзаменов нет.
         ...(cfg.screens.includes('exam-conduct') ? { openExamConduct: (sid) => { openExamConductFor(sid); go('exam-conduct'); } } : {}),
@@ -152,6 +157,7 @@ const NAV_ICONS = {
 
 const ROLE_LABELS = {
     lms_teacher:       'Преподаватель',
+    lms_methodist:      'Методист',
     lms_office:        'Администратор',
     lms_student:       'Ученик',
     lms_parent:        'Родитель',
@@ -219,6 +225,7 @@ function syncUrl(screen, extra) {
     url.searchParams.delete('course');
     url.searchParams.delete('gid');
     url.searchParams.delete('pid');
+    url.searchParams.delete('date');
     url.searchParams.delete('submission');
     url.searchParams.delete('attempt');
     navParamsExcept(screen).forEach(name => url.searchParams.delete(name)); // состояние чужих экранов (nav-state.js)
@@ -326,14 +333,15 @@ function summaryLink() {
     };
 }
 
-function openJournalFor(gid) {
+function openJournalFor(gid, date = '') {
     const groups = cfg.groups || [];
-    const g = groups.find(x => String(x.id) === String(gid)) || groups[0];
+    const g = groups.find(x => String(x.id) === String(gid));
+    if (!g) { toast('Группа недоступна', 'error'); return; }
     document.querySelectorAll('.prof-group-item').forEach(el =>
         el.classList.toggle('active', String(el.dataset.grp) === String(gid)));
     go('journal');
     setTopbar('journal', { title: g ? `${g.name} · ${g.subject}` : 'Журнал' });
-    if (g) setJournalGroup(g.id);
+    if (g) setJournalGroup(g.id, date);
 }
 
 /* D10: клик по группе в сайдбаре открывает экран «Группы» (ростер), не журнал. */
@@ -427,7 +435,7 @@ function buildSidebar() {
     html += sectionBody('navCollapsed', `<div data-menu-block="main">${orderedMenu(cfg.nav, menuLayout, menuEditing, canHideMenu(cfg.role))
         .map(item => menuItemHtml(item, NAV_ICONS[item.key] || '', menuEditing, canHideMenu(cfg.role))).join('')}</div>`);
 
-    if (cfg.groups && cfg.groups.length) {
+    if (cfg.screens.includes('groups') && cfg.groups && cfg.groups.length) {
         html += sectionHeader('Мои группы', 'groupsCollapsed');
         const search = cfg.groups.length > COURSE_SEARCH_THRESHOLD
             ? `<div class="prof-side-search"><input type="text" id="profGroupFilter" placeholder="Поиск группы…" value="${esc(sidebarState.groupFilter)}"></div>`
@@ -667,6 +675,7 @@ export function initProfile() {
     initTrialBanner();
     initCollapse();
     initSegmented();
+    initFieldPickers();
     initNewTabLinks();
 
     // Deep-link на экран: /profile/?screen=student-lessons (ссылки из плеера курса, T14.13).
@@ -687,8 +696,13 @@ export function initProfile() {
     } else if ('ktp' === wanted && gid && cfg.screens.includes('ktp')) {
         // Уведомление преподавателю («не прикреплена запись»): КТП этой группы.
         go('ktp');
-        selectKtpGroup(gid);
-    } else if (gid && cfg.screens.includes('groups')) {
+        selectKtpGroup(gid, params.get('date') || '');
+    } else if ('journal' === wanted && gid && cfg.screens.includes('journal')) {
+        openJournalFor(gid, params.get('date') || '');
+    } else if ('works' === wanted && gid && !submissionLink && cfg.screens.includes('works')) {
+        go('works');
+        openWorksFor(gid);
+    } else if (gid && (!wanted || wanted === 'groups') && cfg.screens.includes('groups')) {
         openGroupsFor(gid);
     } else if (submissionLink) {
         openWorkReviewFrom(submissionLink.from)('submission', submissionLink.sourceId);

@@ -28,3 +28,9 @@ test('submission rows keep their own deep link', () => {
         'https://site.test/profile/?screen=works&submission=5',
     );
 });
+
+test('строки внимания в новой вкладке сохраняют группу, месяц и ученика', () => {
+    assert.equal(hrefOf(row('dashboard', { attentionScreen: 'works', attentionGroup: '12' })), 'https://site.test/profile/?screen=works&gid=12');
+    assert.equal(hrefOf(row('dashboard', { attentionScreen: 'journal', attentionGroup: '12', attentionDate: '2026-11-28' })), 'https://site.test/profile/?screen=journal&gid=12&date=2026-11-28');
+    assert.equal(hrefOf(row('dashboard', { attentionScreen: 'summary', attentionGroup: '12', attentionPerson: '5' })), 'https://site.test/profile/?screen=summary&gid=12&pid=5');
+});

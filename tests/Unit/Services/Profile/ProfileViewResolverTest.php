@@ -41,6 +41,7 @@ class ProfileViewResolverTest extends TestCase {
 				$this->createMock( ExamAccessGuard::class ),
 				$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 				$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
+				$this->createStub( \Inc\Services\Course\TeacherGroupResolver::class ),
 			),
 			new LearnerProfileView(),
 			$this->createMock( SubjectRepository::class ),
@@ -55,6 +56,7 @@ class ProfileViewResolverTest extends TestCase {
 	public function test_teacher_and_office_get_teacher_view(): void {
 		self::assertInstanceOf( TeacherProfileView::class, $this->resolver->viewFor( UserRole::FSTeacher ) );
 		self::assertInstanceOf( TeacherProfileView::class, $this->resolver->viewFor( UserRole::FSOffice ) );
+		self::assertInstanceOf( TeacherProfileView::class, $this->resolver->viewFor( UserRole::FSMethodist ) );
 	}
 
 	public function test_learner_roles_get_learner_view(): void {
@@ -84,6 +86,7 @@ class ProfileViewResolverTest extends TestCase {
 				$this->createMock( ExamAccessGuard::class ),
 				$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 				$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
+				$this->createStub( \Inc\Services\Course\TeacherGroupResolver::class ),
 			),
 			new LearnerProfileView(),
 			$subjects ?? $this->createMock( SubjectRepository::class ),
@@ -152,8 +155,11 @@ class ProfileViewResolverTest extends TestCase {
 		self::assertArrayNotHasKey( 'ranking', $parent, 'Родителю блок рейтинга не выдаётся.' );
 	}
 
-	public function test_back_office_roles_have_no_front_cabinet(): void {
-		self::assertNull( $this->resolver->viewFor( UserRole::FSMethodist ) );
+	public function test_methodist_front_cabinet_contains_only_ktp(): void {
+		$config = $this->resolverFor( UserRole::FSMethodist )->jsConfig( 21 );
+		unset( $GLOBALS['_fs_test_userdata'] );
+		self::assertSame( array( 'ktp' ), $config['screens'] );
+		self::assertArrayNotHasKey( 'homeLayout', $config );
 	}
 
 	// Флаг дня рождения сравнивается с current_time() — в WP-окружении он настоящий, даты считаем от «сегодня».
@@ -222,6 +228,7 @@ class ProfileViewResolverTest extends TestCase {
 				$this->createMock( ExamAccessGuard::class ),
 				$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 				$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
+				$this->createStub( \Inc\Services\Course\TeacherGroupResolver::class ),
 			),
 			new LearnerProfileView(),
 			$this->createMock( SubjectRepository::class ),

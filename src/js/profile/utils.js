@@ -198,6 +198,38 @@ export function openCtxMenu(anchor, items, onPick, opts = {}) {
     }
     keepMenuInViewport(menu, r, 6);
     ctxOnClose = null;
+    if (opts.keyboard) {
+        const choices = [...menu.querySelectorAll('.ctx-item')];
+        menu.setAttribute('role', 'listbox');
+        anchor.setAttribute('aria-expanded', 'true');
+        choices.forEach((choice, index) => {
+            choice.tabIndex = -1;
+            choice.setAttribute('role', 'option');
+            choice.setAttribute('aria-selected', String(choice.classList.contains('on')));
+            choice.addEventListener('keydown', e => {
+                if (e.key === 'Escape' || e.key === 'Tab') {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); }
+                    closeCtxMenu();
+                    return;
+                }
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    choice.click();
+                    return;
+                }
+                const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: choices.length - 1 }[e.key];
+                if (next === undefined) return;
+                e.preventDefault();
+                choices[Math.max(0, Math.min(next, choices.length - 1))].focus();
+            });
+        });
+        (choices.find(choice => choice.classList.contains('on')) || choices[0])?.focus();
+        ctxOnClose = () => {
+            menu.removeAttribute('role');
+            anchor.setAttribute('aria-expanded', 'false');
+            if (anchor.isConnected && menu.contains(document.activeElement)) anchor.focus();
+        };
+    }
 }
 
 /**
@@ -334,4 +366,15 @@ export function closeGradePop() {
         const backdrop = document.getElementById('profCtxBackdrop');
         if (backdrop) backdrop.classList.remove('open', 'dim');
     }
+}
+
+
+/** Плавающий тултип следует за курсором и разворачивается у границ окна. */
+export function cursorTooltipPosition(x, y, width, height, viewportWidth, viewportHeight) {
+    const gap = 12;
+    const margin = 10;
+    const clamp = (value, max) => Math.max(margin, Math.min(value, max - margin));
+    const left = x + gap + width <= viewportWidth - margin ? x + gap : x - gap - width;
+    const top = y + gap + height <= viewportHeight - margin ? y + gap : y - gap - height;
+    return { left: clamp(left, viewportWidth - width), top: clamp(top, viewportHeight - height) };
 }

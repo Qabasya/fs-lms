@@ -227,7 +227,7 @@
 **Проверить перед началом**
 - `ExamRoomService::assertFree()` (2.4.2) уже проверяет «экзамен → экзамен» и «экзамен → занятие».
 - Все места, где проверяется занятость кабинета занятием: `grep -rn "isFree\|isBusy\|listFreeRooms" inc --include="*.php"` —
-  `RoomAvailabilityService`, `RoomAssignmentService`, `IndividualLessonService`, `GroupCalendarService`, `ScheduleReflowService`. Записать список.
+  `RoomAvailabilityService`, `RoomAssignmentService`, `IndividualLessonService`, `GroupCalendarService`, `LessonScheduleService`. Записать список.
 - `RoomRepository::isBusy()` — запрос только по `group_lessons`.
 
 **Шаги**
@@ -236,7 +236,7 @@
   `! $this->examSessions->isRoomBusy( $roomId, toUtc( $start ), toUtc( $end ) )`. Параметры `isFree()` — местное время, как сейчас.
   `listFreeRooms()` использует `isFree()` и начинает учитывать экзамены автоматически.
 - [x] 4.4.2 Пройти список из проверки. Каждый сервис, который вызывает `RoomRepository::isBusy()` **напрямую**, минуя `RoomAvailabilityService`,
-  перевести на `RoomAvailabilityService::isFree()`. Если прямой вызов нужен из-за параметра `excludeGroupId` — он уже есть у `isFree()`.
+  перевести на `RoomAvailabilityService::isFree()`.
 - [x] 4.4.3 Сериализация назначения. В `ExamEventService::saveSession()` внутри транзакции **перед** `assertFree()` заблокировать строку кабинета:
   в `RoomRepository` добавить `lockForUpdate( int $roomId ): void` (`SELECT id FROM %i WHERE id = %d FOR UPDATE`).
   Два одновременных назначения одного кабинета выполняются по очереди, второе видит первое.

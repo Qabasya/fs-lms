@@ -1,3 +1,4 @@
+import { fieldPickerHtml } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Общий renderer задачи: «Работы» преподавателя (manage) и разбор экзамена
    ученика/родителя (read_only) рисуют задачу одним кодом (SPEC §5, критерий 20).
@@ -256,12 +257,11 @@ function ogeRubricGradeBlock(t) {
     const locked = !!t.manually_graded;
     const dis = locked ? ' disabled' : '';
     const options = Array.from({ length: max + 1 }, (_, score) => max - score)
-        .map((score) => `<option value="${score}" ${t.score !== null && Math.round(+t.score) === score ? 'selected' : ''}>${score} из ${max}</option>`)
-        .join('');
+        .map(score => ({ value: score, label: `${score} из ${max}` }));
     return `
             <div class="sum-task-rubric">${t.oge_rubric.html}</div>
             <div class="sum-task-grade sum-task-grade--oge-rubric${locked ? ' is-graded' : ''}" data-task-id="${t.task_id}" data-max="${max}">
-                <select class="stg-oge-score"${dis}>${options}</select>
+                ${fieldPickerHtml(options, t.score === null ? max : Math.round(+t.score), 'aria-label="Балл"' + dis, 'stg-oge-score')}
                 <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
             </div>`;

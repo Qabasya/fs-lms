@@ -42,6 +42,20 @@ class ProgramCallbacksTest extends TestCase {
 		);
 	}
 
+	public function test_teacher_cannot_assign_or_list_courses_even_with_group_access(): void {
+		$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => $cap === \Inc\Enums\Access\Capability::ManageLmsTeaching->value;
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->assignment->expects( self::never() )->method( 'assign' );
+		$this->assignment->expects( self::never() )->method( 'coursesForGroup' );
+		$_POST = array( 'group_id' => '5', 'course_id' => '7' );
+		try {
+			self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxAssignCourse() )->success );
+			self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetSubjectCourses() )->success );
+		} finally {
+			unset( $GLOBALS['_fs_test_can_callback'] );
+		}
+	}
+
 	public function test_assign_course_delegates_with_parsed_ids(): void {
 		$this->guard->method( 'canManage' )->willReturn( true );
 		$this->assignment->expects( $this->once() )
@@ -95,7 +109,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_get_group_activity_returns_events_payload(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->events->method( 'listByGroup' )->willReturn( array() );
 		$this->events->method( 'countByGroup' )->willReturn( 0 );
 		$_POST = array( 'group_id' => '5' );
@@ -109,7 +123,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_get_group_activity_filters_by_feed(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$actions = \Inc\Enums\Log\ActivityFeed::Course->actions();
 		$this->events->expects( $this->once() )->method( 'listByGroup' )->with( 5, 1, 20, $actions )->willReturn( array() );
 		$this->events->expects( $this->once() )->method( 'countByGroup' )->with( 5, $actions )->willReturn( 0 );
@@ -143,11 +157,21 @@ class ProgramCallbacksTest extends TestCase {
 		self::assertFalse( $r->payload['locked'] );
 	}
 
+	public function test_publication_changes_denied_for_foreign_group(): void {
+		$this->guard->method( 'canManage' )->with( 6, $this->anything() )->willReturn( false );
+		$this->program->expects( $this->never() )->method( 'publishProgram' );
+		$this->program->expects( $this->never() )->method( 'unpublishProgram' );
+		$_POST = array( 'group_id' => '6' );
+
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxPublishProgram() )->success );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxUnpublishProgram() )->success );
+	}
+
 	/* ── Продолжение темы (T12.6, D14) ───────────────────────────────────── */
 
 	public function test_continue_program_lesson_delegates(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->with( 5, $this->anything() )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( true );
 		$this->program->expects( $this->once() )->method( 'continueLesson' )->with( 42, $this->anything() )->willReturn( 43 );
 		$_POST = array( 'group_lesson_id' => '42' );
 
@@ -159,7 +183,7 @@ class ProgramCallbacksTest extends TestCase {
 
 	public function test_continue_program_lesson_denied_when_not_manager(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->program->expects( $this->never() )->method( 'continueLesson' );
 		$_POST = array( 'group_lesson_id' => '42' );
 
@@ -169,7 +193,7 @@ class ProgramCallbacksTest extends TestCase {
 	/** Теме не хватило урока — продлить можно и в опубликованной КТП. */
 	public function test_continue_program_lesson_allowed_when_program_locked(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->program->method( 'isProgramLocked' )->willReturn( true );
 		$this->program->expects( $this->once() )->method( 'continueLesson' )->willReturn( 43 );
 		$_POST = array( 'group_lesson_id' => '42' );
@@ -181,7 +205,7 @@ class ProgramCallbacksTest extends TestCase {
 
 	public function test_remove_continuation_delegates_and_works_on_locked_program(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->program->method( 'isProgramLocked' )->willReturn( true );
 		$this->program->expects( $this->once() )->method( 'removeContinuation' )->with( 42, $this->anything() );
 		$_POST = array( 'group_lesson_id' => '42' );
@@ -191,7 +215,7 @@ class ProgramCallbacksTest extends TestCase {
 
 	public function test_remove_continuation_denied_when_not_manager(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->program->expects( $this->never() )->method( 'removeContinuation' );
 		$_POST = array( 'group_lesson_id' => '42' );
 
@@ -200,7 +224,7 @@ class ProgramCallbacksTest extends TestCase {
 
 	public function test_remove_continuation_reports_service_refusal(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->program->method( 'removeContinuation' )->willThrowException( new \InvalidArgumentException( 'Занятие уже состоялось.' ) );
 		$_POST = array( 'group_lesson_id' => '42' );
 
@@ -211,7 +235,7 @@ class ProgramCallbacksTest extends TestCase {
 
 	public function test_continue_program_lesson_errors_when_service_returns_zero(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->program->method( 'continueLesson' )->willReturn( 0 );
 		$_POST = array( 'group_lesson_id' => '42' );
 

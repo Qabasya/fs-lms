@@ -34,6 +34,14 @@ class UserRoleTest extends TestCase {
 		self::assertSame( UserRole::FSStudent, UserRole::primaryForCabinet( array( 'subscriber' ) ) );
 	}
 
+	public function test_course_assignment_is_only_methodist_capability(): void {
+		foreach ( UserRole::cases() as $role ) {
+			self::assertSame( UserRole::FSMethodist === $role, ! empty( $role->capabilities()[ Capability::AssignGroupCourses->value ] ) );
+		}
+		self::assertSame( UserRole::FSMethodist, UserRole::primaryViewRole( array( UserRole::FSMethodist->value ) ) );
+		self::assertSame( UserRole::FSTeacher, UserRole::primaryViewRole( array( UserRole::FSMethodist->value, UserRole::FSTeacher->value ) ) );
+	}
+
 	public function test_methodist_manages_subjects_section(): void {
 		// Раздел «Предметы» держится на ManageSubjects: меню, таксономии, типовые
 		// условия и шаблоны заданий проверяют именно это право.
