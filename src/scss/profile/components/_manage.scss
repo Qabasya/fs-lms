@@ -1,0 +1,184 @@
+@use '../../shared/tokens' as *;
+
+.fs-manage {
+  .fs-manage-links {
+    display: grid;
+    gap: $spacing-sm;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: $spacing-xs $spacing-sm;
+      padding: $spacing-sm 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    a { color: var(--accent-700); text-underline-offset: $spacing-xs; }
+    span { color: var(--muted); font-size: $font-size-xs; }
+  }
+
+  [data-directory-cards] { display: grid; gap: $spacing-lg; }
+  [data-directory-card] { scroll-margin-block-start: $spacing-sm; }
+  [data-directory-add] { margin-inline-start: auto; }
+  [data-directory-message], [data-directory-status] { color: var(--muted); }
+  [data-directory-message]:not(:empty), [data-directory-status]:not(:empty) { margin-block: $spacing-sm; }
+
+  .fs-directory-views, .fs-directory-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $spacing-sm;
+    margin-block: $spacing-sm;
+  }
+
+  .fs-directory-views a[aria-current] { font-weight: $font-semibold; }
+
+  .fs-directory-toggle {
+    appearance: none;
+    border: 0;
+    padding: $spacing-xs;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+
+    &::before { content: '+'; display: inline-block; margin-inline-end: $spacing-sm; }
+    &[aria-expanded='true']::before { content: '−'; }
+  }
+
+  .fs-directory-scroll {
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: $border-radius-lg;
+
+    table { width: 100%; border-collapse: collapse; }
+    th { background: var(--surface-2); text-align: start; }
+    th, td { padding: $spacing-sm $spacing-md; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    td .prof-btn { margin: $spacing-xs; white-space: nowrap; }
+  }
+
+  .fs-directory-subject {
+    display: flex;
+    align-items: center;
+    gap: $spacing-sm;
+    overflow-wrap: anywhere;
+
+    img, .fs-directory-initials { flex: 0 0 rem(26); border-radius: $border-radius-md; }
+    img { object-fit: cover; }
+  }
+
+  .fs-directory-initials {
+    display: inline-grid;
+    place-items: center;
+    block-size: rem(26);
+    background: var(--subject-color-hover, var(--surface-2));
+    color: var(--subject-color-ink, var(--ink));
+    font-size: $font-size-xs;
+  }
+
+  .fs-directory-dialog {
+    width: min(rem(560), 100% - #{$spacing-lg});
+    max-height: 90vh;
+    padding: $spacing-xl;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: $border-radius-xl;
+    color: var(--ink);
+
+    &::backdrop { background: var(--backdrop); }
+    [data-directory-fields] { display: grid; gap: $spacing-md; }
+    [data-directory-error] { color: var(--err); }
+    fieldset { border: 1px solid var(--line); border-radius: $border-radius-md; padding: $spacing-md; }
+    fieldset label { display: block; margin-block: $spacing-xs; }
+  }
+
+  .fs-directory-field {
+    display: grid;
+    gap: $spacing-xs;
+
+    input, textarea {
+      min-width: 0;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: $border-radius-md;
+      padding: $spacing-sm;
+      font: inherit;
+    }
+  }
+
+  .fs-directory-holiday, .fs-directory-subject-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-sm;
+    align-items: end;
+    margin-block-end: $spacing-sm;
+  }
+
+  .fs-directory-palette {
+    display: grid;
+    gap: $spacing-xs;
+
+    details { border: 1px solid var(--line); border-radius: $border-radius-md; padding: $spacing-sm; }
+    summary { cursor: pointer; }
+  }
+
+  .fs-directory-shades {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $spacing-xs;
+    margin-block-start: $spacing-sm;
+
+    button {
+      display: grid;
+      place-items: center;
+      gap: $spacing-xs;
+      padding: $spacing-xs;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: $border-radius-md;
+      cursor: pointer;
+    }
+
+    button[aria-pressed='true'] { border-color: var(--accent); }
+  }
+
+  .fs-directory-swatch {
+    display: inline-block;
+    inline-size: rem(20);
+    block-size: rem(20);
+    vertical-align: middle;
+    border: 1px solid var(--line);
+    border-radius: $border-radius-sm;
+    background: var(--subject-color);
+  }
+
+  .fs-email-cards, .fs-email-fields { display: grid; gap: $spacing-lg; }
+
+  .fs-email-preview {
+    border: 1px solid var(--line);
+    padding: $spacing-md;
+
+    iframe { inline-size: 100%; block-size: rem(280); border: 0; background: var(--surface); }
+  }
+  .fs-consent-rows { display: grid; gap: $spacing-md; padding-inline-start: $spacing-lg; overflow-wrap: anywhere; }
+  .fs-consent-form { display: flex; flex-wrap: wrap; align-items: end; gap: $spacing-sm; margin-block-start: $spacing-md; }
+  .fs-consent-match { margin-block-start: $spacing-sm; }
+
+  .fs-avatar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $spacing-sm;
+
+    img { object-fit: cover; border-radius: $border-radius-md; }
+    button[hidden] { display: none; }
+    .fs-directory-initials { inline-size: rem(32); block-size: rem(32); }
+  }
+}

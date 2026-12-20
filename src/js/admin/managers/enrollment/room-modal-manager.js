@@ -1,20 +1,25 @@
-import { renderRowActions } from '../../modules/row-actions.js';
 /**
  * @module RoomModalManager
  * @description Оркестратор модалки кабинета (Эпик 9) — близнец AcademicPeriodModalManager.
  *              Биндит «+»/изменить/удалить, шлёт AJAX (save_room/delete_room), после успеха
- *              перечитывает список через get_rooms и перерисовывает таблицу без перезагрузки.
+ *              обновляет фрагмент таблицы тем же шаблоном, что при первой загрузке.
  */
 
 import { RoomModal } from '../../modals/enrollment/room-modal.js';
 import { ConfirmModal } from '../../modals/confirm-modal.js';
 import { showNotice } from '../../modules/utils.js';
-import { escapeHtml } from '../../../common/utils.js';
 
 const $ = jQuery;
 
 export const RoomModalManager = {
+    _initialized: false,
+    _saving: false,
+    _refreshId: 0,
+    _deleting: new Set(),
+
     init() {
+        if (this._initialized || !$('#fs-room-directory').length) return;
+        this._initialized = true;
         RoomModal.init();
         ConfirmModal.init();
         this._bindEvents();
@@ -39,7 +44,8 @@ export const RoomModalManager = {
     },
 
     _handleSave(formData) {
-        if (!formData.name) { return; }
+        if (!formData.name || this._saving) { return; }
+        this._saving = true;
         RoomModal.setSaveState(true);
         $.post(fs_lms_vars.ajaxurl, {
             action:           fs_lms_vars.ajax_actions.saveRoom,
@@ -62,101 +68,75 @@ export const RoomModalManager = {
             .fail(() => {
                 showNotice('Ошибка сети.', 'error', RoomModal.$modal.find('.fs-lms-modal-body'));
                 RoomModal.setSaveState(false);
-            });
+            })
+            .always(() => { this._saving = false; });
     },
 
-    _handleDelete(e) {
+    async _handleDelete(e) {
         e.preventDefault();
         const $link = $(e.currentTarget);
         const id    = $link.data('id');
         const name  = $link.data('name');
-        ConfirmModal.confirm({
-            title:       'Удалить кабинет?',
-            message:     `Кабинет «${name}» будет удалён. Занятия сохранятся, но кабинет исчезнет из списка.`,
-            size:        'sm',
-            isDanger:    true,
-            confirmText: 'Удалить',
-            cancelText:  'Отмена',
-        }).then(() => {
-            $.post(fs_lms_vars.ajaxurl, {
+        if (this._deleting.has(id)) return;
+        this._deleting.add(id);
+        try {
+            try {
+                await ConfirmModal.confirm({
+                    title: 'Удалить кабинет?',
+                    message: `Кабинет «${name}» будет удалён. Занятия сохранятся, но кабинет исчезнет из списка.`,
+                    size: 'sm', isDanger: true, confirmText: 'Удалить', cancelText: 'Отмена',
+                });
+            } catch { return; }
+            const res = await $.post(fs_lms_vars.ajaxurl, {
                 action:   fs_lms_vars.ajax_actions.deleteRoom,
                 security: fs_lms_vars.nonces.room,
                 room_id:  id,
-            }).done((res) => { if (res && res.success) { this.refresh(); } });
-        });
+            });
+            if (res?.success) this.refresh();
+            else showNotice(res?.data?.message || 'Не удалось удалить кабинет.', 'error', $('#fs-room-directory-notice'));
+        } catch {
+            showNotice('Ошибка сети.', 'error', $('#fs-room-directory-notice'));
+        } finally {
+            this._deleting.delete(id);
+        }
     },
 
-    /**
-     * Перечитывает список кабинетов и перерисовывает таблицу без перезагрузки страницы.
-     *
-     * Данные берём из AjaxHook::GetRooms (кабинеты + группы с их room_id) — так
-     * список остаётся актуальным после добавления, правки и удаления.
-     *
-     * @return void
-     */
     refresh() {
+        const directory = document.getElementById('fs-room-directory');
+        const notice = document.getElementById('fs-room-directory-notice');
+        const request = ++this._refreshId;
+        directory.setAttribute('aria-busy', 'true');
+        notice.replaceChildren();
+        const showRetry = () => {
+            if (request !== this._refreshId) return;
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'button-link';
+            retry.textContent = 'Обновить список';
+            retry.addEventListener('click', () => this.refresh());
+            notice.replaceChildren('Изменения сохранены. Не удалось обновить список. ', retry);
+        };
         $.post(fs_lms_vars.ajaxurl, {
-            action:   fs_lms_vars.ajax_actions.getRooms,
+            action:   fs_lms_vars.ajax_actions.getRoomDirectory,
             security: fs_lms_vars.nonces.room,
         })
             .done((res) => {
-                if (!res || !res.success) {
-                    window.location.reload();
-                    return;
+                if (request !== this._refreshId) return;
+                if (!res?.success || typeof res.data?.html !== 'string' || !res.data.html.trim()) { showRetry(); return; }
+                const active = document.activeElement;
+                const restoreFocus = directory.contains(active);
+                const row = active?.closest('tr[id]')?.id;
+                const scrollLeft = directory.querySelector('.fs-table-scroll')?.scrollLeft || 0;
+                directory.innerHTML = res.data.html;
+                const scroll = directory.querySelector('.fs-table-scroll');
+                if (scroll) scroll.scrollLeft = scrollLeft;
+                if (restoreFocus) {
+                    const edit = row && document.getElementById(row)?.querySelector('.js-edit-room');
+                    (edit || directory.querySelector('.js-add-room'))?.focus({ preventScroll: true });
                 }
-
-                this._renderRows(res.data.rooms || [], res.data.groups || []);
+                notice.textContent = 'Список кабинетов обновлён.';
             })
-            .fail(() => window.location.reload());
-    },
-
-    /**
-     * Рисует строки таблицы кабинетов.
-     *
-     * Разметка повторяет settings-9-rooms.php: название-ссылка, группы кабинета,
-     * действия. Расписание группы сервер здесь не отдаёт, поэтому подсказку
-     * показываем только для строк, отрисованных PHP (после F5).
-     *
-     * @param {Array<Object>} rooms  Кабинеты.
-     * @param {Array<Object>} groups Группы с полем room_id.
-     * @return {void}
-     */
-    _renderRows(rooms, groups) {
-        const $list = $('#fs-rooms-list');
-        if (!$list.length) { return; }
-
-        if (!rooms.length) {
-            $list.html('<tr class="no-items"><td colspan="4">Кабинеты не заданы.</td></tr>');
-            return;
-        }
-
-        $list.html(rooms.map((room) => {
-            const subjects = (room.allowed_subjects || []).join(',');
-            const inRoom   = groups
-                .filter((g) => Number(g.room_id) === Number(room.id))
-                .map((g) => `<span>${escapeHtml(g.name)}</span>`)
-                .join(', ');
-
-            return `<tr id="room-row-${room.id}">
-                <td class="column-title">
-                    <strong>
-                        <a class="row-title js-edit-room" href="#"
-                            data-id="${room.id}"
-                            data-name="${escapeHtml(room.name)}"
-                            data-seats="${Number(room.seats) || 0}"
-                            data-subjects="${escapeHtml(subjects)}">${escapeHtml(room.name)}</a>
-                    </strong>
-                </td>
-                <td>${Number(room.seats) > 0 ? room.seats : '—'}</td>
-                <td>${inRoom || '<span class="fs-dashicon fs-dashicon--muted">—</span>'}</td>
-                <td class="column-actions">
-                    ${ renderRowActions( [
-                        { label: 'Изменить', class: 'js-edit-room', 'data-id': room.id, 'data-name': room.name,
-                            'data-seats': Number( room.seats ) || 0, 'data-subjects': subjects },
-                        { label: 'Удалить', class: 'js-delete-room fs-text-danger', 'data-id': room.id, 'data-name': room.name },
-                    ] ) }
-                </td>
-            </tr>`;
-        }).join(''));
+            .fail(showRetry)
+            .always(() => { if (request === this._refreshId) directory.removeAttribute('aria-busy'); });
     },
 };

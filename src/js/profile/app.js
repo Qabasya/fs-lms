@@ -33,6 +33,9 @@ import { initLiveBanner } from './live-banner.js';
 import { navParamsExcept } from './nav-state.js';
 import { initTrialBanner } from './trial-banner.js';
 import { renderTeacherCourses, openTeacherCourse } from './teacher-courses.js';
+import { profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation } from './zone-navigation.js';
+import { manageRouteLink, renderManageHome } from './manage/home.js';
+import { mountManageSettings } from './manage/load-settings.js';
 
 /* Экраны ученика и родителя одни и те же, а ключ несёт роль: student-grades / parent-grades
    (виден в адресе ?screen=). Реестры ниже получают оба набора из одного описания. */
@@ -61,6 +64,8 @@ function learnerScreen(name) {
 
 /* ── Screen registry: key → renderer ─────────────────────────────────── */
 const SCREENS = {
+    'manage-home':        (root) => renderManageHome(root, zones.manage.nav),
+    'manage-settings':    (root) => { cleanupManageSettings = mountManageSettings(root, zones.manage.settings); },
     dashboard:            (root) => renderDashboard(root, {
         openJournalFor,
         openKtp: (gid, date) => {
@@ -104,6 +109,8 @@ const SCREENS = {
 };
 
 const TOPBAR = {
+    'manage-home':        { title: 'Управление' },
+    'manage-settings':    { title: 'Управление · Настройки' },
     dashboard:            { title: 'Главная' },
     ranking:              { title: 'Рейтинг учеников' },
     'student-ranking':    { title: 'Рейтинг' },
@@ -165,6 +172,13 @@ const ROLE_LABELS = {
 };
 
 let cfg;
+let zones;
+let activeZone;
+let cleanupManageSettings;
+let lastProfileAddress;
+let restoringRoute = false;
+const zoneLocations = new Map();
+const zonePositions = new Map();
 let menuEditing = false;
 let menuLayout = {menuOrder: [], menuHidden: []};
 
@@ -194,14 +208,15 @@ const SECTION_FLAGS = ['navCollapsed', 'examsCollapsed', 'groupsCollapsed', 'cou
 
 function restoreSections() {
     try {
-        const saved = JSON.parse(localStorage.getItem(SECTIONS_KEY) || '{}') || {};
+        const stored = localStorage.getItem(profilePreferenceKey(SECTIONS_KEY, 'learn')) ?? localStorage.getItem(SECTIONS_KEY);
+        const saved = JSON.parse(stored || '{}') || {};
         SECTION_FLAGS.forEach(key => { if ('boolean' === typeof saved[key]) { sidebarState[key] = saved[key]; } });
     } catch { /* браузер без хранилища — остаются значения по умолчанию */ }
 }
 
 function saveSections() {
     try {
-        localStorage.setItem(SECTIONS_KEY, JSON.stringify(Object.fromEntries(SECTION_FLAGS.map(key => [key, sidebarState[key]]))));
+        localStorage.setItem(profilePreferenceKey(SECTIONS_KEY, 'learn'), JSON.stringify(Object.fromEntries(SECTION_FLAGS.map(key => [key, sidebarState[key]]))));
     } catch { /* приватный режим — без памяти */ }
 }
 const COURSE_SEARCH_THRESHOLD = 6;
@@ -212,7 +227,10 @@ const COURSE_SEARCH_THRESHOLD = 6;
    Только body-класс, localStorage не трогаем (это навигация, не выбор юзера). */
 function closeMenuOnMobile() {
     if (window.matchMedia('(max-width: 720px)').matches) {
-        document.body.classList.add('prof-menu-off');
+        const sidebar = document.getElementById('profSidebar');
+        const restoreFocus = sidebar?.contains(document.activeElement);
+        setSidebarClosed(true);
+        if (restoreFocus) document.getElementById('profMenuOn')?.focus();
     }
 }
 
@@ -220,8 +238,14 @@ function closeMenuOnMobile() {
    экранах: обычный переход очищает их, а ссылка на конкретную сдачу оставляет
    `screen=<parent>&submission=ID`, чтобы перезагрузка открыла ту же проверку. */
 function syncUrl(screen, extra) {
+    if (manageScreens().includes(screen)) {
+        const url = zoneUrl(cfg.profileUrl || window.location.href, 'manage', screen);
+        window.history.replaceState(window.history.state, '', url);
+        return;
+    }
     if (!cfg.screens.includes(screen)) return;
     const url = new URL(window.location.href);
+    if (url.searchParams.get('zone') === 'manage') url.searchParams.delete('zone');
     url.searchParams.set('screen', screen);
     url.searchParams.delete('course');
     url.searchParams.delete('gid');
@@ -247,22 +271,55 @@ function trackScreen(screen) {
 }
 
 function go(screen) {
+    const zone = manageScreens().includes(screen) ? 'manage' : 'learn';
+    if (!zones[zone]) return;
+    const changingZone = Boolean(activeZone && zone !== activeZone);
+    const previous = document.querySelector('.prof-screen.active');
+    if (changingZone) {
+        if (previous) zonePositions.set(activeZone, { node: previous, scrollTop: previous.scrollTop, focus: document.activeElement });
+        if (!restoringRoute) {
+            zoneLocations.set(activeZone, window.location.href);
+            window.history.pushState(null, '', zoneUrl(cfg.profileUrl || window.location.href, zone, screen));
+        }
+        closeCtxMenu();
+        closeGradePop();
+        TooltipComponent.hide();
+        menuEditing = false;
+    }
+    if (screen !== 'manage-settings' && previous?.dataset.screen === 'manage-settings') {
+        cleanupManageSettings?.();
+        cleanupManageSettings = undefined;
+        delete previous.dataset.mounted;
+    }
+    if (activeZone !== zone) {
+        activeZone = zone;
+        rebuildSidebar();
+        restoreCollapse();
+    }
     const home = screen === 'student-home' ? document.querySelector('.prof-screen[data-screen="student-home"]') : null;
     if (home?.dataset.mounted && !home.classList.contains('active')) renderLearnerHome(home);
     mountScreen(screen);
     trackScreen(screen);
-    syncUrl(screen);
+    if (!restoringRoute) syncUrl(screen);
     document.querySelectorAll('.prof-screen').forEach(s =>
         s.classList.toggle('active', s.dataset.screen === screen));
     document.querySelectorAll('.prof-nav-item[data-go]').forEach(n =>
         n.classList.toggle('active', n.dataset.go === screen));
+    document.querySelectorAll('#profNav [data-manage-route]').forEach(link => {
+        const current = link.dataset.manageRoute === screen;
+        link.classList.toggle('active', current);
+        if (current) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    });
     if ('teacher-courses' !== screen) {
         document.querySelectorAll('.prof-course-item.active').forEach(el => el.classList.remove('active'));
     }
     setTopbar(screen);
     closeMenuOnMobile();
     const act = document.querySelector(`.prof-screen[data-screen="${screen}"]`);
-    if (act) act.scrollTop = 0;
+    const position = changingZone ? zonePositions.get(zone) : null;
+    if (act) act.scrollTop = position?.node === act ? position.scrollTop : 0;
+    if (position?.node === act && act?.contains(position.focus)) position.focus.focus({ preventScroll: true });
     resetScrollChrome();
     syncPinned();
 }
@@ -431,6 +488,38 @@ function courseItemsHtml() {
 /* ── Sidebar (built from role config) ────────────────────────────────── */
 function buildSidebar() {
     const nav = document.getElementById('profNav');
+    const learn = activeZone === 'learn';
+    const links = Object.entries(zones);
+    const switcher = links.length < 2 ? '' : `<nav class="prof-zone-switch" aria-label="Пространство кабинета">
+        ${links.map(([key, item]) => `<a href="${esc(zoneHref(key))}" data-profile-zone="${key}"${key === activeZone ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`).join('')}
+    </nav>`;
+    if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : manageSidebarHtml());
+
+    if (document.getElementById('profUserGear')) return;
+    const user = document.getElementById('profUser');
+    if (user) {
+        const u = cfg.user || { name: '', initials: '' };
+        const hideRole = ['lms_student', 'lms_parent'].includes(cfg.role);
+        const roleLabel = hideRole ? '' : (ROLE_LABELS[cfg.role] || 'Пользователь');
+        user.innerHTML = `
+            <div class="su-meta">
+                <div class="su-name">${esc(u.name)}</div>
+                ${roleLabel ? `<div class="su-role">${esc(roleLabel)}</div>` : ''}
+            </div>
+            <button type="button" class="prof-icon-ghost" id="profUserGear" title="Настройки">
+                ${icoGear(18)}
+            </button>`;
+    }
+}
+
+function manageSidebarHtml() {
+    return `<nav aria-label="Разделы управления">
+        ${manageRouteLink({ key: 'manage-home', label: 'Разделы FS LMS', href: zoneUrl(cfg.profileUrl || window.location.href, 'manage', 'manage-home').href }, 'prof-nav-item')}
+        ${zones.manage.nav.map(item => manageRouteLink(item, 'prof-nav-item')).join('')}
+    </nav>`;
+}
+
+function learnSidebarHtml() {
 
     let html = sectionHeader('Меню', 'navCollapsed');
     html += sectionBody('navCollapsed', `<div data-menu-block="main">${orderedMenu(cfg.nav, menuLayout, menuEditing, canHideMenu(cfg.role))
@@ -460,23 +549,7 @@ function buildSidebar() {
             .map(item => menuItemHtml(item, NAV_ICONS[item.key] || '', menuEditing, canHideMenu(cfg.role))).join('')}</div>`);
     }
 
-    if (nav) nav.innerHTML = html;
-
-    const user = document.getElementById('profUser');
-    if (user) {
-        const u = cfg.user || { name: '', initials: '' };
-        // Роль показываем всем, кроме ученика/родителя (им — только имя).
-        const hideRole = ['lms_student', 'lms_parent'].includes(cfg.role);
-        const roleLabel = hideRole ? '' : (ROLE_LABELS[cfg.role] || 'Пользователь');
-        user.innerHTML = `
-            <div class="su-meta">
-                <div class="su-name">${esc(u.name)}</div>
-                ${roleLabel ? `<div class="su-role">${esc(roleLabel)}</div>` : ''}
-            </div>
-            <button class="prof-icon-ghost" id="profUserGear" title="Настройки">
-                ${icoGear(18)}
-            </button>`;
-    }
+    return html;
 }
 
 /* ── Stage (sections + screen mount) ─────────────────────────────────── */
@@ -485,16 +558,21 @@ function buildStage() {
     if (!stage) return;
     // work-review (D2) — не в cfg.screens (открывается только программно из
     // Сводки/«Работ»), но секция в DOM нужна всегда, наравне с остальными.
-    stage.innerHTML = cfg.screens.map((key, i) =>
-        `<section class="prof-screen ${i === 0 ? 'active' : ''}" data-screen="${esc(key)}"></section>`).join('')
+    const screens = [...cfg.screens, ...manageScreens()];
+    stage.innerHTML = screens.map(key =>
+        `<section class="prof-screen" data-screen="${esc(key)}"></section>`).join('')
         + '<section class="prof-screen" data-screen="work-review"></section>'
         + '<section class="prof-screen" data-screen="exam-review"></section>';
 }
 
 function mountScreen(key) {
-    if (!cfg.screens.includes(key)) return;
+    if (!cfg.screens.includes(key) && !manageScreens().includes(key)) return;
     const root = document.querySelector(`.prof-screen[data-screen="${key}"]`);
-    if (!root || root.dataset.mounted || !SCREENS[key]) return;
+    if (!root || !SCREENS[key]) return;
+    if (root.dataset.mounted) {
+        if (key === 'manage-settings') cleanupManageSettings?.route?.(new URL(window.location.href));
+        return;
+    }
     root.dataset.mounted = 'true';
     SCREENS[key](root);
 }
@@ -519,7 +597,7 @@ function mountScreens() {
 /* ── Меню пользователя (шестерёнка) — dropdown вверх с «Выход» ────────── */
 function openUserMenu(anchor) {
     // Кастомизация доступна у всех ролей, у которых уже есть главная кабинета.
-    const homeKey = cfg.screens.find(key => key.endsWith('-home')) || (cfg.screens.includes('dashboard') ? 'dashboard' : '');
+    const homeKey = activeZone === 'learn' ? (cfg.screens.find(key => key.endsWith('-home')) || (cfg.screens.includes('dashboard') ? 'dashboard' : '')) : '';
     const customize = homeKey ? `
         <div class="ctx-item" data-user-act="customize">
             ${icoPencil(16)}
@@ -553,6 +631,21 @@ function openUserMenu(anchor) {
 
 /* ── Wiring ──────────────────────────────────────────────────────────── */
 function wireSidebar() {
+    document.querySelectorAll('[data-profile-zone]').forEach(link => link.addEventListener('click', event => {
+        if (!isProfileNavigation(event)) return;
+        event.preventDefault();
+        const zone = link.dataset.profileZone;
+        if (zone === activeZone) return;
+        if (cleanupManageSettings?.canLeave?.() === false) return;
+        const href = zoneHref(zone);
+        zoneLocations.set(activeZone, window.location.href);
+        window.history.pushState(null, '', href);
+        restoreProfileRoute();
+        if (!document.activeElement?.closest('.prof-screen.active')) {
+            const focus = document.body.classList.contains('prof-menu-off') ? document.getElementById('profMenuOn') : document.querySelector('.prof-zone-switch [aria-current]');
+            focus?.focus({ preventScroll: true });
+        }
+    }));
     wireMenuEditor(document.getElementById('profNav'), {layout: menuLayout, editing: menuEditing, mayHide: canHideMenu(cfg.role), commit: commitMenu});
     document.querySelectorAll('.prof-nav-item[data-go]').forEach(n =>
         n.addEventListener('click', () => { if (!menuEditing) go(n.dataset.go); }));
@@ -601,6 +694,21 @@ function wireSidebar() {
 
 function wire() {
     wireSidebar();
+    window.addEventListener('popstate', () => {
+        if (cleanupManageSettings?.canLeave?.() === false && lastProfileAddress) {
+            window.history.pushState(null, '', lastProfileAddress);
+            return;
+        }
+        restoreProfileRoute();
+    });
+    document.addEventListener('click', event => {
+        const link = event.target.closest?.('[data-manage-route]');
+        if (!link || !isProfileNavigation(event) || !manageScreens().includes(link.dataset.manageRoute)) return;
+        event.preventDefault();
+        if (cleanupManageSettings?.canLeave?.() === false) return;
+        if (window.location.href !== link.href) window.history.pushState(null, '', link.href);
+        restoreProfileRoute();
+    });
     const backdrop = document.getElementById('profCtxBackdrop');
     // Открытое меню (в т.ч. поверх модалки или панели) закрывается первым: панель под ним остаётся.
     const menuOpen = () => document.getElementById('profCtxMenu')?.classList.contains('open');
@@ -612,6 +720,9 @@ function wire() {
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') { return; }
         if (menuOpen()) { closeCtxMenu(); return; }
+        if (!document.getElementById('profGradePop')?.classList.contains('open')) {
+            closeMenuOnMobile();
+        }
         closeGradePop();
         closeCtxMenu();
     });
@@ -635,33 +746,64 @@ function defaultConfig() {
 /* ── Сворачивание сайдбара (зеркало плеера: body-класс + localStorage) ── */
 const MENU_KEY = 'fsProfileMenuOff';
 
-function initCollapse() {
-    // На мобильном (сайдбар — off-canvas, см. _layout.scss) без сохранённого
-    // выбора меню по умолчанию скрыто, на десктопе — открыто.
+function profilePreferenceKey(name, zone) {
+    const site = new URL(cfg.profileUrl || window.location.href).pathname;
+    return `${name}:v1:${site}:${cfg.user?.id || 0}:${zone}`;
+}
+
+function setSidebarClosed(closed) {
+    document.body.classList.toggle('prof-menu-off', closed);
+    const sidebar = document.getElementById('profSidebar');
+    if (sidebar) sidebar.inert = closed;
+    document.getElementById('profMenuOn')?.setAttribute('aria-expanded', String(!closed));
+}
+
+function restoreCollapse() {
     let off = window.matchMedia('(max-width: 720px)').matches;
     try {
-        const stored = localStorage.getItem(MENU_KEY);
+        const stored = localStorage.getItem(profilePreferenceKey(MENU_KEY, activeZone)) ?? (activeZone === 'learn' ? localStorage.getItem(MENU_KEY) : null);
         if (stored !== null) { off = '1' === stored; }
     } catch { /* private mode */ }
-    document.body.classList.toggle('prof-menu-off', off);
+    setSidebarClosed(off);
+}
 
+function initCollapse() {
+    restoreCollapse();
     // Анимацию включаем после первичной отрисовки — без «проигрывания» на загрузке.
     requestAnimationFrame(() =>
         requestAnimationFrame(() => document.body.classList.add('prof-anim')));
 
     const toggle = () => {
         const now = !document.body.classList.contains('prof-menu-off');
-        document.body.classList.toggle('prof-menu-off', now);
-        try { localStorage.setItem(MENU_KEY, now ? '1' : '0'); } catch { /* private mode */ }
+        setSidebarClosed(now);
+        document.getElementById(now ? 'profMenuOn' : 'profCollapse')?.focus();
+        try { localStorage.setItem(profilePreferenceKey(MENU_KEY, activeZone), now ? '1' : '0'); } catch { /* private mode */ }
     };
     document.getElementById('profCollapse')?.addEventListener('click', toggle);
     document.getElementById('profMenuOn')?.addEventListener('click', toggle);
 }
 
+function zoneHref(zone) {
+    return zoneLocations.get(zone) || zoneUrl(cfg.profileUrl || window.location.href, zone, zones[zone].start).href;
+}
+
+function manageScreens() {
+    return zones.manage ? (zones.manage.screens || ['manage-home']) : [];
+}
+
+function routeFromLocation(params) {
+    return resolveProfileRoute(zones, cfg.screens, params.get('zone'), canonicalScreen(params.get('screen')));
+}
+
 export function initProfile() {
+    cfg = { screens: [], nav: [], ...(window.fsProfile || defaultConfig()) };
     restoreSections();
-    cfg = window.fsProfile || defaultConfig();
-    if (!cfg.screens || !cfg.screens.length) cfg = defaultConfig();
+    zones = profileZones(cfg);
+    if (!Object.keys(zones).length) {
+        document.getElementById('profStage')?.append('Для вашей учётной записи нет доступных разделов кабинета.');
+        return;
+    }
+    activeZone = routeFromLocation(new URLSearchParams(window.location.search)).zone;
 
     menuLayout = {menuOrder: [...(cfg.homeLayout?.layout?.menuOrder || [])], menuHidden: canHideMenu(cfg.role) ? [...(cfg.homeLayout?.layout?.menuHidden || [])] : []};
     document.addEventListener('fs-profile-menu-done', () => { menuEditing = false; rebuildSidebar(); });
@@ -680,11 +822,40 @@ export function initProfile() {
     TooltipComponent.init();
     initNewTabLinks();
 
-    // Deep-link на экран: /profile/?screen=student-lessons (ссылки из плеера курса, T14.13).
-    // С gid (?screen=groups&gid=2) — открыть «Группы» на конкретной группе, как клик
-    // по группе в сайдбаре (ссылки из сайдбара предпросмотра курса).
-    const params = new URLSearchParams(window.location.search);
     showExamSignupNotice(window.location, window.history, toast);
+    restoreProfileRoute();
+}
+
+function restoreProfileRoute() {
+    const url = new URL(window.location.href);
+    const params = new URLSearchParams(url.search);
+    const route = routeFromLocation(params);
+    const remembered = zoneLocations.get(route.zone) === url.href;
+    if (!route.screen) return;
+    if (route.zone === 'manage') {
+        const canonical = zoneUrl(cfg.profileUrl || url.href, 'manage', route.screen, manageSettingsLocation(url));
+        if (url.href !== canonical.href) window.history.replaceState(window.history.state, '', canonical);
+    } else {
+        if (params.get('zone') === 'manage') {
+            url.searchParams.delete('zone');
+            toast('Раздел «Управление» недоступен', 'error');
+        }
+        url.searchParams.set('screen', route.screen);
+        if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+    }
+
+    restoringRoute = true;
+    try {
+        if (route.zone === 'manage') go(route.screen);
+        else if (remembered) go(zonePositions.get(route.zone)?.node.dataset.screen || route.screen);
+        else openLearnRoute(params, route.screen);
+    } finally {
+        restoringRoute = false;
+        lastProfileAddress = window.location.href;
+    }
+}
+
+function openLearnRoute(params, fallbackScreen) {
     const wanted = canonicalScreen(params.get('screen'));
     const gid = params.get('gid');
     const pid = params.get('pid');
@@ -699,8 +870,8 @@ export function initProfile() {
         // Уведомление преподавателю («не прикреплена запись»): КТП этой группы.
         go('ktp');
         selectKtpGroup(gid, params.get('date') || '');
-    } else if ('journal' === wanted && gid && cfg.screens.includes('journal')) {
-        openJournalFor(gid, params.get('date') || '');
+    } else if ('journal' === wanted && (gid || params.get('journal_g')) && cfg.screens.includes('journal')) {
+        openJournalFor(gid || params.get('journal_g'), params.get('date') || params.get('journal_m') || '');
     } else if ('works' === wanted && gid && !submissionLink && cfg.screens.includes('works')) {
         go('works');
         openWorksFor(gid);
@@ -722,6 +893,6 @@ export function initProfile() {
         go(wanted);
         openExamConductFor(params.get('session'));
     } else {
-        go(wanted && cfg.screens.includes(wanted) ? wanted : cfg.screens[0]);
+        go(fallbackScreen);
     }
 }

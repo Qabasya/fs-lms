@@ -250,7 +250,7 @@ async function wireCoursePicker(replacing) {
 
     sel.addEventListener('change', () => { btn.disabled = !sel.value; });
     btn.addEventListener('click', async () => {
-        if (!isCurrent() || !sel.value) return;
+        if (!isCurrent() || btn.disabled || !sel.value) return;
         const courseId = sel.value;
         btn.disabled = true;
         if (replacing) {

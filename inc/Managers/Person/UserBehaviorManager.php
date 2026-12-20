@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Managers\Person;
 
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Wp\Menu;
 use Inc\Enums\Wp\MetaKeys;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Enums\Access\UserRole;
@@ -73,8 +74,12 @@ class UserBehaviorManager {
 			return;
 		}
 
-		// Администратор (в т.ч. дуал-роль admin+LMS) проходит всегда.
 		if ( current_user_can( Capability::Admin->value ) ) {
+			return;
+		}
+		// В «Управлении» часть разрешённых разделов по-прежнему открывается в WordPress.
+		$page = Menu::tryFrom( $this->sanitizeKey( 'page', 'GET' ) );
+		if ( current_user_can( Capability::ManageLmsPlatform->value ) && in_array( $page, Menu::platformRoutes(), true ) ) {
 			return;
 		}
 

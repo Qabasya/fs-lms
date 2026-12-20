@@ -9,16 +9,17 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 /**
  * @var array $config Payload из PluginConfig::viewState()
  *   ['test_env']        => ['value', 'defined_in_config', 'editable']
- *   ['otp_bypass_code'] => ['value', 'defined_in_config', 'editable']
+ *   ['otp_bypass_code'] => ['configured', 'defined_in_config', 'editable']
  *   ['enc_key_set']     => bool
  *   ['hash_salt_set']   => bool
  */
 
 $test_env = $config['test_env']        ?? array( 'value' => false, 'defined_in_config' => false, 'editable' => true );
-$otp      = $config['otp_bypass_code'] ?? array( 'value' => '', 'defined_in_config' => false, 'editable' => true );
+$otp      = $config['otp_bypass_code'] ?? array( 'configured' => false, 'defined_in_config' => false, 'editable' => true );
 $enc_set  = (bool) ( $config['enc_key_set']   ?? false );
 $salt_set = (bool) ( $config['hash_salt_set'] ?? false );
 $consultation_url = (string) ( $config['consultation_url'] ?? '' );
+$can_edit_core = current_user_can( \Inc\Enums\Access\Capability::Admin->value );
 
 ?>
 
@@ -53,7 +54,7 @@ $consultation_url = (string) ( $config['consultation_url'] ?? '' );
 					</span>
 					<?php render_fs_toggle( 'test_env', (bool) $test_env['value'], array(
 						'id'       => 'fs-config-test-env',
-						'readonly' => ! $test_env['editable'],
+						'readonly' => ! $can_edit_core || ! $test_env['editable'],
 					) ); ?>
 					<p class="fs-field__desc">Отключает капчу, rate-limit и отправку email. Включайте только на dev-стенде.</p>
 				</div>
@@ -67,20 +68,23 @@ $consultation_url = (string) ( $config['consultation_url'] ?? '' );
 					</label>
 					<div class="fs-field__control">
 						<input
-							type="text"
+							type="password"
 							id="fs-config-otp-bypass"
 							name="otp_bypass_code"
 							class="regular-text"
-							value="<?php echo esc_attr( $otp['value'] ); ?>"
-							<?php echo $otp['editable'] ? '' : 'disabled readonly'; ?>
+							autocomplete="new-password"
+							placeholder="<?php echo $otp['configured'] ? 'Код задан' : 'Код не задан'; ?>"
+							<?php disabled( ! $can_edit_core || ! $otp['editable'] ); ?>
 						/>
 					</div>
-					<p class="fs-field__desc">Универсальный код для обхода OTP-проверки (для поддержки учеников без доступа к email).</p>
+					<?php if ( $can_edit_core && $otp['editable'] ) : ?>
+						<label><input name="clear_otp_bypass_code" type="checkbox"> Удалить сохранённый код</label>
+					<?php endif; ?>
 				</div>
 
 			</div>
 			<div class="fs-card__footer">
-				<button type="submit" class="button button-primary js-config-save">Сохранить</button>
+				<?php if ( $can_edit_core ) : ?><button type="submit" class="button button-primary js-config-save">Сохранить</button><?php endif; ?>
 				<span class="fs-config-status js-config-status"></span>
 			</div>
 		</div>
@@ -104,6 +108,7 @@ $consultation_url = (string) ( $config['consultation_url'] ?? '' );
 							class="regular-text"
 							placeholder="https://example.com/#hero-form"
 							value="<?php echo esc_attr( $consultation_url ); ?>"
+							<?php echo $can_edit_core ? '' : 'readonly'; ?>
 						/>
 					</div>
 					<p class="fs-field__desc">
@@ -115,7 +120,7 @@ $consultation_url = (string) ( $config['consultation_url'] ?? '' );
 			</div>
 			<?php // Кнопка — всегда: оформление сохраняется, даже если тестовые параметры заданы в wp-config.php. ?>
 			<div class="fs-card__footer">
-				<button type="submit" class="button button-primary js-config-save">Сохранить</button>
+				<?php if ( $can_edit_core ) : ?><button type="submit" class="button button-primary js-config-save">Сохранить</button><?php endif; ?>
 				<span class="fs-config-status js-config-status"></span>
 			</div>
 		</div>
@@ -143,9 +148,9 @@ $consultation_url = (string) ( $config['consultation_url'] ?? '' );
 				</div>
 				<p class="description">Ключ симметричного шифрования PII-данных (libsodium). Смена ключа делает все зашифрованные данные нечитаемыми.</p>
 				<div class="fs-config-key-row__actions">
-					<button type="button" class="button js-generate-key" data-type="enc_key">
+					<?php if ( $can_edit_core ) : ?><button type="button" class="button js-generate-key" data-type="enc_key">
 						<?php echo $enc_set ? 'Перегенерировать' : 'Сгенерировать'; ?>
-					</button>
+					</button><?php endif; ?>
 				</div>
 				<div class="fs-config-key-row__output" id="fs-enc-key-output" hidden>
 					<textarea class="fs-config-key-output" id="fs-enc-key-value" rows="3" readonly></textarea>
@@ -160,9 +165,9 @@ $consultation_url = (string) ( $config['consultation_url'] ?? '' );
 				</div>
 				<p class="description">Соль для хеширования IP-адресов и OTP-кодов.</p>
 				<div class="fs-config-key-row__actions">
-					<button type="button" class="button js-generate-key" data-type="hash_salt">
+					<?php if ( $can_edit_core ) : ?><button type="button" class="button js-generate-key" data-type="hash_salt">
 						<?php echo $salt_set ? 'Перегенерировать' : 'Сгенерировать'; ?>
-					</button>
+					</button><?php endif; ?>
 				</div>
 				<div class="fs-config-key-row__output" id="fs-hash-salt-output" hidden>
 					<textarea class="fs-config-key-output" id="fs-hash-salt-value" rows="3" readonly></textarea>

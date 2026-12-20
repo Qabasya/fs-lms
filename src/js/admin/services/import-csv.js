@@ -14,6 +14,7 @@
 
 import '../_types.js';
 import { escapeHtml, showNotice, toggleButton } from '../modules/utils.js';
+import { csvCell, downloadCsv } from '../../common/csv-download.js';
 
 const $ = jQuery;
 
@@ -91,37 +92,7 @@ export const ImportCsv = {
             }
         } );
 
-        this.downloadCsv( 'fs-lms-import-template.csv', csv );
-    },
-
-    /**
-     * Скачивает CSV-содержимое файлом (добавляет BOM для Excel).
-     *
-     * @param {string} filename Имя файла.
-     * @param {string} csv      Содержимое без BOM.
-     */
-    downloadCsv( filename, csv ) {
-        const blob = new Blob( [ '\uFEFF' + csv ], { type: 'text/csv;charset=utf-8;' } );
-        const url = URL.createObjectURL( blob );
-        const link = document.createElement( 'a' );
-
-        link.href = url;
-        link.download = filename;
-        document.body.appendChild( link );
-        link.click();
-        link.remove();
-        URL.revokeObjectURL( url );
-    },
-
-    /**
-     * Экранирует значение ячейки CSV (кавычки — при «;», кавычках, переводах строк).
-     *
-     * @param {*} value Значение.
-     * @return {string} Ячейка CSV.
-     */
-    csvCell( value ) {
-        const s = String( value ?? '' );
-        return /[";\r\n]/.test( s ) ? '"' + s.replace( /"/g, '""' ) + '"' : s;
+        downloadCsv( 'fs-lms-import-template.csv', csv );
     },
 
     /**
@@ -330,14 +301,14 @@ export const ImportCsv = {
         let csv = 'Ученик;Логин;Пароль;Родитель: логин;Родитель: пароль\r\n';
         credentials.forEach( ( c ) => {
             csv += [
-                this.csvCell( c.student_name ),
-                this.csvCell( c.student_login ),
-                this.csvCell( c.student_password ),
-                this.csvCell( c.parent_login ),
-                this.csvCell( c.parent_password ),
+                csvCell( c.student_name ),
+                csvCell( c.student_login ),
+                csvCell( c.student_password ),
+                csvCell( c.parent_login ),
+                csvCell( c.parent_password ),
             ].join( ';' ) + '\r\n';
         } );
 
-        this.downloadCsv( 'fs-lms-import-credentials.csv', csv );
+        downloadCsv( 'fs-lms-import-credentials.csv', csv );
     },
 };

@@ -23,6 +23,10 @@ namespace Inc\Enums\Access;
  *
  */
 enum UserRole: string {
+	/** @return list<self> */
+	public static function assignableStaff(): array {
+		return array( self::FSOffice, self::FSMethodist, self::FSTeacher );
+	}
 
 	// === Защищённые роли (авторизация логин-пароль) ===
 

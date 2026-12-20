@@ -95,6 +95,7 @@ final class AdminUiRenderTest extends TestCase {
 		self::assertStringContainsString( 'data-seats="12"', $html );
 		self::assertStringContainsString( 'data-subjects="inf"', $html );
 		self::assertStringContainsString( 'data-tooltip="Суббота 12:00"', $html );
+		self::assertSame( 1, substr_count( $html, 'aria-sort="ascending"' ) );
 		self::assertStringContainsString( 'js-delete-period', $html );
 		self::assertStringContainsString( 'js-delete-room', $html );
 	}
@@ -104,5 +105,18 @@ final class AdminUiRenderTest extends TestCase {
 		self::assertStringContainsString( 'class="fs-badge is-purple extra"', $html );
 		$html = $this->render( static fn() => render_fs_badge( 'Готово', 'invalid' ) );
 		self::assertStringContainsString( 'class="fs-badge is-gray"', $html );
+	}
+
+	public function test_empty_room_table_can_be_replaced_without_losing_add_control(): void {
+		if ( ! defined( 'FS_LMS_PATH' ) ) {
+			define( 'FS_LMS_PATH', dirname( __DIR__, 3 ) . '/' );
+		}
+		$html = $this->render( static function (): void {
+			$rooms = array();
+			require FS_LMS_PATH . 'templates/admin/components/tabs/settings-tabs/rooms-table.php';
+		} );
+		self::assertStringContainsString( 'id="fs-rooms-list"', $html );
+		self::assertStringContainsString( 'colspan="4">Вы ещё не создали ни одного кабинета.', $html );
+		self::assertStringContainsString( 'js-add-room', $html );
 	}
 }

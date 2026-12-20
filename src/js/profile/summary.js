@@ -35,11 +35,14 @@ let state = null;
 let api = null;
 let worksApi = null; // GradeWork: «Засчитать» работу несдавшему
 let openWorkReviewCb = null;
+let destroyStudentSearch;
 /** Промис загрузки справочника: переход «к ученику» может прийти раньше, чем он загрузился. */
 let directoryReady = null;
 
 /** @param {{ openWorkReview?: (sourceType: string, sourceId: number) => void }} [opts] */
 export function renderSummary(r, opts = {}) {
+    destroyStudentSearch?.();
+    destroyStudentSearch = undefined;
     root = r;
     openWorkReviewCb = typeof opts.openWorkReview === 'function' ? opts.openWorkReview : null;
     const p = window.fsProfile || {};
@@ -116,6 +119,8 @@ async function loadSummary() {
         state.data = data;
     } catch (e) {
         if (key !== `${state.groupId}:${state.personId}`) return;
+        destroyStudentSearch?.();
+        destroyStudentSearch = undefined;
         root.innerHTML = empty('Не удалось загрузить сводку', e.message);
         return;
     }
@@ -163,6 +168,7 @@ function selectFoundStudent(personId) {
 
 /* ── Render ───────────────────────────────────────────────────────────── */
 function render() {
+    destroyStudentSearch?.();
     saveNav('summary', { g: state.groupId, p: state.personId, tab: state.tab });
     const subject = subjects().find(x => x.key === state.subjectKey);
     const group = state.groups.find(g => g.id === state.groupId);
@@ -313,9 +319,7 @@ function wireHead() {
     }
 
     const search = root.querySelector('#sumSearch');
-    if (search) {
-        wireStudentSearch(search, state.students, gid => (state.groups.find(g => g.id === gid) || {}).name || '', selectFoundStudent);
-    }
+    destroyStudentSearch = wireStudentSearch(search, state.students, gid => (state.groups.find(g => g.id === gid) || {}).name || '', selectFoundStudent);
 }
 
 function wireTabs() {

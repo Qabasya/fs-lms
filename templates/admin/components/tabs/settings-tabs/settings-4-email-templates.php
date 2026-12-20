@@ -9,36 +9,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 // $saved_templates приходит из AdminCallbacks::settingsPage() (репозиторий шаблонов).
 $saved_templates = isset( $saved_templates ) ? (array) $saved_templates : array();
 
-$types = array(
-	'otp_code'                 => array(
-		'label'           => 'OTP-код подтверждения (ученику)',
-		'default_subject' => '[FS LMS] Одноразовый код подтверждения',
-		'placeholders'    => array(
-			'{code}' => 'Одноразовый код (6 цифр)',
-		),
-		// Разметка — из единственного источника templates/emails/bodies/otp_code.php
-		// (плейсхолдер {code}); показывается в textarea, пока админ не сохранил свой вариант.
-		'default_body'    => (string) require FS_LMS_PATH . 'templates/emails/bodies/otp_code.php',
-	),
-
-	'welcome_with_credentials' => array(
-		'label'           => 'Данные для входа после зачисления (родителю)',
-		'default_subject' => '[FS LMS] Данные для входа',
-		'placeholders'    => array(
-			'{display_name}'       => 'Имя пользователя',
-			'{login}'              => 'Логин (email)',
-			'{password}'           => 'Пароль',
-			'{login_url}'          => 'URL страницы входа',
-			'{student_full_name}'  => 'Фамилия Имя Отчество ученика',
-			'{parent_first_name}'  => 'Имя родителя',
-			'{parent_middle_name}' => 'Отчество родителя',
-		),
-		// Зеркало текущего templates/emails/welcome_with_credentials.php (с {token} вместо PHP-интерполяции) —
-		// показывается в textarea, пока админ не сохранил свой вариант. Письмо уходит только родителю.
-		// Разметка — из templates/emails/bodies/welcome_with_credentials.php.
-		'default_body'    => (string) require FS_LMS_PATH . 'templates/emails/bodies/welcome_with_credentials.php',
-	),
-);
+$types = $email_types ?? array();
 ?>
 
 <div id="tab-email-templates" class="tab-pane active">

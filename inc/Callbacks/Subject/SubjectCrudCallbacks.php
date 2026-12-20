@@ -266,7 +266,12 @@ class SubjectCrudCallbacks extends BaseController {
 			$this->error( 'Предмет не найден в базе данных' );
 		}
 
-		$newState = ! $subject->archived;
+		$newState = $this->hasParam( 'archived' ) ? $this->sanitizeBool( 'archived' ) : ! $subject->archived;
+		$message = $newState ? "Предмет «{$subject->name}» в архиве" : "Предмет «{$subject->name}» возвращён из архива";
+		if ( $newState === $subject->archived ) {
+			$this->success( array( 'archived' => $newState, 'message' => $message ) );
+			return;
+		}
 
 		// Архивировать нельзя, пока у предмета есть активные группы (текущий период):
 		// «корзина» предмета не должна прятать идущее обучение. Возврат из архива — без проверки.
@@ -293,7 +298,7 @@ class SubjectCrudCallbacks extends BaseController {
 
 		$this->success( array(
 			'archived' => $newState,
-			'message'  => $newState ? "Предмет «{$subject->name}» в архиве" : "Предмет «{$subject->name}» возвращён из архива",
+			'message'  => $message,
 		) );
 	}
 

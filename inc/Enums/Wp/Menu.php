@@ -31,6 +31,18 @@ enum Menu: string
 
 	case _Options = 'options.php';
 
+	/** @return array<string,self> */
+	public static function platformRoutes(): array {
+		return array(
+			'manage-home'     => self::Main,
+			'manage-settings' => self::Settings,
+			'manage-groups'   => self::Groups,
+			'manage-users'    => self::UserList,
+			'manage-logs'     => self::Logs,
+			'manage-print'    => self::PrintCenter,
+		);
+	}
+
 	public function page_title(): string {
 		return match ( $this ) {
 			self::Main      => 'Консоль',

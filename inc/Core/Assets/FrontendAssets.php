@@ -5,11 +5,13 @@ declare( strict_types=1 );
 namespace Inc\Core\Assets;
 
 use Inc\Core\BaseController;
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Wp\Nonce;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Services\Security\FormGuardService;
 use Inc\Services\Subject\PostTypeResolver;
+use Inc\Shared\Traits\Sanitizer;
 
 /**
  * Class FrontendAssets
@@ -23,6 +25,7 @@ use Inc\Services\Subject\PostTypeResolver;
  * @package Inc\Core\Assets
  */
 class FrontendAssets extends BaseController {
+	use Sanitizer;
 
 	/** Хендл публичного бандла — к нему цепляются window-переменные страниц сайта. */
 	private const FRONTEND_SCRIPT_HANDLE = 'fs-lms-frontend-script';
@@ -60,6 +63,9 @@ class FrontendAssets extends BaseController {
 
 		// Личный кабинет — тоже изолированный полноэкранный SPA.
 		if ( is_user_logged_in() && PageRoutes::UserProfile->isCurrent() ) {
+			if ( $this->needsManageMedia() ) {
+				wp_enqueue_media();
+			}
 			$this->bundles->enqueueProfile();
 			$this->contentAssets->enqueueKatex();
 			return;
@@ -80,6 +86,16 @@ class FrontendAssets extends BaseController {
 			|| ( null === $html && is_singular() && PostTypeResolver::isTaskPostType( (string) get_post_type() ) ) ) {
 			$this->bundles->enqueueMathJax();
 		}
+	}
+
+	private function needsManageMedia(): bool {
+		$tab = $this->sanitizeKey( 'tab', 'GET' );
+		$avatar = $this->sanitizeKey( 'avatar', 'GET' );
+		return 'manage' === $this->sanitizeKey( 'zone', 'GET' )
+			&& 'manage-settings' === $this->sanitizeKey( 'screen', 'GET' )
+			&& ( ( 'directories' === $tab && '' !== $avatar ) || ( 'avatars' === $tab && ( 'brand' === $avatar || ctype_digit( $avatar ) ) ) )
+			&& current_user_can( Capability::ManageLmsPlatform->value )
+			&& current_user_can( Capability::UploadFiles->value );
 	}
 
 	public function optimizePublicContent(): void {

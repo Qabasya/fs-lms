@@ -31,7 +31,7 @@ $fs_brand_logo_url = (string) get_query_var( 'fs_lms_brand_logo_url', '' );
 
 <div class="prof-app">
 
-	<aside class="prof-sidebar">
+	<aside class="prof-sidebar" id="profSidebar">
 		<div class="prof-brand">
 			<div class="prof-brand-mark">
 				<?php if ( '' !== $fs_brand_logo_url ) : ?>
@@ -40,6 +40,7 @@ $fs_brand_logo_url = (string) get_query_var( 'fs_lms_brand_logo_url', '' );
 					<?php echo Icon::BrandMark->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php endif; ?>
 			</div>
+			<template data-profile-brand-default><?php echo Icon::BrandMark->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></template>
 			<div>
 				<div class="prof-brand-name"><span>Шаг в будущее</span></div>
 				<div class="prof-brand-sub">Личный кабинет</div>
@@ -58,7 +59,7 @@ $fs_brand_logo_url = (string) get_query_var( 'fs_lms_brand_logo_url', '' );
 
 	<div class="prof-main">
 		<header class="prof-topbar">
-			<button type="button" class="prof-mtoggle" id="profMenuOn" title="Развернуть меню">
+			<button type="button" class="prof-mtoggle" id="profMenuOn" title="Развернуть меню" aria-controls="profSidebar" aria-expanded="false">
 				<?php echo Icon::SidebarExpand->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</button>
 			<div class="prof-tb-titles">
@@ -87,6 +88,7 @@ $fs_brand_logo_url = (string) get_query_var( 'fs_lms_brand_logo_url', '' );
 
 		<!-- Экраны создаёт JS из window.fsProfile.screens -->
 		<div class="prof-stage" id="profStage"></div>
+		<noscript><p>Для работы личного кабинета включите JavaScript.</p></noscript>
 	</div>
 </div>
 

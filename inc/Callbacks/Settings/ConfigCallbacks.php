@@ -28,10 +28,10 @@ class ConfigCallbacks extends BaseController {
 		$this->authorize( Nonce::Config, Capability::Admin );
 
 		$settings = $this->examSettings();
-		if ( $this->hasParam( 'test_env' ) ) {
+		if ( ! defined( 'FS_LMS_TEST_ENV' ) && $this->hasParam( 'test_env' ) ) {
 			$settings['test_env'] = $this->sanitizeBool( 'test_env' );
 		}
-		if ( $this->hasParam( 'otp_bypass_code' ) ) {
+		if ( ! defined( 'FS_LMS_OTP_BYPASS_CODE' ) && $this->hasParam( 'otp_bypass_code' ) ) {
 			$settings['otp_bypass_code'] = $this->sanitizeText( 'otp_bypass_code' );
 		}
 		if ( $this->hasParam( 'consultation_url' ) ) {

@@ -320,6 +320,14 @@ class PostManager {
 		return (int) ( wp_count_posts( $post_type )->publish ?? 0 );
 	}
 
+	/** @param string[] $statuses */
+	public function countByStatuses( string $postType, array $statuses ): int {
+		if ( '' === $postType || array() === $statuses ) {
+			return 0;
+		}
+		return (int) array_sum( array_intersect_key( (array) wp_count_posts( $postType ), array_flip( $statuses ) ) );
+	}
+
 	/**
 	 * Обновляет поля поста (post_title, post_content и т.д.).
 	 *
@@ -749,6 +757,15 @@ class PostManager {
 	public function get( int $post_id ): ?\WP_Post {
 		$post = get_post( $post_id );
 		return $post instanceof \WP_Post ? $post : null;
+	}
+
+	/** @return \WP_Post[] */
+	public function revisions( int $postId ): array {
+		return wp_get_post_revisions( $postId, array( 'order' => 'DESC' ) );
+	}
+
+	public function editUrl( int $postId ): string {
+		return (string) get_edit_post_link( $postId, 'raw' );
 	}
 
 	/**

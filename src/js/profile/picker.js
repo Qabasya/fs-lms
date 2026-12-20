@@ -3,18 +3,18 @@
    были продублированы в каждом экране. Любой другой выбор из списка — тот же вид:
    optionPickerBtnHtml + openOptionPicker (без чипа). Родной select в кабинете не нужен. */
 
-import { esc, shortName, chipBg, chipHtml, avatarUrl, groupSubjectKey, openCtxMenu } from './utils.js';
+import { esc, shortName, chipBg, chipHtml, avatarUrl, groupSubjectKey, openCtxMenu, openCtxMenuRaw, closeCtxMenu } from './utils.js';
 import { icoCaret } from '../common/icons.js';
 
 const CARET = icoCaret(12, 'kp-caret');
 
 /** Shared trigger. Only trusted renderers supply chip and attrs, the label is plain text. */
-export function pickerButtonHtml(label, { id, chip = '', ariaLabel = '', disabled = false, className = '', attrs = '' } = {}) {
+export function pickerButtonHtml(label, { id, chip = '', ariaLabel = '', disabled = false, className = '', attrs = '', popup = 'listbox' } = {}) {
     const classes = className ? 'kp-btn ' + className : 'kp-btn';
     const attributes = [
         id && `id="${esc(id)}"`,
         ariaLabel && `aria-label="${esc(ariaLabel)}"`,
-        'aria-haspopup="listbox" aria-expanded="false"',
+        `aria-haspopup="${esc(popup)}" aria-expanded="false"`,
         disabled && 'disabled',
         attrs,
     ].filter(Boolean).join(' ');
@@ -86,6 +86,57 @@ export function openOptionPicker(anchor, options, currentValue, onPick, opts = {
         v => { if (v !== currentValue) onPick(v); },
         opts
     );
+}
+
+/** Checkbox popover. Selection is reported on close as string values in option order. */
+export function openMultiPicker(anchor, options, selected, onPick, opts = {}) {
+    if (!anchor || anchor.disabled || retryPickerLoad(anchor) || !options.length) return;
+    const chosen = new Set(Array.from(selected, String));
+    const row = (label, attrs) => `<label class="ctx-item ctx-item--multi"><span class="ctx-lbl">${esc(label)}</span><input type="checkbox" ${attrs}></label>`;
+    const html = row('Все', 'data-multi-all') + options.map(({ value, label }) =>
+        row(label, `data-multi-option value="${esc(value)}" ${chosen.has(String(value)) ? 'checked' : ''}`)
+    ).join('');
+
+    const menu = openCtxMenuRaw(html, anchor, () => {
+        menu.removeEventListener('change', change);
+        menu.removeEventListener('keydown', keydown);
+        menu.removeAttribute('role');
+        menu.removeAttribute('aria-label');
+        anchor.removeAttribute('aria-controls');
+        anchor.setAttribute('aria-expanded', 'false');
+        if (!anchor.isConnected) return;
+        if (menu.contains(document.activeElement)) anchor.focus();
+        onPick(checks.filter(check => check.checked).map(check => check.value));
+    }, { scroll: options.length > 12, ...opts });
+    if (!menu) return;
+
+    const all = menu.querySelector('[data-multi-all]');
+    const checks = [...menu.querySelectorAll('[data-multi-option]')];
+    const syncAll = () => {
+        all.checked = checks.every(check => check.checked);
+        all.indeterminate = !all.checked && checks.some(check => check.checked);
+    };
+    const change = e => {
+        if (e.target === all) checks.forEach(check => { check.checked = all.checked; });
+        syncAll();
+    };
+    const keydown = e => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeCtxMenu();
+        } else if (e.key === 'Tab' && e.target === (e.shiftKey ? all : checks.at(-1))) {
+            closeCtxMenu();
+        }
+    };
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-label', anchor.getAttribute('aria-label') || anchor.textContent.trim());
+    anchor.setAttribute('aria-controls', 'profCtxMenu');
+    anchor.setAttribute('aria-expanded', 'true');
+    menu.addEventListener('change', change);
+    menu.addEventListener('keydown', keydown);
+    syncAll();
+    all.focus();
 }
 
 /** Кнопка выбора ученика; без ростера — задизейблена. */
@@ -169,8 +220,8 @@ export function setFieldPickerOptions(button, options, value) {
 
 const pendingLoads = new WeakMap();
 
-/** Only the last request may update a field. Failed fields retry on activation. */
-export function beginFieldPickerLoad(button, retry) {
+/** The last connected request owns the trigger state. Call finish(label, error) before applying data. */
+export function beginPickerLoad(button, retry) {
     const previous = pendingLoads.get(button);
     const request = { disabled: previous?.disabled ?? button.disabled };
     pendingLoads.set(button, request);
@@ -178,20 +229,37 @@ export function beginFieldPickerLoad(button, retry) {
     button.setAttribute('aria-busy', 'true');
     button.removeAttribute('aria-invalid');
     button.removeAttribute('aria-description');
-    setFieldPickerOptions(button, [{ value: '', label: 'Загрузка…' }]);
-    return (options, value, error = '') => {
-        if (pendingLoads.get(button) !== request || !button.isConnected || request.retry) return;
+    const text = button.querySelector('.kp-txt');
+    text.textContent = 'Загрузка…';
+    return (label, error = '') => {
+        if (pendingLoads.get(button) !== request || !button.isConnected || request.retry) return false;
         button.removeAttribute('aria-busy');
         button.disabled = request.disabled;
         if (error) {
             request.retry = retry;
             button.setAttribute('aria-invalid', 'true');
             button.setAttribute('aria-description', error + '. Нажмите, чтобы повторить');
-            setFieldPickerOptions(button, [{ value: '', label: error + ' · Повторить' }]);
-            return;
+            text.textContent = error + ' · Повторить';
+            return false;
         }
         pendingLoads.delete(button);
-        setFieldPickerOptions(button, options, value);
+        text.textContent = label;
+        return true;
+    };
+}
+
+function retryPickerLoad(button) {
+    const retry = pendingLoads.get(button)?.retry;
+    retry?.();
+    return Boolean(retry);
+}
+
+/** Load the options and value of a single-choice field. */
+export function beginFieldPickerLoad(button, retry) {
+    setFieldPickerOptions(button, [{ value: '', label: 'Загрузка…' }]);
+    const finish = beginPickerLoad(button, retry);
+    return (options, value, error = '') => {
+        if (finish('', error)) setFieldPickerOptions(button, options, value);
     };
 }
 
@@ -201,9 +269,7 @@ const fieldPickerBindings = new WeakMap();
 export function initFieldPickers(root = document) {
     if (fieldPickerBindings.has(root)) return fieldPickerBindings.get(root);
     const open = button => {
-        if (!button || button.disabled) return;
-        const retry = pendingLoads.get(button)?.retry;
-        if (retry) { retry(); return; }
+        if (!button || button.disabled || retryPickerLoad(button)) return;
         const serialized = button.dataset.fieldPicker;
         const options = JSON.parse(serialized);
         if (!options.length) return;
@@ -218,7 +284,7 @@ export function initFieldPickers(root = document) {
     const click = event => open(findButton(event));
     const keydown = event => {
         if (event.defaultPrevented || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-        const button = event.target.closest?.('button.kp-btn[aria-haspopup="listbox"]');
+        const button = event.target.closest?.('button.kp-btn[aria-haspopup]');
         if (!button || button.disabled || button.getAttribute('aria-expanded') === 'true') return;
         event.preventDefault();
         button.click();

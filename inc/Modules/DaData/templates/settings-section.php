@@ -14,7 +14,8 @@ defined( 'ABSPATH' ) || exit;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 
-$dadata_token       = $config->token();
+$can_edit = current_user_can( \Inc\Enums\Access\Capability::Admin->value );
+$dadata_has_token   = '' !== $config->token();
 $dadata_from_config = $config->tokenFromConstant();
 ?>
 
@@ -44,19 +45,23 @@ $dadata_from_config = $config->tokenFromConstant();
 				</label>
 				<div class="fs-field__control">
 					<input
-						type="text"
+						type="password"
 						id="fs-dadata-token"
 						name="dadata_token"
 						class="regular-text"
-						value="<?php echo esc_attr( $dadata_token ); ?>"
-						<?php echo $dadata_from_config ? 'disabled readonly' : ''; ?>
+						autocomplete="new-password"
+						placeholder="<?php echo $dadata_has_token ? 'Токен задан' : 'Токен не задан'; ?>"
+						<?php disabled( ! $can_edit || $dadata_from_config ); ?>
 					/>
 				</div>
+				<?php if ( $can_edit && ! $dadata_from_config ) : ?>
+					<label><input type="checkbox" id="fs-dadata-clear"> Удалить сохранённый токен</label>
+				<?php endif; ?>
 				<p class="fs-field__desc">Токен для API DaData (подсказки адресов и ФИО на форме записи).</p>
 			</div>
 		</div>
 
-		<?php if ( ! $dadata_from_config ) : ?>
+		<?php if ( $can_edit && ! $dadata_from_config ) : ?>
 			<div class="fs-card__footer">
 				<button type="submit" id="fs-dadata-save" class="button button-primary">Сохранить</button>
 				<span class="fs-config-status" id="fs-dadata-status"></span>

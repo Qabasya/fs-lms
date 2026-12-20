@@ -68,7 +68,7 @@ class EmailTemplateSettingsCallbacks extends BaseController {
 		// Сохранение шаблона в репозиторий (wp_options)
 		$this->templates->saveTemplate( $type->value, $subject, $body );
 
-		$this->success( array( 'message' => 'Шаблон сохранён.' ) );
+		$this->success( array( 'message' => 'Шаблон сохранён.', 'subject' => $subject, 'body' => $body ) );
 	}
 
 	/**

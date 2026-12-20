@@ -53,7 +53,15 @@ class ImportCallbacks extends BaseController {
 	 */
 	public function ajaxImportStudentsCsv(): void {
 		$this->authorize( Nonce::Manager, Capability::Admin );
+		$this->runImport();
+	}
 
+	public function ajaxImportManageStudentsCsv(): void {
+		$this->authorizeAll( Nonce::Manager, array( Capability::Admin, Capability::ManageLmsPlatform ) );
+		$this->runImport();
+	}
+
+	private function runImport(): void {
 		$subjectKey = $this->requireKey( 'subject_key', error: 'Не выбран предмет.' );
 		$periodId   = $this->requireKey( 'period_id', error: 'Не выбран учебный период.' );
 
@@ -72,7 +80,11 @@ class ImportCallbacks extends BaseController {
 			return;
 		}
 
-		$this->success( $report->toArray() );
+		$data = $report->toArray();
+		if ( ! $this->hasCapability( Capability::ManageLmsPlatform ) || ! $this->hasCapability( Capability::ExportPII ) ) {
+			$data['credentials'] = array();
+		}
+		$this->success( $data );
 	}
 
 	/**

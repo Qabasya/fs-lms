@@ -30,9 +30,9 @@ use RuntimeException;
  * ### Права
  *
  * Пакет содержит весь контент предмета, а с включённым разделом учеников —
- * ещё и персональные данные с учётными записями. Поэтому операции требуют
- * `Capability::Admin` и отдельного nonce `Nonce::SubjectBundle`: в журнале
- * аудита перенос предмета обязан отличаться от обычной правки предмета.
+ * ещё и персональные данные с учётными записями. Базовые операции требуют
+ * `ManageSubjects` и отдельного nonce `SubjectBundle`. Для выгрузки учеников
+ * дополнительно нужны `ManageLmsPlatform` и `ExportPII`.
  */
 class SubjectBundleCallbacks extends BaseController {
 
@@ -58,11 +58,15 @@ class SubjectBundleCallbacks extends BaseController {
 	 * @return void
 	 */
 	public function ajaxExportSubjectBundle(): void {
-		$this->authorize( Nonce::SubjectBundle, Capability::ManageSubjects );
-
-		$key     = $this->requireKey( 'key', error: 'Не выбран предмет для экспорта.' );
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- нонс проверен в authorize() выше; каждое поле санитизирует BundleOptionsDTO::fromRequest().
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- BundleOptionsDTO validates these flags; authorization below uses the parsed scope.
 		$options = BundleOptionsDTO::fromRequest( $_POST );
+		if ( $options->includeStudents ) {
+			$this->authorizeAll( Nonce::SubjectBundle, array( Capability::ManageSubjects, Capability::ManageLmsPlatform, Capability::ExportPII ) );
+		} else {
+			$this->authorize( Nonce::SubjectBundle, Capability::ManageSubjects );
+		}
+
+		$key = $this->requireKey( 'key', error: 'Не выбран предмет для экспорта.' );
 
 		try {
 			$result = $this->packager->pack( $key, $options );

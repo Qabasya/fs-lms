@@ -242,7 +242,7 @@ export function openCtxMenuRaw(html, anchor, onClose, opts = {}) {
     const menu = document.getElementById('profCtxMenu');
     const backdrop = document.getElementById('profCtxBackdrop');
     if (!menu || !backdrop) return;
-    menu.classList.remove('prof-ctx-menu--scroll');
+    menu.classList.toggle('prof-ctx-menu--scroll', Boolean(opts.scroll));
     menu.innerHTML = html;
     const r = anchor.getBoundingClientRect();
     menu.classList.add('open');
@@ -260,6 +260,7 @@ export function openCtxMenuRaw(html, anchor, onClose, opts = {}) {
     if (!opts.up) { keepMenuInViewport(menu, r, 4); }
     backdrop.classList.add('open');
     ctxOnClose = onClose || null;
+    return menu;
 }
 
 export function closeCtxMenu() {

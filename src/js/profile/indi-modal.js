@@ -1,4 +1,4 @@
-import { fieldPickerHtml, beginFieldPickerLoad } from './picker.js';
+import { fieldPickerHtml, beginFieldPickerLoad, pickerButtonHtml, beginPickerLoad, openMultiPicker } from './picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Общая модалка индивидуального занятия (B2). Одно окно для создания и правки.
    Поля: группа, ученик, дата, время, кабинет, тема (урок банка → lesson_id).
@@ -25,7 +25,7 @@ import { fieldPickerHtml, beginFieldPickerLoad } from './picker.js';
    ══════════════════════════════════════════════════════════════════════ */
 
 import { confirmDialog } from '../common/components/confirm-dialog.js';
-import { esc, toast, todayIso, openGradePopPositioned, closeGradePop, fmtDate, openCtxMenuRaw } from './utils.js';
+import { esc, toast, todayIso, openGradePopPositioned, closeGradePop, fmtDate, closeCtxMenu } from './utils.js';
 
 export function openIndiModal( o ) {
     const pop = document.getElementById( 'profGradePop' );
@@ -60,7 +60,7 @@ export function openIndiModal( o ) {
             ? `<input type="hidden" id="giGroup" value="${ initGroup }">`
             : `<label class="gp-field"><span>Группа</span>${fieldPickerHtml(groups.map(g => ({ value: g.id, label: g.name })), initGroup, 'id="giGroup" aria-label="Группа"')}</label>` }
         ${ multi
-            ? `<div class="gp-field gp-field--students"><span>Ученики</span><div class="gp-multi" id="giStudents"><em>загрузка…</em></div></div>`
+            ? `<div class="gp-field"><span>Ученики</span>${pickerButtonHtml('Загрузка…', { id: 'giStudents', ariaLabel: 'Ученики', className: 'kp-field-picker', popup: 'dialog' })}</div>`
             : studentFixed
             ? `<div class="gp-field"><span>Ученик</span><b class="gp-fixed">${ esc( fx.student.name || '' ) }</b><input type="hidden" id="giStudent" value="${ initStudent }"></div>`
             : `<label class="gp-field"><span>Ученик</span>${fieldPickerHtml([{ value: '', label: '— загрузка… —' }], '', 'id="giStudent" aria-label="Ученик"')}</label>` }
@@ -79,6 +79,10 @@ export function openIndiModal( o ) {
         </div>`;
 
     const $ = sel => pop.querySelector( sel );
+    const studentPicker = $( '#giStudents' );
+    const closeStudentPicker = () => {
+        if ( studentPicker?.getAttribute( 'aria-expanded' ) === 'true' ) { closeCtxMenu(); }
+    };
     const groupId     = () => Number( $( '#giGroup' ).value ) || initGroup;
     const scheduledAt = () => {
         const date = $( '#giDate' ).value;
@@ -136,45 +140,35 @@ export function openIndiModal( o ) {
         } catch { finish([], '', 'Ошибка загрузки учеников'); }
     };
 
-    // Ученики группы: кнопка открывает меню (prof-ctx-menu) — у каждого имени справа флажок, первая строка «Все».
-    // Выбор хранится в `chosen` и применяется при закрытии меню, как в выборе сеансов ссылки (exam-sources).
-    const chosen = new Set( extra ? extra.students.map( s => Number( s.person_id ) ) : [] );
-    let roster   = [];
-    const summary = () => {
-        const n = chosen.size;
-        return 0 === n ? 'Выберите учеников' : ( n === roster.length ? 'Все ученики' : `Выбрано: ${ n } из ${ roster.length }` );
+    let selected = extra ? extra.students.map( s => Number( s.person_id ) ) : [];
+    let roster = [];
+    const studentSummary = ( options ) => {
+        if ( ! options.length ) { return 'В группе нет учеников'; }
+        const count = options.filter( option => selected.includes( option.value ) ).length;
+        if ( ! count ) { return 'Выберите учеников'; }
+        return count === options.length ? 'Все ученики' : `Выбрано: ${ count } из ${ options.length }`;
     };
-    const pickStudents = btn => {
-        const row = ( attrs, name ) => `<label class="ctx-item ctx-item--multi"><span class="ctx-lbl">${ name }</span><input type="checkbox" ${ attrs }></label>`;
-        openCtxMenuRaw(
-            row( 'data-gi="all"', 'Все' ) + roster.map( s => row( `data-gi="stu" value="${ s.person_id }" ${ chosen.has( s.person_id ) ? 'checked' : '' }`, esc( s.name ) ) ).join( '' ),
-            btn,
-            () => {
-                chosen.clear();
-                document.querySelectorAll( '#profCtxMenu [data-gi="stu"]:checked' ).forEach( c => chosen.add( Number( c.value ) ) );
-                btn.querySelector( '[data-gi="summary"]' ).textContent = summary();
-            }
-        );
-        const menu   = document.getElementById( 'profCtxMenu' );
-        menu.classList.toggle( 'prof-ctx-menu--scroll', roster.length > 12 );
-        const all    = menu.querySelector( '[data-gi="all"]' );
-        const checks = Array.from( menu.querySelectorAll( '[data-gi="stu"]' ) );
-        const sync   = () => { all.checked = checks.every( c => c.checked ); };
-        all.addEventListener( 'change', () => { checks.forEach( c => { c.checked = all.checked; } ); } );
-        checks.forEach( c => c.addEventListener( 'change', sync ) );
-        sync();
-    };
+    studentPicker?.addEventListener( 'click', () => {
+        openMultiPicker( studentPicker, roster, selected, values => {
+            selected = values.map( Number );
+            studentPicker.querySelector( '.kp-txt' ).textContent = studentSummary( roster );
+        } );
+    } );
+
     const loadStudentChecks = async () => {
-        const box = $( '#giStudents' );
+        closeStudentPicker();
+        studentPicker.disabled = false;
+        const finish = beginPickerLoad( studentPicker, loadStudentChecks );
         try {
             const d = await api( 'getRoster', { group_id: groupId() } );
-            roster = ( d && d.students ) || [];
-            if ( ! roster.length ) { box.innerHTML = '<em>В группе нет учеников</em>'; return; }
-            box.innerHTML = `<button type="button" class="gp-multi-btn" data-gi="students"><span data-gi="summary">${ summary() }</span><span class="gp-multi-caret">▾</span></button>`;
-            box.querySelector( '[data-gi="students"]' ).addEventListener( 'click', e => pickStudents( e.currentTarget ) );
-        } catch { box.innerHTML = '<em>Не удалось загрузить учеников</em>'; }
+            const options = ( d?.students || [] ).map( s => ({ value: Number( s.person_id ), label: s.name }) );
+            if ( ! pop.classList.contains( 'open' ) || ! finish( studentSummary( options ) ) ) { return; }
+            roster = options;
+            studentPicker.disabled = ! roster.length;
+        } catch {
+            if ( pop.classList.contains( 'open' ) ) { finish( '', 'Ошибка загрузки учеников' ); }
+        }
     };
-    const selectedStudents = () => Array.from( chosen );
 
     if ( ! groupFixed ) {
         $( '#giGroup' ).addEventListener( 'change', () => { loadStudents(); loadRooms(); loadLessons(); } );
@@ -185,11 +179,7 @@ export function openIndiModal( o ) {
     $( '#giTime' ).addEventListener( 'change', loadRooms );
     $( '#giTimeEnd' ).addEventListener( 'change', loadRooms );
 
-    loadStudents();
-    loadRooms();
-    loadLessons();
-
-    $( '[data-gi="cancel"]' ).addEventListener( 'click', closeGradePop );
+    $( '[data-gi="cancel"]' ).addEventListener( 'click', () => { closeStudentPicker(); closeGradePop(); } );
     if ( extra ) {
         $( '[data-gi="delete"]' ).addEventListener( 'click', async () => {
             if ( ! await confirmDialog( 'Отменить дополнительное занятие? Ученики получат оповещение.', 'Отменить занятие', 'Не отменять' ) ) { return; }
@@ -202,11 +192,12 @@ export function openIndiModal( o ) {
         } );
     }
     $( '[data-gi="save"]' ).addEventListener( 'click', async () => {
+        closeStudentPicker();
         if ($('.kp-field-picker[aria-busy="true"]')) { toast('Дождитесь загрузки списков', 'error'); return; }
         const failed = $('.kp-field-picker[aria-invalid="true"]');
         if (failed) { failed.focus(); toast('Повторите загрузку списка', 'error'); return; }
         const at        = scheduledAt();
-        const chosen    = multi ? selectedStudents() : [];
+        const chosen    = selected;
         const studentId = multi ? 0 : ( studentFixed ? initStudent : ( Number( $( '#giStudent' ).value ) || 0 ) );
         const roomVal   = $( '#giRoom' ).value;
         const lessonVal = $( '#giLesson' ).value;
@@ -214,7 +205,7 @@ export function openIndiModal( o ) {
         const streamVal = multi ? $( '#giStream' ).value.trim() : '';
         const stream    = streamVal === groupStream ? '' : streamVal;
         if ( ! at ) { toast( 'Укажите дату', 'error' ); return; }
-        if ( multi && ! chosen.length ) { toast( 'Выберите хотя бы одного ученика', 'error' ); return; }
+        if ( multi && ( ! roster.length || ! chosen.length ) ) { toast( 'Выберите хотя бы одного ученика', 'error' ); return; }
         if ( ! multi && ! studentId ) { toast( 'Выберите ученика', 'error' ); return; }
         closeGradePop();
         try {
@@ -255,6 +246,9 @@ export function openIndiModal( o ) {
     } );
 
     openGradePopPositioned( pop, o.anchor );
+    loadStudents();
+    loadRooms();
+    loadLessons();
 }
 
 /** 'YYYY-MM-DD HH:MM:SS' → 'YYYY-MM-DD'. */

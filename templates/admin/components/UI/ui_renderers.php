@@ -250,12 +250,24 @@ function render_fs_table( array $args ): void {
 		return;
 	}
 	$rows = $args['rows'] ?? [];
+	$sort = $args['sort'] ?? [];
 	?>
 	<div class="fs-table-scroll" tabindex="0" role="region" aria-label="<?php echo esc_attr( $args['label'] ?? 'Таблица' ); ?>">
 	<table class="<?php echo esc_attr( $args['class'] ?? 'widefat fixed striped fs-table' ); ?>">
 		<thead><tr>
-			<?php foreach ( $columns as $column ) : ?>
-				<th scope="col" class="<?php echo esc_attr( trim( ( $column['header_class'] ?? '' ) . ' ' . ( $column['width'] ?? '' ) ) ); ?>"><?php echo esc_html( $column['label'] ); ?></th>
+			<?php foreach ( $columns as $column ) :
+				$sort_key = $column['sort_key'] ?? '';
+				$sort_url = $column['sort_url'] ?? '';
+				$direction = $sort['direction'] ?? '';
+				$is_sorted = '' !== $sort_key && $sort_key === ( $sort['key'] ?? '' ) && in_array( $direction, [ 'ascending', 'descending' ], true );
+				?>
+				<th scope="col" class="<?php echo esc_attr( trim( ( $column['header_class'] ?? '' ) . ' ' . ( $column['width'] ?? '' ) ) ); ?>"<?php if ( $is_sorted ) : ?> aria-sort="<?php echo esc_attr( $direction ); ?>"<?php endif; ?>>
+					<?php if ( '' !== $sort_url ) : ?>
+						<a href="<?php echo esc_url( $sort_url ); ?>"><?php echo esc_html( $column['label'] ); ?></a>
+					<?php else : ?>
+						<?php echo esc_html( $column['label'] ); ?>
+					<?php endif; ?>
+				</th>
 			<?php endforeach; ?>
 		</tr></thead>
 		<tbody<?php if ( ! empty( $args['body_id'] ) ) : ?> id="<?php echo esc_attr( $args['body_id'] ); ?>"<?php endif; ?>>

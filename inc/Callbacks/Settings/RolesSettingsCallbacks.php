@@ -23,13 +23,6 @@ class RolesSettingsCallbacks extends BaseController {
 	use Authorizer;
 	use Sanitizer;
 
-	/** LMS-роли, доступные для назначения через эту форму. */
-	private const ASSIGNABLE = array(
-		UserRole::FSOffice->value,
-		UserRole::FSMethodist->value,
-		UserRole::FSTeacher->value,
-	);
-
 	public function __construct(
 		private readonly UserManager $userManager,
 	) {
@@ -42,7 +35,15 @@ class RolesSettingsCallbacks extends BaseController {
 	 */
 	public function ajaxSaveUserRoles(): void {
 		$this->authorize( Nonce::SaveRoles, Capability::ManageLmsRoles );
+		$this->saveRoles();
+	}
 
+	public function ajaxSaveManageRoles(): void {
+		$this->authorizeAll( Nonce::SaveRoles, array( Capability::ManageLmsPlatform, Capability::ManageLmsRoles ) );
+		$this->saveRoles();
+	}
+
+	private function saveRoles(): void {
 		$user_id = $this->requireInt( 'user_id' );
 		$roles   = $this->sanitizeKeyList( 'roles' );
 
@@ -66,9 +67,10 @@ class RolesSettingsCallbacks extends BaseController {
 			return;
 		}
 
-		$new = array_intersect( $roles, self::ASSIGNABLE );
+		$assignable = array_column( UserRole::assignableStaff(), 'value' );
+		$new = array_intersect( $roles, $assignable );
 
-		foreach ( self::ASSIGNABLE as $slug ) {
+		foreach ( $assignable as $slug ) {
 			if ( in_array( $slug, $new, true ) ) {
 				$this->userManager->addRole( $user_id, $slug );
 			} else {

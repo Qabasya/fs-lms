@@ -26,6 +26,10 @@ use Inc\Enums\Wp\Nonce;
  * Используется в классах-обработчиках AJAX-запросов.
  */
 trait Authorizer {
+
+	protected function hasCapability( Capability $capability ): bool {
+		return current_user_can( $capability->value );
+	}
 	
 	/**
 	 * Выполняет авторизацию AJAX-запроса.

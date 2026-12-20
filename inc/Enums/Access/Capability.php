@@ -21,6 +21,9 @@ enum Capability: string {
 	/** Управление терминами таксономий — штатная WP-капабилити рубрик. */
 	case ManageTerms = 'manage_categories';
 
+	/** Штатное право WordPress на загрузку файлов в медиатеку. */
+	case UploadFiles = 'upload_files';
+
 	/** Право управления платформой LMS (административные страницы плагина) */
 	case ManageLmsPlatform = 'manage_lms_platform';
 

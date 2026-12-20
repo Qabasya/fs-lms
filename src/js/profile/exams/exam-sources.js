@@ -1,4 +1,4 @@
-import { fieldPickerHtml } from '../picker.js';
+import { fieldPickerHtml, openMultiPicker } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    «Управление ссылками» (этап 4.6): источники приглашений проведения — школа, класс, преподаватель — и их ссылки.
    Панель справа (половина экрана), открывается из «Настроек проведения» при включённой записи гостей по ссылкам школ.
@@ -76,7 +76,7 @@ export function sourceRowHtml(source, sessions = []) {
         </div>
         <div class="es-tools">
             ${link}
-            <button type="button" class="prof-btn prof-btn-sm es-sessions" data-src="sessions" title="На какие сеансы можно записаться по этой ссылке"><span>${esc(sessionsLabel(source, sessions))}</span>${icoCaret(12, 'es-caret')}</button>
+            <button type="button" class="prof-btn prof-btn-sm es-sessions" data-src="sessions" aria-haspopup="dialog" aria-expanded="false" title="На какие сеансы можно записаться по этой ссылке"><span>${esc(sessionsLabel(source, sessions))}</span>${icoCaret(12, 'es-caret')}</button>
             <button type="button" class="prof-icon-ghost" data-src="menu" aria-label="Действия со ссылкой">⋮</button>
         </div>
     </div>`;
@@ -213,27 +213,14 @@ export function renderSourcesSection(container, o) {
         const list = selectableSessions(sessions);
         if (!list.length) { toast('Сеансов пока нет', 'error'); return; }
 
-        const chosen = new Set((source.session_ids || []).map(Number).filter(id => list.some(s => Number(s.id) === id)));
-        const allChosen = !chosen.size;
-        const row = (attrs, name) => `<label class="ctx-item ctx-item--multi"><span class="ctx-lbl">${name}</span><input type="checkbox" ${attrs}></label>`;
-        const html = row(`data-es="all" ${allChosen ? 'checked' : ''}`, 'Все')
-            + list.map(s => row(`data-es="sess" value="${s.id}" ${allChosen || chosen.has(Number(s.id)) ? 'checked' : ''}`,
-                `${esc(fmtDayMonth(s.date))} · ${esc(s.time_start)} · ${esc(s.room_name || '')}`)).join('');
-
-        openCtxMenuRaw(html, btn, () => {
-            const checked = [...document.querySelectorAll('#profCtxMenu [data-es="sess"]:checked')].map(i => Number(i.value));
+        const chosen = [...new Set((source.session_ids || []).map(Number))].filter(id => list.some(s => Number(s.id) === id));
+        const options = list.map(s => ({ value: s.id, label: `${fmtDayMonth(s.date)} · ${s.time_start || ''} · ${s.room_name || ''}` }));
+        openMultiPicker(btn, options, chosen.length ? chosen : options.map(option => option.value), values => {
+            const checked = values.map(Number);
             const next = checked.length === list.length ? [] : checked.sort((a, b) => a - b);
-            const prev = [...chosen].sort((a, b) => a - b);
-            if (next.join(',') === prev.join(',')) { return; }
+            if (next.join(',') === chosen.sort((a, b) => a - b).join(',')) { return; }
             act(() => api('saveSource', { ...baseFields(source), session_ids_set: 1, session_ids: next }), next.length ? 'Сеансы ссылки сохранены' : 'Ограничение сеансов снято');
-        }, { alignRight: true, flip: true });
-
-        const menu = document.getElementById('profCtxMenu');
-        menu.classList.toggle('prof-ctx-menu--scroll', list.length > 12);
-        const all = menu.querySelector('[data-es="all"]');
-        const checks = [...menu.querySelectorAll('[data-es="sess"]')];
-        all.addEventListener('change', () => { checks.forEach(c => { c.checked = all.checked; }); });
-        checks.forEach(c => c.addEventListener('change', () => { all.checked = checks.every(x => x.checked); }));
+        }, { alignRight: true });
     }
 
     /* Меню «⋯»: вниз и влево от кнопки, при нехватке места внизу — вверх и влево. */

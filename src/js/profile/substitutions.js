@@ -17,9 +17,12 @@ const NO_GROUP = { id: 0, name: 'Группа', subject: '' };
 
 let state = null;
 let api = null;
+let lastLoad;
+const pendingForms = new WeakSet();
 
 export function renderSubstitutions(r) {
     root = r;
+    lastLoad = undefined;
     const p = window.fsProfile || {};
     state = {
         groups:  Array.isArray(p.groups) ? p.groups : [],
@@ -38,19 +41,27 @@ export function renderSubstitutions(r) {
  */
 async function load(groupOnly = false) {
     if (!state.groupId) { root.innerHTML = emptyHtml('Нет группы', ''); return; }
-    root.innerHTML = wrap('<div class="rev-loading">Загрузка…</div>');
+    const request = Symbol();
+    lastLoad = request;
+    const groupId = state.groupId;
+    const previous = groupOnly && state.data;
+    root.innerHTML = wrap('<div class="rev-loading" role="status">Загрузка…</div>');
+    wire();
     try {
-        if (groupOnly && state.data) {
-            const d = await api('getGroupSubs', { group_id: state.groupId });
-            state.data = Object.assign({}, state.data, {
+        const d = await api(previous ? 'getGroupSubs' : 'getData', { group_id: groupId });
+        if (lastLoad !== request) { return; }
+        state.data = previous
+            ? Object.assign({}, previous, {
                 substitutions: d.substitutions,
                 group_teacher: d.group_teacher,
-            });
-        } else {
-            state.data = await api('getData', { group_id: state.groupId });
-        }
+            })
+            : d;
     } catch (e) {
-        root.innerHTML = wrap(`<div class="rev-empty">${esc(e.message)}</div>`);
+        if (lastLoad !== request) { return; }
+        root.innerHTML = wrap(`<div class="rev-empty"><p role="alert">${esc(e.message)}</p>
+            <button type="button" class="prof-btn prof-btn-sm" data-subs-retry>Повторить загрузку</button></div>`);
+        wire();
+        root.querySelector('[data-subs-retry]').addEventListener('click', () => load(groupOnly));
         return;
     }
     render();
@@ -217,51 +228,71 @@ function readForm(form) {
 async function assign(e) {
     e.preventDefault();
     const form = e.currentTarget;
+    if (pendingForms.has(form)) { return; }
     const val = readForm(form);
 
     clearError(form);
     const invalid = validate(val);
     if (invalid) { showError(form, invalid); return; }
 
+    const groupId = state.groupId;
+    const request = api;
+    setFormPending(form, true);
     try {
-        await api('assign', {
-            group_id: state.groupId,
-            substitute_teacher_id: val.substitute,
-            valid_from: val.from,
-            valid_to: val.to,
-            reason: val.reason,
-        });
-    } catch (err) { showError(form, err.message); return; }
-
-    // Кабинет — часть того же решения, но отдельный вызов: замена педагога уже
-    // сохранена, поэтому сбой по кабинету не откатывает её, а сообщается отдельно.
-    let roomNote = '';
-    if (val.roomId) {
         try {
-            const res = await api('setRoom', { group_id: state.groupId, room_id: val.roomId, valid_from: val.from, valid_to: val.to });
-            roomNote = res.warnings && res.warnings.length
-                ? ' · ' + res.warnings.join('; ')
-                : ` · кабинет заменён на ${res.applied} занятиях`;
+            await request('assign', {
+                group_id: groupId,
+                substitute_teacher_id: val.substitute,
+                valid_from: val.from,
+                valid_to: val.to,
+                reason: val.reason,
+            });
         } catch (err) {
-            toast('Замена назначена, но кабинет не заменён: ' + err.message, 'error');
-            load(true);
+            if (form.isConnected) showError(form, err.message);
+            else toast(err.message, 'error');
             return;
         }
-    }
 
-    toast('Замена назначена' + roomNote);
-    load(true);
+        // Если кабинет не сохранился, замена преподавателя уже действует.
+        let roomNote = '';
+        if (val.roomId) {
+            try {
+                const res = await request('setRoom', { group_id: groupId, room_id: val.roomId, valid_from: val.from, valid_to: val.to });
+                roomNote = res.warnings && res.warnings.length
+                    ? ' · ' + res.warnings.join('; ')
+                    : ` · кабинет заменён на ${res.applied} занятиях`;
+            } catch (err) {
+                toast('Замена назначена, но кабинет не заменён: ' + err.message, 'error');
+                if (state.groupId === groupId) load(true);
+                return;
+            }
+        }
+        toast('Замена назначена' + roomNote);
+        if (state.groupId === groupId) load(true);
+    } finally {
+        setFormPending(form, false);
+    }
 }
 
 async function clearRoom(form) {
+    if (pendingForms.has(form)) { return; }
     const val = readForm(form);
     clearError(form);
     if (!val.from || !val.to) { showError(form, 'Укажите период, за который вернуть кабинет группы.'); return; }
 
+    setFormPending(form, true);
     try {
         const res = await api('setRoom', { group_id: state.groupId, room_id: '', valid_from: val.from, valid_to: val.to });
         toast(res.warnings && res.warnings.length ? res.warnings.join('; ') : `Кабинет группы возвращён (${res.applied})`);
     } catch (err) { showError(form, err.message); }
+    finally { setFormPending(form, false); }
+}
+
+function setFormPending(form, pending) {
+    if (pending) pendingForms.add(form);
+    else pendingForms.delete(form);
+    form.setAttribute('aria-busy', String(pending));
+    form.querySelectorAll('.subs-actions button').forEach(button => { button.disabled = pending; });
 }
 
 async function revoke(id) {

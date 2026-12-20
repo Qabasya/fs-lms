@@ -17,6 +17,8 @@ namespace Unit\Callbacks\Import {
 
 	use Inc\Callbacks\Import\ImportCallbacks;
 	use Inc\DTO\Import\ImportReportDTO;
+	use Inc\DTO\Import\RowCredentialsDTO;
+	use Inc\Enums\Access\Capability;
 	use Inc\Enums\Import\ImportMode;
 	use Inc\Services\Import\EnrolledStudentRowImporter;
 	use Inc\Services\Import\ImportService;
@@ -48,7 +50,7 @@ use Inc\Services\Import\RowImporterRegistry;
 		}
 
 		protected function tearDown(): void {
-			unset( $GLOBALS['_fs_test_is_uploaded'] );
+			unset( $GLOBALS['_fs_test_is_uploaded'], $GLOBALS['_fs_test_can_callback'] );
 			$_FILES = array();
 			parent::tearDown();
 		}
@@ -115,6 +117,27 @@ use Inc\Services\Import\RowImporterRegistry;
 
 			self::assertTrue( $r->success );
 			self::assertTrue( $r->payload['dry_run'] );
+		}
+
+		public function test_manage_import_denies_admin_without_platform_permission(): void {
+			$this->preparePostAndFile();
+			$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => Capability::Admin->value === $cap;
+			$this->importService->expects( $this->never() )->method( 'run' );
+			$result = fs_test_capture_json( $this->cb->ajaxImportManageStudentsCsv( ... ) );
+			self::assertFalse( $result->success );
+		}
+
+		public function test_manage_import_preserves_report_but_omits_credentials_without_export_permission(): void {
+			$this->preparePostAndFile( array( 'mode' => 'enrolled' ) );
+			$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => Capability::ExportPII->value !== $cap;
+			$report = new ImportReportDTO();
+			$report->created = 1;
+			$report->credentials[] = new RowCredentialsDTO( 'Ученик', 'student', 'example', null, null );
+			$this->importService->expects( $this->once() )->method( 'run' )->willReturn( $report );
+			$result = fs_test_capture_json( $this->cb->ajaxImportManageStudentsCsv( ... ) );
+			self::assertTrue( $result->success );
+			self::assertSame( 1, $result->payload['created'] );
+			self::assertSame( array(), $result->payload['credentials'] );
 		}
 
 		public function test_missing_subject_fails_before_import(): void {

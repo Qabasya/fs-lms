@@ -33,7 +33,9 @@ class DaDataSettingsCallbacks extends BaseController {
 	public function ajaxSaveSettings(): void {
 		$this->authorize( Nonce::Config, Capability::Admin );
 
-		$this->config->save( array( 'token' => $this->sanitizeText( 'dadata_token' ) ) );
+		if ( ! $this->config->tokenFromConstant() && $this->hasParam( 'dadata_token' ) ) {
+			$this->config->save( array( 'token' => $this->sanitizeText( 'dadata_token' ) ) );
+		}
 
 		$this->success( array( 'message' => 'Токен DaData сохранён.' ) );
 	}

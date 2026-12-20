@@ -2,21 +2,15 @@
 
 declare( strict_types=1 );
 
-use Inc\Repositories\WPDBRepositories\GroupsRepository;
-use Inc\Services\Subject\PostTypeResolver;
-
 defined( 'ABSPATH' ) || exit;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 
-$groupsRepo = new GroupsRepository();
-
-
 $all_subjects  = $subjects ?? array();
 $active_list   = array_filter( $all_subjects, static fn( $s ) => empty( $s->archived ) );
 $archived_list = array_filter( $all_subjects, static fn( $s ) => ! empty( $s->archived ) );
-$view          = ( isset( $_GET['subject_view'] ) && 'archived' === $_GET['subject_view'] ) ? 'archived' : 'active';
+$view          = $subject_view ?? 'active';
 $rows          = 'archived' === $view ? $archived_list : $active_list;
 ?>
 
@@ -75,28 +69,12 @@ $rows          = 'archived' === $view ? $archived_list : $active_list;
 				</tr>
 				</thead>
 
-				<tbody id="the-list">
+				<tbody id="fs-subjects-list">
 				<?php foreach ( $rows as $subject ) :
-					// Эпик 18: у безбанкового предмета CPT tasks/articles не зарегистрированы —
-					// считать нечего, колонки показывают «—» без обращения к wp_count_posts().
-					$tasks_total    = null;
-					$articles_total = null;
-
-					if ( $subject->hasBank ) {
-						$tasks_cpt    = PostTypeResolver::tasks( $subject->key );
-						$articles_cpt = PostTypeResolver::articles( $subject->key );
-
-						$tasks_counts    = wp_count_posts( $tasks_cpt );
-						$articles_counts = wp_count_posts( $articles_cpt );
-
-						// Считаем только реальные статусы контента — array_sum(all)-trash ошибочно
-						// включает auto-draft (черновики автосохранения), раздувая счётчик.
-						$real_statuses  = array( 'publish', 'draft', 'pending', 'private', 'future', 'fs_archived' );
-						$tasks_total    = array_sum( array_intersect_key( (array) $tasks_counts, array_flip( $real_statuses ) ) );
-						$articles_total = array_sum( array_intersect_key( (array) $articles_counts, array_flip( $real_statuses ) ) );
-					}
-
-					$groups_total = count( $groupsRepo->findBySubjectKey( $subject->key ) );
+					$counts = $subject_counts[ $subject->key ] ?? array();
+					$tasks_total = $counts['tasks'] ?? null;
+					$articles_total = $counts['articles'] ?? null;
+					$groups_total = $counts['groups'] ?? 0;
 				?>
 					<tr id="subject-row-<?php echo esc_attr( $subject->key ); ?>">
 						<td class="column-title">

@@ -33,10 +33,16 @@ class SmartCaptchaSettingsCallbacks extends BaseController {
 	public function ajaxSaveSettings(): void {
 		$this->authorize( Nonce::Config, Capability::Admin );
 
-		$this->config->save( array(
-			'site_key'   => $this->sanitizeText( 'captcha_site_key' ),
-			'server_key' => $this->sanitizeText( 'captcha_server_key' ),
-		) );
+		$patch = array();
+		if ( ! $this->config->siteKeyFromConstant() && $this->hasParam( 'captcha_site_key' ) ) {
+			$patch['site_key'] = $this->sanitizeText( 'captcha_site_key' );
+		}
+		if ( ! $this->config->serverKeyFromConstant() && $this->hasParam( 'captcha_server_key' ) ) {
+			$patch['server_key'] = $this->sanitizeText( 'captcha_server_key' );
+		}
+		if ( array() !== $patch ) {
+			$this->config->save( $patch );
+		}
 
 		$this->success( array( 'message' => 'Ключи SmartCaptcha сохранены.' ) );
 	}

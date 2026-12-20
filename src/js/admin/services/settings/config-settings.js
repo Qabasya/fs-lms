@@ -106,6 +106,9 @@ export const ConfigSettings = {
 		const $scope  = $card && $card.length ? $card : $form;
 		const $status = $scope.find( '.js-config-status' ).first();
 		const $btn    = $form.find( '.js-config-save' );
+		if ( ! $btn.length ) {
+			return;
+		}
 
 		$form.find( '.js-config-status' ).text( '' ).removeClass( 'fs-config-status--ok fs-config-status--err' );
 		$btn.prop( 'disabled', true );
@@ -115,15 +118,29 @@ export const ConfigSettings = {
 			security: fs_lms_vars.nonces.config,
 			...this.examFields( $form ),
 		};
-		[ 'otp_bypass_code', 'test_env', 'consultation_url' ].forEach( ( name ) => {
+		[ 'test_env', 'consultation_url' ].forEach( ( name ) => {
 			const $field = $form.find( '[name="' + name + '"]' );
 			if ( $field.length && ! $field.is( ':disabled' ) ) {
 				payload[ name ] = $field.is( ':checkbox' ) ? ( $field.is( ':checked' ) ? 1 : 0 ) : $field.val();
 			}
 		} );
+		const $otp = $form.find( '[name="otp_bypass_code"]:enabled' );
+		const $clearOtp = $form.find( '[name="clear_otp_bypass_code"]' );
+		const otpDraft = $otp.val();
+		const clearOtp = $clearOtp.is( ':checked' );
+		if ( $otp.length && ( clearOtp || otpDraft.trim() ) ) {
+			payload.otp_bypass_code = clearOtp ? '' : otpDraft.trim();
+		}
 		$.post( fs_lms_vars.ajaxurl, payload )
 			.done( ( res ) => {
 				if ( res.success ) {
+					if ( Object.hasOwn( payload, 'otp_bypass_code' ) ) {
+						$otp.attr( 'placeholder', clearOtp ? 'Код не задан' : 'Код задан' );
+						if ( otpDraft === $otp.val() && clearOtp === $clearOtp.is( ':checked' ) ) {
+							$otp.val( '' );
+							$clearOtp.prop( 'checked', false );
+						}
+					}
 					$status.text( 'Сохранено.' ).addClass( 'fs-config-status--ok' );
 				} else {
 					$status.text( res.data || 'Ошибка.' ).addClass( 'fs-config-status--err' );

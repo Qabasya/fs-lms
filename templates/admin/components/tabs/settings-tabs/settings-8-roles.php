@@ -4,7 +4,6 @@ declare( strict_types=1 );
 defined( 'ABSPATH' ) || exit;
 
 use Inc\Enums\Access\Capability;
-use Inc\Enums\Access\UserRole;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Wp\Nonce;
 
@@ -12,18 +11,8 @@ if ( ! current_user_can( Capability::ManageLmsRoles->value ) ) {
 	return;
 }
 
-$assignable = array(
-	UserRole::FSOffice->value    => UserRole::FSOffice->label(),
-	UserRole::FSMethodist->value => UserRole::FSMethodist->label(),
-	UserRole::FSTeacher->value   => UserRole::FSTeacher->label(),
-);
-
-$users = get_users( array(
-	'role__in' => array_merge( array( 'administrator' ), array_keys( $assignable ) ),
-	'orderby'  => 'display_name',
-	'order'    => 'ASC',
-	'number'   => 200,
-) );
+$staff = isset( $load_staff_roles ) ? $load_staff_roles() : array( 'assignable' => array(), 'rows' => array() );
+$assignable = $staff['assignable'];
 
 $nonce       = Nonce::SaveRoles->create();
 $ajax_action = AjaxHook::SaveUserRoles->jsAction();
@@ -50,20 +39,15 @@ $ajax_action = AjaxHook::SaveUserRoles->jsAction();
 					<?php endforeach; ?>
 				</tr>
 			</thead>
-			<tbody id="the-list">
-				<?php foreach ( $users as $user ) :
-					$is_admin   = in_array( 'administrator', (array) $user->roles, true );
-					$user_roles = (array) $user->roles;
-				?>
-				<tr data-user-id="<?php echo esc_attr( (string) $user->ID ); ?>">
+			<tbody id="fs-staff-roles-list">
+				<?php foreach ( $staff['rows'] as $user ) : ?>
+				<tr data-user-id="<?php echo esc_attr( (string) $user['id'] ); ?>">
 					<td class="column-title">
-						<strong><?php echo esc_html( $user->display_name ); ?></strong><br>
-						<span class="description"><?php echo esc_html( $user->user_email ); ?></span>
+						<strong><?php echo esc_html( $user['name'] ); ?></strong><br>
+						<span class="description"><?php echo esc_html( $user['email'] ); ?></span>
 					</td>
 					<?php foreach ( $assignable as $slug => $label ) :
-						// T12.1: администратор — суперсет ролей, все чекбоксы отмечены визуально
-						// (в БД роли не пишем; изменения строки заблокированы на бэкенде).
-						$checked = $is_admin || in_array( $slug, $user_roles, true );
+						$checked = in_array( $slug, $user['roles'], true );
 					?>
 					<td>
 						<label>
@@ -72,7 +56,7 @@ $ajax_action = AjaxHook::SaveUserRoles->jsAction();
 								class="fs-role-checkbox"
 								value="<?php echo esc_attr( $slug ); ?>"
 								<?php checked( $checked ); ?>
-								<?php disabled( $is_admin ); ?>
+								<?php disabled( $user['locked'] ); ?>
 							>
 						</label>
 					</td>

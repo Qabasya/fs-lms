@@ -5,6 +5,7 @@
 @use '../variables' as *;
 @use '../../shared/cabinet/ui' as *;
 @use '../../shared/to-top-button' as *;
+@use '../../shared/tokens' as tokens;
 
 /* ── App grid ───────────────────────────────────────────────────────── */
 .prof-app {
@@ -89,6 +90,28 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 }
 .prof-side-scroll::-webkit-scrollbar { width: rem(8); }
 .prof-side-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: rem(4); }
+
+.prof-zone-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: tokens.$spacing-xs;
+  margin-bottom: tokens.$spacing-sm;
+  padding: tokens.$spacing-xs;
+  background: var(--surface-2);
+  border-radius: tokens.$border-radius-lg;
+
+  a {
+    padding: tokens.$spacing-sm;
+    border-radius: tokens.$border-radius-md;
+    color: var(--ink);
+    text-align: center;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+  }
+
+  a[aria-current] { background: var(--surface); color: var(--accent-700); font-weight: tokens.$font-semibold; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+}
 
 .prof-nav-label {
   font-size: rem(11); font-weight: 600; letter-spacing: .05em; text-transform: uppercase;

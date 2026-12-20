@@ -55,6 +55,7 @@ enum Nonce: string {
 	case DeletePeriod             = 'fs_lms_delete_period';
 	case HardDeleteStudent        = 'fs_lms_hard_delete_student';
 	case Config                   = 'fs_lms_config';
+	case ManageSettings           = 'fs_lms_manage_settings';
 
 	/** Удаление заявок с лид-форм сайта. */
 	case DeleteLeads              = 'fs_lms_delete_leads';

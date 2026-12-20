@@ -249,10 +249,9 @@ readonly class PluginConfig {
 
 	/**
 	 * Payload для шаблона таба конфигурации.
-	 * Мягкая тройка — c префиллом значений. Ключи — только set-флаг, значение НЕ включается.
+	 * Для закрытых значений передаётся только признак наличия.
 	 */
 	public function viewState(): array {
-		$data            = $this->repository->get();
 		$testEnvInConfig = defined( 'FS_LMS_TEST_ENV' );
 		$otpInConfig     = defined( 'FS_LMS_OTP_BYPASS_CODE' );
 
@@ -263,7 +262,7 @@ readonly class PluginConfig {
 				'editable'          => ! $testEnvInConfig,
 			),
 			'otp_bypass_code' => array(
-				'value'             => $otpInConfig ? (string) FS_LMS_OTP_BYPASS_CODE : (string) ( $data['otp_bypass_code'] ?? '' ),
+				'configured'        => '' !== $this->otpBypassCode(),
 				'defined_in_config' => $otpInConfig,
 				'editable'          => ! $otpInConfig,
 			),

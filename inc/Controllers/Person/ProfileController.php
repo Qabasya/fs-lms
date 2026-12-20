@@ -86,10 +86,7 @@ class ProfileController extends BaseController implements ServiceInterface {
 		if ( $loggedIn && $isProfile ) {
 			$user = wp_get_current_user();
 
-			// Роли без фронт-витрины работают в админке WP. Методисту доступна КТП.
-			// FSOffice/FSTeacher/учащиеся/чистый администратор (T12.1) имеют витрину → остаются на /profile/.
-			// Роль берём из resolver->context() — единственный источник истины (в т.ч. для admin-суперсета).
-			if ( null === $this->resolver->viewFor( $this->resolver->context( $user->ID )->role ) ) {
+			if ( ! $this->resolver->canEnter( $user->ID ) ) {
 				wp_safe_redirect( admin_url() );
 				exit;
 			}

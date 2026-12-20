@@ -38,6 +38,7 @@ class ImportController extends AjaxController {
 	protected function ajaxActions(): array {
 		return array(
 			array( AjaxHook::ImportStudentsCsv, $this->callbacks ),
+			array( AjaxHook::ImportManageStudentsCsv, $this->callbacks ),
 		);
 	}
 }

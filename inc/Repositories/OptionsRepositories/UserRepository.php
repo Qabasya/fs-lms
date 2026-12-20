@@ -90,6 +90,16 @@ class UserRepository {
 		);
 	}
 
+	/** @return array<\WP_User> */
+	public function staffWithAssignableRoles(): array {
+		return get_users( array(
+			'role__in' => array_merge( array( 'administrator' ), array_column( UserRole::assignableStaff(), 'value' ) ),
+			'orderby'  => 'display_name',
+			'order'    => 'ASC',
+			'number'   => 200,
+		) );
+	}
+
 	/**
 	 * Пользователи, обладающие правом (роль или прямая выдача).
 	 *

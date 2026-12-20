@@ -55,6 +55,12 @@ class PluginConfigTest extends TestCase {
 		self::assertSame( 30, $state['exams']['hold_minutes'] );
 	}
 
+	public function test_view_state_returns_only_presence_of_configured_otp_value(): void {
+		$state = $this->config( array( 'otp_bypass_code' => 'example-value-for-test' ) )->viewState();
+		self::assertTrue( $state['otp_bypass_code']['configured'] );
+		self::assertArrayNotHasKey( 'value', $state['otp_bypass_code'] );
+	}
+
 	/** Даты экзаменов (по предметам): только корректные «ГГГГ-ММ-ДД ЧЧ:ММ», мусор отбрасывается. */
 	public function test_exam_dates_keep_only_valid_entries(): void {
 		$c = $this->config( array( 'exam_dates' => array(

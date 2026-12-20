@@ -34,9 +34,13 @@ let cfg = null;
 let plan = null;
 let months = [];
 let cursor = 0;
+let lastLoad;
 
 export function renderExamPlan(r) {
     root = r;
+    lastLoad = undefined;
+    plan = null;
+    root.removeAttribute('aria-busy');
     cfg = examConfig();
     if (!cfg) {
         root.innerHTML = emptyState('prof-ktp', icoAlert(30), 'Данные экзаменов недоступны', '', true);
@@ -53,18 +57,44 @@ export function renderExamPlan(r) {
 /* ── Данные ───────────────────────────────────────────────────────────── */
 async function load(eventId, keepMonth = false) {
     const shown = keepMonth && months[cursor];
+    const subject = currentSubject();
+    const request = Symbol();
+    lastLoad = request;
+    root.setAttribute('aria-busy', 'true');
+    renderLoadState('<div class="prof-ktp-empty" role="status">Загрузка экзаменов…</div>');
     try {
-        plan = await api('getPlan', { subject_key: currentSubject(), event_id: eventId || 0 });
+        const next = await api('getPlan', { subject_key: subject, event_id: eventId || 0 });
+        if (lastLoad !== request) return;
+        plan = next;
     } catch (e) {
+        if (lastLoad !== request) return;
         plan = null;
-        root.innerHTML = emptyState('prof-ktp', icoAlert(30), 'Не удалось загрузить экзамены', e.message, true);
+        renderLoadState(`${emptyState('', icoAlert(30), 'Не удалось загрузить экзамены', e.message, true)}
+            <button type="button" class="prof-btn prof-btn-sm" data-plan-retry>Повторить загрузку</button>`);
+        root.querySelector('[data-plan-retry]').addEventListener('click', () => load(eventId, keepMonth));
         return;
+    } finally {
+        if (lastLoad === request) root.removeAttribute('aria-busy');
     }
     setupMonths(shown);
     render();
 }
 
 const reload = () => load(plan && plan.event ? plan.event.id : 0, true);
+
+function renderLoadState(content) {
+    root.innerHTML = `<div class="prof-ktp"><div class="exam-plan-head"><div class="prof-ktp-pickers exam-plan-pickers">
+        ${subjectPickerHtml(examSubjects(), currentSubject(), 'examPlanSubjectBtn')}
+    </div></div>${content}</div>`;
+    wirePlanSubject();
+}
+
+function wirePlanSubject() {
+    wireSubjectPicker('examPlanSubjectBtn', examSubjects(), currentSubject(), key => {
+        setCurrentSubject(key);
+        load(0);
+    });
+}
 
 function setupMonths(shown) {
     const event = plan.event;
@@ -149,10 +179,7 @@ function render() {
     const e = plan.event;
     root.innerHTML = `<div class="prof-ktp">${headHtml()}${bannersHtml()}${e ? boardHtml() : emptyEventsHtml()}</div>`;
 
-    wireSubjectPicker('examPlanSubjectBtn', examSubjects(), currentSubject(), key => {
-        setCurrentSubject(key);
-        load(0);
-    });
+    wirePlanSubject();
     document.getElementById('examEventBtn').onclick = openEventMenu;
     const create = document.getElementById('examCreate');
     if (create) { create.onclick = () => openNewEventForm(create); }

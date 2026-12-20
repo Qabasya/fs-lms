@@ -11,11 +11,13 @@ const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').trim();
 
 /** Разметка поля поиска; список подсказок наполняет wireStudentSearch. */
 export function studentSearchHtml(id) {
+    id = esc(id);
     return `<div class="stu-search">
         <span class="stu-search-ico">${icoSearch(15)}</span>
         <input type="search" class="stu-search-input" id="${id}" placeholder="Поиск по ФИО" autocomplete="off"
-            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}List">
+            role="combobox" aria-label="Поиск ученика по ФИО" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}List">
         <div class="stu-search-list" id="${id}List" role="listbox" hidden></div>
+        <div class="stu-search-list stu-empty" role="status" hidden></div>
     </div>`;
 }
 
@@ -55,15 +57,21 @@ export function matchStudents(students, query) {
  * @param {(personId:number) => void} onPick
  */
 export function wireStudentSearch(input, students, groupName, onPick) {
-    const list = document.getElementById(`${input.id}List`);
-    if (!list) { return; }
+    const root = input?.closest('.stu-search');
+    const list = root?.querySelector('[role="listbox"]');
+    const status = root?.querySelector('[role="status"]');
+    if (!list || !status) { return; }
 
     let shown = [];
     let active = -1;
 
     const close = () => {
         list.hidden = true;
+        status.hidden = true;
+        status.textContent = '';
         input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+        shown = [];
         active = -1;
     };
 
@@ -73,13 +81,16 @@ export function wireStudentSearch(input, students, groupName, onPick) {
             const on = idx === active;
             el.classList.toggle('is-active', on);
             el.setAttribute('aria-selected', String(on));
-            if (on) { el.scrollIntoView({ block: 'nearest' }); }
+            if (on) {
+                input.setAttribute('aria-activedescendant', el.id);
+                el.scrollIntoView({ block: 'nearest' });
+            }
         });
     };
 
     const pick = (i) => {
         const s = shown[i];
-        if (!s) { return; }
+        if (list.hidden || !s) { return; }
         input.value = '';
         close();
         onPick(s.person_id);
@@ -89,45 +100,63 @@ export function wireStudentSearch(input, students, groupName, onPick) {
         ? groupName(s.groups[0])
         : `${s.groups.length} ${plural(s.groups.length, 'группа', 'группы', 'групп')}`);
 
-    const update = () => {
-        if (!norm(input.value)) { close(); return; }
-
+    const update = (first = 0) => {
+        close();
+        if (!norm(input.value)) { return; }
         shown = matchStudents(students, input.value);
-        list.innerHTML = shown.length
-            ? shown.map((s, i) => `
-                <div class="stu-opt" role="option" aria-selected="false" data-i="${i}">
-                    <span class="stu-opt-name">${esc(s.name)}</span>
-                    <span class="stu-opt-meta">${esc(meta(s))}</span>
-                </div>`).join('')
-            : '<div class="stu-empty">Никого не нашлось</div>';
+        if (!shown.length) {
+            status.hidden = false;
+            status.textContent = 'Никого не нашлось';
+            return;
+        }
+        list.innerHTML = shown.map((s, i) => `
+            <div class="stu-opt" id="${esc(list.id)}-${i}" role="option" aria-selected="false" data-i="${i}">
+                <span class="stu-opt-name">${esc(s.name)}</span>
+                <span class="stu-opt-meta">${esc(meta(s))}</span>
+            </div>`).join('');
         list.hidden = false;
         input.setAttribute('aria-expanded', 'true');
-        highlight(shown.length ? 0 : -1);
+        highlight(first < 0 ? shown.length - 1 : first);
     };
 
-    input.addEventListener('input', update);
-    input.addEventListener('focus', update);
-    input.addEventListener('blur', close);
-    input.addEventListener('keydown', (e) => {
-        if ('Escape' === e.key) { close(); return; }
-        if (list.hidden || !shown.length) { return; }
-        if ('ArrowDown' === e.key) {
+    const keydown = (e) => {
+        if (e.isComposing) { return; }
+        if ('Escape' === e.key && (!list.hidden || !status.hidden)) {
             e.preventDefault();
-            highlight((active + 1) % shown.length);
-        } else if ('ArrowUp' === e.key) {
+            e.stopPropagation();
+            close();
+        } else if (['ArrowDown', 'ArrowUp'].includes(e.key) && norm(input.value)) {
             e.preventDefault();
-            highlight((active - 1 + shown.length) % shown.length);
-        } else if ('Enter' === e.key) {
+            const step = 'ArrowDown' === e.key ? 1 : -1;
+            if (list.hidden) { update(step < 0 ? -1 : 0); }
+            else { highlight((active + step + shown.length) % shown.length); }
+        } else if ('Enter' === e.key && !list.hidden) {
             e.preventDefault();
             pick(active);
         }
-    });
+    };
 
-    // mousedown, а не click: выбор должен случиться раньше blur поля.
-    list.addEventListener('mousedown', (e) => {
-        const opt = e.target.closest('.stu-opt');
-        if (!opt) { return; }
-        e.preventDefault();
-        pick(+opt.dataset.i);
-    });
+    const refresh = () => update();
+    const keepFocus = e => {
+        if (0 === e.button && e.target.closest('.stu-opt')) { e.preventDefault(); }
+    };
+    const click = e => {
+        const option = e.target.closest('.stu-opt');
+        if (option) { pick(Number(option.dataset.i)); }
+    };
+    input.addEventListener('input', refresh);
+    input.addEventListener('focus', refresh);
+    input.addEventListener('blur', close);
+    input.addEventListener('keydown', keydown);
+    list.addEventListener('mousedown', keepFocus);
+    list.addEventListener('click', click);
+    return () => {
+        input.removeEventListener('input', refresh);
+        input.removeEventListener('focus', refresh);
+        input.removeEventListener('blur', close);
+        input.removeEventListener('keydown', keydown);
+        list.removeEventListener('mousedown', keepFocus);
+        list.removeEventListener('click', click);
+        close();
+    };
 }

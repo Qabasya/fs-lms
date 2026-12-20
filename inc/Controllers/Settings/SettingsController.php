@@ -1,6 +1,6 @@
 <?php
 /**
- * Статистика настроек главной страницы.
+ * Маршруты и AJAX-обработчики настроек FS LMS.
  *
  * @package FS_LMS
  */
@@ -15,10 +15,14 @@ use Inc\Callbacks\Settings\AcademicPeriodCallbacks;
 use Inc\Callbacks\Settings\ConsentSettingsCallbacks;
 use Inc\Callbacks\Settings\EmailTemplateSettingsCallbacks;
 use Inc\Callbacks\Settings\RolesSettingsCallbacks;
+use Inc\Callbacks\Settings\ManageSettingsCallbacks;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\AjaxHook;
-use Inc\Services\Profile\HomeLayoutStatisticsService;
+use Inc\Enums\Wp\Menu;
 use Inc\Services\Settings\RankingSettingsViewService;
+use Inc\Services\Settings\SettingsTabs;
+use Inc\Services\Settings\StaffRolesView;
+use Inc\Shared\Traits\Sanitizer;
 
 /**
  * Class SettingsController
@@ -46,6 +50,7 @@ use Inc\Services\Settings\RankingSettingsViewService;
  * - **Учебные периоды** — сохранение, удаление периодов
  */
 class SettingsController extends AjaxController {
+	use Sanitizer;
 
 	/**
 	 * Конструктор контроллера.
@@ -59,8 +64,10 @@ class SettingsController extends AjaxController {
 		private readonly ConsentSettingsCallbacks $consentCallbacks,
 		private readonly AcademicPeriodCallbacks $academicPeriodCallbacks,
 		private readonly RolesSettingsCallbacks $rolesCallbacks,
-		private readonly HomeLayoutStatisticsService $homeLayoutStatistics,
 		private readonly RankingSettingsViewService $rankingSettingsView,
+		private readonly ManageSettingsCallbacks $manageSettingsCallbacks,
+		private readonly SettingsTabs $settingsTabs,
+		private readonly StaffRolesView $staffRoles,
 		private readonly \Inc\Services\Exam\SubjectExamProfileService $examProfiles = new \Inc\Services\Exam\SubjectExamProfileService(),
 	) {
 		parent::__construct();
@@ -73,6 +80,7 @@ class SettingsController extends AjaxController {
 	 */
 	public function register(): void {
 		parent::register();
+		add_action( 'admin_init', array( $this, 'redirectMovedSettings' ) );
 
 		// Вкладка «Роли» видна только носителям Capability::ManageLmsRoles (administrator).
 		add_filter(
@@ -83,19 +91,30 @@ class SettingsController extends AjaxController {
 					$tabs['tab-8'] = array(
 						'title' => 'Роли',
 						'file'  => '/components/tabs/settings-tabs/settings-8-roles.php',
+						'group' => 'Система',
+						'data' => array( 'load_staff_roles' => $this->staffRoles->build( ... ) ),
 					);
 				}
 				if ( current_user_can( Capability::ManageLmsPlatform->value ) ) {
 					$tabs['tab-7']['data']['load_ranking_settings_view'] = $this->rankingSettingsView->build( ... );
-					$tabs['tab-home-layout'] = array(
-						'title' => 'Кастомизация',
-						'file'  => '/components/tabs/settings-tabs/settings-home-layout.php',
-						'data'  => array( 'load_home_layout_statistics' => $this->homeLayoutStatistics->build( ... ) ),
-					);
 				}
 				return $tabs;
 			}
 		);
+	}
+
+	public function redirectMovedSettings(): void {
+		global $pagenow;
+		if ( 'admin.php' !== $pagenow || wp_doing_ajax() || 'GET' !== ( $_SERVER['REQUEST_METHOD'] ?? '' )
+			|| Menu::Settings->value !== $this->sanitizeKey( 'page', 'GET' )
+			|| $this->hasParam( 'action', 'GET' ) || $this->hasParam( 'download', 'GET' ) || $this->hasParam( 'export', 'GET' ) ) {
+			return;
+		}
+		$tab = $this->sanitizeText( 'tab', 'GET' ) ?: 'tab-1';
+		$destination = $this->settingsTabs->legacyDestination( $tab, $this->sanitizeKey( 'subject_view', 'GET' ) );
+		if ( null !== $destination && wp_safe_redirect( $destination ) ) {
+			exit;
+		}
 	}
 
 	/**
@@ -105,6 +124,16 @@ class SettingsController extends AjaxController {
 	 */
 	protected function ajaxActions(): array {
 		return array(
+			array( AjaxHook::GetManageSettingsNavigation, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageDirectories, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageRoles, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageEmailTemplates, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageEmailPreview, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageConsents, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageImport, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageAvatars, $this->manageSettingsCallbacks ),
+			array( AjaxHook::SaveManageRoles, $this->rolesCallbacks ),
+			array( AjaxHook::GetRoomDirectory, $this->manageSettingsCallbacks ),
 			// Сохранение кастомного шаблона email-письма
 			array( AjaxHook::SaveEmailTemplate, $this->emailTemplateCallbacks ),
 			// Сброс кастомного шаблона к значению по умолчанию

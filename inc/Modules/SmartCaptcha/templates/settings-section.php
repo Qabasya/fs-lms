@@ -14,10 +14,11 @@ defined( 'ABSPATH' ) || exit;
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 
+$can_edit   = current_user_can( \Inc\Enums\Access\Capability::Admin->value );
 $site_key   = $config->siteKey();
-$server_key = $config->serverKey();
 $site_const = $config->siteKeyFromConstant();
 $srv_const  = $config->serverKeyFromConstant();
+$has_server_key = '' !== $config->serverKey();
 ?>
 
 <form id="fs-smart-captcha-form" class="fs-config-form">
@@ -53,7 +54,7 @@ $srv_const  = $config->serverKeyFromConstant();
 						name="captcha_site_key"
 						class="regular-text"
 						value="<?php echo esc_attr( $site_key ); ?>"
-						<?php echo $site_const ? 'disabled readonly' : ''; ?>
+						<?php disabled( ! $can_edit || $site_const ); ?>
 					/>
 				</div>
 				<p class="fs-field__desc">Публичный ключ виджета Yandex SmartCaptcha на формах <code>/lms/apply</code> и <code>/sign-in/</code>.</p>
@@ -68,20 +69,24 @@ $srv_const  = $config->serverKeyFromConstant();
 				</label>
 				<div class="fs-field__control">
 					<input
-						type="text"
+						type="password"
 						id="fs-captcha-server"
 						name="captcha_server_key"
 						class="regular-text"
-						value="<?php echo esc_attr( $server_key ); ?>"
-						<?php echo $srv_const ? 'disabled readonly' : ''; ?>
+						autocomplete="new-password"
+						placeholder="<?php echo $has_server_key ? 'Ключ задан' : 'Ключ не задан'; ?>"
+						<?php disabled( ! $can_edit || $srv_const ); ?>
 					/>
 				</div>
+				<?php if ( $can_edit && ! $srv_const ) : ?>
+					<label><input type="checkbox" id="fs-captcha-server-clear"> Удалить серверный ключ</label>
+				<?php endif; ?>
 				<p class="fs-field__desc">Секретный ключ для серверной проверки токена.</p>
 			</div>
 
 		</div>
 
-		<?php if ( ! $site_const || ! $srv_const ) : ?>
+		<?php if ( $can_edit && ( ! $site_const || ! $srv_const ) ) : ?>
 			<div class="fs-card__footer">
 				<button type="submit" id="fs-smart-captcha-save" class="button button-primary">Сохранить</button>
 				<span class="fs-config-status" id="fs-smart-captcha-status"></span>

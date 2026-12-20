@@ -14,8 +14,6 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Access\UserRole;
 use Inc\Enums\Course\WeekDay;
 use Inc\Repositories\OptionsRepositories\AcademicPeriodRepository;
-use Inc\Repositories\OptionsRepositories\ConsentDefinitionsRepository;
-use Inc\Repositories\OptionsRepositories\EmailTemplatesRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\OptionsRepositories\UserRepository;
 use Inc\Services\Enrollment\AcademicPeriodService;
@@ -26,12 +24,9 @@ use Inc\Services\Log\Pages\LogPageRegistry;
 use Inc\Services\Print\PrintCenterService;
 use Inc\Enums\Print\PrintDocument;
 use Inc\Enums\Print\PrintField;
-use Inc\Enums\Settings\AvatarEntity;
 use Inc\Services\Exam\ExamGuestDirectoryService;
-use Inc\Services\Exam\ExamLaunchChecklist;
-use Inc\Services\Shared\AvatarService;
-use Inc\Managers\Woo\WooCommerceManager;
-use Inc\Services\Shared\PluginConfig;
+use Inc\Services\Settings\SettingsTabs;
+use Inc\Services\Settings\SettingsViewData;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
 use Inc\Shared\Traits\TemplateRenderer;
@@ -82,16 +77,12 @@ class AdminCallbacks extends BaseController {
 		private readonly GroupsRepository $groupsRepository,
 		private readonly StudentRecordRepository $studentRecordRepository,
 		private readonly LogPageRegistry $logPages,
-		private readonly PluginConfig    $pluginConfig,
 		private readonly RoomRepository  $rooms,
-		private readonly EmailTemplatesRepository $emailTemplates,
-		private readonly ConsentDefinitionsRepository $consentDefinitions,
 		private readonly LegacyTaskImportPageController $legacyTaskImportPageController,
 		private readonly PrintCenterService $printCenter,
-		private readonly WooCommerceManager $woo,
-		private readonly ExamLaunchChecklist $examChecklist,
-		private readonly AvatarService $avatars,
 		private readonly ExamGuestDirectoryService $examGuests,
+		private readonly SettingsTabs $settingsTabs,
+		private readonly SettingsViewData $settingsViewData,
 	) {
 		parent::__construct();
 	}
@@ -116,118 +107,21 @@ class AdminCallbacks extends BaseController {
 	 * @return void
 	 */
 	public function settingsPage(): void {
-		$academic_periods = $this->periods->readAll();
+		$tabs = $this->settingsTabs->all();
+		$activeTab = $this->sanitizeText( 'tab', 'GET' ) ?: 'tab-1';
+		$selectedTab = $tabs[ $activeTab ] ?? null;
 
-		// Карта «id периода → количество групп» для колонки в табе периодов.
-		$ordinaryGroups = array_filter( $this->groupsRepository->findAll(), static fn( object $group ): bool => (int) ( $group->self_paced_course_id ?? 0 ) <= 0 );
-		$period_group_counts = array();
-		foreach ( $academic_periods as $period ) {
-			$period_id = (string) ( $period['id'] ?? '' );
-			if ( '' !== $period_id ) {
-				$period_group_counts[ $period_id ] = count( array_filter( $ordinaryGroups, static fn( object $group ): bool => (string) $group->academic_period_id === $period_id ) );
-			}
+		$navigation = array();
+		foreach ( $tabs as $key => $tab ) {
+			$navigation[ $key ] = array( 'title' => $tab['title'], 'url' => $this->settingsTabs->url( $key ) );
 		}
 
-		// Кабинеты (Эпик 9/10): карта «id кабинета → группы» — по строкам расписания.
-		// Кабинет привязан к дню (meetings[].room), поэтому группа попадает к КАЖДОМУ
-		// своему кабинету, и каждый показывает ТОЛЬКО свои дни.
-		$rooms        = $this->rooms->findAll();
-		$rooms_groups = array();
-		foreach ( $this->groupsRepository->findAll() as $g ) {
-			if ( (int) ( $g->self_paced_course_id ?? 0 ) > 0 ) {
-				continue;
-			}
-			$meetings   = json_decode( $g->meetings ?? '[]', true ) ?: array();
-			$by_room    = array(); // room_id => занятия только этого кабинета
-			foreach ( $meetings as $mt ) {
-				if ( ! is_array( $mt ) ) {
-					continue;
-				}
-				$room_id = (int) ( $mt['room'] ?? 0 );
-				if ( $room_id > 0 ) {
-					$by_room[ $room_id ][] = $mt;
-				}
-			}
-			foreach ( $by_room as $room_id => $room_meetings ) {
-				$rooms_groups[ $room_id ][] = array(
-					'name'     => $g->name,
-					'schedule' => WeekDay::formatSchedule( $room_meetings ),
-				);
-			}
-		}
-
-		$this->render(
-			'admin/settings',
-			array(
-				'avatar_rows'         => $this->avatarRows(),
-				'subjects'            => $this->subjects->readAll(),
-				'active_subjects'     => $this->subjects->readActive(),
-				'academic_periods'    => $academic_periods,
-				'period_group_counts' => $period_group_counts,
-				'rooms'               => $rooms,
-				'rooms_groups'        => $rooms_groups,
-				'config'              => $this->pluginConfig->viewState(),
-				// Секция «Экзамены для гостей»: виртуальные товары магазина и чек-лист запуска (только если WooCommerce активен).
-				'exam_products'       => $this->woo->virtualProducts(),
-				'exam_woo_active'     => $this->woo->isActive(),
-				'exam_checklist'      => $this->examChecklist->check(),
-				// Данные вкладок настроек — из репозиториев: партиалы не читают опции сами.
-				'saved_templates'     => $this->emailTemplates->readAll(),
-				'consent_definitions' => $this->consentDefinitions->readAll(),
-			)
-		);
-	}
-
-	/**
-	 * Строки вкладки «Аватары»: кабинет, предметы, группы — с текущим attachment ID и URL превью.
-	 *
-	 * @return array{brand: array{id:int,url:string}, subjects: array<int,array<string,mixed>>, groups: array<int,array<string,mixed>>}
-	 */
-	private function avatarRows(): array {
-		$map     = $this->avatars->urlMap();
-		$subject = array();
-		$subject_names = array();
-
-		foreach ( $this->subjects->readAll() as $key => $dto ) {
-			$subject_names[ (string) $key ] = $dto->name;
-			$subject[]                      = array(
-				'key'      => (string) $key,
-				'name'     => $dto->name,
-				'archived' => $dto->archived,
-				'color'    => $dto->color,
-				'id'       => $this->avatars->id( AvatarEntity::Subject, (string) $key ),
-				'url'      => $map[ AvatarEntity::Subject->value ][ (string) $key ] ?? '',
-			);
-		}
-
-		$groups = array();
-		foreach ( $this->groupsRepository->findAll() as $g ) {
-			if ( (int) ( $g->self_paced_course_id ?? 0 ) > 0 ) {
-				continue;
-			}
-			if ( ! empty( $g->deleted_at ) ) {
-				continue;
-			}
-			$gid      = (string) $g->id;
-			$groups[] = array(
-				'key'     => $gid,
-				'name'    => (string) $g->name,
-				'subject' => $subject_names[ (string) $g->subject_key ] ?? (string) $g->subject_key,
-				'id'      => $this->avatars->id( AvatarEntity::Group, $gid ),
-				'url'     => $map[ AvatarEntity::Group->value ][ $gid ] ?? '',
-			);
-		}
-
-		$brand_id = $this->avatars->id( AvatarEntity::Brand, '' );
-
-		return array(
-			'brand'    => array(
-				'id'  => $brand_id,
-				'url' => $this->avatars->attachmentUrl( $brand_id ),
-			),
-			'subjects' => $subject,
-			'groups'   => $groups,
-		);
+		$this->render( 'admin/settings', array(
+			'active_tab'   => $activeTab,
+			'tabs'         => $navigation,
+			'selected_tab' => $selectedTab,
+			'tab_data'     => null === $selectedTab ? array() : $this->settingsViewData->load( $activeTab, $this->sanitizeKey( 'subject_view', 'GET' ) ) + $selectedTab['data'],
+		) );
 	}
 
 	/**

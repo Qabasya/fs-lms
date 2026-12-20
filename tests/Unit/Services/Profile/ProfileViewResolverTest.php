@@ -6,6 +6,7 @@ namespace Unit\Services\Profile;
 
 use Inc\DTO\Person\PersonDTO;
 use Inc\DTO\Profile\ProfileContext;
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Access\UserRole;
 use Inc\Managers\Course\CourseManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
@@ -14,6 +15,7 @@ use Inc\Repositories\WPDBRepositories\PersonRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Shared\AvatarService;
 use Inc\Services\Profile\LearnerProfileView;
+use Inc\Services\Profile\ProfileNavigation;
 use Inc\Services\Profile\ProfileViewResolver;
 use Inc\Services\Exam\ExamAccessGuard;
 use Inc\Services\Profile\TeacherProfileView;
@@ -50,6 +52,7 @@ class ProfileViewResolverTest extends TestCase {
 			$this->createStub( \Inc\Services\Profile\HomeLayoutService::class ),
 			$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 			$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
+			new ProfileNavigation(),
 		);
 	}
 
@@ -62,6 +65,25 @@ class ProfileViewResolverTest extends TestCase {
 	public function test_learner_roles_get_learner_view(): void {
 		self::assertInstanceOf( LearnerProfileView::class, $this->resolver->viewFor( UserRole::FSStudent ) );
 		self::assertInstanceOf( LearnerProfileView::class, $this->resolver->viewFor( UserRole::FSParent ) );
+	}
+
+	public function test_manage_zone_requires_capability_independently_of_learn_view(): void {
+		$resolver = $this->resolverFor( UserRole::FSTeacher );
+		try {
+			$GLOBALS['_test_user_can'][21] = array( Capability::ManageSubjects->value => true );
+			self::assertSame( array( 'learn' ), array_keys( $resolver->jsConfig( 21 )['zones'] ) );
+
+			$GLOBALS['_test_user_can'][21][ Capability::ManageLmsPlatform->value ] = true;
+			$config = $resolver->jsConfig( 21 );
+			self::assertSame( array( 'learn', 'manage' ), array_keys( $config['zones'] ) );
+			self::assertSame( $config['screens'][0], $config['zones']['learn']['start'] );
+			self::assertCount( 6, $config['zones']['manage']['nav'] );
+			self::assertSame( 'manage-home', $config['zones']['manage']['start'] );
+			self::assertStringContainsString( 'zone=manage&screen=manage-settings', $config['zones']['manage']['nav'][1]['href'] );
+			self::assertSame( 'get_manage_settings_navigation', $config['zones']['manage']['settings']['actions']['getNavigation'] );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
+		}
 	}
 
 	/** Резолвер с заранее известным контекстом пользователя (роль и «только чтение»). */
@@ -95,6 +117,7 @@ class ProfileViewResolverTest extends TestCase {
 			$this->createStub( \Inc\Services\Profile\HomeLayoutService::class ),
 			$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 			$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
+			new ProfileNavigation(),
 		);
 	}
 
@@ -237,6 +260,7 @@ class ProfileViewResolverTest extends TestCase {
 			$this->createStub( \Inc\Services\Profile\HomeLayoutService::class ),
 			$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 			$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),
+			new ProfileNavigation(),
 		);
 
 		$config = $resolver->jsConfig( 5 );

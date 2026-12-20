@@ -94,7 +94,7 @@ class ConsentSettingsCallbacks extends BaseController {
 			'name'     => $name,
 			'page_id'  => $pageId,
 			// get_edit_post_link() — ссылка на редактирование страницы
-			'edit_url' => get_edit_post_link( $pageId, 'raw' ),
+			'edit_url' => $this->posts->editUrl( $pageId ),
 		) );
 	}
 
@@ -146,8 +146,7 @@ class ConsentSettingsCallbacks extends BaseController {
 				continue;
 			}
 
-			// get_post() — получение объекта страницы
-			$page = get_post( $pageId );
+			$page = $this->posts->get( $pageId );
 			if ( ! $page ) {
 				continue;
 			}
@@ -164,8 +163,7 @@ class ConsentSettingsCallbacks extends BaseController {
 				) );
 			}
 
-			// wp_get_post_revisions() — получение всех ревизий страницы
-			foreach ( wp_get_post_revisions( $pageId, array( 'order' => 'DESC' ) ) as $rev ) {
+			foreach ( $this->posts->revisions( $pageId ) as $rev ) {
 				if ( hash( 'sha256', $rev->post_content ) === $hash ) {
 					$this->success( array(
 						'found'   => true,

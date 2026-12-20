@@ -106,7 +106,7 @@ class VideoLibrarySettingsController extends BaseController {
 	 */
 	public function registerSettingsTab( array $tabs ): array {
 		if ( $this->config->isEnabled() ) {
-			$tabs['tab-s3'] = array( 'title' => 'S3 хранилище', 'path' => $this->path( 'inc/Modules/VideoLibrary/templates/settings-tab.php' ) );
+			$tabs['tab-s3'] = array( 'title' => 'S3 хранилище', 'path' => $this->path( 'inc/Modules/VideoLibrary/templates/settings-tab.php' ), 'group' => 'Интеграции' );
 		}
 		return $tabs;
 	}

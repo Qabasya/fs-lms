@@ -146,6 +146,27 @@ class GroupsRepository {
 		) ?: array();
 	}
 
+	/** @param string[] $subjectKeys @return array<string,int> */
+	public function countForSubjectKeys( array $subjectKeys ): array {
+		if ( array() === $subjectKeys ) {
+			return array();
+		}
+		$counts = array();
+		$args = array();
+		foreach ( array_values( array_unique( $subjectKeys ) ) as $index => $key ) {
+			// Use the same column-to-value comparison as findBySubjectKey for every requested key.
+			$counts[ $key ] = '(SELECT COUNT(*) FROM %i WHERE subject_key = %s) AS subject_' . $index;
+			array_push( $args, $this->table, $key );
+		}
+		$sql = $this->wpdb->prepare( 'SELECT ' . implode( ', ', $counts ), ...$args );
+		$row = $this->wpdb->get_row( $sql, ARRAY_N ) ?: array();
+		$result = array();
+		foreach ( array_keys( $counts ) as $index => $key ) {
+			$result[ $key ] = (int) ( $row[ $index ] ?? 0 );
+		}
+		return $result;
+	}
+
 	/**
 	 * Находит группы по ID периода и ключу предмета.
 	 *

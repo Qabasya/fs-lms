@@ -68,7 +68,7 @@ class AdSyncSettingsController extends BaseController {
 	 */
 	public function registerSettingsTab( array $tabs ): array {
 		if ( $this->config->isEnabled() ) {
-			$tabs['tab-adsync'] = array( 'title' => 'AdSync', 'path' => $this->path( 'inc/Modules/AdSync/templates/settings-tab.php' ) );
+			$tabs['tab-adsync'] = array( 'title' => 'AdSync', 'path' => $this->path( 'inc/Modules/AdSync/templates/settings-tab.php' ), 'group' => 'Интеграции' );
 		}
 		return $tabs;
 	}

@@ -50,6 +50,7 @@ class ProfileViewResolver {
 		private readonly HomeLayoutService       $layouts,
 		private readonly RankingAccessService    $rankingAccess,
 		private readonly LearnerRankingSection   $rankingSection,
+		private readonly ProfileNavigation       $navigation,
 	) {}
 
 
@@ -97,6 +98,10 @@ class ProfileViewResolver {
 		return null;
 	}
 
+	public function canEnter( int $wpUserId ): bool {
+		return $this->navigation->canManage( $wpUserId ) || null !== $this->viewFor( $this->context( $wpUserId )->role );
+	}
+
 	/**
 	 * Собирает `window.fsProfile` для локализации в Enqueue.
 	 *
@@ -105,6 +110,8 @@ class ProfileViewResolver {
 	public function jsConfig( int $wpUserId ): array {
 		$ctx    = $this->context( $wpUserId );
 		$config = $this->baseConfig( $wpUserId, $ctx );
+		$config['profileUrl'] = PageRoutes::UserProfile->url();
+		$config['zones'] = $this->navigation->zones( $wpUserId, $config['screens'], array_merge( $config['nav'], $config['examNav'] ?? array() ) );
 
 		// Колокольчик уведомлений — общий для всех ролей кабинета (не только препода/ученика).
 		$config['notifications'] = array(
