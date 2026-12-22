@@ -6,10 +6,11 @@ namespace Inc\Callbacks\Profile;
 
 use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Access\UserRole;
+use Inc\Enums\Profile\NotificationType;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Profile\DashboardService;
 use Inc\Services\Profile\HomeLayoutService;
-use Inc\Enums\Access\UserRole;
 use Inc\Shared\Traits\AjaxResponse;
 use Inc\Shared\Traits\Authorizer;
 
@@ -37,9 +38,14 @@ class DashboardCallbacks extends BaseController {
 		$isOffice = user_can( $userId, Capability::ManageLmsPlatform->value );
 
 		$data = $this->service->build( $userId, $isOffice );
-		$user = get_userdata( $userId );
-		if ( ! $isOffice && $user && in_array( UserRole::FSMethodist->value, (array) $user->roles, true ) ) {
-			$data['worklist']['alerts'] = array_merge( $data['worklist']['alerts'], $this->service->missingTopics( $userId, true ) );
+
+		$roles = get_userdata( $userId )->roles ?? array();
+		if ( $isOffice && ! in_array( UserRole::FSOffice->value, $roles, true ) ) {
+			$alerts = array_filter(
+				$data['worklist']['alerts'],
+				static fn( array $alert ): bool => NotificationType::MissingTopic->value !== $alert['kind']
+			);
+			$data['worklist']['alerts'] = array_values( $alerts );
 		}
 		$this->success( $data + array( 'home_layout' => $this->layouts->get( $userId, $isOffice ? UserRole::FSOffice : UserRole::FSTeacher ) ) );
 	}

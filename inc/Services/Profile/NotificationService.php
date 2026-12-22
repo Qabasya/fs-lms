@@ -151,12 +151,13 @@ readonly class NotificationService {
 	 *
 	 * @return int[]
 	 */
-	public function attentionAdminUserIds(): array {
-		return array_values( array_unique( array_merge( $this->adminUserIds(), array_map( static fn( $user ): int => $user->id, $this->users->getByRole( UserRole::FSMethodist ) ), array_map( static fn( $user ): int => $user->id, $this->users->getByCapability( \Inc\Enums\Access\Capability::Admin ) ) ) ) );
-	}
-
 	public function adminUserIds(): array {
 		return array_map( static fn( $user ): int => $user->id, $this->users->getByRole( UserRole::FSOffice ) );
+	}
+
+	/** Проверяет роль при чтении, в том числе для уведомлений, отправленных ранее. */
+	public function canViewMissingTopic( int $userId ): bool {
+		return in_array( UserRole::FSOffice->value, $this->userManager->find( $userId )?->roles ?? array(), true );
 	}
 
 	/** Отображаемое имя пользователя (преподавателя) для текста плитки; пусто — учётки нет. */

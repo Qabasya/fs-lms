@@ -42,10 +42,11 @@ class NotificationCallbacks extends BaseController {
 			return;
 		}
 
-		$userId = get_current_user_id();
-		$items  = array_map(
+		$userId              = get_current_user_id();
+		$includeMissingTopic = $this->service->canViewMissingTopic( $userId );
+		$items               = array_map(
 			fn( $n ) => $this->service->toClientArray( $n ),
-			$this->notifications->listRecent( $userId, 30 )
+			$this->notifications->listRecent( $userId, 30, $includeMissingTopic )
 		);
 		$this->notifications->markAllSeen( $userId );
 
@@ -65,18 +66,19 @@ class NotificationCallbacks extends BaseController {
 			return;
 		}
 
-		$userId = get_current_user_id();
-		$after  = $this->sanitizeInt( 'after' );
-		$fresh  = $after > 0
-			? array_map( fn( $n ) => $this->service->toClientArray( $n ), $this->notifications->listUnseenAfter( $userId, $after ) )
+		$userId              = get_current_user_id();
+		$includeMissingTopic = $this->service->canViewMissingTopic( $userId );
+		$after               = $this->sanitizeInt( 'after' );
+		$fresh               = $after > 0
+			? array_map( fn( $n ) => $this->service->toClientArray( $n ), $this->notifications->listUnseenAfter( $userId, $after, 5, $includeMissingTopic ) )
 			: array();
 
 		$this->success( array(
-			'unseen'    => $this->notifications->unseenCount( $userId ),
-			'latest_id' => $this->notifications->latestId( $userId ),
-			'fresh'     => $fresh,
+			'unseen'       => $this->notifications->unseenCount( $userId, $includeMissingTopic ),
+			'latest_id'    => $this->notifications->latestId( $userId, $includeMissingTopic ),
+			'fresh'        => $fresh,
 			// Важные невыполненные плитки — плашка сверху экрана (перечитывается каждый опрос и при загрузке).
-			'pinned'    => $this->pinned->forUser( $userId ),
+			'pinned'       => $this->pinned->forUser( $userId ),
 			'pinned_types' => PinnedNotificationService::typeValues(),
 		) );
 	}

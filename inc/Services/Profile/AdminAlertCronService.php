@@ -63,7 +63,7 @@ class AdminAlertCronService {
 		if ( null === $this->dashboard ) {
 			return;
 		}
-		$admins = $this->notifications->attentionAdminUserIds();
+		$admins = $this->notifications->adminUserIds();
 		$items = $this->dashboard->missingTopics( 0, true );
 		$this->attentionLog?->record( array( 'alerts' => $items, 'to_fill' => array(), 'to_review' => array() ), true );
 		foreach ( $items as $item ) {

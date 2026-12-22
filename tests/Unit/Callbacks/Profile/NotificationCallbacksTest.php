@@ -47,7 +47,8 @@ class NotificationCallbacksTest extends TestCase {
 
 	public function test_get_notifications_lists_maps_client_array_and_marks_seen(): void {
 		$dto = $this->dto();
-		$this->notifications->method( 'listRecent' )->with( 7, 30 )->willReturn( array( $dto ) );
+		$this->service->method( 'canViewMissingTopic' )->with( 7 )->willReturn( false );
+		$this->notifications->expects( $this->once() )->method( 'listRecent' )->with( 7, 30, false )->willReturn( array( $dto ) );
 		$this->service->method( 'toClientArray' )->with( $dto )->willReturn( array( 'id' => 1, 'title' => 'X' ) );
 		$this->notifications->expects( $this->once() )->method( 'markAllSeen' )->with( 7 );
 
@@ -68,12 +69,17 @@ class NotificationCallbacksTest extends TestCase {
 	}
 
 	public function test_get_notifications_count_returns_unseen_for_current_user(): void {
-		$this->notifications->method( 'unseenCount' )->with( 7 )->willReturn( 3 );
+		$_POST = array( 'after' => '10' );
+		$this->service->method( 'canViewMissingTopic' )->with( 7 )->willReturn( false );
+		$this->notifications->expects( $this->once() )->method( 'unseenCount' )->with( 7, false )->willReturn( 3 );
+		$this->notifications->expects( $this->once() )->method( 'latestId' )->with( 7, false )->willReturn( 11 );
+		$this->notifications->expects( $this->once() )->method( 'listUnseenAfter' )->with( 7, 10, 5, false )->willReturn( array() );
 
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxGetNotificationsCount() );
 
 		self::assertTrue( $r->success );
 		self::assertSame( 3, $r->payload['unseen'] );
+		self::assertSame( 11, $r->payload['latest_id'] );
 	}
 
 	public function test_mark_notification_read_uses_current_user_id_ignoring_client_supplied_ids(): void {
