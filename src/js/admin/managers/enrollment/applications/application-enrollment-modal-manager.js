@@ -13,6 +13,7 @@
  * @requires showModalError, clearModalError - утилиты для отображения ошибок в модалке
  */
 
+import { userDirectoryRoot, refreshUserDirectory } from '../../../modules/user-directory-scope.js';
 import { ApplicationEnrollmentModal } from '../../../modals/enrollment/applications/application-enrollment-modal.js';
 import { showModalError, clearModalError } from '../../../modules/utils.js';
 
@@ -77,8 +78,8 @@ export const ApplicationEnrollmentModalManager = {
      */
     _bindEvents() {
         // Открытие модалки по клику на кнопку "Зачислить".
-        // Используется делегирование событий через $(document).on(...) — см. пояснение в предыдущем модуле.
-        $( document ).on( 'click', '.js-enrollment-application', ( e ) => {
+        // Используется делегирование событий через $( userDirectoryRoot() ).on(...) — см. пояснение в предыдущем модуле.
+        $( userDirectoryRoot() ).on( 'click', '.js-enrollment-application', ( e ) => {
             e.preventDefault();
             const $btn   = $( e.currentTarget );
             const appId  = $btn.data( 'id' );
@@ -98,7 +99,7 @@ export const ApplicationEnrollmentModalManager = {
         } );
 
         // Обработчик кнопки "Начать зачисление" внутри модалки (если она там есть)
-        $( document ).on( 'click', '.js-start-enrollment', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click', '.js-start-enrollment', ( e ) => {
             e.preventDefault();
             this._handleStartEnrollment( $( e.currentTarget ) );
         } );
@@ -106,7 +107,7 @@ export const ApplicationEnrollmentModalManager = {
         // КАСКАДНЫЕ DROPDOWNS: При изменении периода или предмета — перезагружаем список групп.
         //Группы зависят и от периода, и от предмета. Поэтому при изменении любого 
         // из этих полей нужно заново запросить у сервера доступные группы.
-        $( document ).on( 'change', '#enroll-period, #enroll-subject', () => {
+        $( userDirectoryRoot() ).on( 'change', '#enroll-period, #enroll-subject', () => {
             this._reloadGroups();
         } );
 
@@ -147,7 +148,7 @@ export const ApplicationEnrollmentModalManager = {
             .done( ( res ) => {
                 if ( res.success ) {
                     // После успешного старта — перезагружаем страницу, чтобы обновить статус заявки в списке
-                    location.reload();
+                    refreshUserDirectory();
                 } else {
                     showModalError( res.data?.message || res.data || 'Ошибка.', ApplicationEnrollmentModal.$modal );
                     $btn.prop( 'disabled', false ); // Разблокируем кнопку при ошибке
@@ -279,7 +280,7 @@ export const ApplicationEnrollmentModalManager = {
                     // Закрываем модалку с небольшой задержкой, чтобы пользователь увидел анимацию успеха
                     ApplicationEnrollmentModal.close();
                     // Перезагружаем страницу, чтобы обновить список заявок
-                    location.reload();
+                    refreshUserDirectory();
                 } else {
                     showModalError( res.data?.message || res.data || 'Ошибка зачисления.', ApplicationEnrollmentModal.$modal );
                     ApplicationEnrollmentModal.setEnrollState( false ); // Разблокируем кнопку при ошибке

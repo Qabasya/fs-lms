@@ -29,14 +29,16 @@ class RankingSettingsViewService {
 			}
 		}
 		$cards = array();
-		foreach ( $this->config->usesSubjectRanking() ? $this->subjects->readAll() : array() as $subject ) {
+		$subjectMode = $this->config->usesSubjectRanking();
+		$subjects = $this->subjects->readAll();
+		foreach ( $subjectMode ? $subjects : array() as $subject ) {
 			$policy = $this->config->rankingForSubject( $subject->key );
 			$cards[] = array( 'subject' => $subject, 'policy' => $policy );
 		}
 		return array(
-			'subject_settings' => $this->config->usesSubjectRanking(),
+			'subject_settings' => $subjectMode,
 			'cards' => $cards,
-			'subjects' => $this->subjects->readAll(),
+			'subjects' => $subjects,
 			'students' => array_values( $students ),
 			'hidden_subjects' => $this->config->rankingHiddenSubjects(),
 			'excluded_students' => $this->config->rankingExcludedStudents(),

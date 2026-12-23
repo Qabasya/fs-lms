@@ -1,7 +1,8 @@
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { settingsAccordion } from './card.js';
+import { beginBusy } from '../../common/components/busy.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { createApi } from '../api.js';
 import { esc } from '../utils.js';
-import { zoneUrl } from '../zone-navigation.js';
 import { guardSettingsForm } from './form-navigation.js';
 
 function documentLink(href, label) {
@@ -27,7 +28,6 @@ function consentRows(rows, writable) {
 
 export function renderManageConsents(root, config, url) {
     const api = createApi(config);
-    const index = zoneUrl(url, 'manage', 'manage-settings');
     let rows = [];
     let edit;
     let changing = false;
@@ -35,7 +35,7 @@ export function renderManageConsents(root, config, url) {
     let disposed = false;
 
     const draw = content => { root.innerHTML = `<div class="fs-manage">
-        <nav class="fs-directory-views" aria-label="Настройки"><a data-manage-route="manage-settings" href="${esc(index)}">Все настройки</a><span aria-current="page">Согласия</span></nav>
+
         ${content}
     </div>`; };
 
@@ -54,23 +54,18 @@ export function renderManageConsents(root, config, url) {
             if (disposed) return;
             rows = data.rows;
             edit = data.edit && createApi(data.edit);
-            draw(`<section class="prof-card">
-                <div class="prof-card-head"><h3>Согласия</h3></div>
-                <p>Для форм заявок опубликуйте согласие с ключом <code>pd_processing</code>. Текст и ревизии хранятся на странице WordPress.</p>
+            draw(settingsAccordion('consents', 'Согласия', `<p>Для форм заявок опубликуйте согласие с ключом <code>pd_processing</code>. Текст и ревизии хранятся на странице WordPress.</p>
                 <div data-consent-rows></div>
                 ${edit ? `<form data-consent-add class="fs-consent-form">
                     <label class="fs-directory-field">Название<input name="name" required></label>
                     <label class="fs-directory-field">Ключ<input name="key" pattern="[a-z0-9_\\-]+" title="Строчные латинские буквы, цифры, дефис или подчёркивание" required></label>
                     <button class="prof-btn prof-btn-primary" type="submit">Добавить согласие</button>
                 </form><p data-consent-status role="status" tabindex="-1"></p>` : ''}
-            </section>
-            ${edit ? `<section class="prof-card">
-                <div class="prof-card-head"><h3>Поиск версии</h3></div>
-                <form data-consent-lookup class="fs-consent-form">
+            `, '', { url }) + (edit ? settingsAccordion('consent-lookup', 'Поиск версии', `<form data-consent-lookup class="fs-consent-form">
                     <label class="fs-directory-field">Хеш SHA-256<input name="hash" required></label>
                     <button class="prof-btn" type="submit">Найти</button>
                 </form><div class="fs-consent-match" data-consent-match role="status"></div>
-            </section>` : ''}`);
+            `, '', { url }) : ''));
             updateRows();
         } catch (error) {
             if (disposed) return;
@@ -79,12 +74,14 @@ export function renderManageConsents(root, config, url) {
         } finally { if (!disposed) root.removeAttribute('aria-busy'); }
     }
 
-    async function change(action, payload, form) {
+    async function change(action, payload, form, trigger) {
         if (!edit || changing) return;
         const status = root.querySelector('[data-consent-status]');
         changing = true;
+        const controls = [...root.querySelectorAll('[data-consent-add] button[type="submit"], [data-consent-delete]')];
+        const release = beginBusy(root.querySelector('[data-consent-rows]'), { controls });
         try {
-            if (action === 'delete' && (!await confirmDialog('Удалить согласие из списка? Страница и её история сохранятся.', 'Удалить') || disposed)) return;
+            if (action === 'delete' && (!await confirmPopover(trigger, 'Удалить согласие из списка? Страница и её история сохранятся.', 'Удалить', { danger: true }) || disposed)) return;
             status.textContent = 'Сохранение…';
             const result = await edit(action, payload);
             if (disposed) return;
@@ -95,7 +92,7 @@ export function renderManageConsents(root, config, url) {
             status.textContent = action === 'delete' ? 'Согласие удалено.' : 'Согласие добавлено.';
             if (!form) status.focus();
         } catch (error) { if (!disposed) status.textContent = error.message; }
-        finally { changing = false; }
+        finally { changing = false; release(); }
     }
 
     async function find(form) {
@@ -130,7 +127,7 @@ export function renderManageConsents(root, config, url) {
     };
     const click = event => {
         const button = event.target.closest('[data-consent-delete]');
-        if (button) change('delete', { key: button.dataset.consentDelete });
+        if (button) change('delete', { key: button.dataset.consentDelete }, null, button);
     };
     const navigation = guardSettingsForm({
         busy: () => changing,

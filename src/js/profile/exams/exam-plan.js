@@ -12,7 +12,7 @@
 import { pickerButtonHtml } from '../picker.js';
 import { esc, toast, emptyState, openCtxMenu, openCtxMenuRaw, closeCtxMenu, fmtDayMonth, chipHtml } from '../utils.js';
 import { icoChevronLeft, icoChevronRight, icoCalendarBoard, icoAlert, icoPlus } from '../../common/icons.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { createApi } from '../api.js';
 import { DOW_RU, MONTHS_RU } from '../constants.js';
 import { computeMonths, shiftMonth, monthCells } from '../ktp/ktp-calendar-model.js';
@@ -190,7 +190,7 @@ function render() {
     const links = document.getElementById('examLinks');
     if (links) { links.onclick = openLinks; }
     const publish = document.getElementById('examPublish');
-    if (publish) { publish.onclick = doPublish; }
+    if (publish) { publish.onclick = () => doPublish(publish); }
     const actions = document.getElementById('examActions');
     if (actions) { actions.onclick = () => openActionsMenu(actions); }
 
@@ -321,12 +321,12 @@ function openActionsMenu(anchor) {
         if (item) { item.addEventListener('click', () => { closeCtxMenu(); handler(); }); }
     };
     bind('cancel', () => openCancelForm({ api, anchor, event: plan.event, onDone: () => load(plan.event.id, true) }));
-    bind('delete', doDelete);
+    bind('delete', () => doDelete(anchor));
 }
 
 /** Удаление доступно, пока в проведении нет записей участников: иначе сервер откажет и подскажет отмену. */
-async function doDelete() {
-    if (!await confirmDialog(DELETE_TEXT, 'Удалить проведение', 'Не удалять')) { return; }
+async function doDelete(anchor) {
+    if (!await confirmPopover(anchor, DELETE_TEXT, 'Удалить проведение', { danger: true })) { return; }
     try {
         await api('deleteEvent', { event_id: plan.event.id, version: plan.event.version });
         toast('Проведение удалено');
@@ -337,8 +337,8 @@ async function doDelete() {
     }
 }
 
-async function doPublish() {
-    if (!await confirmDialog(PUBLISH_TEXT, 'Опубликовать', 'Не публиковать')) { return; }
+async function doPublish(anchor) {
+    if (!await confirmPopover(anchor, PUBLISH_TEXT, 'Опубликовать')) { return; }
     try {
         await api('publishEvent', { event_id: plan.event.id, version: plan.event.version });
         toast('Проведение опубликовано');

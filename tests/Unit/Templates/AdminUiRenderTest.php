@@ -100,6 +100,50 @@ final class AdminUiRenderTest extends TestCase {
 		self::assertStringContainsString( 'js-delete-room', $html );
 	}
 
+	public function test_row_action_icons_preserve_commands_and_split_default(): void {
+		require_once __DIR__ . '/../../../templates/admin/components/UI/row_actions.php';
+		$commands = [
+			[ 'label' => 'Изменить', 'class' => 'js-edit', 'icon' => \Inc\Enums\Ui\Icon::ActionEdit, 'data-id' => 7 ],
+			null,
+			[ 'label' => 'Экспорт', 'class' => 'js-export' ],
+			[ 'label' => 'Удалить', 'class' => 'js-delete', 'icon' => \Inc\Enums\Ui\Icon::ActionDelete ],
+		];
+		$html = $this->render( static fn() => render_fs_row_actions( $commands, true ) );
+		self::assertStringContainsString( 'fs-row-actions--icons', $html );
+		self::assertStringContainsString( 'aria-label="Изменить" data-tooltip="Изменить"', $html );
+		self::assertStringContainsString( 'class="js-delete fs-row-actions__icon fs-text-danger"', $html );
+		self::assertStringContainsString( 'data-id="7"', $html );
+		self::assertMatchesRegularExpression( '/js-edit.*popovertarget=.*js-export">Экспорт.*<\/div><button[^>]*js-delete/s', $html );
+		$split = $this->render( static fn() => render_fs_row_actions( $commands ) );
+		self::assertStringNotContainsString( 'fs-row-actions--icons', $split );
+		self::assertStringContainsString( 'data-id="7">Изменить</button>', $split );
+		$only = $this->render( static fn() => render_fs_row_actions( [ $commands[0] ], true ) );
+		self::assertStringNotContainsString( 'popover', $only );
+	}
+
+	public function test_row_action_icons_limit_students_to_primary_menu_and_expel(): void {
+		require_once __DIR__ . '/../../../templates/admin/components/UI/row_actions.php';
+		$commands = [
+			[ 'label' => 'Просмотр', 'class' => 'js-view-person', 'icon' => \Inc\Enums\Ui\Icon::ActionView ],
+			[ 'label' => 'Экспорт', 'class' => 'js-export-person' ],
+			[ 'label' => 'Перевести', 'class' => 'js-transfer-student', 'icon' => \Inc\Enums\Ui\Icon::ActionTransfer, 'data-person' => 42 ],
+			[ 'label' => 'Отчислить', 'class' => 'js-expel-student fs-text-danger', 'icon' => \Inc\Enums\Ui\Icon::ActionExpel ],
+		];
+		$html = $this->render( static fn() => render_fs_row_actions( $commands, true ) );
+		self::assertSame( 3, substr_count( $html, '<svg' ) );
+		self::assertMatchesRegularExpression( '/js-view-person.*popovertarget=.*js-export-person">Экспорт.*js-transfer-student" data-person="42">Перевести.*<\/div><button[^>]*js-expel-student fs-text-danger fs-row-actions__icon[^>]*aria-label="Отчислить"/s', $html );
+		$split = $this->render( static fn() => render_fs_row_actions( $commands ) );
+		self::assertStringContainsString( 'js-view-person">Просмотр', $split );
+		self::assertStringContainsString( 'js-expel-student fs-text-danger">Отчислить', $split );
+	}
+
+	public function test_cabinet_status_chip_uses_semantic_tones(): void {
+		$html = $this->render( static fn() => render_fs_status_chip( 'Ожидание', 'wait' ) );
+		self::assertSame( '<span class="stc stc-wait">Ожидание</span>', $html );
+		$html = $this->render( static fn() => render_fs_status_chip( 'Статус', 'invalid' ) );
+		self::assertSame( '<span class="stc stc-none">Статус</span>', $html );
+	}
+
 	public function test_badge_uses_known_color_and_preserves_class(): void {
 		$html = $this->render( static fn() => render_fs_badge( 'Готово', 'purple', 'extra' ) );
 		self::assertStringContainsString( 'class="fs-badge is-purple extra"', $html );

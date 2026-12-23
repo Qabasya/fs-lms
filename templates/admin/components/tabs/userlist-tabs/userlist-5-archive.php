@@ -363,7 +363,15 @@ $filterUrl     = add_query_arg( array_merge( $activeFilters, $sortParams ), $bas
 						EnrollmentStatus::Transferred => 'yellow',
 						EnrollmentStatus::Expelled    => 'red',
 					};
-					render_fs_badge( $status->label(), $badgeColor );
+					if ( ! empty( $manage_panel ) ) {
+						render_fs_status_chip( $status->label(), match ( $status ) {
+							EnrollmentStatus::Active => 'ok',
+							EnrollmentStatus::Finished, EnrollmentStatus::Transferred => 'saved',
+							EnrollmentStatus::Expelled => 'no',
+						} );
+					} else {
+						render_fs_badge( $status->label(), $badgeColor );
+					}
 					?>
 				</td>
 
@@ -389,6 +397,7 @@ $filterUrl     = add_query_arg( array_merge( $activeFilters, $sortParams ), $bas
 						array(
 							'label' => __( 'Просмотреть', 'fs-lms' ),
 							'class' => 'js-view-archive',
+							'icon' => \Inc\Enums\Ui\Icon::ActionView,
 						),
 						array(
 							'label' => __( 'Вернуть в заявки', 'fs-lms' ),
@@ -396,7 +405,7 @@ $filterUrl     = add_query_arg( array_merge( $activeFilters, $sortParams ), $bas
 							'data-archive-id' => (string) $row->id,
 							'data-has-parent' => $row->parentPersonId > 0 ? '1' : '0',
 						),
-					) );
+					), ! empty( $manage_panel ) );
 					?>
 				</td>
 
@@ -406,7 +415,7 @@ $filterUrl     = add_query_arg( array_merge( $activeFilters, $sortParams ), $bas
 		</tbody>
 	</table>
 
-	<?php render_fs_pagination( $page, $pages, add_query_arg( 'paged', '%#%', $filterUrl ) ); ?>
+	<?php render_fs_pagination( $page, $pages, add_query_arg( array( 'paged' => '%#%' ), $filterUrl ) ); ?>
 
 </div>
 

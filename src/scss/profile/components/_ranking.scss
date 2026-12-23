@@ -9,10 +9,10 @@
 
 .ranking-message { padding: $ranking-name-padding 0; color: var(--muted); }
 
-/* Шапка — высотой со строки данных ($ranking-row-height, как tbody журнала); заголовки — по центру
+/* Шапка — высотой со строки данных (--journal-row-height, как tbody журнала); заголовки — по центру
    обеих осей (в журнале подпись колонки ученика прижата влево, здесь данные всех колонок
    по центру — и шапки за ними). */
-.ranking-table thead tr { height: $ranking-row-height; }
+.ranking-table thead tr { height: var(--journal-row-height); }
 .ranking-table thead th { vertical-align: middle; }
 .ranking-table .hd-name { text-align: center; }
 
@@ -36,13 +36,13 @@
 .ranking-trend:focus-visible { outline: 2px solid currentcolor; outline-offset: 2px; }
 
 /* Сотрудники: подсветка строки цветом направления при наведении. */
-.jgrid.ranking-table:not(.ranking-table--learner) tbody tr:hover td { background: var(--subject-color-hover, var(--surface-2)); }
+.jgrid.ranking-table:not(.ranking-table--learner) tbody tr:hover td { background: var(--subject-color-hover, var(--ranking-fallback)); }
 
 /* Собственная строка выделена оттенком направления, в том числе при наведении. */
 .jgrid.ranking-table--learner tbody tr:hover td { background: transparent; }
 
 .jgrid.ranking-table--learner tbody tr.ranking-self td,
-.jgrid.ranking-table--learner tbody tr.ranking-self:hover td { background: var(--subject-color-hover, var(--surface-2)); }
+.jgrid.ranking-table--learner tbody tr.ranking-self:hover td { background: var(--subject-color-hover, var(--ranking-fallback)); }
 
 .ranking-table tr[data-score-row] { cursor: pointer; }
 .ranking-table tr[data-score-row]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

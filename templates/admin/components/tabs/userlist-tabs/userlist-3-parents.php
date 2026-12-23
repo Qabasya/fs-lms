@@ -167,6 +167,7 @@ $sortUrl       = add_query_arg( $activeFilters, $baseUrl );
 						array(
 							'label' => __( 'Просмотреть', 'fs-lms' ),
 							'class' => 'js-view-person',
+							'icon' => \Inc\Enums\Ui\Icon::ActionView,
 							'data-person-id' => (string) $parentPerson->id,
 							'data-wp-user-id' => (string) ( $parentPerson->wpUserId ?? 0 ),
 							'data-person-type' => 'parent',
@@ -179,7 +180,7 @@ $sortUrl       = add_query_arg( $activeFilters, $baseUrl );
 							'data-person-id' => (string) $parentPerson->id,
 							'data-person-type' => 'parent',
 						) : null,
-					) );
+					), ! empty( $manage_panel ) );
 					?>
 				</td>
 

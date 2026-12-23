@@ -7,6 +7,7 @@
  * @requires jQuery
  */
 
+import { userDirectoryRoot, refreshUserDirectory } from '../../../modules/user-directory-scope.js';
 import { showModalError } from '../../../modules/utils.js';
 
 const $ = jQuery;
@@ -36,7 +37,7 @@ export const createApplicationModalManager = ( cfg ) => ( {
      * @private
      */
     _bindEvents() {
-        $( document ).on( 'click', cfg.openSelector, ( e ) => {
+        $( userDirectoryRoot() ).on( 'click', cfg.openSelector, ( e ) => {
             e.preventDefault(); // Отменяет стандартное поведение браузера (переход по ссылке, прокрутка)
             cfg.modal.open( cfg.readButton( $( e.currentTarget ) ) );
         } );
@@ -65,7 +66,7 @@ export const createApplicationModalManager = ( cfg ) => ( {
             .done( ( res ) => {
                 if ( res.success ) {
                     cfg.modal.close();
-                    location.reload();
+                    refreshUserDirectory();
                 } else {
                     showModalError( res.data?.message || res.data || 'Ошибка сохранения.', cfg.modal.$modal );
                     cfg.modal.setSaveState( false );

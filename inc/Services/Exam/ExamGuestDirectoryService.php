@@ -142,6 +142,7 @@ class ExamGuestDirectoryService {
 			'session'    => isset( $row['scheduled_at'] ) ? $this->time->toLocal( (string) $row['scheduled_at'] ) : '',
 			'session_utc' => (string) ( $row['scheduled_at'] ?? '' ),
 			'status'     => null !== $status ? $status->label() : '',
+			'status_key' => $status?->value ?? '',
 		);
 	}
 }

@@ -13,7 +13,7 @@ import { fieldPickerHtml } from '../picker.js';
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, toast, openGradePopPositioned, closeGradePop, fmtDate, plural } from '../utils.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { endTime } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
 
@@ -159,7 +159,7 @@ export function openSessionForm(o) {
     const del = $('[data-es="delete"]');
     if (del) {
         del.addEventListener('click', async () => {
-            const ok = await confirmDialog('Удалить сеанс? Он будет удалён без возможности восстановления.', 'Удалить сеанс', 'Не удалять');
+            const ok = await confirmPopover(del, 'Удалить сеанс? Он будет удалён без возможности восстановления.', 'Удалить сеанс', { danger: true });
             if (!ok) { return; }
             setBusy(true);
             try {

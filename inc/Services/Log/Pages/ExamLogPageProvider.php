@@ -41,16 +41,16 @@ readonly class ExamLogPageProvider implements LogPageProviderInterface {
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
-					'action'          => $this->sanitizeGetKey( 'action' ),
-					'result'          => $this->sanitizeGetKey( 'result' ),
-					'event_id'        => $this->sanitizeGetInt( 'event_id' ),
-					'session_id'      => $this->sanitizeGetInt( 'session_id' ),
-					'registration_id' => $this->sanitizeGetInt( 'registration_id' ),
-					'person'          => $this->sanitizeGetText( 'person' ),
+					'action'          => $this->sanitizeKey( 'GET' === $source ? 'action' : 'action_filter', $source ),
+					'result'          => $this->sanitizeKey( 'result', $source ),
+					'event_id'        => $this->sanitizeInt( 'event_id', $source ),
+					'session_id'      => $this->sanitizeInt( 'session_id', $source ),
+					'registration_id' => $this->sanitizeInt( 'registration_id', $source ),
+					'person'          => $this->sanitizeText( 'person', $source ),
 				),
 				$query->dateFilters()
 			)

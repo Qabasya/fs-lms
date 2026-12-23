@@ -114,7 +114,8 @@ class BundleLoader extends BaseController {
 	 * @return void
 	 */
 	public function enqueueProfile(): void {
-		$this->enqueueBundle( 'profile', 'fsProfile', $this->profileResolver->jsConfig( get_current_user_id() ) );
+		$config = $this->profileResolver->jsConfig( get_current_user_id() );
+		$this->enqueueBundle( 'profile', 'fsProfile', $config, ( isset( $config['zones']['manage']['groups'] ) || isset( $config['zones']['manage']['users'] ) ) ? array( 'jquery' ) : array() );
 		$this->enqueueMathJax();
 	}
 

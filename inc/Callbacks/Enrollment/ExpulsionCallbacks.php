@@ -183,6 +183,7 @@ class ExpulsionCallbacks extends BaseController {
 
 			return array(
 				'record_id'    => $record->id,
+				'group_id'     => $record->groupId ?? 0,
 				'subject_name' => $allSubjects[ $group?->subject_key ?? '' ] ?? ( $group?->subject_key ?? '—' ),
 				'group_title'  => $group?->name ?? '—',
 				'schedule'     => WeekDay::formatSchedule( $scheduleArray ),

@@ -20,6 +20,7 @@
  * @requires openModal, closeModal, bindEsc, unbindEsc - базовые утилиты управления модальными окнами
  */
 
+import { userDirectoryRoot } from '../../../modules/user-directory-scope.js';
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../../modules/modal-base.js';
 
 const $ = jQuery;
@@ -286,10 +287,10 @@ export const createPersonModal = ( cfg ) => ( {
 
         // Привязываем обработчик клика, который генерирует кастомное событие.
         // Это реализация паттерна Pub/Sub: модалка не знает о менеджере,
-        // она просто "сообщает" миру о событии через $(document).trigger().
+        // она просто "сообщает" миру о событии через $( userDirectoryRoot() ).trigger().
         // Менеджер (…PersonModalManager) подписан на это событие и обрабатывает его.
         $btn.on( 'click', () => {
-            $( document ).trigger( cfg.regenEvent, { wpUserId, $btn } );
+            $( userDirectoryRoot() ).trigger( cfg.regenEvent, { wpUserId, $btn } );
         } );
     },
 } );

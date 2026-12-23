@@ -35,14 +35,14 @@ readonly class AuthLogPageProvider implements LogPageProviderInterface {
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
-					'action' => $this->sanitizeGetKey( 'action' ),
-					'result' => $this->sanitizeGetKey( 'result' ),
-					'reason' => $this->sanitizeGetKey( 'reason' ),
-					'login'  => $this->sanitizeGetText( 'login' ),
+					'action' => $this->sanitizeKey( 'GET' === $source ? 'action' : 'action_filter', $source ),
+					'result' => $this->sanitizeKey( 'result', $source ),
+					'reason' => $this->sanitizeKey( 'reason', $source ),
+					'login'  => $this->sanitizeText( 'login', $source ),
 				),
 				$query->dateFilters()
 			)

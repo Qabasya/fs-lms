@@ -1,5 +1,20 @@
 @use '../../shared/tokens' as *;
 
+$cabinet: false !default;
+$copy-text: $color-text-primary;
+$copy-muted: $color-text-secondary;
+$copy-border: $color-border-input;
+$copy-success: $wp-admin-green;
+$copy-success-bg: rgba($wp-admin-green, 0.06);
+
+@if $cabinet {
+  $copy-text: var(--ink);
+  $copy-muted: var(--ink-2);
+  $copy-border: var(--line);
+  $copy-success: var(--ok-text);
+  $copy-success-bg: var(--ok-soft);
+}
+
 /* =================================================================
    COPY FIELD — input + кнопка копирования
    Использование: добавить класс js-copy-target к <input>
@@ -24,7 +39,7 @@
     height: auto;
     font-size: $font-size-sm;
     font-family: inherit;
-    color: $color-text-primary;
+    color: $copy-text;
     cursor: default;
 
     &:focus {
@@ -49,13 +64,13 @@
   overflow: hidden;
   white-space: nowrap;
   background: transparent;
-  border: 1px solid $color-border-input;
+  border: 1px solid $copy-border;
   border-radius: $border-radius-sm;
   cursor: pointer;
   height: rem(28);
   padding: 0 $spacing-xs;
   width: rem(28);
-  color: $color-text-secondary;
+  color: $copy-muted;
   transition:
     width        0.28s ease-out,
     border-color 0.18s,
@@ -74,9 +89,9 @@
 
   &.is-copied {
     width: rem(148);
-    border-color: $wp-admin-green;
-    color: $wp-admin-green;
-    background: rgba($wp-admin-green, 0.06);
+    border-color: $copy-success;
+    color: $copy-success;
+    background: $copy-success-bg;
   }
 }
 

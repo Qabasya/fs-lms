@@ -37,12 +37,12 @@ readonly class ExportLogPageProvider implements LogPageProviderInterface {
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
 					'actor_user_id' => $query->actorId,
-					'data_type'     => $this->sanitizeGetKey( 'data_type' ),
+					'data_type'     => $this->sanitizeKey( 'data_type', $source ),
 				),
 				$query->dateFilters()
 			)

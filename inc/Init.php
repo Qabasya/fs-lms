@@ -26,6 +26,8 @@ use Inc\Controllers\Task\LegacyTaskImportController;
 use Inc\Controllers\Task\TaskBulkEditController;
 use Inc\Controllers\Enrollment\EnrollmentController;
 use Inc\Controllers\Lead\LeadController;
+use Inc\Controllers\Enrollment\ManageUsersController;
+use Inc\Controllers\System\ManageOperationalController;
 use Inc\Controllers\Course\LessonController;
 use Inc\Controllers\Course\LessonMetaBoxController;
 use Inc\Controllers\Course\WorkController;
@@ -245,6 +247,8 @@ final class Init {
 			ConsentController::class,
 			ApplicationController::class,
 			EnrollmentController::class,
+			ManageUsersController::class,
+			ManageOperationalController::class,
 			LeadController::class,   // Заявки с лид-форм сайта: приём от темы по хуку + удаление в «Пользователях»
 			PiiController::class,
 			RecoveryController::class,

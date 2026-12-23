@@ -60,6 +60,12 @@ enum AjaxHook: string {
 
 	// ==================== AcademicPeriod (Учебные периоды) ====================
 	case SaveAcademicPeriod   = 'save_academic_period';
+	case GetManageModules            = 'get_manage_modules';
+	case GetManageUsers = 'get_manage_users';
+	case GetManageGroups = 'get_manage_groups';
+	case GetManagePrint = 'get_manage_print';
+	case GetManageLog = 'get_manage_log';
+	case GetManageErrorLog = 'get_manage_error_log';
 	case GetManageSettingsNavigation = 'get_manage_settings_navigation';
 	case GetManageDirectories        = 'get_manage_directories';
 	case GetManageRoles              = 'get_manage_roles';
@@ -68,6 +74,11 @@ enum AjaxHook: string {
 	case GetManageConsents           = 'get_manage_consents';
 	case GetManageImport             = 'get_manage_import';
 	case GetManageAvatars            = 'get_manage_avatars';
+	case GetManageExamSettings       = 'get_manage_exam_settings';
+	case GetManageRankingSettings    = 'get_manage_ranking_settings';
+	case GetManageConfigSettings     = 'get_manage_config_settings';
+	case GetManageIntegrationSettings = 'get_manage_integration_settings';
+	case GetManageConsultationSettings = 'get_manage_consultation_settings';
 	case SaveManageRoles             = 'save_manage_roles';
 	case GetRoomDirectory             = 'get_room_directory';
 

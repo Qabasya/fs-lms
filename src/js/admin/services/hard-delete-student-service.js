@@ -22,6 +22,7 @@
  * @requires toggleButton, apiError, showNotice - утилиты для UX и обработки ошибок
  */
 
+import { userDirectoryRoot, refreshUserDirectory } from '../modules/user-directory-scope.js';
 import '../_types.js';
 import { ConfirmModal } from '../modals/confirm-modal.js';
 import { toggleButton, apiError, showNotice } from '../modules/utils.js';
@@ -49,7 +50,7 @@ export const HardDeleteStudentService = {
         // 1. В таблице списка студентов (могут обновляться через AJAX-фильтры)
         // 2. На странице деталей студента (могут быть в разных контекстах)
         // Прямая привязка $('.js-hard-delete-student').on(...) не сработала бы для динамически добавленных кнопок.
-        $(document).on('click', '.js-hard-delete-student', (e) => this._handleDelete(e));
+        $( userDirectoryRoot() ).on('click', '.js-hard-delete-student', (e) => this._handleDelete(e));
     },
 
     /**
@@ -131,7 +132,7 @@ export const HardDeleteStudentService = {
                     // Сценарий 2: Строки таблицы нет (удаление вне списка) —
                     // перезагружаем страницу целиком, чтобы отразить актуальное состояние.
                     else {
-                        location.reload();
+                        refreshUserDirectory();
                     }
                 } else {
                     // ОШИБКА СЕРВЕРА: разблокируем кнопку и показываем уведомление.

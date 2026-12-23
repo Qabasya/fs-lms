@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    PERSON FIELD — инпут с кнопкой копирования «внутри»
@@ -10,8 +11,8 @@
   display: flex;
   align-items: center;
   min-height: $input-height-sm;            // совпадает с высотой form-input
-  background: $wp-admin-gray-bg-light;
-  border: 1px solid $color-border-input;
+  background: palette.$wp-admin-gray-bg-light;
+  border: 1px solid palette.$color-border-input;
   border-radius: $border-radius-sm;
   transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
 
@@ -26,7 +27,7 @@
     padding: rem(2) $spacing-sm !important;
     margin: 0 !important;
     font-size: $font-size-sm;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
     cursor: default;
 
     &:focus   { outline: none !important; box-shadow: none !important; }
@@ -66,15 +67,15 @@
   .fs-copy-field__btn.is-copied {
     opacity: 1;
     pointer-events: auto;
-    border-color: $wp-admin-green !important;
-    background: rgba($wp-admin-green, 0.06) !important;
+    border-color: palette.$wp-admin-green !important;
+    background: tint(palette.$wp-admin-green, 0.06) !important;
   }
 }
 
 // Режим редактирования: поле выглядит как обычный инпут
 .fs-pfield--editing {
-  background: $color-bg-modal;
-  border-color: $color-border-input;
+  background: palette.$color-bg-modal;
+  border-color: palette.$color-border-input;
 
   &:focus-within {
     @include focus-ring($outline: false);

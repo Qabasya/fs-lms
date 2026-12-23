@@ -4,11 +4,12 @@
  * снятие оповещения снимает и подтверждение (сервер делает то же). При сбое чекбокс возвращается.
  */
 
+import { userDirectoryRoot, beginUserDirectoryAction } from '../modules/user-directory-scope.js';
 import { showNotice } from '../modules/utils.js';
 
 export const ExamGuestFlags = {
 	init() {
-		const boxes = document.querySelectorAll( '.js-guest-flag' );
+		const boxes = userDirectoryRoot().querySelectorAll( '.js-guest-flag' );
 		if ( ! boxes.length ) { return; }
 
 		boxes.forEach( ( box ) => box.addEventListener( 'change', () => this.save( box ) ) );
@@ -20,6 +21,7 @@ export const ExamGuestFlags = {
 	},
 
 	async save( box ) {
+		const endAction = beginUserDirectoryAction();
 		const checked  = box.checked;
 		const isNotify = 'notify' === box.dataset.flag;
 		box.disabled   = true;
@@ -53,6 +55,7 @@ export const ExamGuestFlags = {
 			showNotice( e.message || 'Не удалось сохранить отметку.', 'error' );
 		} finally {
 			box.disabled = false;
+			endAction();
 		}
 	},
 };

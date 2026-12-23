@@ -93,7 +93,7 @@ class FrontendAssets extends BaseController {
 		$avatar = $this->sanitizeKey( 'avatar', 'GET' );
 		return 'manage' === $this->sanitizeKey( 'zone', 'GET' )
 			&& 'manage-settings' === $this->sanitizeKey( 'screen', 'GET' )
-			&& ( ( 'directories' === $tab && '' !== $avatar ) || ( 'avatars' === $tab && ( 'brand' === $avatar || ctype_digit( $avatar ) ) ) )
+			&& ( ( in_array( $tab, array( 'directories', 'learning' ), true ) && '' !== $avatar ) || ( in_array( $tab, array( 'avatars', 'appearance' ), true ) && ( 'brand' === $avatar || ctype_digit( $avatar ) || str_starts_with( $avatar, 'subject-' ) ) ) )
 			&& current_user_can( Capability::ManageLmsPlatform->value )
 			&& current_user_can( Capability::UploadFiles->value );
 	}

@@ -174,6 +174,13 @@ export function openCtxMenu(anchor, items, onPick, opts = {}) {
 
     const r = anchor.getBoundingClientRect();
     menu.classList.add('open');
+    // Keep the existing white picker above a native Popconfirm layer.
+    const withinPopconfirm = anchor.closest?.('.fs-popconfirm-form:popover-open');
+    if (withinPopconfirm && typeof menu.showPopover === 'function') {
+        menu.setAttribute('popover', 'manual');
+        menu.setAttribute('data-popconfirm-menu', '');
+        menu.showPopover();
+    }
     menu.style.minWidth = Math.max(220, r.width) + 'px';
     menu.style.left = Math.max(10, Math.min(r.left, window.innerWidth - 300)) + 'px';
     menu.style.top = (r.bottom + 6) + 'px';
@@ -269,7 +276,14 @@ export function closeCtxMenu() {
     const onClose = ctxOnClose;
     ctxOnClose = null;
     if (onClose) onClose();
-    if (menu) menu.classList.remove('open');
+    if (menu) {
+        if (menu.hasAttribute?.('data-popconfirm-menu')) {
+            if (menu.matches(':popover-open')) menu.hidePopover();
+            menu.removeAttribute('popover');
+            menu.removeAttribute('data-popconfirm-menu');
+        }
+        menu.classList.remove('open');
+    }
     const gradePop = document.getElementById('profGradePop');
     if (!gradePop || !gradePop.classList.contains('open')) {
         if (backdrop) backdrop.classList.remove('open');
@@ -278,6 +292,14 @@ export function closeCtxMenu() {
 
 /* ── Grade popover (shared) ────────────────────────────────────── */
 let positionedGradePop = null;
+let gradeDrawerCloseTimer;
+
+function resetGradeDrawerMotion(pop) {
+    if (gradeDrawerCloseTimer !== undefined) clearTimeout(gradeDrawerCloseTimer);
+    gradeDrawerCloseTimer = undefined;
+    pop.classList.remove('is-closing');
+    document.getElementById('profCtxBackdrop')?.classList.remove('is-closing', 'is-drawer-backdrop');
+}
 
 function clearGradePopPositioning() {
     positionedGradePop = null;
@@ -304,12 +326,14 @@ function repositionGradePop() {
  * @param {{alignEnd?: boolean}} [options]
  */
 export function openGradePopPositioned(pop, anchor, { alignEnd = false } = {}) {
+    resetGradeDrawerMotion(pop);
+    pop.classList.remove('is-drawer', 'is-modal');
     pop.classList.add('open');
     positionedGradePop = { pop, anchor, alignEnd };
     window.addEventListener('resize', repositionGradePop);
     positionGradePop(pop, anchor, alignEnd);
     const backdrop = document.getElementById('profCtxBackdrop');
-    if (backdrop) backdrop.classList.add('open');
+    if (backdrop) { backdrop.classList.remove('dim'); backdrop.classList.add('open'); }
 }
 
 function positionGradePop(pop, anchor, alignEnd = false) {
@@ -332,6 +356,7 @@ function positionGradePop(pop, anchor, alignEnd = false) {
 
 /* Тот же поповер, но по центру экрана с затемнением: для длинных форм, которым тесно у якоря (настройки проведения). */
 export function openGradePopModal(pop) {
+    resetGradeDrawerMotion(pop);
     pop.classList.remove('is-drawer');
     pop.classList.add('open', 'is-modal');
     pop.style.left = '';
@@ -340,25 +365,37 @@ export function openGradePopModal(pop) {
     if (backdrop) backdrop.classList.add('open', 'dim');
 }
 
-/* Тот же поповер боковой панелью справа (половина экрана) с затемнением: для списков, которым тесно в модалке (ссылки школ). */
+/* Тот же поповер боковой панелью справа с затемнением: для списков, которым тесно в модалке (ссылки школ). */
 export function openGradePopDrawer(pop) {
+    resetGradeDrawerMotion(pop);
     pop.classList.remove('is-modal');
     pop.classList.add('open', 'is-drawer');
     pop.style.left = '';
     pop.style.top = '';
     const backdrop = document.getElementById('profCtxBackdrop');
-    if (backdrop) backdrop.classList.add('open', 'dim');
+    if (backdrop) backdrop.classList.add('open', 'dim', 'is-drawer-backdrop');
 }
 
 export function closeGradePop() {
     clearGradePopPositioning();
     const pop = document.getElementById('profGradePop');
-    if (pop) pop.classList.remove('open', 'is-modal', 'is-drawer');
-    const menu = document.getElementById('profCtxMenu');
-    if (!menu || !menu.classList.contains('open')) {
-        const backdrop = document.getElementById('profCtxBackdrop');
-        if (backdrop) backdrop.classList.remove('open', 'dim');
+    const backdrop = document.getElementById('profCtxBackdrop');
+    function finish() {
+        gradeDrawerCloseTimer = undefined;
+        pop?.classList.remove('open', 'is-modal', 'is-drawer', 'is-closing');
+        backdrop?.classList.remove('is-closing', 'is-drawer-backdrop', 'dim');
+        const menu = document.getElementById('profCtxMenu');
+        if (!menu || !menu.classList.contains('open')) backdrop?.classList.remove('open');
     }
+    if (pop?.classList.contains('is-drawer') && pop.classList.contains('open')) {
+        if (gradeDrawerCloseTimer !== undefined) return;
+        if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { finish(); return; }
+        pop.classList.add('is-closing');
+        backdrop?.classList.add('is-closing');
+        gradeDrawerCloseTimer = setTimeout(finish, 320);
+        return;
+    }
+    finish();
 }
 
 

@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    ALERT MODAL (stacked above regular modals)
@@ -10,7 +11,7 @@
 }
 
 .fs-modal-error {
-  @include callout($color-danger, 0.06, $color-danger);
+  @include callout(palette.$color-danger, 0.06, palette.$color-danger);
 
   margin: 0 0 $spacing-lg;
   font-size: $font-size-sm;

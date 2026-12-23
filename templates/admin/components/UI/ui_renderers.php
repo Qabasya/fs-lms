@@ -15,6 +15,12 @@ function render_fs_badge( $text, $color = 'gray', $class = '' ) {
 	include __DIR__ . '/badge.php';
 }
 
+/** Cabinet status chip, using the same semantic tones as the JS renderer. */
+function render_fs_status_chip( string $text, string $tone = 'none' ): void {
+	$tone = in_array( $tone, array( 'ok', 'no', 'saved', 'wait', 'none' ), true ) ? $tone : 'none';
+	printf( '<span class="stc stc-%s">%s</span>', esc_attr( $tone ), esc_html( $text ) );
+}
+
 /**
  * Render a card primitive.
  *

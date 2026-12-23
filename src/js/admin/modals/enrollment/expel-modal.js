@@ -19,6 +19,9 @@
 
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../modules/modal-base.js';
 
+import { openExistingPopconfirm } from '../../../common/components/popconfirm.js';
+import { commonExpulsionGroups, expulsionTargets } from '../../modules/bulk-expulsion.js';
+
 const $ = jQuery;
 
 /**
@@ -42,6 +45,8 @@ export const ExpelModal = {
      * @type {Array|null}
      */
     _bulkStudents:    null,
+    _bulkGroupId:     null,
+    _saving:          false,
 
     /**
      * Колбэк, вызываемый после успешного массового отчисления.
@@ -115,6 +120,7 @@ export const ExpelModal = {
         // Перехват отправки формы с уведомлением подписчиков
         $( '#fs-expel-form' ).on( 'submit.fs', ( e ) => {
             e.preventDefault();
+            if (this.$modal.find('.js-expel-confirm').prop('disabled')) return;
             // Собираем данные формы и передаем их всем подписчикам (менеджерам)
             this._confirmCbs.forEach( cb => cb( this._collectFormData() ) );
         } );
@@ -137,8 +143,8 @@ export const ExpelModal = {
      * @param {Array<{record_id: number, subject_name: string, group_title: string}>} [enrollments=[]]
      *        Массив зачислений студента. Если одно — select скрыт, если несколько — показан.
      */
-    open( studentId, studentName, enrollments = [] ) {
-        if ( ! this._initialized ) return;
+    open( studentId, studentName, enrollments = [], anchor = null ) {
+        if ( ! this._initialized || this._popup ) return;
 
         // Сбрасываем флаг bulk-режима — переходим в одиночный режим
         this._bulkStudents = null;
@@ -155,8 +161,20 @@ export const ExpelModal = {
         // Сбрасываем поля формы, но НЕ очищаем select зачислений (clearGroup = false),
         // так как он уже заполнен методом setEnrollments()
         this._resetFormFields( false );
+        this.$modal.find('.fs-modal-error').hide().text('');
         this._setSaving( false );
 
+        if (anchor) {
+            this._popup = openExistingPopconfirm(anchor, this.$modal[0], {
+                focus: this.$modal.find('#expel-reason-picker, #expel-reason:not([hidden])')[0],
+                canClose: () => !this.$modal.find('.js-expel-confirm').prop('disabled'),
+                onClose: () => {
+                    this._popup = null;
+                    this._finishClose();
+                },
+            });
+            if (this._popup) return;
+        }
         openModal( this.$modal );
         bindEsc( 'expel', () => this.close() );
     },
@@ -170,10 +188,11 @@ export const ExpelModal = {
      * @param {Function} [options.afterExpel] - Колбэк, вызываемый после успешного отчисления.
      */
     openBulk( students, options = {} ) {
-        if ( ! this._initialized ) return;
+        if ( ! this._initialized || this._saving || this._popup || !students.length ) return;
 
         // Устанавливаем флаг bulk-режима и сохраняем колбэк afterExpel
         this._bulkStudents = students;
+        this._bulkGroupId = null;
         this._afterExpel   = options.afterExpel || null;
 
         // ИЗМЕНЕНИЕ UI ДЛЯ BULK-РЕЖИМА:
@@ -181,12 +200,31 @@ export const ExpelModal = {
         this.$modal.find( '.fs-lms-modal-title' ).text( 'Массовое отчисление' );
 
         // Меняем предупреждение на более строгое, с иконкой предупреждения
-        this.$modal.find( '.fs-expel-warning' ).html(
-            '<span class="dashicons dashicons-warning"></span>' +
-            ' Будут удалены профили учеников и родителей. Данные сохранятся в архиве.'
+        this.$modal.find( '.fs-expel-warning' ).text(
+            'Ученики будут отчислены только из выбранной группы. При последнем зачислении профиль будет удалён, данные сохранятся в архиве.'
         );
 
-        // Отображение списка студентов
+        this._renderBulkStudents();
+
+        const groups = commonExpulsionGroups(students);
+        const $select = this.$modal.find('#expel-record');
+        $select.find('option:not(:first)').remove();
+        groups.forEach(group => $select.append($('<option></option>').val(group.id).text(group.label)));
+        $select.val(groups.length === 1 ? String(groups[0].id) : '');
+        this.$modal.find('#fs-expel-group-wrap').prop('hidden', false);
+        this.$modal.find('input[name="student_id"]').val('');
+        this._resetFormFields(false);
+        this.$modal.find('.fs-modal-error').hide().text('');
+        this._setSaving(false);
+        if (!groups.length) {
+            this.$modal.find('.fs-expel-warning').text('У выбранных учеников нет общей группы. Измените выделение в таблице.');
+        }
+        openModal(this.$modal);
+        bindEsc('expel', () => this.close());
+    },
+
+    _renderBulkStudents() {
+        const students = this._bulkStudents;
         const $nameEl = this.$modal.find( '.fs-expel-student-name' );
         $nameEl.empty();
 
@@ -200,17 +238,13 @@ export const ExpelModal = {
             $nameEl.append( $( '<span>Ученики:</span>' ) ).append( $list );
         }
 
-        // В режиме bulk скрываем select зачислений, так как отчисляются все зачисления сразу
-        this.$modal.find( '#fs-expel-group-wrap' ).prop( 'hidden', true );
+    },
 
-        // Очищаем ID студента (в bulk-режиме он не нужен)
-        this.$modal.find( 'input[name="student_id"]' ).val( '' );
-
-        this._resetFormFields( false );
-        this._setSaving( false );
-
-        openModal( this.$modal );
-        bindEsc( 'expel', () => this.close() );
+    retainFailedStudents(failedIds, groupId) {
+        const failed = new Set(failedIds.map(String));
+        this._bulkStudents = this._bulkStudents.filter(student => failed.has(String(student.id)));
+        this._bulkGroupId = groupId;
+        this._renderBulkStudents();
     },
 
     /**
@@ -268,27 +302,23 @@ export const ExpelModal = {
      * Закрытие модального окна с полной очисткой состояния.
      * Восстанавливает оригинальные тексты, если был в bulk-режиме.
      */
-    close() {
-        // closeModal принимает колбэк, который вызывается после завершения анимации закрытия.
-        // Это гарантирует, что очистка состояния произойдет после визуального исчезновения модалки.
-        closeModal( this.$modal, () => {
-            // Сохраняем ссылку на колбэк и сразу очищаем свойство,
-            // чтобы предотвратить повторный вызов при следующих открытиях
-            const cb = this._afterClose;
-            this._afterClose = null;
+    close( force = false ) {
+        if (this._saving && !force) return;
+        if (this._popup) {
+            this._popup.close(false, force);
+            return;
+        }
+        closeModal(this.$modal, () => this._finishClose());
+        unbindEsc('expel');
+    },
 
-            // Восстанавливаем оригинальные тексты, если были в bulk-режиме
-            this._restoreDefaults();
-
-            // Полностью сбрасываем все поля формы, включая select зачислений (clearGroup = true)
-            this._resetFormFields( true );
-
-            // Вызываем колбэк afterClose, если он был установлен
-            if ( cb ) cb();
-        } );
-
-        // Обязательно отвязываем обработчик ESC
-        unbindEsc( 'expel' );
+    _finishClose() {
+        const cb = this._afterClose;
+        this._afterClose = null;
+        this._restoreDefaults();
+        this._resetFormFields(true);
+        this._setSaving(false);
+        if (cb) cb();
     },
 
     /**
@@ -305,8 +335,12 @@ export const ExpelModal = {
      * @param {boolean} loading - Флаг состояния загрузки.
      */
     _setSaving( loading ) {
+        this._saving = loading;
+        const noGroups = this._bulkStudents !== null && !this.$modal.find('#expel-record option:not(:first)').length;
+        this.$modal.find('#expel-record').prop('disabled', loading || noGroups || this._bulkGroupId !== null);
+        this.$modal.find('#expel-reason, #expel-custom-reason').prop('disabled', loading);
         this.$modal.find( '.js-expel-confirm' )
-            .prop( 'disabled', loading )
+            .prop( 'disabled', loading || noGroups )
             .text( loading ? 'Отчисление...' : 'Отчислить' );
     },
 
@@ -346,6 +380,8 @@ export const ExpelModal = {
             student_ids:   this._bulkStudents
                 ? this._bulkStudents.map( s => s.id )
                 : null,
+            group_id: this._bulkStudents ? recordId : null,
+            bulk_targets: this._bulkStudents ? expulsionTargets(this._bulkStudents, recordId) : null,
 
             reason:         finalReason,
 
@@ -378,6 +414,7 @@ export const ExpelModal = {
 
         // Сбрасываем флаги bulk-режима
         this._bulkStudents = null;
+        this._bulkGroupId = null;
         this._afterExpel   = null;
     },
 

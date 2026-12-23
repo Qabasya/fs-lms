@@ -1,50 +1,22 @@
 <?php
 use Inc\Enums\Access\Capability;
-use Inc\Enums\Settings\TableName;
 use Inc\Services\Profile\AttentionLogService;
 
 if ( ! current_user_can( Capability::ManageLmsPlatform->value ) ) {
 	return;
 }
-global $wpdb;
-$table = TableName::AttentionLog->prefixed();
-$page = max( 1, absint( $_GET['attention_page'] ?? 1 ) );
-$size = 50;
-$role = sanitize_key( $_GET['role'] ?? '' );
-$type = sanitize_key( $_GET['event_type'] ?? '' );
-$name = sanitize_text_field( wp_unslash( $_GET['actor_name'] ?? '' ) );
-$from = sanitize_text_field( $_GET['from'] ?? '' );
-$to = sanitize_text_field( $_GET['to'] ?? '' );
-$where = array( '1=1' );
-$args = array( $table );
-foreach ( array( 'actor_role' => $role, 'event_type' => $type ) as $column => $value ) {
-	if ( '' !== $value ) {
-		$where[] = $column . ' = %s';
-		$args[] = $value;
-	}
-}
-if ( '' !== $name ) {
-	$where[] = 'actor_name LIKE %s';
-	$args[] = '%' . $wpdb->esc_like( $name ) . '%';
-}
-if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $from ) ) {
-	$where[] = 'created_at >= %s';
-	$args[] = get_gmt_from_date( $from . ' 00:00:00' );
-}
-if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $to ) ) {
-	$where[] = 'created_at <= %s';
-	$args[] = get_gmt_from_date( $to . ' 23:59:59' );
-}
-$conditions = implode( ' AND ', $where );
-$total = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE {$conditions}", ...$args ) );
-$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE {$conditions} ORDER BY id DESC LIMIT %d OFFSET %d", ...array_merge( $args, array( $size, ( $page - 1 ) * $size ) ) ) );
-$filters = array_filter( array(
-	'role' => $role,
-	'event_type' => $type,
-	'actor_name' => $name,
-	'from' => $from,
-	'to' => $to,
-), static fn( $value ) => '' !== $value );
+$page = $attention['page'];
+$size = $attention['perPage'];
+$total = $attention['total'];
+$rows = $attention['rows'];
+$filters = (array) $attention['filters'];
+$role = $filters['role'] ?? '';
+$type = $filters['event_type'] ?? '';
+$name = $filters['actor_name'] ?? '';
+$from = $filters['date_from'] ?? '';
+$to = $filters['date_to'] ?? '';
+unset( $filters['date_from'], $filters['date_to'] );
+$filters = $filters + array_filter( array( 'from' => $from, 'to' => $to ) );
 $base_url = add_query_arg( array( 'page' => $page_slug, 'tab' => 'attention' ), admin_url( 'admin.php' ) );
 $filter_url = add_query_arg( $filters, $base_url );
 $total_pages = (int) ceil( $total / $size );
@@ -102,12 +74,12 @@ $total_pages = (int) ceil( $total / $size );
 			<tbody>
 			<?php foreach ( $rows as $row ) : ?>
 				<tr>
-					<td><?php echo esc_html( $row->id ); ?></td>
-					<td><?php echo esc_html( get_date_from_gmt( $row->created_at, 'd.m.Y H:i:s' ) ); ?></td>
-					<td><?php echo 'student' === $row->actor_role ? 'Ученик' : 'Сотрудник'; ?></td>
-					<td><?php echo esc_html( $row->actor_name ); ?></td>
-					<td><?php echo esc_html( AttentionLogService::LABELS[ $row->event_type ] ?? $row->event_type ); ?></td>
-					<td><?php echo esc_html( AttentionLogService::displayDescription( $row->description, $row->actor_name, $row->event_type ) ); ?></td>
+					<td><?php echo esc_html( $row['id'] ); ?></td>
+					<td><?php echo esc_html( $row['date'] ); ?></td>
+					<td><?php echo esc_html( $row['role'] ); ?></td>
+					<td><?php echo esc_html( $row['actor'] ); ?></td>
+					<td><?php echo esc_html( $row['type'] ); ?></td>
+					<td><?php echo esc_html( $row['description'] ); ?></td>
 				</tr>
 			<?php endforeach; ?>
 			</tbody>

@@ -136,7 +136,7 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала аудита изменений сущностей (entity_audit).
 	 */
 	public function ajaxExportEntityAuditLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
 		$filters = $this->logFilters( array( 'operation', 'entity_type', 'actor_user_id', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogEntityAudit, $filters );
 		$this->success( array( 'url' => $url ) );
@@ -146,8 +146,8 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала зачислений (enrollment_log).
 	 */
 	public function ajaxExportEnrollmentLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
-		$filters = $this->logFilters( array( 'action_filter', 'actor_user_id', 'date_from', 'date_to' ) );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
+		$filters = $this->logFilters( array( 'action', 'actor_user_id', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogEnrollment, $filters );
 		$this->success( array( 'url' => $url ) );
 	}
@@ -156,7 +156,7 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала доступа к персональным данным (pii_access_log).
 	 */
 	public function ajaxExportPiiLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
 		$filters = $this->logFilters( array( 'actor_user_id', 'person_id', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogPiiAccess, $filters );
 		$this->success( array( 'url' => $url ) );
@@ -166,7 +166,7 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала экспорта данных (export_log).
 	 */
 	public function ajaxExportExportLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
 		$filters = $this->logFilters( array( 'actor_user_id', 'data_type', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogExport, $filters );
 		$this->success( array( 'url' => $url ) );
@@ -176,8 +176,8 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала изменений данных (data_change_log).
 	 */
 	public function ajaxExportDataChangeLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
-		$filters = $this->logFilters( array( 'actor_user_id', 'person_id', 'date_from', 'date_to' ) );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
+		$filters = $this->logFilters( array( 'actor_user_id', 'target_person_id', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogDataChange, $filters );
 		$this->success( array( 'url' => $url ) );
 	}
@@ -186,7 +186,7 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала изменений согласий (consent_change_log).
 	 */
 	public function ajaxExportConsentChangeLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
 		$filters = $this->logFilters( array( 'person_id', 'consent_type', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogConsentChange, $filters );
 		$this->success( array( 'url' => $url ) );
@@ -196,8 +196,8 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала отправки email (email_log).
 	 */
 	public function ajaxExportEmailLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
-		$filters = $this->logFilters( array( 'email_type', 'status', 'person_id', 'date_from', 'date_to' ) );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
+		$filters = $this->logFilters( array( 'email_type', 'status', 'target_person_id', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogEmail, $filters );
 		$this->success( array( 'url' => $url ) );
 	}
@@ -206,8 +206,8 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала аутентификации (auth_log).
 	 */
 	public function ajaxExportAuthLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
-		$filters = $this->logFilters( array( 'action_filter', 'result', 'login', 'date_from', 'date_to' ) );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
+		$filters = $this->logFilters( array( 'action', 'result', 'reason', 'login', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogAuth, $filters );
 		$this->success( array( 'url' => $url ) );
 	}
@@ -216,7 +216,7 @@ class LogsCallbacks extends BaseController {
 	 * Экспорт журнала ошибок пользователей (error_log).
 	 */
 	public function ajaxExportErrorLog(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageLmsPlatform );
+		$this->authorizeAll( Nonce::Manager, self::PII_EXPORT_CAPS );
 		$filters = $this->logFilters( array( 'code', 'ref', 'user_id', 'source', 'date_from', 'date_to' ) );
 		$url     = $this->exportService->run( ExportTarget::LogErrors, $filters );
 		$this->success( array( 'url' => $url ) );
@@ -232,10 +232,12 @@ class LogsCallbacks extends BaseController {
 	private function logFilters( array $keys ): array {
 		// Маппинг ключей запроса к методам санитизации
 		$map = array(
-			'action_filter' => fn() => $this->sanitizeKey( 'action_filter' ),
+			'action'        => fn() => $this->sanitizeKey( 'action_filter' ),
+			'reason'        => fn() => $this->sanitizeKey( 'reason' ),
 			'operation'     => fn() => $this->sanitizeKey( 'operation' ),
 			'entity_type'   => fn() => $this->sanitizeKey( 'entity_type' ),
-			'actor_user_id' => fn() => $this->sanitizeInt( 'actor_id' ) ?: null,
+			'actor_user_id' => fn() => $this->sanitizeInt( 'actor_id' ) ?: $this->sanitizeInt( 'actor_user_id' ) ?: null,
+			'target_person_id' => fn() => $this->sanitizeInt( 'person_id' ) ?: $this->sanitizeInt( 'target_person_id' ) ?: null,
 			'person_id'     => fn() => $this->sanitizeInt( 'person_id' ) ?: null,
 			'data_type'     => fn() => $this->sanitizeKey( 'data_type' ),
 			'consent_type'  => fn() => $this->sanitizeKey( 'consent_type' ),

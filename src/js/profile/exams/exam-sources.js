@@ -12,7 +12,7 @@ import { fieldPickerHtml, openMultiPicker } from '../picker.js';
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, toast, openCtxMenuRaw, closeCtxMenu, fmtDayMonth, openGradePopDrawer, closeGradePop } from '../utils.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { copyToClipboard } from '../../common/utils.js';
 import { icoPencil, icoCopy, icoX, icoCaret, icoCheck } from '../../common/icons.js';
 import { exactSchool, schoolKeyOf } from '../../common/school-suggest.js';
@@ -239,14 +239,14 @@ export function renderSourcesSection(container, o) {
             document.querySelector(`#profCtxMenu [data-act="${name}"]`)?.addEventListener('click', () => { closeCtxMenu(); handler(); });
         };
         bind('reissue', async () => {
-            if (!await confirmDialog(REISSUE_TEXT, 'Перевыпустить', 'Не перевыпускать')) { return; }
+            if (!await confirmPopover(btn, REISSUE_TEXT, 'Перевыпустить')) { return; }
             await act(async () => { await api('reissueSourceLink', { source_id: id }); }, 'Ссылка перевыпущена');
         });
         bind('enable', () => act(() => api('toggleSource', { source_id: id, active: 1 }), 'Ссылка включена'));
         bind('blocked', () => toast('По ссылке есть записи — удалить её нельзя.', 'error'));
         bind('delete', async () => {
             const text = `Запись «${source.school_name}», преподаватель ${source.teacher_name}, будет удалена вместе со ссылкой без возможности восстановления. Удаление предназначено для тестовых ссылок.`;
-            if (!await confirmDialog(text, 'Удалить', 'Не удалять')) { return; }
+            if (!await confirmPopover(btn, text, 'Удалить', { danger: true })) { return; }
             await act(async () => { await api('deleteSource', { source_id: id }); }, 'Запись удалена');
         });
     }

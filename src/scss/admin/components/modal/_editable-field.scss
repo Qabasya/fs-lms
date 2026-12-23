@@ -1,6 +1,7 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
 @use 'mixins' as *;
+@use 'palette';
 
 /* =================================================================
    EDITABLE FIELD (pencil toggle)
@@ -16,14 +17,14 @@
     min-height: $input-height-sm;
     line-height: $input-height-sm;
     font-size: $font-size-sm;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
     padding: 0 $spacing-sm;
   }
 
   &__btn {
     @include reset-button;
 
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
     display: flex;
     align-items: center;
     flex-shrink: 0;
@@ -70,7 +71,7 @@
   gap: $spacing-sm;
   cursor: pointer;
   font-size: $font-size-sm;
-  color: $color-text-primary;
+  color: palette.$color-text-primary;
 
   input[type="checkbox"] {
     width: $font-size-md;
@@ -89,7 +90,7 @@
   max-height: rem(220);
   overflow-y: auto;
   padding: $spacing-sm;
-  border: 1px solid $color-border-input;
+  border: 1px solid palette.$color-border-input;
   border-radius: $border-radius-sm;
 
   .fs-checkbox-label {

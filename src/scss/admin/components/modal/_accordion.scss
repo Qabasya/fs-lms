@@ -1,19 +1,20 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
 @use 'mixins' as *;
+@use 'palette';
 
 /* =================================================================
    ACCORDION (review modal sections)
    ================================================================= */
 
 .fs-modal-accordion {
-  border: 1px solid $color-border-input;
+  border: 1px solid palette.$color-border-input;
   border-radius: $border-radius-sm;
   overflow: hidden;
 
   &__item {
     &:not(:last-child) {
-      border-bottom: 1px solid $color-border-input;
+      border-bottom: 1px solid palette.$color-border-input;
     }
   }
 
@@ -25,26 +26,26 @@
     justify-content: space-between;
     align-items: center;
     padding: $spacing-md $spacing-lg;
-    background: rgba($wp-admin-gray, 0.06);
+    background: tint(palette.$wp-admin-gray, 0.06);
     text-align: left;
     cursor: pointer;
     transition: background $transition-fast;
 
     &:hover {
-      background: rgba($wp-admin-gray, 0.12);
+      background: tint(palette.$wp-admin-gray, 0.12);
     }
 
     h3 {
       margin: 0;
       font-size: $font-size-sm;
       font-weight: $font-semibold;
-      color: $color-text-primary;
+      color: palette.$color-text-primary;
     }
 
     .dashicons {
       transition: transform $transition-fast;
       flex-shrink: 0;
-      color: $color-text-secondary;
+      color: palette.$color-text-secondary;
     }
 
     &[aria-expanded="true"] .dashicons {

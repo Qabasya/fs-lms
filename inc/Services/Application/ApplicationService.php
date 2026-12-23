@@ -335,6 +335,37 @@ readonly class ApplicationService {
 		return $this->consentService->getCurrentVersion( ConsentType::PublicOffer->value );
 	}
 
+	/** Return an already issued JOIN link without extending either lifetime. */
+	public function readIssuedJoin( int $applicationId, JoinFormType $type ): ApplicationCreatedDTO {
+		$app = $this->applicationRepository->find( $applicationId );
+		if ( null === $app ) {
+			throw new \InvalidArgumentException( 'Заявка не найдена.' );
+		}
+		if ( ApplicationStatus::PendingParent !== $app->status || ! $app->joinIssued || $type !== $app->joinFormType ) {
+			throw new DomainException( 'Выданная ссылка изменилась. Обновите страницу.' );
+		}
+		if ( $this->joinCodeService->isExpired( $app->expiresAt ) ) {
+			throw new DomainException( 'Срок заявки истёк.' );
+		}
+		if ( empty( $app->joinCodeExpiresAt ) || $this->joinCodeService->isExpired( $app->joinCodeExpiresAt ) ) {
+			throw new DomainException( 'Срок ссылки истёк. Продлите её.' );
+		}
+		if ( JoinFormType::Offer === $type ) {
+			if ( empty( $app->subjectKey ) ) {
+				throw new DomainException( 'В заявке не указано направление.' );
+			}
+			$this->offerVersion();
+		}
+		if ( empty( $app->joinCodeEnc ) ) {
+			throw new DomainException( 'Ссылка недоступна.' );
+		}
+		$code = $this->crypto->decrypt( $app->joinCodeEnc );
+		if ( '' === $code ) {
+			throw new DomainException( 'Ссылка недоступна.' );
+		}
+		return new ApplicationCreatedDTO( $applicationId, home_url( '/lms/join/' . $code ), $app->joinCodeExpiresAt );
+	}
+
 	/**
 	 * Заново заводит счётчик жизни JOIN-ссылки: 72 часа с этого момента
 	 * (`JoinCodeService::TTL_HOURS`), но не дольше срока самой заявки. Зовётся,
@@ -351,7 +382,7 @@ readonly class ApplicationService {
 	 *
 	 * @return ApplicationCreatedDTO Ссылка и новый срок действия.
 	 */
-	public function refreshJoinExpiry( int $applicationId, JoinFormType $type, bool $renew = false ): ApplicationCreatedDTO {
+	public function refreshJoinExpiry( int $applicationId, JoinFormType $type, bool $renew = false, ?bool $expectedIssued = null ): ApplicationCreatedDTO {
 		$app = $this->applicationRepository->find( $applicationId );
 		if ( null === $app ) {
 			throw new \InvalidArgumentException( 'Заявка не найдена.' );
@@ -364,6 +395,9 @@ readonly class ApplicationService {
 
 		if ( $this->joinCodeService->isExpired( $app->expiresAt ) ) {
 			throw new DomainException( 'Срок заявки истёк.' );
+		}
+		if ( null !== $expectedIssued && ( $expectedIssued !== $app->joinIssued || ( $expectedIssued && ! $renew && $type === $app->joinFormType ) ) ) {
+			throw new DomainException( 'Состояние выданной ссылки изменилось. Обновите страницу.' );
 		}
 		if ( $renew && ( ! $app->joinIssued || $type !== $app->joinFormType ) ) {
 			throw new DomainException( 'Тип выданной ссылки изменился. Обновите страницу.' );
@@ -386,7 +420,10 @@ readonly class ApplicationService {
 			$updates['join_code_hash'] = $this->joinCodeService->hash( $code );
 			$updates['join_code_enc'] = $this->crypto->encrypt( $code );
 		}
-		if ( ! $this->applicationRepository->updatePendingJoin( $applicationId, (string) $app->joinCodeHash, $updates ) ) {
+		$updated = null === $expectedIssued
+			? $this->applicationRepository->updatePendingJoin( $applicationId, (string) $app->joinCodeHash, $updates )
+			: $this->applicationRepository->updatePendingJoin( $applicationId, (string) $app->joinCodeHash, $updates, $expectedIssued );
+		if ( ! $updated ) {
 			$current = $this->applicationRepository->find( $applicationId );
 			if ( null === $current || ApplicationStatus::PendingParent !== $current->status || $current->joinCodeHash !== $this->joinCodeService->hash( $code ) || $current->joinCodeExpiresAt !== $expiresAt || ! $current->joinIssued ) {
 				throw new DomainException( 'Заявка изменилась. Обновите страницу.' );

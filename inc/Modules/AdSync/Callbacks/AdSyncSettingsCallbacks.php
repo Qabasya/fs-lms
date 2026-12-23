@@ -8,7 +8,9 @@ use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
 use Inc\Modules\AdSync\Config\AdSyncConfig;
+use Inc\Modules\AdSync\Controllers\AdSyncSettingsController;
 use Inc\Modules\AdSync\Repositories\AdOutboxRepository;
+use Inc\Modules\AdSync\Repositories\AdSyncStateRepository;
 use Inc\Modules\AdSync\Services\AdDeliveryService;
 use Inc\Modules\AdSync\Services\AdExclusionService;
 use Inc\Modules\AdSync\Services\AdFullSyncService;
@@ -41,8 +43,58 @@ class AdSyncSettingsCallbacks extends BaseController {
 		private readonly AdOutboxRepository $outbox,
 		private readonly AdExclusionService $exclusions,
 		private readonly AdFullSyncService $fullSync,
+		private readonly AdSyncStateRepository $state,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxManageSettings(): void {
+		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
+		if ( ! $this->config->isEnabled() ) {
+			$this->error( 'Модуль AD выключен.' );
+			return;
+		}
+
+		$status = $this->manageStatus();
+		if ( $this->sanitizeBool( 'status_only' ) ) {
+			$this->success( array( 'status' => $status ) );
+			return;
+		}
+
+		$this->success( array(
+			'status' => $status,
+			'server_url' => $this->config->serverUrl(),
+			'hmac_configured' => '' !== $this->config->hmacSecret(),
+			'cert_status' => $this->config->hasServerCert() ? 'configured' : ( '' !== $this->config->serverCertPath() ? 'missing' : 'unset' ),
+			'excluded_usernames' => $this->config->excludedUsernames(),
+			'provision_subjects' => $this->config->provisionSubjects(),
+			'subjects' => array_values( array_map( static fn( $subject ): array => array(
+				'key' => $subject->key, 'name' => $subject->name, 'archived' => $subject->archived,
+			), $this->subjects->readAll() ) ),
+			'reconcile_apply' => $this->config->reconcileApply(),
+			'edit' => $this->hasCapability( Capability::Admin ) ? array(
+				'nonce' => Nonce::Config->create(), 'actions' => array(
+					'save' => AdSyncSettingsController::SAVE_ACTION,
+					'check' => AdSyncSettingsController::CHECK_ACTION,
+					'flush' => AdSyncSettingsController::FLUSH_ACTION,
+					'retry' => AdSyncSettingsController::RETRY_ACTION,
+					'sync' => AdSyncSettingsController::SYNC_ACTION,
+				),
+			) : null,
+		) );
+	}
+
+	private function manageStatus(): array {
+		$state = $this->state->get();
+		$pausedUntil = $this->state->pausedUntil();
+		return array(
+			'counts' => $this->outbox->countByStatus(),
+			'last_delivery' => ! empty( $state['last_delivery_at'] ) ? wp_date( 'd.m.Y H:i', (int) $state['last_delivery_at'] ) : '',
+			'paused_until' => $pausedUntil > 0 ? wp_date( 'd.m.Y H:i', $pausedUntil ) : '',
+			'last_error' => (string) ( $state['last_error'] ?? '' ),
+			'last_reconcile' => ! empty( $state['last_reconcile_at'] ) ? wp_date( 'd.m.Y H:i', (int) $state['last_reconcile_at'] ) : '',
+			'last_reconcile_result' => (string) ( $state['last_reconcile_result'] ?? '' ),
+		);
 	}
 
 	public function ajaxSaveSettings(): void {

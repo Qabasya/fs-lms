@@ -37,12 +37,12 @@ readonly class EmailLogPageProvider implements LogPageProviderInterface {
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
-					'email_type'       => $this->sanitizeGetKey( 'email_type' ),
-					'status'           => $this->sanitizeGetKey( 'status' ),
+					'email_type'       => $this->sanitizeKey( 'email_type', $source ),
+					'status'           => $this->sanitizeKey( 'status', $source ),
 					'target_person_id' => $query->personId,
 				),
 				$query->dateFilters()

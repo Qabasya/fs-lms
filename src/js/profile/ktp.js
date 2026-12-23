@@ -13,6 +13,7 @@ import { beginFieldPickerLoad } from './picker.js';
 import { esc, toast, fmtDayMonth, openCtxMenuRaw } from './utils.js';
 import { icoChevronLeft, icoChevronRight, icoInfo } from '../common/icons.js';
 import { confirmDialog } from '../common/components/confirm-dialog.js';
+import { confirmPopover } from '../common/components/popconfirm.js';
 import { createApi } from './api.js';
 import { DOW_RU, MONTHS_RU } from './constants.js';
 import { groupPickerBtnHtml, openGroupPicker } from './picker.js';
@@ -465,16 +466,16 @@ function themeById(glid) {
 }
 
 /* Занятие уже началось или прошло — переносить можно (ученик просит сдвинуть), но спрашиваем. */
-async function confirmMoveStarted(theme) {
+async function confirmMoveStarted(theme, anchor) {
     if (!hasStarted(theme)) return true;
-    return !!await confirmDialog('Занятие уже началось или прошло. Перенести его?', 'Перенести', 'Отмена');
+    return !!await confirmPopover(anchor, 'Занятие уже началось или прошло. Перенести его?', 'Перенести');
 }
 
 async function dropIndividual(cell, glid, day) {
     const theme = themeById(glid);
     if (theme && theme.scheduled_at) {
         // Перенос уже стоящего занятия на другой день: время и длительность те же.
-        if (!await confirmMoveStarted(theme)) { return; }
+        if (!await confirmMoveStarted(theme, cell)) { return; }
         const start = theme.scheduled_at.slice(11, 16);
         doPin(glid, day, `${day} ${start}:00`, endAfter(day, start, durationMinutes(theme)));
         return;
@@ -497,7 +498,7 @@ async function dropIndividual(cell, glid, day) {
 async function editLessonTime(glid, anchor) {
     const theme = themeById(glid);
     if (!theme || !theme.scheduled_at) { return; }
-    if (!await confirmMoveStarted(theme)) { return; }
+    if (!await confirmMoveStarted(theme, anchor)) { return; }
     openOffScheduleModal({
         anchor,
         day: theme.scheduled_at.slice(0, 10),

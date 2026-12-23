@@ -1,12 +1,13 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    EXPEL MODAL (предупреждение об отчислении)
    ================================================================= */
 
 .fs-expel-warning {
-  @include callout($color-danger, 0.06, $wp-admin-red-text);
+  @include callout(palette.$color-danger, 0.06, palette.$wp-admin-red-text);
 
   display: flex;
   align-items: flex-start;
@@ -15,7 +16,7 @@
   font-size: $font-size-sm;
 
   .dashicons {
-    color: $color-danger;
+    color: palette.$color-danger;
     flex-shrink: 0;
     margin-top: 1px;
   }
@@ -24,7 +25,7 @@
 .fs-expel-student-name {
   font-weight: $font-semibold;
   font-size: $font-size-sm;
-  color: $color-text-primary;
+  color: palette.$color-text-primary;
   margin-bottom: $spacing-lg;
 
   &:empty {
@@ -37,7 +38,7 @@
   padding-left: $spacing-xl;
   font-weight: 400;
   font-size: $font-size-sm;
-  color: $color-text-primary;
+  color: palette.$color-text-primary;
 
   li {
     margin-bottom: $spacing-xs;

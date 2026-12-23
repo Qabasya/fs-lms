@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    SCHEDULE GROUP (group modal — days + time range)
@@ -35,7 +36,7 @@
     display: block;
     font-weight: $font-semibold;
     font-size: $font-size-sm;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
     margin-bottom: $spacing-md;
   }
 
@@ -64,9 +65,9 @@
     padding: 0 $spacing-md;
     cursor: pointer;
     font-size: $font-size-sm;
-    color: $color-text-primary;
-    background: $wp-admin-gray-bg-light;
-    border: 1px solid $color-border-input;
+    color: palette.$color-text-primary;
+    background: palette.$wp-admin-gray-bg-light;
+    border: 1px solid palette.$color-border-input;
     border-radius: $border-radius-sm;
     transition: background $transition-fast, border-color $transition-fast;
     user-select: none;
@@ -78,9 +79,9 @@
     }
 
     &:has(input:checked) {
-      background: $wp-admin-blue-bg-light;
+      background: palette.$wp-admin-blue-bg-light;
       border-color: var(--color-primary);
-      color: $wp-admin-blue-text;
+      color: palette.$wp-admin-blue-text;
       font-weight: $font-semibold;
     }
 
@@ -101,7 +102,7 @@
     }
 
     select {
-      @include wp-input($height: $input-height, $radius: $border-radius-sm, $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
+      @include wp-input($height: $input-height, $radius: $border-radius-sm, $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box, $border-color: palette.$color-border-input, $placeholder-color: palette.$color-text-secondary);
 
       flex: 1 1 0;
       min-width: 0;
@@ -116,13 +117,13 @@
 
   .fs-schedule-room-lbl {
     font-size: $font-size-sm;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
     white-space: nowrap;
   }
 
   .fs-schedule-separator {
     font-size: $font-size-sm;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
   }
 
   // Узкие экраны — в один столбец

@@ -1,5 +1,6 @@
 /** Настройки относятся только к пунктам меню, не к правам доступа и отдельным блокам групп/курсов. */
 import { esc } from './utils.js';
+import { sidebarItemContent } from './sidebar-menu.js';
 import { icoEye, icoEyeOff, icoArrowUp, icoArrowDown } from '../common/icons.js';
 import { wireSortable } from './home-customization.js';
 import { shiftItem } from './learner-home-tiles.js';
@@ -22,7 +23,7 @@ export function reorderMenu(order, blockKeys, nextKeys) {
 
 export function menuItemHtml(item, icon, editing, mayHide) {
     return `<div class="prof-nav-item${editing ? ' is-menu-editing' : ''}${item.hidden ? ' is-menu-hidden' : ''}" data-go="${esc(item.key)}" data-menu-key="${esc(item.key)}">
-        <span class="ni-ico">${icon}</span><span class="prof-menu-title">${esc(item.label)}</span>
+        ${sidebarItemContent(item.label, icon)}
         ${editing && mayHide ? `<button type="button" class="prof-menu-eye" data-menu-eye="${esc(item.key)}" aria-label="${item.hidden ? 'Показать' : 'Скрыть'} пункт" title="${item.hidden ? 'Показать' : 'Скрыть'}">${item.hidden ? icoEyeOff(15) : icoEye(15)}</button>` : ''}
         ${editing ? `<span class="prof-menu-arrows"><button type="button" data-menu-shift="-1" aria-label="Выше">${icoArrowUp(13)}</button><button type="button" data-menu-shift="1" aria-label="Ниже">${icoArrowDown(13)}</button></span>` : ''}
     </div>`;

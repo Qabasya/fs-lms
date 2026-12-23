@@ -235,6 +235,7 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 
 					$enrollmentsList[] = array(
 						'record_id'    => $record->id,
+						'group_id'     => $groupId,
 						'subject_name' => $subjectName,
 						'group_title'  => $groupTitle,
 					);
@@ -319,6 +320,7 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 						array(
 							'label' => __( 'Просмотр', 'fs-lms' ),
 							'class' => 'js-view-person',
+							'icon' => \Inc\Enums\Ui\Icon::ActionView,
 							'data-person-id' => (string) $studentPersonId,
 							'data-wp-user-id' => (string) $wpUserId,
 							'data-person-type' => 'student',
@@ -342,11 +344,12 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 						$canTransfer ? array(
 							'label' => __( 'Отчислить', 'fs-lms' ),
 							'class' => 'js-expel-student fs-text-danger',
+							'icon' => \Inc\Enums\Ui\Icon::ActionExpel,
 							'data-expel-student-id' => (int) $wpUserId,
 							'data-expel-student-name' => $studentName,
 							'data-expel-enrollments' => $enrollmentsJson,
 						) : null,
-					) );
+					), ! empty( $manage_panel ) );
 					?>
 				</td>
 

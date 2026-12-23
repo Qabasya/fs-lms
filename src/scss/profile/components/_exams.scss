@@ -272,7 +272,6 @@
   .exam-conduct-sessions .kp-btn { width: $exam-session-pick-width; max-width: 100%; }
   .exam-conduct-sessions .kp-txt { flex: 1; }
 
-  .kp-btn { height: $exam-filter-height; box-sizing: border-box; }
 }
 .exam-conduct-titlebar { display: flex; align-items: center; justify-content: space-between; gap: t.$spacing-md; }
 .exam-conduct-title { margin: 0; font-size: t.$font-size-lead; font-weight: t.$font-bold; color: var(--ink); }

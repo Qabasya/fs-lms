@@ -37,12 +37,12 @@ readonly class EntityAuditLogPageProvider implements LogPageProviderInterface {
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
-					'operation'     => $this->sanitizeGetKey( 'operation' ),
-					'entity_type'   => $this->sanitizeGetKey( 'entity_type' ),
+					'operation'     => $this->sanitizeKey( 'operation', $source ),
+					'entity_type'   => $this->sanitizeKey( 'entity_type', $source ),
 					'actor_user_id' => $query->actorId,
 				),
 				$query->dateFilters()

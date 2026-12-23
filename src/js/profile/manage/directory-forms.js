@@ -22,7 +22,7 @@ export function holidayRow({ from = '', until = '' } = {}) {
     return `<div class="fs-directory-holiday" data-holiday>
         ${input('С', 'holiday_from', from, 'type="date" required')}
         ${input('По', 'holiday_until', until, 'type="date" required')}
-        <button type="button" class="prof-btn prof-btn-sm" data-remove-holiday>Удалить диапазон</button>
+        <button type="button" class="prof-btn prof-btn-sm" data-remove-holiday aria-label="Удалить диапазон">Удалить</button>
     </div>`;
 }
 
@@ -51,17 +51,6 @@ export function directoryFields(card, row, options) {
         <fieldset><legend>Доступные предметы</legend><p>Если ничего не выбрано, кабинет доступен любому предмету.</p>
             <div class="fs-directory-subject-options">${subjects.map(subject => `<label><input type="checkbox" name="allowed_subjects" value="${esc(subject.key)}"${checked(selected.includes(subject.key))}> ${esc(subject.name)}${subject.archived ? ' (архив)' : ''}</label>`).join('')}</div>
         </fieldset>`;
-}
-
-export function directoryColorFields(row, families) {
-    return `<button type="button" class="prof-btn prof-btn-sm" data-directory-color="default">По умолчанию</button>
-        <div class="fs-directory-palette">${Object.entries(families).map(([family, label]) => `<details${row.color?.startsWith(`${family}-`) ? ' open' : ''}>
-            <summary><span aria-hidden="true" class="fs-directory-swatch fs-color-${esc(family)}-6"></span> ${esc(label)}</summary>
-            <div class="fs-directory-shades">${Array.from({ length: 10 }, (_, shade) => {
-                const color = `${family}-${shade}`;
-                return `<button type="button" data-directory-color="${esc(color)}" aria-label="${esc(`${label} ${shade}`)}" aria-pressed="${row.color === color}">
-                    <span aria-hidden="true" class="fs-directory-swatch fs-color-${esc(color)}"></span>${shade}</button>`;
-            }).join('')}</div></details>`).join('')}</div>`;
 }
 
 export function directoryExportFields(allowStudents) {

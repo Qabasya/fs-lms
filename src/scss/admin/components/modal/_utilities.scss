@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    MODAL SIZE MODIFIERS (опционально)
@@ -51,7 +52,7 @@
   gap: $spacing-sm;
   cursor: pointer;
   font-size: $font-size-sm;
-  color: $color-text-primary;
+  color: palette.$color-text-primary;
 
   input[type="radio"] {
     margin: 0;
@@ -68,7 +69,7 @@
     cursor: not-allowed;
 
     input[type="radio"] { cursor: not-allowed; }
-    &:hover span { color: $color-text-primary; }
+    &:hover span { color: palette.$color-text-primary; }
   }
 }
 

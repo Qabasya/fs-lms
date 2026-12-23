@@ -1,3 +1,6 @@
+import { settingsCard, settingsAccordion } from './card.js';
+import { manageTable } from './table.js';
+import { beginBusy } from '../../common/components/busy.js';
 import { confirmDialog } from '../../common/components/confirm-dialog.js';
 import { csvCell, downloadCsv } from '../../common/csv-download.js';
 import { createApi } from '../api.js';
@@ -29,9 +32,15 @@ function importForm(data, directoryUrl) {
             <p data-csv-archive>В архивном режиме учётные записи не создаются. Колонки отчисления необязательны.</p>
             <p data-csv-enrolled hidden>Для зачисления заполните логин и пароль ученика и email родителя. Колонки отчисления пропускаются.</p>
             <label data-csv-email hidden><input name="send_emails" type="checkbox" disabled> Отправить родителям письма с данными для входа</label>
-            <label class="fs-directory-field">Предмет${fieldPickerHtml(options(data.subjects), '', 'name="subject_key" aria-label="Предмет"')}</label>
-            <label class="fs-directory-field">Учебный период${fieldPickerHtml(options(data.periods), '', 'name="period_id" aria-label="Учебный период"')}</label>
-            <label class="fs-directory-field">CSV-файл<input name="file" type="file" accept=".csv" required></label>
+            <label class="fs-directory-field">Предмет${fieldPickerHtml(options(data.subjects), '', 'name="subject_key" aria-label="Предмет"', 'kp-btn-sm')}</label>
+            <label class="fs-directory-field">Учебный период${fieldPickerHtml(options(data.periods), '', 'name="period_id" aria-label="Учебный период"', 'kp-btn-sm')}</label>
+            <div class="fs-directory-field"><span id="fs-csv-file-label">CSV-файл</span>
+                <div class="fs-csv-file-picker">
+                    <input name="file" type="file" accept=".csv" hidden aria-labelledby="fs-csv-file-label">
+                    <button class="prof-btn prof-btn-sm" type="button" data-csv-pick aria-describedby="fs-csv-file-name">Выберите файл</button>
+                    <span id="fs-csv-file-name" data-csv-file-name aria-live="polite">Файл не выбран</span>
+                </div>
+            </div>
             <div class="fs-directory-actions">
                 <button class="prof-btn" type="submit" value="check">Проверить файл</button>
                 <button class="prof-btn prof-btn-primary" type="submit" value="import">Импортировать</button>
@@ -39,7 +48,7 @@ function importForm(data, directoryUrl) {
         </fieldset>
         <p data-csv-status role="status"></p>
     </form>
-    <section data-csv-report class="prof-card" aria-label="Отчёт об импорте" tabindex="-1" hidden></section>`;
+    <section data-csv-report class="prof-card prof-card-body" aria-label="Отчёт об импорте" tabindex="-1" hidden></section>`;
 }
 
 function importReport(report, subject, period) {
@@ -56,16 +65,12 @@ function importReport(report, subject, period) {
             ${item.status === 'created' ? 'будет добавлена' : 'будет пропущена'}${item.note ? ` · ${esc(item.note)}` : ''}</li>`).join('')}</ol>` : ''}
         ${credentials.length ? `<h4>Учётные данные</h4>
             <button type="button" class="prof-btn" data-csv-credentials>Скачать логины и пароли (CSV)</button>
-            <div class="fs-directory-scroll" role="region" aria-label="Учётные данные" tabindex="0"><table>
-                <thead><tr>${Object.values(credentialColumns).map(label => `<th scope="col">${esc(label)}</th>`).join('')}</tr></thead>
-                <tbody>${credentials.map(row => `<tr>${Object.keys(credentialColumns).map(key => `<td>${esc(row[key] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>
-            </table></div>` : ''}`;
+            ${manageTable({ label: 'Учётные данные', rows: credentials, columns: Object.entries(credentialColumns).map(([key, label]) => ({ key, label })) })}` : ''}`;
 }
 
 export function renderManageImport(root, config, url) {
     const api = createApi(config);
-    const index = zoneUrl(url, 'manage', 'manage-settings');
-    const directories = zoneUrl(url, 'manage', 'manage-settings', { tab: 'directories' });
+    const directories = zoneUrl(url, 'manage', 'manage-settings', { tab: 'learning' });
     let data;
     let edit;
     let credentials = [];
@@ -78,9 +83,9 @@ export function renderManageImport(root, config, url) {
         return JSON.stringify([subject.value, period.value, mode.value, email.checked, file.value]);
     };
 
-    const draw = content => { root.innerHTML = `<div class="fs-manage">
-        <nav class="fs-directory-views" aria-label="Настройки"><a data-manage-route="manage-settings" href="${esc(index)}">Все настройки</a><span aria-current="page">Импорт</span></nav>
-        <section class="prof-card">${content}</section>
+    const draw = (content, title = '', actions = '') => { root.innerHTML = `<div class="fs-manage">
+
+        ${title ? settingsAccordion('import', title, content, actions, { url }) : settingsCard(title, content)}
     </div>`; };
 
     async function load() {
@@ -90,10 +95,9 @@ export function renderManageImport(root, config, url) {
             data = await api('getImport');
             if (disposed) return;
             edit = data.edit && createApi(data.edit);
-            draw(`<div class="prof-card-head"><h3>Импорт учеников из CSV</h3>
-                <button class="prof-btn" type="button" data-csv-template>Скачать шаблон CSV</button></div>
-                <p>Одна строка содержит данные ученика, родителя, группы и договора. Выбранные предмет и период применяются ко всем строкам.</p>
-                ${importForm(data, directories)}`);
+            draw(`<p>Одна строка содержит данные ученика, родителя, группы и договора. Выбранные предмет и период применяются ко всем строкам.</p>
+                ${importForm(data, directories)}`, 'Импорт учеников из CSV',
+                '<button class="prof-btn" type="button" data-csv-template>Скачать шаблон CSV</button>');
             const form = root.querySelector('[data-csv-import]');
             if (form) confirmed = snapshot(form);
         } catch (error) {
@@ -104,6 +108,10 @@ export function renderManageImport(root, config, url) {
     }
 
     const change = event => {
+        if (event.target.matches('[data-csv-import] input[type="file"]')) {
+            root.querySelector('[data-csv-file-name]').textContent = event.target.files[0]?.name || 'Файл не выбран';
+            root.querySelector('[data-csv-pick]').removeAttribute('aria-invalid');
+        }
         if (event.target.matches('[data-csv-import] [data-field-picker]')) event.target.removeAttribute('aria-invalid');
         if (event.target.name !== 'mode' || !event.target.matches('[data-csv-import] input')) return;
         const enrolled = event.target.value === 'enrolled';
@@ -135,14 +143,20 @@ export function renderManageImport(root, config, url) {
             subject_key: subject.value, period_id: period.value, mode: mode.value,
             send_emails: sendEmails ? '1' : '0', dry_run: dryRun ? '1' : '0', file: file.files[0],
         };
-        if (!params.file) return;
+        if (!params.file) {
+            status.textContent = 'Выберите CSV-файл.';
+            const picker = form.querySelector('[data-csv-pick]');
+            picker.setAttribute('aria-invalid', 'true');
+            picker.focus();
+            return;
+        }
         const fields = root.querySelector('[data-csv-fields]');
         const panel = root.querySelector('[data-csv-report]');
         busy = true;
+        let release;
         try {
             if (!dryRun && (!await confirmDialog(sendEmails ? 'Импортировать записи и отправить письма родителям?' : 'Импортировать записи из файла?', 'Импортировать') || disposed)) return;
-            fields.disabled = true;
-            form.setAttribute('aria-busy', 'true');
+            release = beginBusy(form, { controls: [fields] });
             status.textContent = dryRun ? 'Проверка…' : 'Импорт…';
             const report = await edit('run', params);
             if (disposed) return;
@@ -153,17 +167,21 @@ export function renderManageImport(root, config, url) {
             status.textContent = dryRun ? 'Проверка завершена.' : 'Импорт завершён.';
             if (!dryRun) {
                 file.value = '';
+                root.querySelector('[data-csv-file-name]').textContent = 'Файл не выбран';
                 confirmed = snapshot(form);
             }
         } catch (error) { if (!disposed) status.textContent = error.message; }
         finally {
             busy = false;
-            fields.disabled = false;
-            form.removeAttribute('aria-busy');
+            release?.();
         }
     }
 
     const click = event => {
+        if (event.target.closest('[data-csv-pick]')) {
+            if (!busy) root.querySelector('[data-csv-import] input[type="file"]').click();
+            return;
+        }
         if (event.target.closest('[data-csv-template]')) {
             downloadCsv('fs-lms-import-template.csv', toCsv([data.headers, ...data.examples]));
         }

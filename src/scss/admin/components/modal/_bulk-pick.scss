@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 // ══════════════════════════════════════════════════════════════
 //  Общее окно множественного выбора (задания работы, уроки курса):
@@ -50,7 +51,7 @@
 		height: rem(420);
 		max-height: 50vh;
 		overflow-y: auto;
-		border: 1px solid $color-border-input;
+		border: 1px solid palette.$color-border-input;
 		border-radius: $border-radius-sm;
 	}
 
@@ -59,14 +60,14 @@
 		align-items: center;
 		gap: $spacing-sm;
 		padding: $spacing-sm $spacing-md;
-		border-bottom: 1px solid $wp-admin-gray-bg;
+		border-bottom: 1px solid palette.$wp-admin-gray-bg;
 		cursor: pointer;
 
-		&:hover { background: $cb-bg-hover; }
+		&:hover { background: palette.$cb-bg-hover; }
 
 		&.is-taken {
 			cursor: default;
-			color: $color-text-secondary;
+			color: palette.$color-text-secondary;
 
 			&:hover { background: none; }
 		}
@@ -84,8 +85,8 @@
 	&__origin {
 		flex: 0 0 auto;
 		font-size: $font-size-code;
-		color: $color-secondary-hover;
-		background: $cb-bg-hover;
+		color: palette.$color-secondary-hover;
+		background: palette.$cb-bg-hover;
 		padding: 1px rem(7);
 		border-radius: $border-radius-sm;
 	}
@@ -95,14 +96,14 @@
 	&__note {
 		padding: $spacing-md;
 		font-size: $font-size-xs;
-		color: $color-secondary-hover;
+		color: palette.$color-secondary-hover;
 		text-align: center;
 	}
 
 	&__count {
 		align-self: center;
 		font-size: $font-size-sm;
-		color: $color-text-secondary;
+		color: palette.$color-text-secondary;
 	}
 
 	&__actions {

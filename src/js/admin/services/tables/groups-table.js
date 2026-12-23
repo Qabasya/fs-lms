@@ -5,6 +5,7 @@
  * @requires jQuery
  */
 
+import { userDirectoryRoot, beginUserDirectoryAction } from '../../modules/user-directory-scope.js';
 import { escapeHtml, apiError, showNotice } from '../../modules/utils.js';
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../modules/modal-base.js';
 import { fsBadge } from '../../modules/ui-helpers.js';
@@ -28,7 +29,7 @@ export const GroupsTable = {
 
     init() {
         if (this._initialized) return;
-        if (!$('#fs-group-students-modal').length) return;
+        if (!userDirectoryRoot().querySelector('.js-export-groups')) return;
 
         this._initialized = true;
         this.$studentsModal = $('#fs-group-students-modal');
@@ -36,8 +37,8 @@ export const GroupsTable = {
     },
 
     _bindEvents() {
-        $(document).on('click', '.js-view-group-students', (e) => this._handleViewStudents(e));
-        $(document).on('click', '.js-export-groups', () => this._exportAll());
+        $(userDirectoryRoot()).on('click', '.js-view-group-students', (e) => this._handleViewStudents(e));
+        $(userDirectoryRoot()).on('click', '.js-export-groups', () => this._exportAll());
 
         if (this.$studentsModal.length) {
             this.$studentsModal.on('click', '.fs-lms-modal-backdrop, .fs-lms-modal-cancel, .js-modal-close', (e) => {
@@ -79,7 +80,7 @@ export const GroupsTable = {
 
         // Панель добавления — только для открытых и общих групп (лёгкая запись без документов).
         const $addPanel = this.$studentsModal.find('.fs-group-add-students');
-        $addPanel.toggleClass('hidden', !(isOpen || isShared));
+        $addPanel.toggleClass('hidden', (!(isOpen || isShared) || $addPanel.is('[data-enroll-locked]')));
         $addPanel.find('.js-add-student-query').val('');
         $addPanel.find('.fs-group-add-students__results').empty();
         // Предмет массового добавления по умолчанию — предмет самой группы.
@@ -97,6 +98,7 @@ export const GroupsTable = {
     _loadStudents() {
         this.$studentsModal.find('.fs-group-students-content').html('<p class="description">Загрузка…</p>');
 
+        this._pending = (this._pending || 0) + 1;
         $.post(fs_lms_vars.ajaxurl, {
             action:   fs_lms_vars.ajax_actions.getGroupStudentsDetail,
             group_id: this._groupId,
@@ -112,14 +114,16 @@ export const GroupsTable = {
             .fail(() => {
                 this.$studentsModal.find('.fs-group-students-content').html('<p class="description">Ошибка сети.</p>');
                 apiError('Failed to load group students');
-            });
+            }).always(() => { this._pending--; });
     },
 
     /** Поиск учеников для добавления (уже активные в группе отфильтрованы сервером). */
     _searchStudents() {
+        if (this._bulkRunning || this._pending) return;
         const $results = this.$studentsModal.find('.fs-group-add-students__results');
         $results.html('<p class="description">Поиск…</p>');
 
+        this._pending = (this._pending || 0) + 1;
         $.post(fs_lms_vars.ajaxurl, {
             action:   fs_lms_vars.ajax_actions.searchStudentsForGroup,
             group_id: this._groupId,
@@ -147,7 +151,7 @@ export const GroupsTable = {
             .fail(() => {
                 $results.html('<p class="description">Ошибка сети.</p>');
                 apiError('Failed to search students');
-            });
+            }).always(() => { this._pending--; });
     },
 
     /** Кнопка «Добавить выбранных» активна только при отмеченных учениках. */
@@ -159,6 +163,7 @@ export const GroupsTable = {
     },
 
     _submitAddStudents() {
+        if (this._bulkRunning || this._pending) return;
         const ids = this.$studentsModal.find('.js-add-student-cb:checked')
             .map((_, el) => el.value)
             .get()
@@ -168,6 +173,7 @@ export const GroupsTable = {
         const $submit = this.$studentsModal.find('.js-add-students-submit');
         $submit.prop('disabled', true).text('Добавление…');
 
+        this._pending = (this._pending || 0) + 1;
         $.post(fs_lms_vars.ajaxurl, {
             action:             fs_lms_vars.ajax_actions.addStudentsToOpenGroup,
             group_id:           this._groupId,
@@ -187,7 +193,7 @@ export const GroupsTable = {
             .fail(() => {
                 apiError('Failed to add students to open group');
                 this._syncSubmitState();
-            });
+            }).always(() => { this._pending--; });
     },
 
     /** Сброс предпросмотра массового добавления: смена предмета или повторное открытие группы. */
@@ -206,14 +212,17 @@ export const GroupsTable = {
 
     /** Предпросмотр: сколько учеников предмета ещё не в группе («будет добавлено N, уже в группе M»). */
     _planBulk() {
+        if (this._bulkRunning || this._pending) return;
         const subject = this.$studentsModal.find('.js-bulk-subject').val();
         if (!subject) return;
 
         const $plan = this.$studentsModal.find('.js-bulk-plan');
+        this._bulkIds = [];
         $plan.prop('disabled', true);
         this.$studentsModal.find('.js-bulk-confirm').addClass('hidden');
         this._bulkStatus('Подбор учеников…');
 
+        this._pending = (this._pending || 0) + 1;
         $.post(fs_lms_vars.ajaxurl, {
             action:      fs_lms_vars.ajax_actions.planSubjectStudentsForGroup,
             group_id:    this._groupId,
@@ -225,6 +234,7 @@ export const GroupsTable = {
                     this._bulkStatus(res.data?.message || res.data || 'Не удалось подобрать учеников.');
                     return;
                 }
+                if (this.$studentsModal.find('.js-bulk-subject').val() !== subject) return;
                 const { ids, total, already } = res.data;
                 this._bulkIds = ids.map(Number);
                 this._bulkStatus(`Учеников предмета: ${ total } · уже в группе: ${ already } · будет добавлено: ${ ids.length }`);
@@ -236,11 +246,12 @@ export const GroupsTable = {
                 apiError('Failed to plan subject students for group');
                 this._bulkStatus('Ошибка сети.');
             })
-            .always(() => $plan.prop('disabled', false));
+            .always(() => $plan.prop('disabled', false)).always(() => { this._pending--; });
     },
 
     /** Запись подобранных учеников порциями по BULK_CHUNK с общим итогом. */
     async _runBulk() {
+        if (this._bulkRunning || this._pending) return;
         const ids = this._bulkIds.slice();
         if (!ids.length) return;
 
@@ -249,6 +260,8 @@ export const GroupsTable = {
         $confirm.prop('disabled', true);
         $plan.prop('disabled', true);
 
+        this._bulkRunning = true;
+        const endAction = beginUserDirectoryAction();
         let added   = 0;
         let skipped = 0;
         let failed  = false;
@@ -280,7 +293,9 @@ export const GroupsTable = {
         $confirm.addClass('hidden').prop('disabled', false);
         $plan.prop('disabled', false);
         this._bulkStatus(`${ failed ? 'Остановлено. ' : '' }Добавлено: ${ added }, пропущено: ${ skipped }. Повторите подбор, чтобы увидеть остаток.`);
+        this._bulkRunning = false;
         this._loadStudents();
+        endAction();
     },
 
     _renderStudents(data) {
@@ -288,6 +303,7 @@ export const GroupsTable = {
         const activeCount = data.active_count || 0;
 
         this.$studentsModal.find('.fs-group-students-count').text('Активных учеников: ' + activeCount);
+        $(userDirectoryRoot()).find(`#group-row-${Number(this._groupId)} .fs-group-active-count`).text(activeCount);
 
         if (!students.length) {
             this.$studentsModal.find('.fs-group-students-content').html('<p class="description">В группе нет учеников.</p>');
@@ -325,6 +341,7 @@ export const GroupsTable = {
     },
 
     _closeStudentsModal() {
+        if (this._bulkRunning || this._pending) return;
         closeModal(this.$studentsModal);
         unbindEsc('group_students');
     },

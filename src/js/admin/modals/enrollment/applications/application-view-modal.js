@@ -14,6 +14,7 @@
  * @requires openModal, closeModal, bindEsc, unbindEsc - базовые утилиты управления модальными окнами
  */
 
+import { userDirectoryRoot } from '../../../modules/user-directory-scope.js';
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../../modules/modal-base.js';
 
 const $ = jQuery;
@@ -55,8 +56,8 @@ export const ApplicationViewModal = {
         // ДЕЛЕГИРОВАНИЕ СОБЫТИЙ С НЕЙМСПЕЙСИНГОМ:
         // Обработчик навешан на document, но срабатывает только для кнопок .js-view-application.
         // Неймспейс 'click.avm' позволяет точечно удалить этот обработчик через 
-        // $(document).off('click.avm'), не затрагивая другие обработчики клика.
-        $( document ).on( 'click.avm', '.js-view-application', ( e ) => {
+        // $( userDirectoryRoot() ).off('click.avm'), не затрагивая другие обработчики клика.
+        $( userDirectoryRoot() ).on( 'click.avm', '.js-view-application', ( e ) => {
             e.preventDefault();
             // Передаем jQuery-объект кнопки-триггера в метод open().
             // Это позволяет извлечь все data-атрибуты кнопки через .data().

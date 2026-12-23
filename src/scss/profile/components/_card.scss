@@ -8,7 +8,7 @@
 
 .prof-card-head {
   display: flex; flex-wrap: wrap; align-items: center; gap: rem(10);
-  padding: rem(16) rem(18); border-bottom: 1px solid var(--line-2);
+  padding: var(--card-head-padding-y) var(--card-head-padding-x); border-bottom: 1px solid var(--line-2);
 }
 .prof-card-head h3 { font-size: rem(15); font-weight: 700; letter-spacing: -.01em; }
 .prof-card-head .ch-sub { font-size: rem(12); color: var(--muted); }

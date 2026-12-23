@@ -135,6 +135,11 @@ export const LogsTable = {
 			}
 
 			// Запускаем процесс экспорта, передавая имя действия, фильтры и кнопку.
+			// The WordPress AJAX action is reserved; a log's event action is a filter.
+			if ( Object.hasOwn( filters, 'action' ) ) {
+				filters.action_filter = filters.action;
+				delete filters.action;
+			}
 			this._doExport( fs_lms_vars.ajax_actions[ action ], filters, $btn );
 		} );
 	},

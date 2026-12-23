@@ -16,7 +16,11 @@
  * @requires jQuery
  */
 
+import { userDirectoryRoot } from './user-directory-scope.js';
+
 const $ = jQuery;
+
+const drawerClosures = new WeakMap();
 
 /**
  * Открывает модальное окно с плавной CSS-анимацией.
@@ -44,6 +48,12 @@ const $ = jQuery;
  * @param {jQuery} $modal - jQuery-объект модального окна (должен иметь классы 'hidden' и 'active' в CSS).
  */
 export function openModal($modal) {
+    const element = $modal[0];
+    if (element && drawerClosures.has(element)) {
+        clearTimeout(drawerClosures.get(element));
+        drawerClosures.delete(element);
+        $modal.removeClass('is-closing');
+    }
     // ШАГ 1: Компенсация скроллбара.
     // window.innerWidth — полная ширина окна браузера (включая скроллбар).
     // document.documentElement.clientWidth — ширина видимой области контента (без скроллбара).
@@ -100,6 +110,25 @@ export function openModal($modal) {
  *                                 Используется для очистки состояния модалки (сброс формы, удаление данных).
  */
 export function closeModal($modal, callback) {
+    // Cabinet drawers keep their contents and backdrop visible until the exit motion is complete.
+    const element = $modal[0];
+    if (element?.classList.contains('fs-manage-drawer')) {
+        if (drawerClosures.has(element) || $modal.hasClass('hidden')) return;
+        $modal.addClass('is-closing');
+        const duration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 320;
+        const timer = setTimeout(() => {
+            drawerClosures.delete(element);
+            $modal.addClass('hidden').removeClass('active is-closing');
+            if (!element.isConnected) return;
+            if (!document.querySelector('.fs-lms-modal.active:not(.hidden)')) {
+                $('html').removeClass('modal-open');
+                document.documentElement.style.removeProperty('--scrollbar-width');
+            }
+            if (typeof callback === 'function') callback();
+        }, duration);
+        drawerClosures.set(element, timer);
+        return;
+    }
     // ШАГ 1: Запуск анимации исчезновения.
     // Удаление класса 'active' возвращает opacity к 0, что триггерит CSS-transition.
     $modal.removeClass('active');
@@ -147,7 +176,7 @@ export function bindEsc(ns, fn) {
     // Неймспейс добавляется к имени события через точку: 'keydown.modal_confirm'.
     // Это стандартный механизм jQuery для группировки обработчиков событий.
     // Обработчики с разными неймспейсами не конфликтуют друг с другом.
-    $(document).on('keydown.modal_' + ns, (e) => {
+    $(userDirectoryRoot()).on('keydown.modal_' + ns, (e) => {
         // Проверяем, что нажата именно клавиша Escape.
         // e.key — современное свойство, возвращающее строковое представление клавиши ('Escape', 'Enter', 'a' и т.д.).
         // В старых браузерах использовался e.keyCode === 27, но e.key более читаем и стандартизирован.
@@ -172,7 +201,7 @@ export function unbindEsc(ns) {
     // Метод .off() с указанием неймспеса удаляет ТОЛЬКО обработчики с этим неймспесом.
     // Другие обработчики keydown (например, от других модалок или компонентов) остаются нетронутыми.
     // Это безопаснее, чем .off('keydown'), который удалил бы ВСЕ обработчики keydown на документе.
-    $(document).off('keydown.modal_' + ns);
+    $(userDirectoryRoot()).off('keydown.modal_' + ns);
 }
 
 /**

@@ -125,7 +125,7 @@ foreach ( $trialRecords as $trialRecord ) {
  * @param string|null $expiresAtUtc Срок 'Y-m-d H:i:s' в UTC
  */
 $timeLeft = static function ( ?string $expiresAtUtc ): ?string {
-	$left = strtotime( $expiresAtUtc . ' UTC' ) - time();
+	$left = $expiresAtUtc ? strtotime( $expiresAtUtc . ' UTC' ) - time() : 0;
 	if ( $left <= 0 ) {
 		return null;
 	}
@@ -150,7 +150,7 @@ $timeLeft = static function ( ?string $expiresAtUtc ): ?string {
  * @param int         $warnBelow    Порог жёлтого, секунды
  */
 $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warnBelow ): string {
-	$left = strtotime( $expiresAtUtc . ' UTC' ) - time();
+	$left = $expiresAtUtc ? strtotime( $expiresAtUtc . ' UTC' ) - time() : 0;
 
 	return match ( true ) {
 		$left < $dangerBelow => 'fs-text-danger',
@@ -160,6 +160,7 @@ $termTone = static function ( ?string $expiresAtUtc, int $dangerBelow, int $warn
 };
 
 require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
+require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 ?>
 
 <div class="fs-lms-applications">
@@ -209,12 +210,18 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
             </th>
 
             <th class="column-title tw-10">
-                <?php esc_html_e( 'JOIN-ссылка', 'fs-lms' ); ?>
+                <?php if ( ! empty( $manage_panel ) ) : ?>
+                    <?php echo LogNameResolver::sortableHeader( 'JOIN-ссылка', 'term', $orderby, $order, $sortUrl ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+                <?php else : ?>
+                    <?php esc_html_e( 'JOIN-ссылка', 'fs-lms' ); ?>
+                <?php endif; ?>
             </th>
 
+            <?php if ( empty( $manage_panel ) ) : ?>
             <th class="column-title tw-7">
                 <?php echo LogNameResolver::sortableHeader( 'Срок', 'term', $orderby, $order, $sortUrl ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
             </th>
+            <?php endif; ?>
 
             <th class="column-title tw-7">
                 <?php echo LogNameResolver::sortableHeader( 'Создана', 'created', $orderby, $order, $sortUrl ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
@@ -229,7 +236,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
         <tbody id="the-list">
         <?php if ( empty( $apps ) ) : ?>
             <tr>
-                <td colspan="8">
+                <td colspan="<?php echo empty( $manage_panel ) ? 8 : 7; ?>">
                     <div class="notice notice-info inline fs-table__no-items">
                         <p><?php esc_html_e( 'Заявок пока нет.', 'fs-lms' ); ?></p>
                     </div>
@@ -332,7 +339,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 				$canTrial  = $enrollAllowed && ( $isPending || ApplicationStatus::ReadyForReview === $app->status );
 				$trial     = null !== $app->studentPersonId ? ( $trialRecords[ $app->studentPersonId ] ?? null ) : null;
 				$trialCommand = array(
-					'label'        => __( 'Временный доступ', 'fs-lms' ),
+					'label'        => ! empty( $manage_panel ) ? __( 'Промо доступ', 'fs-lms' ) : __( 'Временный доступ', 'fs-lms' ),
 					'class'        => 'js-manage-trial',
 					'data-id'      => $app->id,
 					'data-student' => $studentName,
@@ -365,22 +372,47 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 				</td>
 
 				<td>
-					<span class="fs-lms-status <?php echo esc_attr( $statusClass ); ?>">
-						<?php echo esc_html( $statusLabel ); ?>
-					</span>
+					<?php if ( ! empty( $manage_panel ) ) : ?>
+						<?php render_fs_status_chip( $statusLabel, match ( $app->status ) {
+							ApplicationStatus::PendingParent, ApplicationStatus::Enrolling => 'wait',
+							ApplicationStatus::ReadyForReview => 'saved',
+							ApplicationStatus::Converted => 'ok',
+							ApplicationStatus::Expired => 'no',
+							ApplicationStatus::Trash => 'none',
+						} ); ?>
+					<?php else : ?>
+						<span class="fs-lms-status <?php echo esc_attr( $statusClass ); ?>">
+							<?php echo esc_html( $statusLabel ); ?>
+						</span>
+					<?php endif; ?>
+					<?php if ( ! empty( $manage_panel ) && $isPending ) : ?>
+						<small class="fs-join-term <?php echo esc_attr( $termTone( $app->expiresAt, DAY_IN_SECONDS, DAY_IN_SECONDS * 4 ) ); ?>"><?php echo esc_html( 'Заявка: ' . ( $timeLeft( $app->expiresAt ) ?? 'срок истёк' ) ); ?></small>
+					<?php endif; ?>
 					<?php if ( null !== $trial ) : ?>
+						<?php if ( ! empty( $manage_panel ) ) : ?><div class="fs-promo-status"><?php endif; ?>
 						<?php if ( $canTrial && ! $isPending ) : ?>
-							<?php render_fs_row_command( array_merge( $trialCommand, array( 'class' => 'button-link js-manage-trial fs-lms-status fs-lms-status--trial' ) ) ); ?>
+							<?php render_fs_row_command( array_merge( $trialCommand, array( 'class' => ! empty( $manage_panel ) ? 'js-manage-trial stc stc-saved fs-promo-chip' : 'button-link js-manage-trial fs-lms-status fs-lms-status--trial' ) ) ); ?>
 						<?php else : ?>
-							<span class="fs-lms-status fs-lms-status--trial"><?php esc_html_e( 'Временный доступ', 'fs-lms' ); ?></span>
+							<?php if ( ! empty( $manage_panel ) ) : ?>
+								<?php render_fs_status_chip( $trialCommand['label'], 'saved' ); ?>
+							<?php else : ?>
+								<span class="fs-lms-status fs-lms-status--trial"><?php esc_html_e( 'Временный доступ', 'fs-lms' ); ?></span>
+							<?php endif; ?>
 						<?php endif; ?>
 						<span class="fs-lms-term fs-code-sm fs-text-muted"><?php echo esc_html( $trialGroups[ $trial->groupId ] ?? '' ); ?></span>
+						<?php if ( ! empty( $manage_panel ) ) : ?><small>Доступ до зачисления</small></div><?php endif; ?>
 					<?php endif; ?>
 				</td>
 
 				<td>
 					<?php
-					if ( $joinUrl && $isPending ) {
+					if ( ! empty( $manage_panel ) ) {
+						if ( $joinUrl && $isPending && ( ! $app->expiresAt || null !== $timeLeft( $app->expiresAt ) ) ) {
+							require FS_LMS_PATH . 'templates/admin/components/UI/join_cell.php';
+						} else {
+							echo '<span class="fs-table__empty-value">—</span>';
+						}
+					} elseif ( $joinUrl && $isPending ) {
 						$primaryType = $app->joinIssued ? $app->joinFormType->value : 'contract';
 						$otherType = 'offer' === $primaryType ? 'contract' : 'offer';
 						$labels = array( 'contract' => __( 'Договор', 'fs-lms' ), 'offer' => __( 'Оферта', 'fs-lms' ) );
@@ -396,6 +428,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 					?>
 				</td>
 
+				<?php if ( empty( $manage_panel ) ) : ?>
 				<td class="column-term">
 					<?php if ( $isPending ) :
 						$linkLeft = $timeLeft( $app->joinCodeExpiresAt );
@@ -418,6 +451,8 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 					<?php endif; ?>
 				</td>
 
+				<?php endif; ?>
+
 				<td class="column-date">
 					<?php echo esc_html( substr( $app->createdAt, 0, 10 ) ); ?>
 				</td>
@@ -428,6 +463,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 						$view = array(
 							'label' => __( 'Просмотреть', 'fs-lms' ),
 							'class' => 'js-edit-application',
+							'icon' => \Inc\Enums\Ui\Icon::ActionView,
 							'data-id' => (string) $app->id,
 							'data-last-name' => $studentLastName,
 							'data-first-name' => $studentFirstName,
@@ -444,6 +480,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 						$view = array(
 							'label' => __( 'Просмотреть', 'fs-lms' ),
 							'class' => 'js-review-application',
+							'icon' => \Inc\Enums\Ui\Icon::ActionView,
 							'data-id' => (string) $app->id,
 							'data-s-last-name' => $studentLastName,
 							'data-s-first-name' => $studentFirstName,
@@ -469,6 +506,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 						$view = array(
 							'label' => __( 'Просмотреть', 'fs-lms' ),
 							'class' => 'js-view-application',
+							'icon' => \Inc\Enums\Ui\Icon::ActionView,
 							'data-s-last-name' => $studentLastName,
 							'data-s-first-name' => $studentFirstName,
 							'data-s-middle-name' => $studentMiddleName,
@@ -495,17 +533,20 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 						);
 					}
 					render_fs_row_actions( array(
+						! empty( $manage_panel ) ? $view : null,
 						$canEnroll ? array(
 							'label' => __( 'Зачислить', 'fs-lms' ),
 							'class' => 'js-enrollment-application',
+							'icon' => \Inc\Enums\Ui\Icon::ActionEnroll,
 							'data-id' => (string) $app->id,
 							'data-status' => $app->status->value,
 						) : null,
-						$view,
+						empty( $manage_panel ) ? $view : null,
 						$isPending && $canTrial ? $trialCommand : null,
 						$canTrash ? array(
 							'label' => __( 'В корзину', 'fs-lms' ),
 							'class' => 'js-trash-application fs-text-danger',
+							'icon' => \Inc\Enums\Ui\Icon::ActionDelete,
 							'data-id' => (string) $app->id,
 						) : null,
 						ApplicationStatus::Trash === $app->status ? array(
@@ -516,9 +557,10 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 						ApplicationStatus::Trash === $app->status ? array(
 							'label' => __( 'Удалить навсегда', 'fs-lms' ),
 							'class' => 'js-delete-application fs-text-danger',
+							'icon' => \Inc\Enums\Ui\Icon::ActionDelete,
 							'data-id' => (string) $app->id,
 						) : null,
-					) );
+					), ! empty( $manage_panel ) );
 					?>
                 </td>
 			</tr>

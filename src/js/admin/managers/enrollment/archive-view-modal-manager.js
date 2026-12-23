@@ -14,6 +14,7 @@
  * @requires toggleButton, showNotice - утилиты для управления состоянием кнопок и показа уведомлений
  */
 
+import { userDirectoryRoot, refreshUserDirectory } from '../../modules/user-directory-scope.js';
 import { ArchiveViewModal } from '../../modals/enrollment/archive-view-modal.js';
 import { RestoreArchiveModal } from '../../modals/enrollment/restore-archive-modal.js';
 import { toggleButton, showNotice } from '../../modules/utils.js';
@@ -41,9 +42,9 @@ export const ArchiveViewModalManager = {
     _bindEvents() {
         // Неймспейсинг событий: 'click.arc-restore'
         // Добавление суффикса '.arc-restore' позволяет в будущем точечно удалить 
-        // именно этот обработчик через $(document).off('click.arc-restore'), 
+        // именно этот обработчик через $( userDirectoryRoot() ).off('click.arc-restore'),
         // не затрагивая другие обработчики клика, которые могут быть навешаны на document.
-        $( document ).on( 'click.arc-restore', '.js-restore-from-archive', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.arc-restore', '.js-restore-from-archive', ( e ) => {
             e.preventDefault();
 
             const $btn      = $( e.currentTarget );
@@ -59,8 +60,13 @@ export const ArchiveViewModalManager = {
             // RestoreArchiveModal.choose возвращает Promise.
             // Если пользователь подтверждает действие, разрешаем Promise объектом { withParent: boolean }.
             // Если отменяет, отклоняем (reject) со строкой 'cancel'.
-            RestoreArchiveModal.choose( hasParent )
-                .then( ( { withParent } ) => this._doRestore( archiveId, withParent, $btn ) )
+            const element = e.currentTarget;
+            const anchor = element.closest('.fs-user-panel')
+                ? element.closest('.fs-row-menu')?.previousElementSibling || element : null;
+            RestoreArchiveModal.choose(hasParent, anchor
+                ? { anchor, execute: withParent => this._doRestore(archiveId, withParent, null, true) }
+                : {})
+                .then(({ withParent }) => anchor ? undefined : this._doRestore(archiveId, withParent, $btn))
                 .catch( ( err ) => {
                     // Игнорируем штатную отмену действия пользователем.
                     // Любые другие ошибки (например, сбои в самой модалке) показываем как уведомление.
@@ -126,7 +132,7 @@ export const ArchiveViewModalManager = {
 
                 showNotice( msg, errors.length ? 'error' : 'success', $( '.fs-lms-archive' ), { autoDismiss: true, autoDismissDelay: 2000 } );
 
-                setTimeout( () => location.reload(), 2000 );
+                refreshUserDirectory( 2000 );
             },
             error: () => {
                 showNotice( 'Сетевая ошибка.', 'error', $( '.fs-lms-archive' ) );
@@ -141,66 +147,32 @@ export const ArchiveViewModalManager = {
      * @param {boolean} withParent - Флаг, указывающий, нужно ли восстанавливать вместе с родительской заявкой.
      * @param {jQuery|null} [$triggerBtn=null] - jQuery-объект кнопки, на которую нажали (для блокировки во время запроса).
      */
-    _doRestore( archiveId, withParent, $triggerBtn = null ) {
-        // Блокируем кнопку, если она была передана, чтобы предотвратить повторные клики
-        if ( $triggerBtn ) { toggleButton( $triggerBtn, true, '...' ); }
-
-        // Безопасное получение глобальных переменных. 
-        // Если объект window.fs_lms_applications_vars по какой-то причине не определен, 
-        // будет использован пустой объект {}, что предотвратит падение скрипта при обращении к vars.nonces.
-        const vars = window.fs_lms_applications_vars ?? {};
-
-        $.ajax( {
-            url:    fs_lms_vars.ajaxurl,
-            method: 'POST',
-            data:   {
-                action:      fs_lms_vars.ajax_actions.restoreFromArchive,
-                archive_id:  archiveId,
+    async _doRestore(archiveId, withParent, $triggerBtn = null, inline = false) {
+        if ($triggerBtn) toggleButton($triggerBtn, true, '...');
+        let result;
+        try {
+            result = await $.post(fs_lms_vars.ajaxurl, {
+                action: fs_lms_vars.ajax_actions.restoreFromArchive,
+                archive_id: archiveId,
                 with_parent: withParent ? 1 : 0,
-                // Безопасное получение nonce с fallback на пустую строку, если объект или свойство отсутствуют
-                security:    vars.nonces?.restoreFromArchive ?? '',
-            },
-            success: async ( res ) => {
-                // Снимаем блокировку с кнопки по завершении запроса
-                if ( $triggerBtn ) { toggleButton( $triggerBtn, false ); }
-
-                if ( ! res.success ) {
-                    showNotice( res.data || 'Ошибка восстановления.', 'error', $( '.fs-lms-archive' ) );
-                    return;
-                }
-
-                // Извлекаем данные из успешного ответа с использованием fallback-значений
-                const appId      = res.data?.id         ?? '';
-                const joinUrl    = res.data?.join_url    ?? '';
-                const parentName = res.data?.parent_name ?? '';
-
-                // Формируем текст уведомления
-                let msg = `Заявка #${ appId } создана.`;
-                if ( parentName ) {
-                    msg += ` Родитель: ${ parentName }.`;
-                }
-
-                // Копируем ссылку в буфер обмена; copyToClipboard() сама падает в
-                // execCommand-fallback, если Clipboard API недоступен (страница не по
-                // HTTPS) — пользователь явно узнаёт результат вместо тихого сбоя.
-                if ( joinUrl ) {
-                    const copied = await copyToClipboard( joinUrl );
-                    msg += copied ? ' Ссылка скопирована.' : ` Ссылка: ${ joinUrl }`;
-                }
-
-                // Показываем уведомление об успехе.
-                // Параметры autoDismiss и autoDismissDelay заставляют уведомление исчезнуть автоматически через 2 секунды.
-                showNotice( msg, 'success', $( '.fs-lms-archive' ), { autoDismiss: true, autoDismissDelay: 2000 } );
-
-                // Перезагружаем страницу через 2 секунды, давая пользователю время прочитать уведомление
-                // и (неявно) воспользоваться скопированной ссылкой.
-                setTimeout( () => location.reload(), 2000 );
-            },
-            error: () => {
-                // Обработка сетевых ошибок (таймаут, ошибка 500 и т.д.)
-                if ( $triggerBtn ) { toggleButton( $triggerBtn, false ); }
-                showNotice( 'Сетевая ошибка.', 'error', $( '.fs-lms-archive' ) );
-            },
-        } );
+                security: window.fs_lms_applications_vars?.nonces?.restoreFromArchive ?? '',
+            });
+            if (!result.success) throw new Error(result.data?.message || result.data || 'Ошибка восстановления.');
+        } catch (error) {
+            const message = error.message || 'Сетевая ошибка.';
+            if (inline) throw new Error(message);
+            showNotice(message, 'error', $('.fs-lms-archive'));
+            return;
+        } finally {
+            if ($triggerBtn) toggleButton($triggerBtn, false);
+        }
+        let message = `Заявка #${result.data?.id ?? ''} создана.`;
+        if (result.data?.parent_name) message += ` Родитель: ${result.data.parent_name}.`;
+        if (result.data?.join_url) {
+            const copied = await copyToClipboard(result.data.join_url).catch(() => false);
+            message += copied ? ' Ссылка скопирована.' : ` Ссылка: ${result.data.join_url}`;
+        }
+        showNotice(message, 'success', $('.fs-lms-archive'), { autoDismiss: true, autoDismissDelay: 2000 });
+        refreshUserDirectory(2000);
     },
 };

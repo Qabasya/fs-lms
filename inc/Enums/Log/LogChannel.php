@@ -30,6 +30,25 @@ enum LogChannel: string {
 	case ContentReports  = 'content_reports';
 	case Exams           = 'exams';
 
+	/** Реестр вкладок, общий для WordPress и Управления. */
+	public static function adminTabs(): array {
+		$tabs = array();
+		foreach ( self::cases() as $channel ) {
+			if ( ! $channel->inAdminLogs() ) {
+				continue;
+			}
+			$tab = $channel->adminTab();
+			$tabs[ $tab['id'] ] = array(
+				'channel' => $channel,
+				'label'   => $channel->label(),
+				'file'    => '/components/tabs/logs-tabs/' . $tab['partial'] . '.php',
+			);
+		}
+		$tabs = apply_filters( 'fs_lms_log_tabs', $tabs );
+		$tabs['attention'] = array( 'label' => 'Требует внимания', 'file' => '/components/tabs/logs-tabs/logs-12-attention.php' );
+		return $tabs;
+	}
+
 	/** Короткая метка канала — заголовок вкладки на странице «Журналы». */
 	public function label(): string {
 		return match ( $this ) {

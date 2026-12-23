@@ -33,3 +33,53 @@ test('link commands keep safe navigation attributes, but cannot execute arbitrar
     assert.match(renderRowActions([{ label: 'bad', href: 'java\nscript:alert(1)' }]), /href=""/);
     assert.doesNotMatch(renderRowActions([{ label: 'bad', href: '/safe', onclick: 'alert(1)' }]), /onclick/);
 });
+
+test('Manage and admin use the same renderer; menu anchor carries stable escaped data', async () => {
+    const shared = await import('../../src/js/common/components/row-actions.js');
+    assert.equal(renderRowActions, shared.renderRowActions);
+    const html = shared.renderRowActions([{ label: 'Изменить' }, { label: 'Удалить', class: 'fs-text-danger' }], {
+        moreLabel: 'Действия: "Группа"',
+        moreData: { 'data-record': 'a"b', onclick: 'invalid()' },
+    });
+    assert.match(html, /aria-label="Действия: &quot;Группа&quot;" data-record="a&quot;b"/);
+    assert.match(html, /class="fs-text-danger">Удалить/);
+    assert.match(html, /class="fs-row-actions__more"[^>]*><svg/);
+    assert.doesNotMatch(html, /…<\/button>/);
+    assert.doesNotMatch(html, /onclick/);
+});
+
+test('icon layout keeps direct actions, menu, and destructive action in order', () => {
+    const commands = [
+        { label: 'Изменить', icon: 'edit', 'data-command': 'edit' },
+        { label: 'В архив', 'data-command': 'archive' },
+        { label: 'Экспорт', 'data-command': 'export' },
+        { label: 'Удалить', icon: 'delete', 'data-command': 'delete' },
+    ];
+    const html = renderRowActions(commands, { variant: 'icons', moreData: { 'data-record': 'inf' } });
+    assert.match(html, /fs-row-actions--icons/);
+    assert.match(html, /aria-label="Изменить" data-tooltip="Изменить"[^>]*><svg/);
+    assert.match(html, /data-command="edit".*popovertarget=.*data-command="archive">В архив.*data-command="export">Экспорт.*<\/div><button[^>]*data-command="delete"/);
+    assert.match(html, /class="fs-row-actions__icon fs-text-danger"/);
+    assert.match(html, /data-tooltip-placement="anchor" data-record="inf"/);
+    assert.doesNotMatch(renderRowActions(commands), /fs-row-actions--icons/);
+});
+
+test('icon layout supports direct-only and menu-only rows without placeholder actions', () => {
+    const view = { label: 'Просмотр', icon: 'view', href: '/profile/' };
+    const transfer = { label: 'Перевести', icon: 'transfer' };
+    const expel = { label: 'Отчислить', icon: 'expel' };
+    const direct = renderRowActions([view, false, expel], { variant: 'icons' });
+    assert.doesNotMatch(direct, /popover/);
+    assert.match(direct, /href="\/profile\/"[^>]*aria-label="Просмотр"/);
+    assert.equal((direct.match(/<svg/g) || []).length, 2);
+    const student = renderRowActions([view, { label: 'Экспорт' }, transfer, expel], { variant: 'icons' });
+    assert.match(student, /aria-label="Просмотр".*popovertarget=.*popover>.*Экспорт<\/button>.*Перевести<\/button><\/div><button[^>]*aria-label="Отчислить"/);
+    assert.equal((student.match(/<svg/g) || []).length, 3);
+    const group = renderRowActions([view, { label: 'Изменить', icon: 'edit' }, { label: 'Удалить', icon: 'delete' }], { variant: 'icons' });
+    assert.match(group, /aria-label="Просмотр".*popover>.*Изменить<\/button><\/div><button[^>]*aria-label="Удалить"/);
+    assert.equal((group.match(/<svg/g) || []).length, 3);
+    const menu = renderRowActions([{ label: 'Экспорт' }], { variant: 'icons' });
+    assert.match(menu, /popovertarget=.*popover>.*Экспорт<\/button>/);
+    assert.doesNotMatch(menu, /fs-row-actions__icon/);
+    assert.equal(renderRowActions([false], { variant: 'icons' }), '');
+});

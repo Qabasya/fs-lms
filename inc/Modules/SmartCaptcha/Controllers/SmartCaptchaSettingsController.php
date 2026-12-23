@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Modules\SmartCaptcha\Controllers;
 
 use Inc\Core\BaseController;
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
 use Inc\Modules\SmartCaptcha\Callbacks\SmartCaptchaSettingsCallbacks;
 use Inc\Modules\SmartCaptcha\Config\SmartCaptchaConfig;
@@ -13,12 +14,12 @@ use Inc\Shared\Traits\Sanitizer;
 /**
  * Class SmartCaptchaSettingsController
  *
- * Admin-настройки модуля SmartCaptcha: секция в табе «Конфигурация» через generic-хук ядра
- * `fs_lms_config_sections` (ядро о модуле не знает), регистрация в Dashboard
+ * Настройки модуля SmartCaptcha: секция Manage «Интеграции» через generic-хук ядра
+ * `fs_lms_manage_integrations` (ядро о модуле не знает), регистрация в Dashboard
  * (`fs_lms_dashboard_modules`), тумблер вкл/выкл (`fs_lms_module_toggle_smart_captcha`)
- * и собственный admin-JS (сохранение ключей; модуль self-contained, не лезет в core-бандл).
+ * и собственное AJAX-сохранение (без зависимости ядра от модуля).
  *
- * Секция в Конфигурации показывается только когда модуль включён.
+ * Секция в «Интеграции» показывается только когда модуль включён.
  *
  * @package Inc\Modules\SmartCaptcha\Controllers
  */
@@ -38,10 +39,37 @@ class SmartCaptchaSettingsController extends BaseController {
 
 	public function register(): void {
 		add_action( 'wp_ajax_' . self::SAVE_ACTION, array( $this->callbacks, 'ajaxSaveSettings' ) );
-		add_action( 'fs_lms_config_sections', array( $this, 'renderSection' ) );
+		add_filter( 'fs_lms_manage_integrations', array( $this, 'registerManageIntegration' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueueAssets' ) );
 		add_filter( 'fs_lms_dashboard_modules', array( $this, 'registerDashboardModule' ) );
 		add_action( 'fs_lms_module_toggle_smart_captcha', array( $this, 'onToggle' ) );
+	}
+
+	/** Отложенная регистрация: значения читаются только при загрузке «Интеграции». */
+	public function registerManageIntegration( array $providers ): array {
+		if ( $this->config->isEnabled() ) {
+			$providers['smart_captcha'] = $this->manageSettingsView( ... );
+		}
+		return $providers;
+	}
+
+	public function manageSettingsView(): array {
+		return array(
+			'title' => 'Yandex SmartCaptcha',
+			'description' => 'Защита форм заявки и входа от ботов с помощью невидимой капчи.',
+			'help' => array( 'url' => 'https://yandex.cloud/ru/docs/smartcaptcha/quickstart#create-captcha', 'text' => 'Создайте невидимую капчу для доменов сайта и сохраните клиентский и серверный ключи.' ),
+			'fields' => array(
+				array( 'name' => 'captcha_site_key', 'label' => 'Клиентский ключ', 'type' => 'text',
+					'value' => $this->config->siteKey(), 'locked' => $this->config->siteKeyFromConstant(),
+					'constant' => 'FS_LMS_CAPTCHA_SITE_KEY' ),
+				array( 'name' => 'captcha_server_key', 'label' => 'Серверный ключ', 'type' => 'password',
+					'configured' => '' !== $this->config->serverKey(), 'locked' => $this->config->serverKeyFromConstant(),
+					'constant' => 'FS_LMS_CAPTCHA_SERVER_KEY' ),
+			),
+			'edit' => current_user_can( Capability::Admin->value ) ? array(
+				'nonce' => Nonce::Config->create(), 'actions' => array( 'save' => self::SAVE_ACTION ),
+			) : null,
+		);
 	}
 
 	/**
@@ -67,7 +95,7 @@ class SmartCaptchaSettingsController extends BaseController {
 		$modules[] = array(
 			'id'           => 'smart_captcha',
 			'title'        => 'Yandex SmartCaptcha',
-			'description'  => 'Защита формы заявки (/lms/apply) и формы входа (/sign-in/) невидимой капчей Yandex SmartCaptcha. При включении в Конфигурации появляется секция с вводом ключей. Honeypot, rate-limit и OTP работают независимо от капчи.',
+			'description'  => 'Защита формы заявки (/lms/apply) и формы входа (/sign-in/) невидимой капчей Yandex SmartCaptcha. При включении в «Интеграции» появляется секция с вводом ключей. Honeypot, rate-limit и OTP работают независимо от капчи.',
 			'enabled'      => $this->config->isEnabled(),
 			'const_locked' => defined( 'FS_LMS_SMART_CAPTCHA' ),
 			'const_key'    => 'FS_LMS_SMART_CAPTCHA',
@@ -81,7 +109,7 @@ class SmartCaptchaSettingsController extends BaseController {
 	}
 
 	public function enqueueAssets( string $hook ): void {
-		if ( 'fs_lms_settings' !== $this->sanitizeGetKey( 'page' ) ) {
+		if ( 'fs_lms_settings' !== $this->sanitizeGetKey( 'page' ) || false === has_filter( 'fs_lms_config_sections' ) ) {
 			return;
 		}
 

@@ -8,6 +8,7 @@ use Inc\Controllers\System\AjaxController;
 
 use Inc\Callbacks\Log\LogArchiveCallbacks;
 use Inc\Callbacks\Log\LogsCallbacks;
+use Inc\Callbacks\Log\ManageLogsCallbacks;
 use Inc\Callbacks\Log\LoginSecurityCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
@@ -46,6 +47,7 @@ class LogsController extends AjaxController {
 		private readonly LogsCallbacks $logsCallbacks,
 		private readonly LogArchiveCallbacks $archiveCallbacks,
 		private readonly LoginSecurityCallbacks $loginSecurityCallbacks,
+		private readonly ManageLogsCallbacks $manageLogsCallbacks,
 	) {
 		parent::__construct();
 	}
@@ -82,6 +84,8 @@ class LogsController extends AjaxController {
 			array( AjaxHook::ExportEmailLog,          $this->logsCallbacks ),
 			array( AjaxHook::ExportAuthLog,           $this->logsCallbacks ),
 			array( AjaxHook::UnlockLoginIp,           $this->loginSecurityCallbacks ),
+			array( AjaxHook::GetManageLog,            $this->manageLogsCallbacks ),
+			array( AjaxHook::GetManageErrorLog,       $this->manageLogsCallbacks ),
 			array( AjaxHook::ExportErrorLog,          $this->logsCallbacks ),
 			// Месячный архив тяжёлых журналов
 			array( AjaxHook::GetLogArchiveStatus,     $this->archiveCallbacks ),

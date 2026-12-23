@@ -1,3 +1,4 @@
+import { userDirectoryRoot } from '../../modules/user-directory-scope.js';
 import { PiiExportService } from '../pii-export-service.js';
 
 const $ = jQuery;
@@ -14,18 +15,18 @@ export const ParentsTable = {
     },
 
     _bindEvents() {
-        $( document ).on( 'change', '#js-select-all-parents', ( e ) => {
+        $( userDirectoryRoot() ).on( 'change', '#js-select-all-parents', ( e ) => {
             $( '.js-parent-cb' ).prop( 'checked', e.currentTarget.checked );
         } );
 
-        $( document ).on( 'change', '.js-parent-cb', () => {
+        $( userDirectoryRoot() ).on( 'change', '.js-parent-cb', () => {
             const total   = $( '.js-parent-cb' ).length;
             const checked = $( '.js-parent-cb:checked' ).length;
             $( '#js-select-all-parents' ).prop( 'indeterminate', checked > 0 && checked < total );
             $( '#js-select-all-parents' ).prop( 'checked', checked === total );
         } );
 
-        $( document ).on( 'click', '#js-parents-bulk-apply', () => this._applyBulkExport() );
+        $( userDirectoryRoot() ).on( 'click', '#js-parents-bulk-apply', () => this._applyBulkExport() );
     },
 
     _applyBulkExport() {

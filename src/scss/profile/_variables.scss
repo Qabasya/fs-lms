@@ -17,6 +17,8 @@ $to-top-inset: t.rem(24);
 // ── Тайминги
 $tr: 0.12s; // единая длительность переходов кабинета
 $tr-menu: 0.3s cubic-bezier(0.2, 0.7, 0.3, 1); // сворачивание сайдбара (как в плеере)
+$tr-drawer: 0.42s cubic-bezier(0.25, 0.65, 0.3, 1); // плавное открытие большой боковой панели
+$tr-drawer-close: 0.3s cubic-bezier(0.4, 0, 0.75, 0.4);
 $tr-collapse-dur: 0.28s; // раскрытие аккордеонов (высота + сдвиг контента под ними)
 $tr-collapse-ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 $tr-collapse: $tr-collapse-dur $tr-collapse-ease;
@@ -26,6 +28,8 @@ $tr-swap: 0.18s; // появление сменившегося контента
 $breakpoint-laptop: 1280px; // ноутбук 1280: отметки работ — второй строкой под темой
 $breakpoint-wide: t.$bp-wide; // дашборд: сетки → узкие варианты
 $breakpoint-fullhd: 1920px; // широкий экран: тема работы в сводке — до 500px
+$breakpoint-manage-qhd: 2560px;
+$breakpoint-manage-large: 3000px; // логический viewport масштабированного 4K-дисплея
 $breakpoint-tablet: 900px;  // замены: 2 карточки → 1 колонка (px — стандарт media)
 $breakpoint-mobile: 720px;  // ростер/сводка: компактные отступы
 $breakpoint-narrow: t.$bp-mobile; // модалка детали работы → fullscreen
@@ -44,6 +48,15 @@ $z-toast: 400;
 $exam-slot-width: t.rem(220);
 $exam-slot-width-mobile: t.rem(180);
 
+// Кегль таблиц и их окружения в Управлении на больших экранах, без масштабирования корня.
+$manage-list-font-size-fullhd: 14px;
+$manage-list-font-size-qhd: 15px;
+$manage-list-font-size-large: 16px;
+
+// ── Стандартная высота контролов кабинета, в том числе при масштабировании темы.
+$control-height: 34px;
+$picker-height: 42px;
+
 // ── Геометрия экзаменационных экранов
 $exam-page-bottom-space: t.rem(40);
 $exam-page-bottom-space-mobile: t.rem(32);
@@ -51,8 +64,8 @@ $exam-textarea-min-height: t.rem(72);
 $exam-event-form-width: t.rem(1200); // «Настройки проведения»: ширина окна на десктопе (потолок — вьюпорт)
 $exam-source-row-width: t.rem(180);
 $exam-source-input-width: t.rem(140);
-$exam-source-input-height: t.rem(32);
-$exam-head-control-height: calc(#{t.rem(42)} + 2px); // кнопки шапки «Назначить экзамен» — высотой селектов предмета и проведения (.kp-btn: чип 26 + отступы 16 + рамка)
+$exam-source-input-height: $control-height;
+$exam-head-control-height: $control-height;
 $exam-add-height: t.rem(30); // строка даты в ячейке календаря проведения — по кнопке «+ Сеанс»
 $exam-day-min-height: t.rem(52); // день без сеансов (и вне периода): ужимается до строки с числом и кнопкой, чтобы календарь помещался без прокрутки
 $exam-day-max-height: t.rem(120); // пустой день не выше дня с одним сеансом, даже если контейнер свободен
@@ -66,7 +79,7 @@ $exam-source-btn-width: t.rem(140); // «Скопировать» и выбор 
 
 // Список ссылок прокручивается сам: после ~10 строк (строка источника ≈ 56px).
 $exam-source-row-gap: t.rem(32); // промежуток между полями ряда «Школа / класс / ФИО / без оплаты / Добавить»
-$exam-filter-height: t.rem(38);
+$exam-filter-height: $control-height;
 $exam-filter-select-width: 200px; // выпадающие списки панели фильтров — ровно 200px, без масштаба rem кабинета
 $exam-session-pick-width: t.rem(207.5); // выбор сеанса по ширине выбора предмета: 249px на FullHD при масштабе кабинета 1.2
 $exam-row-height: 40px; // высота строки таблиц статистики — ровно в пикселях, без масштаба rem кабинета
@@ -83,6 +96,7 @@ $pin-focus-width: t.rem(2);
 
 // ── Геометрия оболочки кабинета (bundle-специфика; тема — общая)
 :root {
+  --profile-control-height: #{$control-height};
   --side-w: #{t.rem(244)};
   --top-h: #{t.rem(60)};
 }
@@ -91,7 +105,6 @@ $pin-focus-width: t.rem(2);
 $ranking-page-padding-y: t.rem(22);
 $ranking-page-padding-x: t.rem(26);
 $ranking-mobile-padding-x: t.rem(10);
-$ranking-row-height: t.rem(34);
 $ranking-name-padding: t.rem(24);
 $ranking-result-width: t.rem(64);
 $ranking-mobile-name-width: t.rem(150);

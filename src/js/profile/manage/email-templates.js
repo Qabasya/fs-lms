@@ -1,13 +1,13 @@
+import { settingsAccordion } from './card.js';
+import { beginBusy } from '../../common/components/busy.js';
 import { createApi } from '../api.js';
 import { esc } from '../utils.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
-import { zoneUrl } from '../zone-navigation.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { guardSettingsForm } from './form-navigation.js';
 
-function templateCard(key, type, custom, writable) {
+function templateCard(key, type, custom, writable, url) {
     const stored = Boolean(custom?.subject || custom?.body);
-    return `<form class="prof-card" data-email-template="${esc(key)}">
-        <div class="prof-card-head"><h3>${esc(type.label)}</h3><span data-email-mode>${stored ? 'Переопределён' : 'По умолчанию'}</span></div>
+    return settingsAccordion('email-' + key, type.label, `
         <p>Подстановки: ${Object.entries(type.placeholders).map(([token, label]) => `<code title="${esc(label)}">${esc(token)}</code>`).join(' ')}</p>
         <div class="fs-email-fields">
             <label class="fs-directory-field"><span>Тема письма</span><input name="subject" value="${esc(custom?.subject || '')}" placeholder="${esc(type.default_subject)}"${writable ? '' : ' readonly'}></label>
@@ -20,12 +20,11 @@ function templateCard(key, type, custom, writable) {
         </div>
         <section data-email-result class="fs-email-preview" hidden aria-label="Предпросмотр письма"><h4></h4>
             <iframe sandbox="" tabindex="-1" title="Текст письма"></iframe></section>
-    </form>`;
+        `, `<span data-email-mode>${stored ? 'Переопределён' : 'По умолчанию'}</span>`, { url, form: true, attrs: { 'data-email-template': key } });
 }
 
 export function renderManageEmailTemplates(root, config, url) {
     const api = createApi(config);
-    const index = zoneUrl(url, 'manage', 'manage-settings');
     const writes = new Set();
     const previews = new WeakMap();
     const snapshots = new Map();
@@ -34,7 +33,7 @@ export function renderManageEmailTemplates(root, config, url) {
     let edit;
 
     const draw = content => { root.innerHTML = `<div class="fs-manage">
-        <nav class="fs-directory-views" aria-label="Настройки"><a data-manage-route="manage-settings" href="${esc(index)}">Все настройки</a><span aria-current="page">Шаблоны писем</span></nav>
+
         <div class="fs-email-cards">${content}</div>
     </div>`; };
     const values = form => ({ subject: form.elements.subject.value, body: form.elements.body.value });
@@ -54,7 +53,7 @@ export function renderManageEmailTemplates(root, config, url) {
             if (disposed) return;
             types = data.email_types;
             edit = data.edit && createApi(data.edit);
-            draw(Object.entries(types).map(([key, type]) => templateCard(key, type, data.saved_templates[key], Boolean(edit))).join(''));
+            draw(Object.entries(types).map(([key, type]) => templateCard(key, type, data.saved_templates[key], Boolean(edit), url)).join(''));
             root.querySelectorAll('form[data-email-template]').forEach(remember);
         } catch (error) {
             if (disposed) return;
@@ -71,10 +70,10 @@ export function renderManageEmailTemplates(root, config, url) {
         const saving = action === 'save';
         writes.add(form);
         const buttons = [...form.querySelectorAll('button:not(:disabled)')];
+        let release;
         try {
-            if (!saving && (!await confirmDialog('Сбросить изменения в этом шаблоне?', 'Сбросить') || disposed)) return;
-            buttons.forEach(button => { button.disabled = true; });
-            form.setAttribute('aria-busy', 'true');
+            if (!saving && (!await confirmPopover(reset, 'Сбросить изменения в этом шаблоне?', 'Сбросить', { danger: true }) || disposed)) return;
+            release = beginBusy(form, { controls: buttons });
             const draft = values(form);
             const payload = saving ? { subject: draft.subject.trim() || types[key].default_subject, body: draft.body.trim() } : {};
             const original = JSON.stringify(values(form));
@@ -92,9 +91,8 @@ export function renderManageEmailTemplates(root, config, url) {
         } catch (error) { if (!disposed) status.textContent = error.message; }
         finally {
             writes.delete(form);
-            buttons.forEach(button => { button.disabled = false; });
-            reset.disabled = form.querySelector('[data-email-mode]').textContent === 'По умолчанию';
-            form.removeAttribute('aria-busy');
+            release?.();
+            if (release) reset.disabled = form.querySelector('[data-email-mode]').textContent === 'По умолчанию';
         }
     }
 

@@ -14,6 +14,7 @@
  * @requires PiiExportService - выгрузка ПД с предупреждением и выбором режима паролей
  */
 
+import { userDirectoryRoot } from '../../../modules/user-directory-scope.js';
 import { ParentPersonModal } from '../../../modals/enrollment/person/parent-person-modal.js';
 import { createPersonActions } from './person-modal-actions.js';
 import { PiiExportService } from '../../../services/pii-export-service.js';
@@ -73,43 +74,43 @@ export const ParentPersonModalManager = {
      */
     _bindEvents() {
         // Открытие модального окна при клике на кнопку просмотра родителя
-        $( document ).on( 'click.ppmm', '.js-view-person[data-person-type="parent"]', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm', '.js-view-person[data-person-type="parent"]', ( e ) => {
             e.preventDefault();
             this._openModal( $( e.currentTarget ) );
         } );
 
         // Раскрытие всех маскированных персональных данных
-        $( document ).on( 'click.ppmm_reveal', '#fs-parent-person-modal .js-reveal-all', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm_reveal', '#fs-parent-person-modal .js-reveal-all', ( e ) => {
             e.preventDefault();
             this._revealAll();
         } );
 
         // Включение режима редактирования
-        $( document ).on( 'click.ppmm_edit', '#fs-parent-person-modal .js-pmm-edit', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm_edit', '#fs-parent-person-modal .js-pmm-edit', ( e ) => {
             e.preventDefault();
             this._startEditing();
         } );
 
         // Отмена редактирования
-        $( document ).on( 'click.ppmm_cancel', '#fs-parent-person-modal .js-pmm-cancel', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm_cancel', '#fs-parent-person-modal .js-pmm-cancel', ( e ) => {
             e.preventDefault();
             ParentPersonModal.setEditing( false );
         } );
 
         // Сохранение изменений
-        $( document ).on( 'click.ppmm_save', '#fs-parent-person-modal .js-pmm-save', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm_save', '#fs-parent-person-modal .js-pmm-save', ( e ) => {
             e.preventDefault();
             this._save();
         } );
 
         // Снятие блокировки входа аккаунта родителя (после серии неверных паролей)
-        $( document ).on( 'click.ppmm_unlock', '#fs-parent-person-modal .js-pmm-unlock', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm_unlock', '#fs-parent-person-modal .js-pmm-unlock', ( e ) => {
             e.preventDefault();
             actions.unlockLogin( ParentPersonModal.getWpUserId(), $( e.currentTarget ) );
         } );
 
         // Экспорт персональных данных в файл
-        $( document ).on( 'click.ppmm_export', '.js-export-person[data-person-type="parent"]', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.ppmm_export', '.js-export-person[data-person-type="parent"]', ( e ) => {
             e.preventDefault();
             const personId = parseInt( $( e.currentTarget ).data( 'personId' ), 10 );
             if ( personId ) this._export( personId );
@@ -117,12 +118,12 @@ export const ParentPersonModalManager = {
 
         // Подписка на кастомное событие отчисления студента.
         // Если студент отчислен, закрываем модальное окно родителя, так как данные больше не актуальны.
-        $( document ).on( 'fs:student:expelled', () => {
+        $( userDirectoryRoot() ).on( 'fs:student:expelled', () => {
             ParentPersonModal.close();
         } );
 
         // Подписка на событие регенерации пароля (может быть вызвано из других частей системы)
-        $( document ).on( 'fs-lms:regenerate-password', ( e, { wpUserId, $btn } ) => {
+        $( userDirectoryRoot() ).on( 'fs-lms:regenerate-password', ( e, { wpUserId, $btn } ) => {
             this._regeneratePassword( wpUserId, $btn );
         } );
     },

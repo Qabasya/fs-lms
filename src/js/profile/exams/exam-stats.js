@@ -1,3 +1,4 @@
+import { renderStatTile } from '../components/stat-tile.js';
 import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Раздел «Статистика» (этап 10): показатели проведения и таблица «ученики × задания».
@@ -82,7 +83,7 @@ function avgTile(label, value, sample, suffix = '') {
 }
 
 function tile(label, value, note = '') {
-    return `<div class="prof-stat-tile exam-stat-tile"><div class="st-top">${esc(label)}</div><div class="st-val">${esc(String(value))}</div><div class="st-delta">${esc(note)}</div></div>`;
+    return renderStatTile({ label, value, note, className: 'exam-stat-tile' });
 }
 
 function render() {

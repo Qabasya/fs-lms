@@ -1,3 +1,5 @@
+import { actionBarHtml, updateActionBar } from '../manage/action-bar.js';
+import { renderStatTile } from '../components/stat-tile.js';
 import { fieldPickerHtml, optionPickerBtnHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Экран «Проведение экзамена» (этап 8.1–8.2): доска сеанса — кто записан, кто начал, кто сдал, кто не явился, сколько осталось.
@@ -13,10 +15,11 @@ import { esc, toast, emptyState, openCtxMenu, openGradePopPositioned, closeGrade
 import { ajaxErrorText } from '../../common/utils.js';
 import { icoCalendarBoard, icoAlert } from '../../common/icons.js';
 import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { createApi } from '../api.js';
 import { DOW_JS } from '../constants.js';
 import { bindPhoneMask } from '../../common/input-masks.js';
-import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approveButtonLabel, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions } from './exam-common.js';
+import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
 import { audienceSegHtml, searchHtml, groupSelectHtml, schoolSelectHtml, rowMatches, pruneView, UNREGISTERED } from './exam-row-filters.js';
 
@@ -80,6 +83,7 @@ let chosenSubject = ''; // предмет, выбранный переключа
 let fetchedAt = 0;
 let selecting = false;
 let selected = new Set();
+let approving = false;
 let lastSkipped = [];
 let refreshTimer = 0;
 let tickTimer = 0;
@@ -340,8 +344,9 @@ function approvalToolbar() {
     if (!selecting) {
         return '<button type="button" class="prof-btn prof-btn-sm" data-approve="start">Утвердить работы</button>';
     }
-    return `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-approve="confirm">${esc(approveButtonLabel(selected.size))}</button>
-        <button type="button" class="prof-btn prof-btn-sm" data-approve="cancel">Отмена</button>`;
+    return `<button type="button" class="prof-btn prof-btn-sm" data-approve="all"${selected.size ? ' hidden' : ''}>Утвердить все</button>
+        <button type="button" class="prof-btn prof-btn-sm" data-approve="cancel">Отмена</button>
+        ${actionBarHtml(selected.size, [{ label: 'Утвердить', primary: true, attrs: 'data-approve="confirm"' }], 'data-approve="clear"', 'data-approve-bar')}`;
 }
 
 /** Переключатель предмета: показывается, когда у сотрудника больше одного предмета (как на экранах «Назначить», «Результаты»). */
@@ -408,7 +413,7 @@ function tilesOf(rows) {
 }
 
 function tilesHtml(t) {
-    const tile = (label, value) => `<div class="prof-stat-tile"><div class="st-top">${esc(label)}</div><div class="st-val">${value}</div></div>`;
+    const tile = (label, value) => renderStatTile({ label, value });
     return `<div class="prof-stat-tiles exam-conduct-tiles">
         ${tile('Записано', t.registered)}${tile('Начали', t.started)}${tile('Сдали', t.submitted)}${tile('Не явились', t.missed)}${tile('Ожидают проверки', t.pending)}
     </div>`;
@@ -510,10 +515,15 @@ export function scoreText(sc) {
 }
 
 /** Массовое утверждение: отправляет выбранные (или все готовые), показывает итог и закрывает режим выбора. */
-async function approveSelected() {
+async function approveSelected(event) {
+    const anchor = event.currentTarget;
+    if (approving || anchor.disabled || (anchor.dataset.approve === 'all' && selected.size)) return;
     const items = approvalItems(visibleRows(), selected);
     if (!items.length) { toast('Нет работ, готовых к утверждению', 'error'); return; }
+    approving = true;
+    anchor.disabled = true;
     try {
+        if (!await confirmPopover(anchor, `Утвердить работы (${items.length})?`, 'Утвердить')) return;
         const result = await api('approveAttempts', { session_id: sessionId, all: allSessions ? 1 : 0, items });
         toast(approvalSummaryText(result));
         lastSkipped = result.skipped || [];
@@ -522,7 +532,7 @@ async function approveSelected() {
         applyBoard(result);
     } catch (err) {
         toast(ajaxErrorText(err, 'Не удалось утвердить работы'), 'error');
-    }
+    } finally { approving = false; anchor.disabled = false; }
 }
 
 /** Выборка выгрузки и печати: текущие фильтры — только показанные строки; без фильтров — весь сеанс. */
@@ -586,11 +596,18 @@ function wire() {
     root.querySelector('[data-approve="start"]')?.addEventListener('click', () => { selecting = true; selected = new Set(); render(); });
     root.querySelector('[data-approve="cancel"]')?.addEventListener('click', () => { selecting = false; selected = new Set(); render(); });
     root.querySelector('[data-approve="confirm"]')?.addEventListener('click', approveSelected);
+    root.querySelector('[data-approve="all"]')?.addEventListener('click', approveSelected);
+    root.querySelector('[data-approve="clear"]')?.addEventListener('click', () => {
+        selected.clear();
+        root.querySelectorAll('.exam-conduct-check:checked').forEach(box => { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); });
+        root.querySelector('[data-approve="all"]')?.focus();
+    });
     root.querySelectorAll('.exam-conduct-check').forEach(box => box.addEventListener('change', () => {
         const id = Number(box.dataset.attempt);
         if (box.checked) { selected.add(id); } else { selected.delete(id); }
-        const confirm = root.querySelector('[data-approve="confirm"]');
-        if (confirm) { confirm.textContent = approveButtonLabel(selected.size); }
+        updateActionBar(root.querySelector('[data-approve-bar]'), selected.size);
+        const all = root.querySelector('[data-approve="all"]');
+        if (all) all.hidden = selected.size > 0;
     }));
     root.querySelectorAll('.exam-hold-row [data-copy-pay]').forEach(btn => btn.addEventListener('click', async () => {
         const applicationId = Number(btn.closest('.exam-hold-row').dataset.app);
@@ -671,7 +688,7 @@ async function copyStoredLink(url, anchor) {
 
 /** Ссылка гостя (вход или результат) отдаётся один раз: копируется в буфер; при сбое буфера — показывается в окне для ручного копирования. */
 async function issueGuestLink(row, anchor, { apiKey, issued, title, label }) {
-    if (issued && !await confirmDialog('Прежняя ссылка перестанет работать.', 'Перевыпустить', 'Отмена')) { return; }
+    if (issued && !await confirmPopover(anchor, 'Прежняя ссылка перестанет работать.', 'Перевыпустить')) { return; }
     try {
         const r = await api(apiKey, { participation_id: row.participation_id });
         try {
@@ -691,8 +708,8 @@ async function issueGuestLink(row, anchor, { apiKey, issued, title, label }) {
 }
 
 /** Убирает отменённую запись ученика из списка (подтверждение — запись не вернуть). */
-async function deleteRegistration(row) {
-    if (!await confirmDialog(`Удалить отменённую запись: ${row.name}? Вернуть её будет нельзя.`, 'Удалить', 'Не удалять')) { return; }
+async function deleteRegistration(row, anchor) {
+    if (!await confirmPopover(anchor, `Удалить отменённую запись: ${row.name}? Вернуть её будет нельзя.`, 'Удалить', { danger: true })) { return; }
     act('deleteRegistration', { registration_id: row.registration_id }, 'Запись удалена');
 }
 
@@ -704,7 +721,7 @@ function toggleLinkPassed(row, purpose, passedLabel) {
 function runAction(action, row, anchor) {
     switch (action) {
         case 'cancel': openReasonForm(anchor, { title: 'Отменить запись', submit: 'Отменить запись', confirm: `Отменить запись: ${row.name}?`, run: reason => act('cancelRegistration', { registration_id: row.registration_id, reason }, 'Запись отменена') }); break;
-        case 'delete_registration': deleteRegistration(row); break;
+        case 'delete_registration': deleteRegistration(row, anchor); break;
         case 'transfer': openTransferForm(anchor, row); break;
         case 'extend': openExtendForm(anchor, row); break;
         // Меню из пункта меню: openCtxMenu закрывает себя после колбэка и закрыл бы только что открытое меню мест.
@@ -725,9 +742,9 @@ function runAction(action, row, anchor) {
             run: reason => act('anonymizeGuest', { participant_id: row.participant_id, reason }, 'Данные гостя удалены'),
         }); break;
         case 'delete_guest':
-            confirmDialog(
+            confirmPopover(anchor,
                 `Удалить гостя ${row.name} полностью? Заявка, запись, ключи и строки журнала будут стёрты без следа (для тестовых заявок). Если гость уже начинал работу, оплачивал или есть в отчёте школы — удаление будет отклонено.`,
-                'Удалить', 'Не удалять'
+                'Удалить', { danger: true }
             ).then(ok => { if (ok) { act('deleteGuest', { participant_id: row.participant_id }, 'Заявка удалена'); } });
             break;
         case 'mark_entry_passed': toggleLinkPassed(row, 'entry', row.entry_link_passed); break;

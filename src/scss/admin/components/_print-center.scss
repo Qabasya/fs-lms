@@ -1,4 +1,5 @@
 @use '../variables' as *;
+@use 'modal/palette';
 
 // =================================================================
 // Центр печати (fs_lms_print_center)
@@ -34,7 +35,7 @@
     flex-direction: column;
     gap: $spacing-sm;
     padding: $spacing-md;
-    border: 1px solid $color-border-input;
+    border: 1px solid palette.$color-border-input;
     border-radius: $border-radius-sm;
 
     input[type='text'] { width: 100%; }
@@ -43,7 +44,7 @@
   &__program-name {
     font-size: $font-size-sm;
     font-weight: $font-semibold;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
   }
 
   &__program-row {
@@ -70,10 +71,10 @@
     margin: $spacing-xs 0 0;
     padding: $spacing-xs 0;
     list-style: none;
-    background: $color-bg-modal;
-    border: 1px solid $color-border-input;
+    background: palette.$color-bg-modal;
+    border: 1px solid palette.$color-border-input;
     border-radius: $border-radius-sm;
-    box-shadow: $shadow-modal;
+    box-shadow: palette.$shadow-modal;
     max-height: rem(260);
     overflow-y: auto;
 
@@ -90,18 +91,18 @@
     transition: $transition-default;
 
     &:hover,
-    &.is-active { background: $wp-admin-gray-bg; }
+    &.is-active { background: palette.$wp-admin-gray-bg; }
   }
 
   &__suggest-name {
     font-size: $font-size-base;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
   }
 
   &__suggest-hint,
   &__suggest-empty {
     font-size: $font-size-sm;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
   }
 
   &__suggest-empty {
@@ -113,26 +114,26 @@
   &__parent {
     margin: 0;
     font-size: $font-size-base;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
 
-    &.is-missing { color: $wp-admin-red-text; }
+    &.is-missing { color: palette.$wp-admin-red-text; }
   }
 
   &__status {
     font-size: $font-size-sm;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
   }
 
   // ── Справочник полей: разделы-аккордеон (<details>)
   &__group {
-    border: 1px solid $color-border-input;
+    border: 1px solid palette.$color-border-input;
     border-radius: $border-radius-sm;
 
     & + & { margin-top: $spacing-sm; }
 
     .fs-print-center__table {
       border: 0;
-      border-top: 1px solid $color-border-input;
+      border-top: 1px solid palette.$color-border-input;
     }
   }
 
@@ -143,7 +144,7 @@
     padding: $spacing-sm $spacing-md;
     font-size: $font-size-sm;
     font-weight: $font-semibold;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
     cursor: pointer;
     list-style: none;
     transition: $transition-default;
@@ -161,7 +162,7 @@
       transition: transform $transition-fast;
     }
 
-    &:hover { background: $wp-admin-gray-bg-light; }
+    &:hover { background: palette.$wp-admin-gray-bg-light; }
 
     [open] > & {
       &::before { transform: rotate(45deg); }
@@ -171,7 +172,7 @@
   &__group-count {
     margin-left: auto;
     font-weight: $font-regular;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
   }
 
   &__table td { vertical-align: middle; }
@@ -192,6 +193,6 @@
     }
 
     &:hover code,
-    &:focus-visible code { background: $wp-admin-blue-bg-light; }
+    &:focus-visible code { background: palette.$wp-admin-blue-bg-light; }
   }
 }

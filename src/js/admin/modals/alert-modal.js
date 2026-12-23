@@ -9,6 +9,8 @@
  * @requires jQuery
  */
 
+import { userDirectoryRoot } from '../modules/user-directory-scope.js';
+
 const $ = jQuery;
 
 const AlertModal = {
@@ -77,7 +79,7 @@ const AlertModal = {
              */
             const close = () => {
                 // Удаляем обработчики событий с неймспейсами, чтобы избежать утечек памяти
-                $( document ).off( 'keydown.alert_modal' );
+                $( userDirectoryRoot() ).off( 'keydown.alert_modal' );
                 this.$modal.find( '.fs-lms-alert-modal-ok' ).off( 'click.alert' );
 
                 // Запускаем анимацию закрытия (удаление класса 'active')
@@ -99,7 +101,7 @@ const AlertModal = {
 
             // Обработчик клавиш Escape и Enter для закрытия модалки
             // Неймспейсинг 'keydown.alert_modal' позволяет точечно удалить этот обработчик
-            $( document ).off( 'keydown.alert_modal' ).on( 'keydown.alert_modal', ( e ) => {
+            $( userDirectoryRoot() ).off( 'keydown.alert_modal' ).on( 'keydown.alert_modal', ( e ) => {
                 if ( e.key === 'Escape' || e.key === 'Enter' ) {
                     close();
                 }

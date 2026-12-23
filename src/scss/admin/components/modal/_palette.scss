@@ -1,0 +1,45 @@
+// Shared modal geometry uses the palette of its host bundle.
+@use '../../variables' as wp;
+
+$cabinet: false !default;
+
+@function tone($admin, $profile) {
+  @if $cabinet { @return $profile; }
+
+  @return $admin;
+}
+
+$color-bg-backdrop: tone(wp.$color-bg-backdrop, var(--backdrop));
+$color-bg-modal: tone(wp.$color-bg-modal, var(--surface));
+$color-border-footer: tone(wp.$color-border-footer, var(--line));
+$color-border-input: tone(wp.$color-border-input, var(--line-3));
+$color-danger: tone(wp.$color-danger, var(--err));
+$color-danger-hover: tone(wp.$color-danger-hover, var(--err-hover));
+$color-secondary: tone(wp.$color-secondary, var(--muted));
+$color-secondary-hover: tone(wp.$color-secondary-hover, var(--ink-2));
+$color-text-inverse: tone(wp.$color-text-inverse, var(--ink-inverse));
+$color-text-primary: tone(wp.$color-text-primary, var(--ink));
+$color-text-secondary: tone(wp.$color-text-secondary, var(--muted));
+$shadow-modal: tone(wp.$shadow-modal, var(--shadow-pop));
+$cb-bg-hover: tone(wp.$cb-bg-hover, var(--surface-2));
+$wp-admin-blue: tone(wp.$wp-admin-blue, var(--accent));
+$wp-admin-blue-bg: tone(wp.$wp-admin-blue-bg, var(--accent-soft-2));
+$wp-admin-blue-bg-light: tone(wp.$wp-admin-blue-bg-light, var(--accent-soft));
+$wp-admin-blue-text: tone(wp.$wp-admin-blue-text, var(--accent));
+$wp-admin-gray: tone(wp.$wp-admin-gray, var(--muted));
+$wp-admin-gray-2: tone(wp.$wp-admin-gray-2, var(--line));
+$wp-admin-gray-bg: tone(wp.$wp-admin-gray-bg, var(--line-3));
+$wp-admin-gray-bg-light: tone(wp.$wp-admin-gray-bg-light, var(--surface-2));
+$wp-admin-gray-text: tone(wp.$wp-admin-gray-text, var(--ink-2));
+$wp-admin-green: tone(wp.$wp-admin-green, var(--ok));
+$wp-admin-green-bg: tone(wp.$wp-admin-green-bg, var(--ok-soft));
+$wp-admin-green-text: tone(wp.$wp-admin-green-text, var(--ok-text));
+$wp-admin-purple: tone(wp.$wp-admin-purple, var(--mantine-color-violet-7));
+$wp-admin-purple-bg: tone(wp.$wp-admin-purple-bg, var(--mantine-color-violet-0));
+$wp-admin-purple-text: tone(wp.$wp-admin-purple-text, var(--mantine-color-violet-9));
+$wp-admin-red: tone(wp.$wp-admin-red, var(--err));
+$wp-admin-red-bg: tone(wp.$wp-admin-red-bg, var(--err-soft));
+$wp-admin-red-text: tone(wp.$wp-admin-red-text, var(--err-text));
+$wp-admin-yellow: tone(wp.$wp-admin-yellow, var(--wait));
+$wp-admin-yellow-bg: tone(wp.$wp-admin-yellow-bg, var(--wait-soft));
+$wp-admin-yellow-text: tone(wp.$wp-admin-yellow-text, var(--wait-text));

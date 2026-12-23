@@ -37,11 +37,11 @@ readonly class EnrollmentAuditLogPageProvider implements LogPageProviderInterfac
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
-					'action'        => $this->sanitizeGetKey( 'action' ),
+					'action'        => $this->sanitizeKey( 'GET' === $source ? 'action' : 'action_filter', $source ),
 					'actor_user_id' => $query->actorId,
 				),
 				$query->dateFilters()

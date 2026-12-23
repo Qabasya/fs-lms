@@ -4,12 +4,13 @@
  * здесь только копирование и подтверждение на кнопке.
  */
 
+import { userDirectoryRoot } from '../modules/user-directory-scope.js';
 import { copyToClipboard } from '../../common/utils.js';
 import { AlertModal } from '../modals/alert-modal.js';
 
 export const ExamGuestLink = {
 	init() {
-		const buttons = document.querySelectorAll( '.js-guest-apply-link' );
+		const buttons = userDirectoryRoot().querySelectorAll( '.js-guest-apply-link' );
 		if ( ! buttons.length ) { return; }
 
 		buttons.forEach( ( btn ) => btn.addEventListener( 'click', async ( e ) => {

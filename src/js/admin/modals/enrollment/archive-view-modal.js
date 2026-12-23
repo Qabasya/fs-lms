@@ -14,6 +14,7 @@
  * @requires openModal, closeModal, bindEsc, unbindEsc - базовые утилиты управления модальными окнами
  */
 
+import { userDirectoryRoot } from '../../modules/user-directory-scope.js';
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../modules/modal-base.js';
 
 const $ = jQuery;
@@ -56,7 +57,7 @@ export const ArchiveViewModal = {
         // Обработчик навешан на document, но срабатывает только для кнопок .js-view-archive.
         // Это необходимо, так как таблица архивных записей может обновляться динамически 
         // (например, после восстановления или удаления записей).
-        $( document ).on( 'click.arc', '.js-view-archive', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.arc', '.js-view-archive', ( e ) => {
             e.preventDefault();
 
             // ЧТЕНИЕ ДАННЫХ ИЗ СТРОКИ ТАБЛИЦЫ:

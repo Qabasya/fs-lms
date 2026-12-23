@@ -1,3 +1,4 @@
+import { userDirectoryRoot } from '../../modules/user-directory-scope.js';
 import { ArchiveViewModalManager } from '../../managers/enrollment/archive-view-modal-manager.js';
 
 const $ = jQuery;
@@ -18,18 +19,18 @@ export const ArchiveTable = {
     },
 
     _bindEvents() {
-        $( document ).on( 'change', '#js-select-all-archive', ( e ) => {
+        $( userDirectoryRoot() ).on( 'change', '#js-select-all-archive', ( e ) => {
             $( '.js-archive-cb' ).prop( 'checked', e.currentTarget.checked );
         } );
 
-        $( document ).on( 'change', '.js-archive-cb', () => {
+        $( userDirectoryRoot() ).on( 'change', '.js-archive-cb', () => {
             const total   = $( '.js-archive-cb' ).length;
             const checked = $( '.js-archive-cb:checked' ).length;
             $( '#js-select-all-archive' ).prop( 'indeterminate', checked > 0 && checked < total );
             $( '#js-select-all-archive' ).prop( 'checked', checked === total );
         } );
 
-        $( document ).on( 'click', '#js-archive-bulk-apply', () => this._applyBulk() );
+        $( userDirectoryRoot() ).on( 'click', '#js-archive-bulk-apply', () => this._applyBulk() );
     },
 
     _applyBulk() {

@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    REDIRECT URI COPY BOX (Блок копирования URI)
@@ -10,7 +11,7 @@
   align-items: center;
   gap: $spacing-xl;
   padding-bottom: $spacing-xl;
-  border-bottom: 1px solid $color-border-footer;
+  border-bottom: 1px solid palette.$color-border-footer;
   margin-bottom: $spacing-xl;
 
   &__left {
@@ -32,9 +33,9 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: $wp-admin-blue-bg-light;
+      background: palette.$wp-admin-blue-bg-light;
       border-radius: $border-radius-sm;
-      color: $wp-admin-blue;
+      color: palette.$wp-admin-blue;
 
       .dashicons {
         font-size: $font-size-xl;
@@ -49,13 +50,13 @@
       margin: 0 0 $spacing-xs !important;
       font-size: $font-size-md !important;
       font-weight: $font-semibold !important;
-      color: $color-text-primary !important;
+      color: palette.$color-text-primary !important;
     }
 
     p {
       margin: 0 !important;
       font-size: $font-size-base !important;
-      color: $color-text-secondary !important;
+      color: palette.$color-text-secondary !important;
     }
   }
 
@@ -64,9 +65,9 @@
     display: inline-flex;
     align-items: center;
     gap: $spacing-xs;
-    background: $color-bg-modal;
-    border: 1px solid $wp-admin-blue;
-    color: $wp-admin-blue !important;
+    background: palette.$color-bg-modal;
+    border: 1px solid palette.$wp-admin-blue;
+    color: palette.$wp-admin-blue !important;
     padding: $spacing-sm $spacing-lg;
     border-radius: $border-radius-sm;
     font-size: $font-size-base;
@@ -82,9 +83,9 @@
     }
 
     &:hover {
-      background: rgba($wp-admin-blue, 0.08);
-      border-color: $wp-admin-blue;
-      color: $wp-admin-blue-text !important;
+      background: tint(palette.$wp-admin-blue, 0.08);
+      border-color: palette.$wp-admin-blue;
+      color: palette.$wp-admin-blue-text !important;
     }
   }
 }
@@ -105,7 +106,7 @@
       margin: 0 !important;
       font-size: $font-size-base !important;
       line-height: 1.6 !important;
-      color: $color-text-primary;
+      color: palette.$color-text-primary;
 
       // Синий кружок с номером шага
       &::before {
@@ -115,7 +116,7 @@
         left: 0;
         top: rem(2);
 
-        @include badge-circle(rem(26), $wp-admin-blue);
+        @include badge-circle(rem(26), palette.$wp-admin-blue);
 
         font-weight: $font-semibold;
         font-size: $font-size-xs;
@@ -130,14 +131,14 @@
         top: rem(30);
         bottom: rem(-22);
         width: rem(2);
-        background: rgba($color-border-input, 0.6);
+        background: tint(palette.$color-border-input, 0.6);
         z-index: 1;
       }
 
       // Стилизация внутренних тегов списка
-      strong { color: $color-text-primary; }
-      a { color: $wp-admin-blue; text-decoration: none; &:hover { text-decoration: underline; } }
-      code { background: $wp-admin-gray-2; padding: rem(2) rem(6); border-radius: $border-radius-sm; font-size: $font-size-sm; }
+      strong { color: palette.$color-text-primary; }
+      a { color: palette.$wp-admin-blue; text-decoration: none; &:hover { text-decoration: underline; } }
+      code { background: palette.$wp-admin-gray-2; padding: rem(2) rem(6); border-radius: $border-radius-sm; font-size: $font-size-sm; }
     }
   }
 
@@ -151,11 +152,11 @@
   gap: $spacing-md;
   margin-top: $spacing-xl;
   padding-top: $spacing-xl;
-  border-top: 1px solid $color-border-footer;
+  border-top: 1px solid palette.$color-border-footer;
   align-items: flex-start;
 
   &__badge {
-    @include badge-circle(rem(28), $wp-admin-green);
+    @include badge-circle(rem(28), palette.$wp-admin-green);
 
     flex-shrink: 0;
 
@@ -172,21 +173,21 @@
       margin: 0 0 $spacing-xs !important;
       font-size: $font-size-md !important; // перебивает WP-core
       font-weight: $font-semibold !important;
-      color: $color-text-primary !important;
+      color: palette.$color-text-primary !important;
     }
 
     p {
       margin: 0 !important;
       font-size: $font-size-base !important;
-      color: $color-text-secondary !important;
+      color: palette.$color-text-secondary !important;
     }
   }
 }
 
 /* Переопределение блока копирования под нативные цвета WP */
 .fs-lms-redirect-box {
-  background: rgba($wp-admin-gray, 0.08);
-  border: 1px solid $color-border-input;
+  background: tint(palette.$wp-admin-gray, 0.08);
+  border: 1px solid palette.$color-border-input;
   border-radius: $border-radius-md;
   padding: $spacing-md;
   margin: $spacing-md 0;
@@ -194,7 +195,7 @@
   &__label {
     font-weight: $font-semibold;
     font-size: $font-size-base;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
   }
 
   &__field {
@@ -211,7 +212,7 @@
   &__url {
     font-family: $font-mono;
     font-size: $font-size-base;
-    color: $color-text-primary;
+    color: palette.$color-text-primary;
     word-break: break-all;
     user-select: all;
     line-height: 1.2;
@@ -224,19 +225,19 @@
   // Мелкий текст-подсказка прямо под ссылкой
   &__subtext {
     font-size: $font-size-2xs;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
   }
 
   // Информационная плашка (Иконка "i" и текст в одну строку)
   &__info {
-    @include callout($wp-admin-blue, 0.08);
+    @include callout(palette.$wp-admin-blue, 0.08);
 
     display: flex;
     align-items: flex-start;
     gap: $spacing-sm;
 
     .dashicons {
-      color: $wp-admin-blue;
+      color: palette.$wp-admin-blue;
       font-size: $font-size-xl;
       width: $font-size-xl;
       height: $font-size-xl;
@@ -249,7 +250,7 @@
       margin: 0 !important;
       font-size: $font-size-base !important;
       line-height: 1.4 !important;
-      color: $color-text-primary !important;
+      color: palette.$color-text-primary !important;
     }
   }
 }

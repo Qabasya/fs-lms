@@ -1,3 +1,4 @@
+import { actionBarHtml, updateActionBar } from '../manage/action-bar.js';
 import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    Раздел «Результаты» (этап 8.7): работы проведений предмета с фильтрами и очередью проверки.
@@ -14,11 +15,11 @@ import { icoAlert } from '../../common/icons.js';
 import { createApi } from '../api.js';
 import {
     examConfig, examSubjects, currentSubject, setCurrentSubject, subjectPickerHtml, wireSubjectPicker, noSubjectsHtml,
-    approvalBlockReason, approvableRows, approveButtonLabel, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons,
+    approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons,
     newestEventId, resultStatusPillHtml,
 } from './exam-common.js';
 import { scoreText } from './exam-conduct.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { copyToClipboard } from '../../common/utils.js';
 
 const SEGMENTS = [
@@ -47,6 +48,7 @@ let handlers = {};
 let data = null;
 let selecting = false;
 let selected = new Set();
+let approving = false;
 let lastSkipped = [];
 // Школьные отчёты (этап 12.2.8): режим выбора строк («Создать отчёт») и панель отчётов выбранного проведения.
 let reports = null; // { reports, blocked, sources } — только когда выбрано проведение и есть право ShareExamResults
@@ -242,8 +244,9 @@ function approvalToolbar() {
     if (!selecting) {
         return '<button type="button" class="prof-btn prof-btn-sm" data-approve="start">Утвердить работы</button>';
     }
-    return `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-approve="confirm">${esc(approveButtonLabel(selected.size))}</button>
-        <button type="button" class="prof-btn prof-btn-sm" data-approve="cancel">Отмена</button>`;
+    return `<button type="button" class="prof-btn prof-btn-sm" data-approve="all"${selected.size ? ' hidden' : ''}>Утвердить все</button>
+        <button type="button" class="prof-btn prof-btn-sm" data-approve="cancel">Отмена</button>
+        ${actionBarHtml(selected.size, [{ label: 'Утвердить', primary: true, attrs: 'data-approve="confirm"' }], 'data-approve="clear"', 'data-approve-bar')}`;
 }
 
 /** Карточка «Работы»: таблица участников выбранной выборки; пустая выборка — подсказка вместо пустой таблицы. */
@@ -342,6 +345,12 @@ function wire() {
     root.querySelector('[data-approve="start"]')?.addEventListener('click', () => { selecting = true; selected = new Set(); render(); });
     root.querySelector('[data-approve="cancel"]')?.addEventListener('click', () => { selecting = false; selected = new Set(); render(); });
     root.querySelector('[data-approve="confirm"]')?.addEventListener('click', approveSelected);
+    root.querySelector('[data-approve="all"]')?.addEventListener('click', approveSelected);
+    root.querySelector('[data-approve="clear"]')?.addEventListener('click', () => {
+        selected.clear();
+        root.querySelectorAll('.exam-conduct-check:checked').forEach(box => { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); });
+        root.querySelector('[data-approve="all"]')?.focus();
+    });
     wireReports();
 
     root.querySelectorAll('.exam-results-row').forEach(row => {
@@ -363,8 +372,9 @@ function wire() {
     root.querySelectorAll('.exam-conduct-check').forEach(box => box.addEventListener('change', () => {
         const id = Number(box.dataset.attempt);
         if (box.checked) { selected.add(id); } else { selected.delete(id); }
-        const confirm = root.querySelector('[data-approve="confirm"]');
-        if (confirm) { confirm.textContent = approveButtonLabel(selected.size); }
+        updateActionBar(root.querySelector('[data-approve-bar]'), selected.size);
+        const all = root.querySelector('[data-approve="all"]');
+        if (all) all.hidden = selected.size > 0;
     }));
 }
 
@@ -398,22 +408,22 @@ function wireReports() {
 
     root.querySelectorAll('.exam-report-row').forEach(row => {
         const id = Number(row.dataset.reportId);
-        row.querySelector('[data-report-act="copy"]')?.addEventListener('click', async () => {
+        row.querySelector('[data-report-act="copy"]')?.addEventListener('click', async event => {
             const report = reportById(id);
             // Ссылка хранится: копируем действующую, ничего не перевыпуская (старые ссылки без сохранённого ключа — выдача заново).
             if (report?.url) {
                 toast(await copyToClipboard(report.url) ? 'Ссылка скопирована. Передайте её школе.' : 'Не удалось скопировать ссылку', 'ok');
                 return;
             }
-            if (report?.link_issued && !await confirmDialog('Прежняя ссылка перестанет работать.', 'Перевыпустить', 'Не перевыпускать')) { return; }
+            if (report?.link_issued && !await confirmPopover(event.currentTarget, 'Прежняя ссылка перестанет работать.', 'Перевыпустить')) { return; }
             try {
                 const { url } = await api('issueReportLink', { report_id: id });
                 toast(await copyToClipboard(url) ? 'Ссылка скопирована. Передайте её школе.' : 'Не удалось скопировать ссылку', 'ok');
                 await load();
             } catch (err) { toast(ajaxErrorText(err, 'Не удалось выдать ссылку'), 'error'); }
         });
-        row.querySelector('[data-report-act="revoke"]')?.addEventListener('click', async () => {
-            if (!await confirmDialog('Ссылка на отчёт перестанет работать, школа потеряет доступ.', 'Отозвать', 'Не отзывать')) { return; }
+        row.querySelector('[data-report-act="revoke"]')?.addEventListener('click', async event => {
+            if (!await confirmPopover(event.currentTarget, 'Ссылка на отчёт перестанет работать, школа потеряет доступ.', 'Отозвать', { danger: true })) { return; }
             try {
                 await api('revokeReportLink', { report_id: id, version: reportById(id).version });
                 toast('Отчёт отозван');
@@ -485,10 +495,15 @@ async function saveReport() {
     }
 }
 
-async function approveSelected() {
+async function approveSelected(event) {
+    const anchor = event.currentTarget;
+    if (approving || anchor.disabled || (anchor.dataset.approve === 'all' && selected.size)) return;
     const items = approvalItems(data.items, selected);
     if (!items.length) { toast('Нет работ, готовых к утверждению', 'error'); return; }
+    approving = true;
+    anchor.disabled = true;
     try {
+        if (!await confirmPopover(anchor, `Утвердить работы (${items.length})?`, 'Утвердить')) return;
         const result = await api('approveAttempts', { items });
         toast(approvalSummaryText(result));
         lastSkipped = result.skipped || [];
@@ -497,5 +512,5 @@ async function approveSelected() {
         await load();
     } catch (err) {
         toast(ajaxErrorText(err, 'Не удалось утвердить работы'), 'error');
-    }
+    } finally { approving = false; anchor.disabled = false; }
 }

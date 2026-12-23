@@ -16,6 +16,8 @@ import {
     escapeHtml,
     showNotice,
 } from '../../modules/utils.js';
+import { userDirectoryRoot, refreshUserDirectory } from '../../modules/user-directory-scope.js';
+import { confirmPopover } from '../../../common/components/popconfirm.js';
 import { ConfirmModal } from '../../modals/confirm-modal.js';
 import { AlertModal } from '../../modals/alert-modal.js';
 import { GroupModal } from '../../modals/enrollment/group-modal';
@@ -40,9 +42,9 @@ export const GroupModalManager = {
      * @private
      */
     _bindEvents() {
-        $(document).on('click', '.js-open-group-modal', (e) => this._handleOpenAddModal(e));
-        $(document).on('click', '.js-edit-group', (e) => this._handleOpenEditModal(e));
-        $(document).on('click', '.js-delete-group', (e) => this._handleDelete(e));
+        $(userDirectoryRoot()).on('click', '.js-open-group-modal', (e) => this._handleOpenAddModal(e));
+        $(userDirectoryRoot()).on('click', '.js-edit-group', (e) => this._handleOpenEditModal(e));
+        $(userDirectoryRoot()).on('click', '.js-delete-group', (e) => this._handleDelete(e));
 
         GroupModal.onSave((formData) => this._handleSave(formData));
     },
@@ -66,6 +68,8 @@ export const GroupModalManager = {
             period_id:   $row.data('period-id'),
             subject_id:  $row.data('subject-key'),
             teacher_id:  $row.data('teacher-id') || '',
+            room_id:     $row.data('room-id') || '',
+            room_name:   $row.attr('data-room-name') || '',
             broadcast_url: $row.attr('data-broadcast-url') || '',
             access_mode: $row.data('access-mode') || 'scheduled',
             is_shared:   String($row.attr('data-is-shared')) === '1',
@@ -99,7 +103,8 @@ export const GroupModalManager = {
                 if (res.success) {
                     // Кабинет назначается отдельным вызовом: сервис проверяет предмет
                     // кабинета и конфликты по времени и возвращает предупреждения.
-                    this._assignRoom(res.data?.id || formData.id, formData.room_id);
+                    if (isEdit && formData.preserve_room) refreshUserDirectory();
+                    else this._assignRoom(res.data?.id || formData.id, formData.room_id);
                 } else {
                     showNotice(res.data?.message || res.data || 'Ошибка сохранения группы.', 'error', GroupModal.$modal.find('.fs-lms-modal-body'));
                     GroupModal.setSaveState(false);
@@ -123,7 +128,7 @@ export const GroupModalManager = {
      */
     _assignRoom(groupId, roomId) {
         if (!groupId) {
-            location.reload();
+            refreshUserDirectory();
             return;
         }
 
@@ -134,16 +139,16 @@ export const GroupModalManager = {
             room_id:  roomId || 0,
         })
             .done((res) => {
-                const warnings = res?.data?.warnings || [];
+                const warnings = res?.success ? (res.data?.warnings || []) : ['Группа сохранена, но кабинет не назначен. ' + (res?.data?.message || res?.data || '')];
 
                 if (warnings.length) {
-                    AlertModal.show(warnings.join(' ')).then(() => location.reload());
+                    AlertModal.show(warnings.join(' ')).then(() => refreshUserDirectory());
                     return;
                 }
 
-                location.reload();
+                refreshUserDirectory();
             })
-            .fail(() => location.reload());
+            .fail(() => AlertModal.show('Группа сохранена, но назначение кабинета не подтверждено. Проверьте его после обновления.').then(() => refreshUserDirectory()));
     },
 
     /**
@@ -183,7 +188,13 @@ export const GroupModalManager = {
 
                 // Если учеников нет, удаляем сразу без дополнительных запросов и подтверждений
                 if (studentCount === 0) {
-                    this._doDelete(id, $btn, $row);
+                    if (e.currentTarget.closest('.fs-user-panel, .fs-operational-panel')) {
+                        confirmPopover(e.currentTarget, `Удалить группу «${name}»?`, 'Удалить', { danger: true })
+                            .then(ok => { if (ok) this._doDelete(id, $btn, $row); });
+                        return;
+                    }
+                    ConfirmModal.confirm({ title: 'Удалить группу?', message: `Удалить группу «${escapeHtml(name)}»?`, confirmText: 'Удалить', isDanger: true })
+                        .then(() => this._doDelete(id, $btn, $row)).catch(() => {});
                     return;
                 }
 
@@ -272,6 +283,7 @@ export const GroupModalManager = {
         })
             .done((res) => {
                 if (res.success) {
+                    if (userDirectoryRoot() !== document) { refreshUserDirectory(); return; }
                     // Плавное визуальное удаление строки перед физическим удалением из DOM
                     $row.fadeOut(400, () => {
                         $row.remove();
@@ -281,7 +293,7 @@ export const GroupModalManager = {
                         // чтобы отобразить стандартное сообщение бэкенда "Записей не найдено", 
                         // вместо того чтобы оставлять пустую HTML-таблицу.
                         if ($row.parent().children('tr').length === 0) {
-                            location.reload();
+                            refreshUserDirectory();
                         }
                     });
                 } else {

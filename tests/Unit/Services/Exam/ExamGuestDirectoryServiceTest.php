@@ -49,6 +49,7 @@ class ExamGuestDirectoryServiceTest extends TestCase {
 		self::assertSame( '9', $result['rows'][0]['grade'] );
 		self::assertSame( '2026-03-12 07:00:00', $result['rows'][0]['session'] );
 		self::assertSame( 'Запись подтверждена', $result['rows'][0]['status'] );
+		self::assertSame( 'confirmed', $result['rows'][0]['status_key'] );
 	}
 
 	public function test_anonymized_guest_shows_no_personal_data(): void {

@@ -12,6 +12,7 @@
 
 // ── Компоненты
 @use 'components/tables';
+@use '../common/components/row-actions';
 @use 'components/modal';
 @use 'components/subject-tabs';
 @use 'components/tabs';

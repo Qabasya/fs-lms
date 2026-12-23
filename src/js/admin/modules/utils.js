@@ -16,6 +16,7 @@
  * @requires toast - модуль для показа toast-уведомлений
  */
 
+import { userDirectoryRoot } from './user-directory-scope.js';
 import { showToast } from './toast.js';
 
 const $ = window.jQuery || jQuery;
@@ -132,6 +133,8 @@ export function apiError(error, options = {}) {
  * @returns {jQuery}
  */
 function pageNoticeContainer() {
+    const directory = userDirectoryRoot();
+    if (directory !== document) return $(directory);
     const $wrap = $('#wpbody-content .wrap').first();
     if ($wrap.length) {
         return $wrap;

@@ -104,7 +104,7 @@ export const TrialAccessModal = {
     open( appId, studentName, subjectKey, active, guestId, promo ) {
         this.guestId = guestId;
         const creating = Boolean( guestId ) && ! active;
-        this.$modal.find( '.fs-lms-modal-title' ).text( creating ? 'Зачислить временно' : 'Временный доступ' );
+        this.$modal.find( '.fs-lms-modal-title' ).text( creating ? 'Зачислить временно' : (this.$modal.closest('.fs-user-panel').length ? 'Промо доступ' : 'Временный доступ') );
         this.$modal.find( '.js-promo-help' ).prop( 'hidden', ! promo );
         this.$form.find( '.js-promo-fields' ).prop( 'hidden', ! creating )
             .find( 'input' ).val( '' ).prop( 'disabled', ! creating ).prop( 'required', creating );

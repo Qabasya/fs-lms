@@ -143,10 +143,11 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
   display: flex; align-items: center; gap: rem(11);
   padding: rem(9) rem(10); border-radius: var(--radius-sm);
   color: var(--ink-2); cursor: pointer; user-select: none;
-  font-size: rem(14); font-weight: 500; position: relative;
+  font-size: rem(14); font-weight: 500; position: relative; text-decoration: none;
   transition: background $tr, color $tr;
 }
-.prof-nav-item:hover { background: var(--surface-2); color: var(--ink); }
+.prof-nav-item:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.prof-nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .prof-nav-item.active { background: var(--accent-soft); color: var(--accent-700); font-weight: 600; }
 .prof-nav-item .ni-ico { display: flex; flex-shrink: 0; color: currentcolor; }
 .prof-nav-item .ni-ico svg { stroke: currentcolor; }
@@ -188,7 +189,7 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 .prof-side-user .su-role { font-size: rem(11); color: var(--muted-2); }
 
 .prof-icon-ghost {
-  width: rem(30); height: rem(30); border-radius: rem(8); border: none; background: transparent;
+  width: $control-height; height: $control-height; border-radius: rem(8); border: none; background: transparent;
   color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center;
 }
 .prof-icon-ghost:hover { background: var(--surface-2); color: var(--ink); }

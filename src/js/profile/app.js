@@ -1,3 +1,4 @@
+import { RowActions } from '../common/components/row-actions.js';
 import { TooltipComponent } from '../common/components/tooltip.js';
 import { initFieldPickers } from './picker.js';
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
@@ -33,9 +34,10 @@ import { initLiveBanner } from './live-banner.js';
 import { navParamsExcept } from './nav-state.js';
 import { initTrialBanner } from './trial-banner.js';
 import { renderTeacherCourses, openTeacherCourse } from './teacher-courses.js';
-import { profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation } from './zone-navigation.js';
-import { manageRouteLink, renderManageHome } from './manage/home.js';
-import { mountManageSettings } from './manage/load-settings.js';
+import { profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation, manageLogsLocation, manageUsersLocation } from './zone-navigation.js';
+import { renderManageHome } from './manage/home.js';
+import { manageSidebarHtml } from './sidebar-menu.js';
+import { mountManageLogs, mountManageSettings, mountManageUsers, mountManageOperational } from './manage/load-settings.js';
 
 /* Экраны ученика и родителя одни и те же, а ключ несёт роль: student-grades / parent-grades
    (виден в адресе ?screen=). Реестры ниже получают оба набора из одного описания. */
@@ -64,8 +66,21 @@ function learnerScreen(name) {
 
 /* ── Screen registry: key → renderer ─────────────────────────────────── */
 const SCREENS = {
-    'manage-home':        (root) => renderManageHome(root, zones.manage.nav),
-    'manage-settings':    (root) => { cleanupManageSettings = mountManageSettings(root, zones.manage.settings); },
+    'manage-print':       (root) => { cleanupManagePrint = mountManageOperational(root, zones.manage.print, 'print'); },
+    'manage-home':        (root) => { cleanupManageHome = renderManageHome(root, zones.manage.settings); },
+    'manage-users':       (root) => { cleanupManageUsers = mountManageUsers(root, { ...zones.manage.users, navigate: url => {
+        if (url.href !== window.location.href) window.history.pushState(null, '', url);
+        restoreProfileRoute();
+    } }); },
+    'manage-logs':        (root) => { cleanupManageLogs = mountManageLogs(root, zones.manage.logs); },
+    'manage-settings':    (root) => { cleanupManageSettings = mountManageSettings(root, { ...zones.manage.settings, groups: { ...zones.manage.groups,
+        learnGroups: cfg.screens.includes('groups') ? (cfg.groups || []).map(group => group.id) : [],
+        navigate: url => {
+            if (!canLeaveManage()) return;
+            if (url.href !== window.location.href) window.history.pushState(null, '', url);
+            restoreProfileRoute();
+        },
+    } }); },
     dashboard:            (root) => renderDashboard(root, {
         openJournalFor,
         openKtp: (gid, date) => {
@@ -109,7 +124,10 @@ const SCREENS = {
 };
 
 const TOPBAR = {
-    'manage-home':        { title: 'Управление' },
+    'manage-print':       { title: 'Управление · Центр печати' },
+    'manage-home':        { title: 'Управление · Консоль' },
+    'manage-users':       { title: 'Управление · Пользователи' },
+    'manage-logs':        { title: 'Управление · Журналы' },
     'manage-settings':    { title: 'Управление · Настройки' },
     dashboard:            { title: 'Главная' },
     ranking:              { title: 'Рейтинг учеников' },
@@ -175,6 +193,11 @@ let cfg;
 let zones;
 let activeZone;
 let cleanupManageSettings;
+let cleanupManageLogs;
+let cleanupManageUsers;
+let cleanupManageHome;
+let cleanupManagePrint;
+const canLeaveManage = () => cleanupManageSettings?.canLeave?.() !== false && cleanupManageHome?.canLeave?.() !== false && cleanupManageUsers?.canLeave?.() !== false && cleanupManagePrint?.canLeave?.() !== false;
 let lastProfileAddress;
 let restoringRoute = false;
 const zoneLocations = new Map();
@@ -285,6 +308,26 @@ function go(screen) {
         closeGradePop();
         TooltipComponent.hide();
         menuEditing = false;
+    }
+    if (screen !== 'manage-print' && previous?.dataset.screen === 'manage-print') {
+        cleanupManagePrint?.();
+        cleanupManagePrint = undefined;
+        delete previous.dataset.mounted;
+    }
+    if (screen !== 'manage-home' && previous?.dataset.screen === 'manage-home') {
+        cleanupManageHome?.();
+        cleanupManageHome = undefined;
+        delete previous.dataset.mounted;
+    }
+    if (screen !== 'manage-users' && previous?.dataset.screen === 'manage-users') {
+        cleanupManageUsers?.();
+        cleanupManageUsers = undefined;
+        delete previous.dataset.mounted;
+    }
+    if (screen !== 'manage-logs' && previous?.dataset.screen === 'manage-logs') {
+        cleanupManageLogs?.();
+        cleanupManageLogs = undefined;
+        delete previous.dataset.mounted;
     }
     if (screen !== 'manage-settings' && previous?.dataset.screen === 'manage-settings') {
         cleanupManageSettings?.();
@@ -493,7 +536,7 @@ function buildSidebar() {
     const switcher = links.length < 2 ? '' : `<nav class="prof-zone-switch" aria-label="Пространство кабинета">
         ${links.map(([key, item]) => `<a href="${esc(zoneHref(key))}" data-profile-zone="${key}"${key === activeZone ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`).join('')}
     </nav>`;
-    if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : manageSidebarHtml());
+    if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : manageSidebarHtml(zones.manage.nav));
 
     if (document.getElementById('profUserGear')) return;
     const user = document.getElementById('profUser');
@@ -510,13 +553,6 @@ function buildSidebar() {
                 ${icoGear(18)}
             </button>`;
     }
-}
-
-function manageSidebarHtml() {
-    return `<nav aria-label="Разделы управления">
-        ${manageRouteLink({ key: 'manage-home', label: 'Разделы FS LMS', href: zoneUrl(cfg.profileUrl || window.location.href, 'manage', 'manage-home').href }, 'prof-nav-item')}
-        ${zones.manage.nav.map(item => manageRouteLink(item, 'prof-nav-item')).join('')}
-    </nav>`;
 }
 
 function learnSidebarHtml() {
@@ -571,6 +607,8 @@ function mountScreen(key) {
     if (!root || !SCREENS[key]) return;
     if (root.dataset.mounted) {
         if (key === 'manage-settings') cleanupManageSettings?.route?.(new URL(window.location.href));
+        if (key === 'manage-users') cleanupManageUsers?.route?.(new URL(window.location.href));
+        if (key === 'manage-logs') cleanupManageLogs?.route?.(new URL(window.location.href));
         return;
     }
     root.dataset.mounted = 'true';
@@ -636,7 +674,7 @@ function wireSidebar() {
         event.preventDefault();
         const zone = link.dataset.profileZone;
         if (zone === activeZone) return;
-        if (cleanupManageSettings?.canLeave?.() === false) return;
+        if (!canLeaveManage()) return;
         const href = zoneHref(zone);
         zoneLocations.set(activeZone, window.location.href);
         window.history.pushState(null, '', href);
@@ -695,7 +733,7 @@ function wireSidebar() {
 function wire() {
     wireSidebar();
     window.addEventListener('popstate', () => {
-        if (cleanupManageSettings?.canLeave?.() === false && lastProfileAddress) {
+        if (!canLeaveManage() && lastProfileAddress) {
             window.history.pushState(null, '', lastProfileAddress);
             return;
         }
@@ -705,8 +743,8 @@ function wire() {
         const link = event.target.closest?.('[data-manage-route]');
         if (!link || !isProfileNavigation(event) || !manageScreens().includes(link.dataset.manageRoute)) return;
         event.preventDefault();
-        if (cleanupManageSettings?.canLeave?.() === false) return;
-        if (window.location.href !== link.href) window.history.pushState(null, '', link.href);
+        if (window.location.href === link.href || !canLeaveManage()) return;
+        window.history.pushState(null, '', link.href);
         restoreProfileRoute();
     });
     const backdrop = document.getElementById('profCtxBackdrop');
@@ -819,6 +857,7 @@ export function initProfile() {
     initCollapse();
     initSegmented();
     initFieldPickers();
+    RowActions.init();
     TooltipComponent.init();
     initNewTabLinks();
 
@@ -833,7 +872,7 @@ function restoreProfileRoute() {
     const remembered = zoneLocations.get(route.zone) === url.href;
     if (!route.screen) return;
     if (route.zone === 'manage') {
-        const canonical = zoneUrl(cfg.profileUrl || url.href, 'manage', route.screen, manageSettingsLocation(url));
+        const canonical = zoneUrl(cfg.profileUrl || url.href, 'manage', route.screen, route.screen === 'manage-logs' ? manageLogsLocation(url) : route.screen === 'manage-users' ? manageUsersLocation(url) : manageSettingsLocation(url));
         if (url.href !== canonical.href) window.history.replaceState(window.history.state, '', canonical);
     } else {
         if (params.get('zone') === 'manage') {

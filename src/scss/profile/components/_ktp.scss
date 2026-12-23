@@ -31,13 +31,14 @@
 
 .kp-btn {
   display: inline-flex; align-items: center; gap: rem(9);
-  padding: rem(8) rem(12); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 0 rem(12); border: 1px solid var(--line); border-radius: var(--button-radius);
   background: var(--surface); color: var(--ink); font: 600 rem(14) var(--font); cursor: pointer;
   box-shadow: var(--shadow-sm); transition: border-color $tr, background $tr; max-width: rem(320);
-
-  /* Одна высота у всех селектов: кнопка с чипом выше текстовой (чип 26 + отступы 16 + бордюр 2). */
-  min-height: rem(44);
+  box-sizing: border-box;
+  height: $picker-height;
+  min-height: $picker-height;
 }
+.kp-btn-sm { height: $control-height; min-height: $control-height; }
 .kp-field-picker { justify-content: space-between; text-align: left; min-width: 0; }
 .kp-btn:hover { border-color: var(--accent-soft-2); background: var(--surface-2); }
 .kp-btn:disabled { cursor: default; color: var(--muted-2); background: var(--surface-2); box-shadow: none; }
@@ -46,6 +47,7 @@
 .kp-btn[aria-invalid="true"] { border-color: var(--err); color: var(--err); }
 .kp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .kp-chip { width: rem(28); height: rem(26); border-radius: rem(7); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: rem(11); font-weight: 700; color: var(--ink-inverse); }
+.kp-btn-sm .kp-chip { height: min(#{rem(26)}, calc(#{$control-height} - 2px)); }
 .kp-txt { @include rows.single-line; }
 
 /* Стрелка выпадашки: тёмный треугольник

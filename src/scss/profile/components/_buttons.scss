@@ -14,6 +14,13 @@
 .prof-btn-sm { @include cab-btn-sm; }
 .prof-btn-lg { @include cab-btn-lg; }
 
+// Размеры sm/lg меняют только горизонтальные отступы и типографику.
+.prof-btn {
+  height: $control-height;
+  min-height: $control-height;
+  padding-block: 0;
+}
+
 .prof-week-nav .pwn-arrow, .j-monthnav .jm-arrow {
   width: rem(30); height: rem(30); display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
@@ -66,16 +73,19 @@
   border-radius: var(--radius-sm); padding: rem(3); gap: rem(2);
 }
 
-.prof-seg button {
+.prof-seg > :is(button, a) {
   border: none; background: transparent; padding: rem(6) rem(14); border-radius: rem(7);
   font-size: rem(13); font-weight: 600; color: var(--muted); cursor: pointer; transition: all $tr;
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap;
+
+  &:focus-visible { outline: rem(2) solid var(--accent); outline-offset: rem(-2); }
 }
-.prof-seg button.on { background: var(--surface); color: var(--accent-700); box-shadow: var(--shadow-sm); }
+.prof-seg > :is(button.on, a[aria-current="page"]) { background: var(--surface); color: var(--accent-700); box-shadow: var(--shadow-sm); }
 
 /* Плавающая «таблетка» (segmented.js): кнопки над ней, активная — без собственного фона.
    Положение и ширину отдаёт JS переменными --seg-x/--seg-w: геометрию классом не выразить. */
 .prof-seg { position: relative; }
-.prof-seg button { position: relative; z-index: 1; }
+.prof-seg > :is(button, a) { position: relative; z-index: 1; }
 
 .prof-seg__thumb {
   position: absolute;
@@ -94,4 +104,4 @@
 }
 
 .prof-seg:not(.has-thumb) .prof-seg__thumb { display: none; }
-.prof-seg.has-thumb button.on { background: transparent; box-shadow: none; }
+.prof-seg.has-thumb > :is(button.on, a[aria-current="page"]) { background: transparent; box-shadow: none; }

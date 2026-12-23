@@ -8,6 +8,7 @@
  * @requires TeacherViewModal - UI-компонент модального окна
  */
 
+import { userDirectoryRoot } from '../../../modules/user-directory-scope.js';
 import { TeacherViewModal } from '../../../modals/enrollment/teacher-view-modal.js';
 import { unlockUserLogin } from './person-modal-actions.js';
 
@@ -35,7 +36,7 @@ export const TeacherViewModalManager = {
      * @private
      */
     _bindEvents() {
-        $( document ).on( 'click.tvmm_unlock', '#fs-teacher-view-modal .js-tvm-unlock', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.tvmm_unlock', '#fs-teacher-view-modal .js-tvm-unlock', ( e ) => {
             e.preventDefault();
             unlockUserLogin(
                 TeacherViewModal.getWpUserId(),

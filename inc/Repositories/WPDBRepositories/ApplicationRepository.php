@@ -279,12 +279,16 @@ class ApplicationRepository {
 	 *
 	 * @return bool
 	 */
-	public function updatePendingJoin( int $id, string $hash, array $data ): bool {
-		return 1 === $this->wpdb->update( $this->table, $data, array(
+	public function updatePendingJoin( int $id, string $hash, array $data, ?bool $expectedIssued = null ): bool {
+		$where = array(
 			'id' => $id,
 			'status' => ApplicationStatus::PendingParent->value,
 			'join_code_hash' => $hash,
-		) );
+		);
+		if ( null !== $expectedIssued ) {
+			$where['join_issued'] = (int) $expectedIssued;
+		}
+		return 1 === $this->wpdb->update( $this->table, $data, $where );
 	}
 
 	public function update( int $id, array $data ): bool {

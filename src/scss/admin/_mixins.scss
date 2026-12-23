@@ -1,5 +1,6 @@
 @use 'variables' as *;
 @use "sass:color";
+@use "sass:meta";
 
 // Глобальные миксины для админки FS-LMS
 
@@ -30,14 +31,16 @@
   $radius: rem(2),
   $fs: $font-size-base,
   $transition: border-color 0.1s ease-in-out,
-  $box-sizing: null
+  $box-sizing: null,
+  $border-color: $color-border-input,
+  $placeholder-color: $color-text-secondary
 ) {
   width: 100%;
 
   @if $height { height: $height; }
 
   padding: 0 $spacing-md;
-  border: 1px solid var(--fs-ui-border, #{$color-border-input});
+  border: 1px solid var(--fs-ui-border, #{$border-color});
   border-radius: $radius;
 
   @if $box-sizing { box-sizing: $box-sizing; }
@@ -50,7 +53,7 @@
   }
 
   &::placeholder {
-    color: $color-text-secondary;
+    color: $placeholder-color;
   }
 }
 
@@ -127,10 +130,17 @@
   resize: vertical;
 }
 
+// A runtime cabinet token cannot be passed to Sass's rgba().
+@function tint($color, $alpha) {
+  @if meta.type-of($color) == color { @return rgba($color, $alpha); }
+
+  @return color-mix(in srgb, $color $alpha * 100%, transparent);
+}
+
 // ── Callout-плашка с левым акцентом. $text:null — цвет текста задаётся снаружи
 @mixin callout($accent, $bg-alpha, $text: null) {
-  background: rgba($accent, $bg-alpha);
-  border: 1px solid rgba($accent, 0.2);
+  background: tint($accent, $bg-alpha);
+  border: 1px solid tint($accent, 0.2);
   border-left: rem(4) solid $accent;
   border-radius: 0 $border-radius-sm $border-radius-sm 0;
   padding: $spacing-sm $spacing-md;
@@ -144,7 +154,7 @@
 @mixin badge-circle($size, $color) {
   width: $size;
   height: $size;
-  background: rgba($color, 0.08);
+  background: tint($color, 0.08);
   border: 2px solid $color;
   color: $color;
   border-radius: 50%;

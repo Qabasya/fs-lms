@@ -12,7 +12,7 @@ import { fieldPickerHtml } from '../picker.js';
 
 import { esc, toast, openGradePopPositioned, closeGradePop, plural } from '../utils.js';
 import { ajaxErrorText } from '../../common/utils.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 
 const STALE_CODE = 'X-STALE';
 const STALE_TEXT = 'Сеанс изменили в другой вкладке. Обновите страницу.';
@@ -102,7 +102,7 @@ export function openCancelSessionForm(o) {
     form.$('[data-esa="ok"]').addEventListener('click', async () => {
         const reason = form.$('#esReason').value.trim();
         if (!reason) { form.showError('Укажите причину отмены.'); return; }
-        if (!await confirmDialog('Отменить сеанс? Записи участников будут отменены, они получат уведомление с причиной.', 'Отменить сеанс', 'Не отменять')) { return; }
+        if (!await confirmPopover(form.$('[data-esa="ok"]'), 'Отменить сеанс? Записи участников будут отменены, они получат уведомление с причиной.', 'Отменить сеанс', { danger: true })) { return; }
 
         form.setBusy(true);
         try {

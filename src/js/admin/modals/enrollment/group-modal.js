@@ -141,7 +141,7 @@ export const GroupModal = {
         this.$form.on('submit.fs', (e) => {
             e.preventDefault(); // Предотвращаем стандартную перезагрузку страницы браузером
 
-            if (!this._validate()) return; // Если валидация не прошла, прерываем выполнение
+            if (this.$saveBtn.prop('disabled') || !this._validate()) return; // Если валидация не прошла, прерываем выполнение
 
             const formData = this._collectFormData();
             // Уведомляем всех подписчиков (например, GroupModalManager) о готовности данных
@@ -175,6 +175,7 @@ export const GroupModal = {
         if (!this._initialized) return;
 
         const isUpdate = action === 'edit';
+        this.$roomSelect.find('[data-current-unavailable]').remove();
 
         if (this.$actionInput.length) this.$actionInput.val(action);
         this.$titleEl.text(isUpdate ? 'Редактировать группу' : 'Добавить новую группу');
@@ -186,7 +187,12 @@ export const GroupModal = {
             this.$periodSelect.val(data.period_id ?? '').trigger('change');
             this.$subjectSelect.val(data.subject_id ?? '').trigger('change');
             this.$teacherSelect.val(data.teacher_id ?? '').trigger('change');
-            this.$roomSelect.val(data.room_id ? String(data.room_id) : '');
+            const roomId = data.room_id ? String(data.room_id) : '';
+            this.$roomSelect.val(roomId);
+            if (roomId && this.$roomSelect.val() === null) {
+                this.$roomSelect.append($('<option>').attr('data-current-unavailable', '1').val(roomId).text(data.room_name || `Кабинет #${roomId}`));
+                this.$roomSelect.val(roomId);
+            }
             this.$broadcastInput.val(data.broadcast_url ?? '');
             const mode = data.access_mode || 'scheduled';
             const type = groupTypeFromStorage(mode, !!data.is_shared);
@@ -222,10 +228,12 @@ export const GroupModal = {
      * Закрытие модального окна и очистка состояния.
      */
     close() {
-        closeModal(this.$modal);
+        if (this.$saveBtn.prop('disabled')) return;
+        closeModal(this.$modal, () => {
+            this._setEditReadonly(false);
+            this._resetForm();
+        });
         unbindEsc('student_group');
-        this._setEditReadonly(false);
-        this._resetForm();
     },
 
     /**
@@ -397,6 +405,7 @@ export const GroupModal = {
             subject_id:    this.$subjectSelect.val(),
             teacher_id:    this.$teacherSelect.val(),
             room_id:       this.$roomSelect.length ? this.$roomSelect.val() : '',
+            preserve_room: this.$roomSelect.find('option:selected').is('[data-current-unavailable]'),
             broadcast_url: this.$broadcastInput.length ? this.$broadcastInput.val().trim() : '',
             group_type:    this.$accessModeSel.val() || 'scheduled',
 

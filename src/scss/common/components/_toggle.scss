@@ -1,6 +1,16 @@
 @use '../../shared/tokens' as *;
 
+$cabinet: false !default;
+$toggle-track: $color-secondary;
+$toggle-knob: $color-bg-modal;
+
+@if $cabinet {
+  $toggle-track: var(--mantine-color-gray-5);
+  $toggle-knob: var(--surface);
+}
+
 .fs-toggle {
+  position: relative;
   display: inline-block;
   vertical-align: middle;
 
@@ -10,7 +20,7 @@
     display: block;
     width: rem(40);
     height: rem(20);
-    background-color: $color-secondary;
+    background-color: $toggle-track;
     border-radius: rem(15);
     cursor: pointer;
     transition: all 0.3s ease;
@@ -24,7 +34,7 @@
       left: rem(2);
       width: rem(16);
       height: rem(16);
-      background: $color-bg-modal;
+      background: $toggle-knob;
       border-radius: 50%;
       transition: all 0.3s ease;
     }
@@ -32,11 +42,25 @@
 
   // Скрытый чекбокс
   input[type="checkbox"] {
-    display: none;
+    position: absolute;
+    width: rem(1);
+    height: rem(1);
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+
+    &:focus-visible + .fs-toggle-switch {
+      outline: rem(2) solid var(--color-primary);
+      outline-offset: rem(2);
+    }
+
+    &:disabled + .fs-toggle-switch {
+      cursor: default;
+      opacity: 0.6;
+    }
 
     &:checked + .fs-toggle-switch {
       background-color: var(--color-primary);
-      opacity: 1 !important;
 
       &::after {
         left: rem(22); // Смещение кружка вправо
@@ -54,4 +78,8 @@
       cursor: default;
     }
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-toggle-switch, .fs-toggle-switch::after { transition: none; }
 }

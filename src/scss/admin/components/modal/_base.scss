@@ -1,6 +1,7 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
 @use 'mixins' as *;
+@use 'palette';
 
 /* =================================================================
    ANIMATIONS
@@ -55,7 +56,7 @@ html.modal-open {
   .fs-lms-modal-backdrop {
     position: absolute;
     inset: 0;
-    background: $color-bg-backdrop;
+    background: palette.$color-bg-backdrop;
     z-index: $z-modal-backdrop;
 
     // 💡 Tip: для кликов "мимо" модалки добавить: pointer-events: none;
@@ -77,12 +78,12 @@ html.modal-open {
   animation: fsModalIn $transition-fast;
 
   // Визуальное оформление
-  background: $color-bg-modal;
+  background: palette.$color-bg-modal;
   width: 100%;
   max-width: rem(800); // 🔧 Переопределяется через модификаторы .fs-modal-*
   max-height: 90vh;
   border-radius: $border-radius-sm;
-  box-shadow: $shadow-modal;
+  box-shadow: palette.$shadow-modal;
   z-index: $z-modal-content;
 
   // Flex-контейнер для вертикальной структуры: header → body → footer
@@ -92,7 +93,7 @@ html.modal-open {
   /* ── HEADER: заголовок + кнопка закрытия */
   .fs-lms-modal-header {
     background: var(--color-primary);
-    color: $color-text-inverse;
+    color: palette.$color-text-inverse;
     padding: $spacing-lg $spacing-xl;
     border-radius: $border-radius-sm $border-radius-sm 0 0;
     display: flex;
@@ -106,7 +107,7 @@ html.modal-open {
       font-size: $font-size-md;
       font-weight: 400;
       line-height: 1.4;
-      color: $color-text-inverse !important;
+      color: palette.tone(palette.$color-text-inverse, var(--ink)) !important;
 
       // Сброс наследуемых стилей (актуально для WPBakery)
       border: none !important;
@@ -120,7 +121,7 @@ html.modal-open {
     .fs-close {
       @include reset-button;
 
-      color: $color-text-inverse;
+      color: palette.$color-text-inverse;
       font-size: $font-size-xl;
       line-height: 1;
       padding: 0 $spacing-xs;
@@ -133,7 +134,7 @@ html.modal-open {
 
       // Accessibility: видимый фокус для клавиатурной навигации
       &:focus {
-        outline: 2px solid $color-text-inverse;
+        outline: 2px solid palette.$color-text-inverse;
         outline-offset: 2px;
       }
     }
@@ -149,7 +150,7 @@ html.modal-open {
     p {
       margin: 0 0 $spacing-xl;
       line-height: $line-height-base;
-      color: $color-text-primary;
+      color: palette.$color-text-primary;
 
       &:last-child {
         margin-bottom: 0;
@@ -170,7 +171,7 @@ html.modal-open {
 
   .fs-lms-modal-footer,
   .fs-modal-footer {
-    border-top: 1px solid $color-border-footer;
+    border-top: 1px solid palette.$color-border-footer;
     padding: $spacing-lg $spacing-xl;
     border-radius: 0 0 $border-radius-sm $border-radius-sm;
     display: flex;
@@ -202,7 +203,7 @@ html.modal-open {
       // 🔘 Вторичная кнопка (Отмена/Закрыть)
       &.fs-lms-modal-cancel,
       &.button-secondary {
-        @include modal-button($color-secondary, $color-secondary-hover);
+        @include modal-button(palette.$color-secondary, palette.$color-secondary-hover);
       }
 
       // 🔵 Primary кнопка (Подтвердить/Сохранить)
@@ -213,7 +214,7 @@ html.modal-open {
 
       // 🔴 Деструктивная кнопка (Удалить)
       &.button-link-delete {
-        @include modal-button($color-danger, $color-danger-hover);
+        @include modal-button(palette.$color-danger, palette.$color-danger-hover);
       }
 
       // Accessibility: фокус для клавиатурной навигации

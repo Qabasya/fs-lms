@@ -4,6 +4,7 @@
 @use 'rows' as rows;
 @use '../variables' as *;
 @use 'motion' as *;
+@use '../../shared/tokens' as tokens;
 @use '../../shared/cabinet/ui' as ui;
 
 .prof-dash { padding: rem(24); }
@@ -356,7 +357,7 @@ a.prof-stat-tile {
   }
 
   &:is(:hover, :focus-visible)::before {
-    opacity: 1;
+    opacity: var(--tile-gradient-opacity);
     background-position: 0 0;
   }
 }
@@ -518,12 +519,12 @@ a.prof-stat-tile {
 }
 
 // Semantic icon tones; presentation stays in SCSS.
-@each $name, $family in (primary: 'indigo', info: 'cyan', success: 'teal', warning: 'orange', danger: 'red', 'violet': 'grape') {
-  .prof-stat-tile:has(.st-ico--#{$name}) { --tile-tint: var(--mantine-color-#{$family}-0); }
+@each $name in ('primary', 'info', 'success', 'warning', 'danger', 'violet') {
+  .prof-stat-tile:has(.st-ico--#{$name}) { --tile-tint: var(--tile-#{$name}-tint); }
 
   .st-ico--#{$name} {
-    color: var(--mantine-color-#{$family}-9);
-    background: var(--mantine-color-#{$family}-1);
+    color: var(--tile-#{$name}-ink);
+    background: var(--tile-#{$name}-bg);
   }
 }
 
@@ -657,9 +658,7 @@ a.prof-stat-tile {
 
   .kp-btn {
     box-sizing: border-box;
-    height: rem(34);
-    min-height: rem(34);
-    padding: rem(6) rem(10);
+    padding-inline: rem(10);
     font-size: rem(12.5);
     flex: none;
     width: rem(184);
@@ -675,7 +674,7 @@ a.prof-stat-tile {
 
   .prof-sched-reset {
     flex: none;
-    width: rem(34);
+    width: $picker-height;
     padding: 0;
     justify-content: center;
   }
@@ -697,7 +696,7 @@ a.prof-stat-tile {
 @media (max-width: $breakpoint-mobile) {
   .prof-sched-filters:not([hidden]) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) rem(34);
+    grid-template-columns: minmax(0, 1fr) $picker-height;
     gap: 1rem;
     flex: 0 0 100%;
     margin-left: 0;
@@ -712,8 +711,6 @@ a.prof-stat-tile {
   }
 }
 
-.prof-sched-card:has(.prof-sched-filters) .prof-compact-seg { box-sizing: border-box; height: rem(34); }
-
 a.prof-home-course-row {
   color: inherit;
   text-decoration: none;
@@ -726,11 +723,29 @@ a.prof-home-course-row {
 }
 
 :is(.lcard, .prof-lesson-bar).no-topic {
-  --schedule-tone: var(--mantine-color-gray-7);
-  --subject-color-hover: var(--mantine-color-gray-0);
+  --schedule-tone: var(--schedule-empty-tone);
+  --subject-color-hover: var(--schedule-empty-hover);
 }
 
 :is(.prof-week-card, .prof-month-item).lcard.no-topic:hover,
 .prof-lesson-row:has(.prof-lesson-bar.no-topic):hover {
-  background-color: var(--mantine-color-gray-0);
+  background-color: var(--schedule-empty-hover);
+}
+
+// Та же плитка для показателей и настроек с переключателем.
+.prof-stat-tile--toggle {
+  .st-top {
+    justify-content: space-between;
+    font-size: tokens.$font-size-base;
+    color: var(--ink);
+  }
+
+  .fs-toggle { flex-shrink: 0; }
+
+  .st-val {
+    margin-left: 0;
+    font-size: tokens.$font-size-lead;
+  }
+
+  .st-delta { margin-left: 0; }
 }

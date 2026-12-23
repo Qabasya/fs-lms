@@ -12,7 +12,7 @@ import { esc, fmtDayMonth, chipBg, chipSoft, subjectColorClass, plural } from '.
 import { applyProgress } from '../../common/utils.js';
 import { createApi } from '../api.js';
 import { courseTabsShell, syncCourseTabs } from '../course-tabs.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { childBar, wireChild, getChildId, isParent, onChildChange } from '../learner-child.js';
 import { UNIT_STATUS, resultCaption, resultPercent } from './exam-result.js';
 import { examStartPhase, msToNextPhase } from '../../common/exam-start-phase.js';
@@ -249,7 +249,7 @@ function paintHero() {
         ${parentNotice}`;
 
     applyProgress(hero);
-    hero.querySelectorAll('[data-action]').forEach(btn => btn.addEventListener('click', () => onAction(e, btn.dataset.action)));
+    hero.querySelectorAll('[data-action]').forEach(btn => btn.addEventListener('click', () => onAction(e, btn.dataset.action, btn)));
 }
 
 /** Утверждённый результат: итог и полоса «первичный / максимум». Числа — только с сервера. */
@@ -358,10 +358,10 @@ function showNotice(text) {
 }
 
 /* ── Действия ─────────────────────────────────────────────────────────── */
-function onAction(e, action) {
+function onAction(e, action, anchor) {
     showNotice('');
     if (SLOT_ACTIONS.includes(action)) { return openPanel(e, action); }
-    if (action === 'cancel') { return cancel(e); }
+    if (action === 'cancel') { return cancel(e, anchor); }
     if (action === 'results') { return openReviewCb(e.event_id); }
     if ((action === 'start' || action === 'resume') && e.station_url) {
         window.location.href = e.station_url;
@@ -441,7 +441,7 @@ async function confirmSlot(e) {
     if (!chosenSessionId) { return; }
     const slot = (e.sessions || []).find(s => s.session_id === chosenSessionId);
     if (panelMode === 'change') {
-        const ok = await confirmDialog(`Сменить запись на ${day(slot?.date)}, ${slot?.time_start}?`, 'Сменить', 'Не менять');
+        const ok = await confirmPopover(rootEl.querySelector('#exConfirm'), `Сменить запись на ${day(slot?.date)}, ${slot?.time_start}?`, 'Сменить');
         if (!ok) { return; }
     }
     const confirmBtn = rootEl.querySelector('#exConfirm');
@@ -459,8 +459,8 @@ async function confirmSlot(e) {
     }
 }
 
-async function cancel(e) {
-    const ok = await confirmDialog('Отменить запись на экзамен? Место освободится.', 'Отменить запись', 'Не отменять');
+async function cancel(e, anchor) {
+    const ok = await confirmPopover(anchor, 'Отменить запись на экзамен? Место освободится.', 'Отменить запись', { danger: true });
     if (!ok) { return; }
 
     nextGeneration();

@@ -1,0 +1,25 @@
+@use '../tokens' as *;
+@use 'ui' as ui;
+
+/* Общий бейдж состояния кабинета и плеера. */
+.stc {
+  @include ui.cab-badge;
+
+  gap: rem(6);
+  border-radius: 999px;
+  font-family: var(--font);
+  font-weight: 600;
+  white-space: nowrap;
+
+  &.stc-saved { background: var(--accent-soft); color: var(--accent-700); }
+  &.stc-ok    { background: var(--ok-soft); color: var(--ok-text); }
+  &.stc-wait  { background: var(--wait-soft); color: var(--wait-text); }
+  &.stc-no    { background: var(--err-soft); color: var(--err-text); }
+
+  &.stc-none {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+}
+

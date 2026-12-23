@@ -13,6 +13,7 @@
  * @requires apiError, showModalError, clearModalError - утилиты для логирования и отображения ошибок
  */
 
+import { userDirectoryRoot } from '../../modules/user-directory-scope.js';
 import { ExpelModal } from '../../modals/enrollment/expel-modal.js';
 import { apiError, showModalError, clearModalError } from '../../modules/utils.js';
 
@@ -44,7 +45,7 @@ export const ExpelModalManager = {
         ExpelModal.init();
 
         // Делегирование события клика для кнопок одиночного отчисления
-        $( document ).on( 'click', '.js-expel-student', ( e ) => this._handleTrigger( e ) );
+        $( userDirectoryRoot() ).on( 'click', '.js-expel-student', ( e ) => this._handleTrigger( e ) );
 
         // Подписка на подтверждение действия внутри модального окна
         ExpelModal.onConfirm( ( formData ) => this._doExpel( formData ) );
@@ -82,7 +83,8 @@ export const ExpelModalManager = {
             // Игнорируем ошибки парсинга, оставляем пустой массив по умолчанию
         }
 
-        ExpelModal.open( studentId, studentName, enrollments );
+        ExpelModal.open( studentId, studentName, enrollments,
+            e.currentTarget.closest('.fs-user-panel') ? e.currentTarget : null );
     },
 
     /**
@@ -108,6 +110,10 @@ export const ExpelModalManager = {
 
         // Маршрутизация: если передан массив ID, выполняем массовое отчисление, иначе одиночное
         if ( formData.student_ids ) {
+            if (!formData.student_ids.length || formData.bulk_targets?.length !== formData.student_ids.length) {
+                showModalError('Выберите общую группу для всех учеников.', ExpelModal.$modal);
+                return;
+            }
             this._doExpelBulk( formData );
         } else {
             this._doExpelSingle( formData );
@@ -137,7 +143,7 @@ export const ExpelModalManager = {
         $.post( fs_lms_vars.ajaxurl, payload )
             .done( ( res ) => {
                 if ( res.success ) {
-                    ExpelModal.close();
+                    ExpelModal.close(true);
                     const remaining = res.data?.remaining_enrollments || [];
 
                     // ПАТТЕРН: Кастомные события DOM (Pub/Sub)
@@ -145,9 +151,9 @@ export const ExpelModalManager = {
                     // менеджер генерирует событие. Другие компоненты (например, таблица студентов) 
                     // могут слушать это событие и обновлять свой интерфейс независимо. Это снижает связанность кода.
                     if ( remaining.length === 0 ) {
-                        $( document ).trigger( 'fs:student:expelled', { studentId: formData.student_id } );
+                        $( userDirectoryRoot() ).trigger( 'fs:student:expelled', { studentId: formData.student_id } );
                     } else {
-                        $( document ).trigger( 'fs:student:expel-partial', {
+                        $( userDirectoryRoot() ).trigger( 'fs:student:expel-partial', {
                             studentId: formData.student_id,
                             remaining,
                         } );
@@ -158,6 +164,7 @@ export const ExpelModalManager = {
                 }
             } )
             .fail( () => {
+                showModalError('Ошибка соединения с сервером.', ExpelModal.$modal);
                 apiError( 'Failed to expel student' );
                 ExpelModal.setSaving( false );
             } );
@@ -173,46 +180,49 @@ export const ExpelModalManager = {
         ExpelModal.setSaving( true );
 
         let done   = 0;
-        let errors = 0;
-        const total = formData.student_ids.length;
+        const failedIds = [];
+        let lastError = '';
+        const total = formData.bulk_targets.length;
+        const complete = () => {
+            if (++done !== total) return;
+            this._onBulkDone(failedIds, formData, lastError);
+        };
 
         // Запускаем все запросы параллельно
-        formData.student_ids.forEach( ( studentId ) => {
+        formData.bulk_targets.forEach( ({ student_id: studentId, record_id: recordId }) => {
             $.post( fs_lms_vars.ajaxurl, {
                 action:     fs_lms_vars.ajax_actions.expelStudent,
                 security:   fs_lms_vars.nonces.expulsion,
                 student_id: studentId,
+                record_id: recordId,
                 reason:     formData.reason,
             } )
                 .done( ( res ) => {
                     if ( res.success ) {
                         const remaining = res.data?.remaining_enrollments || [];
                         if ( remaining.length === 0 ) {
-                            $( document ).trigger( 'fs:student:expelled', { studentId: parseInt( studentId, 10 ) } );
+                            $( userDirectoryRoot() ).trigger( 'fs:student:expelled', { studentId: parseInt( studentId, 10 ) } );
                         } else {
-                            $( document ).trigger( 'fs:student:expel-partial', {
+                            $( userDirectoryRoot() ).trigger( 'fs:student:expel-partial', {
                                 studentId: parseInt( studentId, 10 ),
                                 remaining,
                             } );
                         }
                     } else {
-                        errors++;
-                        showModalError( res.data?.message || 'Ошибка отчисления.', ExpelModal.$modal );
+                        failedIds.push(studentId);
+                        lastError = res.data?.message || 'Ошибка отчисления.';
                     }
 
                     // Проверяем, все ли запросы завершены (успешно или с ошибкой)
-                    if ( ++done === total ) {
-                        this._onBulkDone( errors, formData );
-                    }
+                    complete();
                 } )
                 .fail( () => {
-                    errors++;
+                    failedIds.push(studentId);
+                    lastError = 'Ошибка соединения с сервером.';
                     apiError( 'Bulk expel failed' );
 
                     // Проверяем, все ли запросы завершены (включая упавшие)
-                    if ( ++done === total ) {
-                        this._onBulkDone( errors, formData );
-                    }
+                    complete();
                 } );
         } );
     },
@@ -220,13 +230,14 @@ export const ExpelModalManager = {
     /**
      * Финальный обработчик после завершения всех запросов массового отчисления.
      * @private
-     * @param {number} errors - Количество запросов, завершившихся с ошибкой.
+     * @param {Array} failedIds - Ученики, запросы которых завершились с ошибкой.
      * @param {Object} formData - Исходные данные формы.
+     * @param {string} lastError - Последняя ошибка.
      */
-    _onBulkDone( errors, formData ) {
-        if ( errors === 0 ) {
+    _onBulkDone( failedIds, formData, lastError ) {
+        if ( failedIds.length === 0 ) {
             // Если все успешно, закрываем модалку и сбрасываем выбор в выпадающем списке массовых действий
-            ExpelModal.close();
+            ExpelModal.close(true);
             $( '#js-bulk-action' ).val( '' );
 
             // Вызываем колбэк, переданный извне (например, для перезагрузки таблицы или обновления счетчиков)
@@ -236,6 +247,8 @@ export const ExpelModalManager = {
         } else {
             // Если были ошибки, оставляем модалку открытой и разблокируем кнопку, 
             // чтобы пользователь мог прочитать сообщения об ошибках и принять решение
+            ExpelModal.retainFailedStudents(failedIds, formData.group_id);
+            showModalError(`Отчислено: ${formData.student_ids.length - failedIds.length}. Ошибок: ${failedIds.length}. ${lastError} Повторить можно для оставшихся учеников.`, ExpelModal.$modal);
             ExpelModal.setSaving( false );
         }
     },

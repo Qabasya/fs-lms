@@ -55,8 +55,9 @@ export function matchStudents(students, query) {
  * @param {Array<{person_id:number, name:string, groups:number[]}>} students
  * @param {(groupId:number) => string} groupName Подпись группы в строке подсказки
  * @param {(personId:number) => void} onPick
+ * @param {Object} options Optional filtering, matching, metadata and result limit.
  */
-export function wireStudentSearch(input, students, groupName, onPick) {
+export function wireStudentSearch(input, students, groupName, onPick, options = {}) {
     const root = input?.closest('.stu-search');
     const list = root?.querySelector('[role="listbox"]');
     const status = root?.querySelector('[role="status"]');
@@ -96,14 +97,16 @@ export function wireStudentSearch(input, students, groupName, onPick) {
         onPick(s.person_id);
     };
 
-    const meta = (s) => (1 === s.groups.length
+    const meta = options.meta || ((s) => (1 === s.groups.length
         ? groupName(s.groups[0])
-        : `${s.groups.length} ${plural(s.groups.length, 'группа', 'группы', 'групп')}`);
+        : `${s.groups.length} ${plural(s.groups.length, 'группа', 'группы', 'групп')}`));
 
     const update = (first = 0) => {
         close();
-        if (!norm(input.value)) { return; }
-        shown = matchStudents(students, input.value);
+        if (norm(input.value).length < (options.minQueryLength || 1)) { return; }
+        const candidates = options.filter ? students.filter(options.filter) : students;
+        shown = (options.match || matchStudents)(candidates, input.value);
+        if (options.limit) shown = shown.slice(0, options.limit);
         if (!shown.length) {
             status.hidden = false;
             status.textContent = 'Никого не нашлось';

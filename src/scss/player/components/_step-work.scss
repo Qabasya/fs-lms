@@ -194,27 +194,6 @@
   flex-shrink: 0;
 }
 
-/* статус ответа */
-.stc {
-  @include ui.cab-badge;
-
-  gap: rem(6);
-  border-radius: 999px;
-  font-family: var(--font);
-  font-weight: 600;
-  white-space: nowrap;
-
-  &.stc-saved { background: var(--accent-soft); color: var(--accent-700); }
-  &.stc-ok    { background: var(--ok-soft); color: var(--ok-text); }
-  &.stc-no    { background: var(--err-soft); color: var(--err-text); }
-
-  &.stc-none {
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    color: var(--muted);
-  }
-}
-
 .wnote {
   font: 500 rem(12) var(--font);
   color: var(--muted-2);
@@ -480,9 +459,9 @@
 
 @each $type, $family in (independent: violet, practice: green, homework: orange, survey: teal) {
   :is(.work-root, .work-static)[data-work-type="#{$type}"] {
-    --work-light: var(--mantine-color-#{$family}-1);
-    --work-color: var(--mantine-color-#{$family}-8);
-    --work-hover: var(--mantine-color-#{$family}-9);
+    --work-light: var(--work-#{$type}-light, var(--mantine-color-#{$family}-1));
+    --work-color: var(--work-#{$type}-color, var(--mantine-color-#{$family}-8));
+    --work-hover: var(--work-#{$type}-hover, var(--mantine-color-#{$family}-9));
 
     .tkn { background: var(--work-light); color: var(--work-color); }
     .ap-bar span { background: var(--work-color); }

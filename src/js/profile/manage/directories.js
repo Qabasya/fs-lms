@@ -1,9 +1,18 @@
+import { bindDrawerBackdrop } from './drawer.js';
+import { icoX } from '../../common/icons.js';
+import { segmentedLinksHtml } from '../segmented.js';
+import { renderRowActions } from '../../common/components/row-actions.js';
+import { manageTable } from './table.js';
+import { statusChip } from './status-chip.js';
+import { settingsAccordion, setSettingsCardExpanded } from './card.js';
+import { beginBusy } from '../../common/components/busy.js';
+import { guardSettingsForm } from './form-navigation.js';
 import { createApi } from '../api.js';
-import { createImagePicker } from './media-picker.js';
 import { esc, fmtDate, shortName } from '../utils.js';
 import { confirmDialog } from '../../common/components/confirm-dialog.js';
+import { closePopconfirmWithin, confirmPopover, openPopconfirmPanel } from '../../common/components/popconfirm.js';
 import { directoryAnchors, zoneUrl } from '../zone-navigation.js';
-import { directoryColorFields, directoryExportFields, directoryFields, directorySubmission, holidayRow } from './directory-forms.js';
+import { directoryExportFields, directoryFields, directorySubmission, holidayRow } from './directory-forms.js';
 import { exportSubject, importDescription, prepareSubjectImport } from './subject-transfer.js';
 
 const titles = { subjects: 'Предметы', periods: 'Учебные периоды', rooms: 'Кабинеты' };
@@ -13,85 +22,94 @@ function button(command, label, id = '') {
     return `<button type="button" class="prof-btn prof-btn-sm" data-directory-action="${command}" data-record="${esc(id)}">${label}</button>`;
 }
 
-function table(label, columns, rows, empty) {
-    return `<div class="fs-directory-scroll" tabindex="0" role="region" aria-label="${esc(label)}"><table>
-        <thead><tr>${columns.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead>
-        <tbody>${rows.length ? rows.map(cells => `<tr data-directory-row="${esc(cells.id)}">${cells.values.map(value => `<td>${value}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${columns.length}">${empty}</td></tr>`}</tbody>
-    </table></div>`;
+function actions(row, commands) {
+    const id = row.key ?? row.id;
+    return renderRowActions(commands.filter(Boolean).map(([command, label]) => ({
+        label,
+        icon: ['edit', 'delete'].includes(command) ? command : undefined,
+        class: command === 'delete' ? 'fs-text-danger' : '',
+        'data-directory-action': command,
+        'data-record': id,
+    })), { variant: 'icons', moreLabel: `Дополнительные действия: ${row.name}`, moreData: { 'data-directory-more': '', 'data-record': id } });
 }
 
-function subjectsTable(data, url) {
+function actionFocus(trigger) {
+    return trigger?.closest('.fs-row-menu')?.previousElementSibling || trigger;
+}
+
+function table(label, columns, rows, empty) {
+    return manageTable({ label, columns, rows, empty, rowAttrs: row => ({ 'data-directory-row': row.key ?? row.id }) });
+}
+
+export function subjectsTable(data, url) {
     const views = ['active', 'archived'].map(view => {
-        const href = zoneUrl(url, 'manage', 'manage-settings', { tab: 'directories', subjectView: view, anchor: 'subjects' });
-        return `<a href="${esc(href)}" data-manage-route="manage-settings"${data.view === view ? ' aria-current="page"' : ''}>${view === 'active' ? 'Активные' : 'Архив'} (${data[view]})</a>`;
+        const href = zoneUrl(url, 'manage', 'manage-settings', { tab: 'learning', subjectView: view, anchor: 'subjects' });
+        return { href, label: `${view === 'active' ? 'Активные' : 'Архив'} (${data[view]})`,
+            active: data.view === view, data: { 'data-manage-route': 'manage-settings', 'data-directory-view': view } };
     });
-    const rows = data.rows.map(row => ({ id: row.key, values: [
-        `<span class="fs-directory-subject">${row.avatar ? `<img src="${esc(row.avatar)}" alt="" width="26" height="26">` : `<span class="fs-directory-initials${row.color ? ` fs-color-${esc(row.color)}` : ''}" aria-hidden="true">${esc(shortName(row.name))}</span>`}
-            ${row.bank ? `<a href="${esc(row.bank)}">${esc(row.name)}</a>` : esc(row.name)}</span>`,
-        esc(row.key), esc(row.tasks ?? '—'), esc(row.articles ?? '—'), esc(row.groups),
-        button('color', 'Цвет', row.key) + (data.appearance.canPickAvatar ? button('avatar', 'Аватар', row.key) : '')
-            + (row.avatar ? button('clear-avatar', 'Убрать аватар', row.key) : '')
-            + (data.edit ? button('edit', 'Изменить', row.key) + button('archive', row.archived ? 'Восстановить' : 'В архив', row.key)
-            + button('export', 'Экспорт', row.key) + button('delete', 'Удалить', row.key) : ''),
-    ] }));
-    return `<nav class="fs-directory-views" aria-label="Списки предметов">${views.join('')}</nav>`
-        + table('Предметы', ['Название', 'Ключ', 'Задания', 'Статьи', 'Группы', 'Действия'], rows, data.view === 'archived' ? 'В архиве нет предметов.' : 'Нет активных предметов.');
+    const columns = [
+        { label: 'Название', render: row => `<span class="fs-directory-subject">${row.avatar ? `<img src="${esc(row.avatar)}" alt="" width="26" height="26">` : `<span class="fs-directory-initials${row.color ? ` fs-color-${esc(row.color)}` : ''}" aria-hidden="true">${esc(shortName(row.name))}</span>`}
+            ${row.bank ? `<a href="${esc(row.bank)}">${esc(row.name)}</a>` : esc(row.name)}</span>` },
+        { label: 'Ключ', key: 'key' },
+        { label: 'Задания', render: row => esc(row.tasks ?? '—') },
+        { label: 'Статьи', render: row => esc(row.articles ?? '—') },
+        { label: 'Группы', key: 'groups' },
+    ];
+    if (data.edit) columns.push({ label: 'Действия', actions: true, render: row => actions(row, [
+        ['edit', 'Изменить'],
+        ['archive', row.archived ? 'Восстановить' : 'В архив'],
+        ['export', 'Экспорт'],
+        ['delete', 'Удалить'],
+    ]) });
+    return segmentedLinksHtml('Списки предметов', views)
+        + table('Предметы', columns, data.rows, data.view === 'archived' ? 'В архиве нет предметов.' : 'Нет активных предметов.');
 }
 
 function periodsTable(data) {
-    const rows = data.rows.map(row => ({ id: row.id, values: [
-        esc(row.name), esc(fmtDate(row.start_date)), esc(fmtDate(row.end_date)), esc(row.groups),
-        row.is_current ? 'Текущий' : '—', ...(data.edit ? [button('edit', 'Изменить', row.id) + button('delete', 'Удалить', row.id)] : []),
-    ] }));
-    return table('Учебные периоды', ['Название', 'Начало', 'Окончание', 'Группы', 'Статус', ...(data.edit ? ['Действия'] : [])], rows, 'Учебных периодов пока нет.');
+    const columns = [
+        { label: 'Название', key: 'name' },
+        { label: 'Начало', render: row => esc(fmtDate(row.start_date)) },
+        { label: 'Окончание', render: row => esc(fmtDate(row.end_date)) },
+        { label: 'Группы', key: 'groups' },
+        { label: 'Статус', render: row => row.is_current ? statusChip('Текущий', 'ok') : '—' },
+    ];
+    if (data.edit) columns.push({ label: 'Действия', actions: true, render: row => actions(row, [['edit', 'Изменить'], ['delete', 'Удалить']]) });
+    return table('Учебные периоды', columns, data.rows, 'Учебных периодов пока нет.');
 }
 
 function roomsTable(data) {
     const subjects = new Map(data.subjects.map(subject => [subject.key, subject.name]));
-    const rows = data.rows.map(row => ({ id: row.id, values: [
-        esc(row.name), esc(row.seats || '—'), row.is_active ? 'Активен' : 'Отключён',
-        esc(row.allowed_subjects.map(key => subjects.get(key) || key).join(', ') || 'Любой'),
-        row.groups.map(group => `<span class="fs-tip" tabindex="0" data-tooltip="${esc(group.schedule || 'Расписание не задано')}">${esc(group.name)}</span>`).join(', ') || '—',
-        button('edit', 'Изменить', row.id) + button('delete', 'Удалить', row.id),
-    ] }));
-    return table('Кабинеты', ['Название', 'Мест', 'Статус', 'Предметы', 'Группы', 'Действия'], rows, 'Кабинетов пока нет.');
+    const columns = [
+        { label: 'Название', key: 'name' },
+        { label: 'Мест', render: row => esc(row.seats || '—') },
+        { label: 'Статус', render: row => statusChip(row.is_active ? 'Активен' : 'Отключён', row.is_active ? 'ok' : 'none') },
+        { label: 'Предметы', render: row => esc(row.allowed_subjects.map(key => subjects.get(key) || key).join(', ') || 'Любой') },
+        { label: 'Группы', render: row => row.groups.map(group => `<span class="fs-tip" tabindex="0" data-tooltip="${esc(group.schedule || 'Расписание не задано')}">${esc(group.name)}</span>`).join(', ') || '—' },
+    ];
+    if (data.edit) columns.push({ label: 'Действия', actions: true, render: row => actions(row, [['edit', 'Изменить'], ['delete', 'Удалить']]) });
+    return table('Кабинеты', columns, data.rows, 'Кабинетов пока нет.');
 }
 
 const tables = { subjects: subjectsTable, periods: periodsTable, rooms: roomsTable };
 
-function storageKey(url) {
-    return `fsManageDirectories:v1:${url.pathname}:${window.fsProfile?.user?.id || 0}`;
-}
-
-function savedCards(key) {
-    try {
-        const values = JSON.parse(localStorage.getItem(key) || '[]');
-        return new Set(Array.isArray(values) ? values.filter(value => directoryAnchors.includes(value)) : []);
-    } catch { return new Set(); }
-}
-
 export function renderDirectories(root, config, url, initialLocation) {
     const api = createApi(config);
-    const storage = storageKey(url);
-    const collapsed = savedCards(storage);
     const requests = new Map();
     const writing = new Set();
     const cards = new Map();
     let subjectView = initialLocation.subjectView === 'archived' ? 'archived' : 'active';
     let anchor = initialLocation.anchor;
-    let pendingAvatar = initialLocation.avatar;
-    const media = createImagePicker();
     let disposed = false;
     let editor = null;
 
     root.innerHTML = `<div class="fs-manage">
-        <nav class="fs-directory-views" aria-label="Настройки"><a data-manage-route="manage-settings" href="${esc(zoneUrl(url, 'manage', 'manage-settings'))}">Все настройки</a><span aria-current="page">Справочники</span></nav>
+
         <div data-directory-status role="status">Загрузка справочников…</div>
         <div data-directory-cards></div>
         <input type="file" accept=".json,.zip" data-subject-import hidden aria-label="Файл импорта предмета">
         <dialog class="fs-directory-dialog" aria-labelledby="fs-directory-title">
-            <form><h3 id="fs-directory-title"></h3><div data-directory-fields></div><p data-directory-error role="alert" hidden></p>
-            <div class="fs-directory-actions"><button type="button" class="prof-btn" data-directory-cancel>Отмена</button>
+            <form><div class="fs-directory-dialog-head"><h3 id="fs-directory-title"></h3><button type="button" class="prof-icon-ghost" data-directory-cancel aria-label="Закрыть">${icoX(18)}</button></div><div data-directory-fields></div><p data-directory-error role="alert" hidden></p>
+            <div class="fs-directory-dialog-footer"><button type="button" class="prof-btn" data-directory-cancel>Отмена</button>
                 <button type="submit" class="prof-btn prof-btn-primary">Сохранить</button></div></form>
         </dialog>
     </div>`;
@@ -108,23 +126,13 @@ export function renderDirectories(root, config, url, initialLocation) {
     const snapshot = () => JSON.stringify([...new FormData(form)]);
     const dirty = () => editor && !editor.saved && snapshot() !== editor.initial;
     // The native dialog owns the top layer; browser confirmation also covers Back and Escape.
-    // eslint-disable-next-line no-alert
-    const canLeave = () => !editor?.busy && !writing.size && (!dirty() || window.confirm('Закрыть форму с несохранёнными изменениями?'));
-
-    function setCollapsed(card, closed) {
-        const node = section(card);
-        if (!node) return;
-        const body = node.querySelector('[data-directory-content]');
-        const toggle = node.querySelector('[data-directory-action="toggle"]');
-        if (closed && body.contains(document.activeElement)) toggle.focus();
-        body.hidden = closed;
-        toggle.setAttribute('aria-expanded', String(!closed));
-    }
+    const navigation = guardSettingsForm({ busy: () => Boolean(editor?.busy || writing.size), dirty, message: 'Закрыть форму с несохранёнными изменениями?' });
+    const canLeave = navigation.canLeave;
 
     function showAnchor() {
         if (!directoryAnchors.includes(anchor) || !section(anchor)) return;
         const card = anchor;
-        setCollapsed(card, false);
+        setSettingsCardExpanded(section(card), true);
         requestAnimationFrame(() => { if (!disposed) section(card)?.scrollIntoView({ block: 'start' }); });
         anchor = '';
     }
@@ -132,28 +140,26 @@ export function renderDirectories(root, config, url, initialLocation) {
     function draw(card, data) {
         if (!section(card)) {
             const following = directoryAnchors.slice(directoryAnchors.indexOf(card) + 1).map(section).find(Boolean);
-            (following || container).insertAdjacentHTML(following ? 'beforebegin' : 'beforeend', `<section id="${card}" class="prof-card" data-directory-card="${card}">
-                <div class="prof-card-head"><h3><button type="button" class="fs-directory-toggle" data-directory-action="toggle" aria-controls="fs-dir-${card}">${titles[card]}</button></h3>
-                    <span data-directory-count aria-live="polite"></span><div data-directory-add></div></div>
-                <div id="fs-dir-${card}" data-directory-content><div data-directory-body></div><div data-directory-message aria-live="polite"></div></div>
-            </section>`);
-            setCollapsed(card, collapsed.has(card));
+            (following || container).insertAdjacentHTML(following ? 'beforebegin' : 'beforeend', settingsAccordion(card, titles[card],
+                '<div data-directory-body></div><div data-directory-message aria-live="polite"></div>',
+                '<span data-directory-count aria-live="polite"></span><div data-directory-add></div>',
+                { url, attrs: { id: card, 'data-directory-card': card }, bodyAttrs: { 'data-directory-content': '' } }));
         }
         const node = section(card);
         const oldScroll = node.querySelector('.fs-directory-scroll');
-        const focus = document.activeElement?.closest?.('[data-directory-action]');
+        const focus = document.activeElement?.closest?.('[data-directory-action], [data-directory-more], [data-directory-view]');
         const focusInCard = Boolean(focus && node.contains(focus));
         const addVisible = data.edit && (card !== 'subjects' || data.view !== 'archived');
         node.querySelector('[data-directory-add]').innerHTML = addVisible
             ? button('add', `Добавить ${nouns[card]}`) + (card === 'subjects' ? button('import', 'Импортировать предмет') : '') : '';
         node.querySelector('[data-directory-count]').textContent = String(data.rows.length);
         node.querySelector('[data-directory-body]').innerHTML = tables[card](data, url)
-            + (card === 'subjects' && data.avatarsUrl ? `<p class="fs-directory-views"><a data-manage-route="manage-settings" href="${esc(data.avatarsUrl)}">Логотип и аватары групп</a></p>` : '');
+            + (card === 'subjects' && data.avatarsUrl ? `<p class="fs-directory-views"><a data-manage-route="manage-settings" href="${esc(data.avatarsUrl)}">Аватары и цвета предметов</a></p>` : '');
         const scroll = node.querySelector('.fs-directory-scroll');
         if (oldScroll && scroll) scroll.scrollLeft = oldScroll.scrollLeft;
         if (focusInCard && !focus.isConnected) {
-            const replacement = [...node.querySelectorAll('[data-directory-action]')].find(el => el.dataset.record === focus.dataset.record && el.dataset.directoryAction === focus.dataset.directoryAction);
-            (replacement || node.querySelector('[data-directory-action="toggle"]')).focus({ preventScroll: true });
+            const replacement = [...node.querySelectorAll('[data-directory-action], [data-directory-more], [data-directory-view]')].find(el => el.dataset.record === focus.dataset.record && el.dataset.directoryAction === focus.dataset.directoryAction && el.dataset.directoryView === focus.dataset.directoryView);
+            (replacement || node.querySelector('[data-settings-card-toggle]')).focus({ preventScroll: true });
         }
         node.querySelector('[data-directory-message]').replaceChildren();
     }
@@ -187,14 +193,6 @@ export function renderDirectories(root, config, url, initialLocation) {
             }
             if (!cards.size && !card) status.textContent = 'Нет доступных справочников.';
             showAnchor();
-            if (pendingAvatar && keys.includes('subjects')) {
-                const subject = cards.get('subjects')?.rows.find(row => row.key === pendingAvatar);
-                pendingAvatar = null;
-                const current = new URL(window.location.href);
-                current.searchParams.delete('avatar');
-                window.history.replaceState(window.history.state, '', current);
-                if (subject) openAvatar(subject, false);
-            }
         } catch (error) {
             if (!disposed && keys.some(key => requests.get(key) === token)) {
                 report(card, afterSave ? 'Изменения сохранены. Не удалось обновить список.' : error.message, true);
@@ -214,27 +212,74 @@ export function renderDirectories(root, config, url, initialLocation) {
     function edit(card, row, trigger, mode = 'edit') {
         if (editor) return;
         const data = cards.get(card);
-        const titles = { color: `Цвет предмета «${row?.name}»`, export: `Экспорт предмета «${row?.name}»` };
+        const titles = { export: `Экспорт предмета «${row?.name}»` };
+        dialog.classList.toggle('is-drawer', mode !== 'export');
         dialog.querySelector('h3').textContent = titles[mode] || `${row ? 'Изменить' : 'Добавить'} ${nouns[card]}`;
-        fields.innerHTML = mode === 'color' ? directoryColorFields(row, data.appearance.families)
-            : mode === 'export' ? directoryExportFields(data.bundle.allowStudents) : directoryFields(card, row, data.subjects || []);
-        submit.hidden = mode === 'color';
+        fields.innerHTML = mode === 'export' ? directoryExportFields(data.bundle.allowStudents) : directoryFields(card, row, data.subjects || []);
         submit.textContent = mode === 'export' ? 'Скачать' : 'Сохранить';
         errorBox.hidden = true;
-        editor = { card, row, trigger, mode, initial: snapshot(), busy: false };
+        editor = { card, row, trigger: actionFocus(trigger), mode, initial: snapshot(), busy: false };
         dialog.showModal();
+    }
+
+    function renameSubject(row, trigger) {
+        if (editor) return;
+        const panel = document.createElement('form');
+        if (typeof panel.showPopover !== 'function') { edit('subjects', row, trigger); return; }
+        const data = cards.get('subjects');
+        const identity = `subjects:${row.key}`;
+        panel.className = 'fs-popconfirm fs-directory-rename';
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Изменить предмет');
+        panel.innerHTML = `${directoryFields('subjects', row, [])}
+            <p role="alert" hidden></p>
+            <div class="fs-popconfirm-actions">
+                <button type="button" class="prof-btn prof-btn-sm">Отмена</button>
+                <button type="submit" class="prof-btn prof-btn-sm prof-btn-primary">Сохранить</button>
+            </div>`;
+        root.querySelector('.fs-manage').append(panel);
+        const input = panel.elements.name;
+        const cancel = panel.querySelector('[type="button"]');
+        const save = panel.querySelector('[type="submit"]');
+        const errorBox = panel.querySelector('[role="alert"]');
+        let busy = false;
+        const handle = openPopconfirmPanel(actionFocus(trigger), panel, {
+            manual: true, canClose: () => !busy, focus: input,
+            onClose: () => panel.remove(),
+        });
+        if (!handle) { panel.remove(); return; }
+        cancel.addEventListener('click', () => handle.close(false));
+        panel.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (busy || writing.has(identity)) return;
+            busy = true;
+            writing.add(identity);
+            const submission = directorySubmission('subjects', row, new FormData(panel));
+            const release = beginBusy(panel, { controls: [input, cancel, save] });
+            errorBox.hidden = true;
+            try {
+                await createApi(data.edit)(submission.action, submission.params);
+                if (disposed) return;
+                handle.close(true, true);
+                await read('subjects', true, true);
+            } catch (error) {
+                if (!disposed) { errorBox.textContent = error.message; errorBox.hidden = false; handle.place(); }
+            } finally {
+                busy = false;
+                writing.delete(identity);
+                release();
+            }
+        });
     }
 
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!editor || editor.busy || editor.mode === 'color') return;
+        if (!editor || editor.busy) return;
         const editing = editor;
         const { card, row } = editing;
         const formData = new FormData(form);
         editor.busy = true;
-        submit.disabled = true;
-        fields.inert = true;
-        form.setAttribute('aria-busy', 'true');
+        const release = beginBusy(form, { controls: [submit], inert: [fields] });
         errorBox.hidden = true;
         try {
             const data = cards.get(card);
@@ -252,85 +297,35 @@ export function renderDirectories(root, config, url, initialLocation) {
         } catch (error) {
             if (!disposed) { errorBox.textContent = error.message; errorBox.hidden = false; }
         } finally {
-            if (!disposed) {
-                editing.busy = false;
-                submit.disabled = false;
-                fields.inert = false;
-                form.removeAttribute('aria-busy');
-            }
+            editing.busy = false;
+            release();
         }
     });
 
-    async function saveColor(color) {
-        if (editor?.mode !== 'color' || editor.busy) return;
+    let closingPrompt = false;
+    async function requestClose() {
+        if (!dialog.open || closingPrompt || editor?.busy || writing.size) return;
         const editing = editor;
-        const data = cards.get('subjects');
-        editing.busy = true;
-        fields.inert = true;
-        form.setAttribute('aria-busy', 'true');
-        errorBox.hidden = true;
-        try {
-            const result = await createApi(data.appearance)('saveColor', { key: editing.row.key, color });
-            if (disposed) return;
-            editing.row.color = result.color;
-            const currentColors = window.fsProfile?.subjectColors;
-            if (currentColors) {
-                if (result.color) currentColors[editing.row.key] = result.color;
-                else delete currentColors[editing.row.key];
-            }
-            editing.saved = true;
-            dialog.close();
-            draw('subjects', data);
-            if (!section('subjects')?.contains(document.activeElement)) section('subjects')?.querySelector('[data-directory-action="toggle"]').focus({ preventScroll: true });
-        } catch (error) {
-            if (!disposed) { errorBox.textContent = error.message; errorBox.hidden = false; }
-        } finally {
-            editing.busy = false;
-            if (!disposed) { fields.inert = false; form.removeAttribute('aria-busy'); }
+        if (dirty()) {
+            closingPrompt = true;
+            try {
+                const anchor = dialog.querySelector('.fs-directory-dialog-footer [data-directory-cancel]');
+                if (!await confirmPopover(anchor, 'Закрыть форму без сохранения изменений?', 'Не сохранять', { danger: true })) return;
+            } finally { closingPrompt = false; }
         }
+        if (dialog.open && editor === editing && !editor?.busy && !disposed) dialog.close();
     }
-
-    async function saveAvatar(row, attachmentId) {
-        const identity = `subjects:${row.key}`;
-        if (writing.has(identity)) return;
-        const data = cards.get('subjects');
-        writing.add(identity);
-        try {
-            const result = await createApi(data.appearance)('saveAvatar', { entity: 'subject', key: row.key, attachment_id: attachmentId });
-            if (disposed) return;
-            row.avatar = result.url;
-            const currentAvatars = window.fsProfile?.avatars?.subject;
-            if (currentAvatars) {
-                if (result.url) currentAvatars[row.key] = result.url;
-                else delete currentAvatars[row.key];
-            }
-            if (cards.get('subjects') === data) draw('subjects', data);
-        } catch (error) { if (!disposed) report('subjects', error.message); }
-        finally { writing.delete(identity); }
-    }
-
-    function openAvatar(row, allowNavigation) {
-        if (!cards.get('subjects').appearance.canPickAvatar) return;
-        if (!media.open(`Аватар предмета «${row.name}»`, id => saveAvatar(row, id))) {
-            if (allowNavigation) {
-                const target = zoneUrl(url, 'manage', 'manage-settings', { tab: 'directories', subjectView, anchor: 'subjects', avatar: row.key });
-                window.location.assign(target.href);
-            } else report('subjects', 'Медиатека WordPress не загрузилась.');
-        }
-    }
-
-    dialog.addEventListener('cancel', event => { if (!canLeave()) event.preventDefault(); });
+    const destroyBackdrop = bindDrawerBackdrop(dialog, requestClose);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); requestClose(); });
     dialog.addEventListener('close', () => {
         const trigger = editor?.trigger;
         editor = null;
         if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     });
     dialog.addEventListener('click', event => {
-        if (event.target.closest('[data-directory-cancel]') && canLeave()) dialog.close();
+        if (event.target.closest('[data-directory-cancel]')) requestClose();
         if (event.target.closest('[data-add-holiday]')) fields.querySelector('[data-holidays]').insertAdjacentHTML('beforeend', holidayRow());
         if (event.target.closest('[data-remove-holiday]')) event.target.closest('[data-holiday]').remove();
-        const shade = event.target.closest('[data-directory-color]');
-        if (shade) saveColor(shade.dataset.directoryColor);
     });
     form.addEventListener('change', event => {
         if (event.target.name !== 'format') return;
@@ -364,7 +359,9 @@ export function renderDirectories(root, config, url, initialLocation) {
         const identity = `${card}:${row.key || row.id}`;
         if (writing.has(identity)) return;
         writing.add(identity);
-        trigger.disabled = true;
+        const focus = actionFocus(trigger);
+        const surface = trigger.closest('[data-directory-row]');
+        const release = beginBusy(surface, { controls: [...surface.querySelectorAll('button')] });
         try {
             const archive = command === 'archive';
             const actions = card === 'periods' ? data.delete : data.edit;
@@ -384,13 +381,22 @@ export function renderDirectories(root, config, url, initialLocation) {
                 if (decision === 'extra') await exportSubject(row.key, data);
                 if (disposed || !await confirmDialog(`Удалить «${row.name}» безвозвратно?`, 'Удалить навсегда') || disposed) return;
                 params.force = impact.group_count ? '1' : '0';
-            } else if (disposed || !await confirmDialog(message, archive ? 'Подтвердить' : 'Удалить') || disposed) return;
-            await mutate(command, params);
+                await mutate(command, params);
+            } else {
+                if (disposed || !await confirmPopover(focus, message, archive ? (row.archived ? 'Восстановить' : 'В архив') : 'Удалить', {
+                    danger: !archive,
+                    run: () => mutate(command, params),
+                }) || disposed) return;
+            }
             if (!disposed) await read(card, true, card === 'subjects');
         } catch (error) { if (!disposed) report(card, error.message); }
         finally {
             writing.delete(identity);
-            if (trigger.isConnected) { trigger.disabled = false; trigger.focus({ preventScroll: true }); }
+            release();
+            if (!disposed && (focus.isConnected || document.activeElement === document.body)) {
+                const replacement = focus.isConnected ? focus : [...section(card).querySelectorAll('[data-directory-more]')].find(item => item.dataset.record === String(row.key ?? row.id));
+                (replacement || section(card).querySelector('[data-settings-card-toggle]')).focus({ preventScroll: true });
+            }
         }
     }
 
@@ -400,38 +406,26 @@ export function renderDirectories(root, config, url, initialLocation) {
         const card = trigger.closest('[data-directory-card]')?.dataset.directoryCard;
         const command = trigger.dataset.directoryAction;
         if (command === 'retry') { read(card || '', Boolean(card), card === 'subjects'); return; }
-        if (command === 'toggle') {
-            if (trigger.getAttribute('aria-expanded') === 'true') collapsed.add(card);
-            else collapsed.delete(card);
-            setCollapsed(card, collapsed.has(card));
-            try { localStorage.setItem(storage, JSON.stringify([...collapsed])); } catch { /* private mode */ }
-            return;
-        }
         const data = cards.get(card);
         if (!data || requests.has(card) || (card === 'subjects' && data.view !== subjectView)) return;
         const row = data.rows.find(item => String(item.key ?? item.id) === trigger.dataset.record);
         if (row && writing.has(`${card}:${row.key || row.id}`)) return;
-        if (command === 'color' && row) { edit(card, row, trigger, 'color'); return; }
-        if (command === 'avatar' && row) { openAvatar(row, true); return; }
-        if (command === 'clear-avatar' && row) { saveAvatar(row, 0); return; }
         if (!data.edit) return;
         if (command === 'import') { importInput.click(); return; }
         if (command === 'export' && row) { edit(card, row, trigger, 'export'); return; }
+        if (card === 'subjects' && command === 'edit' && row) { renameSubject(row, trigger); return; }
         if (command === 'add' || (command === 'edit' && row)) edit(card, row, trigger);
         else if (row && (command === 'delete' || command === 'archive')) changeRow(card, row, command, trigger);
     };
-    const beforeUnload = event => {
-        if (dirty() || editor?.busy || writing.size) { event.preventDefault(); event.returnValue = ''; }
-    };
     root.addEventListener('click', handleClick);
-    window.addEventListener('beforeunload', beforeUnload);
     read();
 
     return Object.assign(() => {
         disposed = true;
         root.removeEventListener('click', handleClick);
-        window.removeEventListener('beforeunload', beforeUnload);
-        media.dispose();
+        navigation.dispose();
+        destroyBackdrop();
+        closePopconfirmWithin(root);
         if (dialog.open) dialog.close();
         root.removeAttribute('aria-busy');
         root.replaceChildren();

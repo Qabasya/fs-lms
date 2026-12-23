@@ -12,6 +12,7 @@ import { esc, toast, fmtNum, fmtDateTime, fmtDuration } from './utils.js';
 import { icoChevronLeft } from '../common/icons.js';
 import { createApi } from './api.js';
 import { confirmDialog } from '../common/components/confirm-dialog.js';
+import { confirmPopover } from '../common/components/popconfirm.js';
 import { renderTask, hybridGradeBlock, VERDICT_LABEL, verdictKey } from './task-render.js';
 import { scanCard, wireScanUpload } from './exams/exam-scan.js';
 import { resultCaption } from './exams/exam-result.js';
@@ -248,7 +249,7 @@ function wireTaskChips(root) {
 function wireGuestResultLink(root, d) {
     const btn = root.querySelector('.sum-result-link');
     btn?.addEventListener('click', async () => {
-        if (!await confirmDialog('Будет выдана новая ссылка на лист результатов, прежняя перестанет работать.', 'Выдать ссылку', 'Отмена')) { return; }
+        if (!await confirmPopover(btn, 'Будет выдана новая ссылка на лист результатов, прежняя перестанет работать.', 'Выдать ссылку')) { return; }
         btn.disabled = true;
         try {
             const { url } = await examApi('issueResultLink', { participation_id: d.participation_id });
@@ -381,7 +382,7 @@ function wireCorrection(root, d) {
         }
         if (!changes.length) { toast('Нет изменений баллов', 'error'); return; }
 
-        if (!await confirmDialog('Исправить результат? Ученик получит уведомление с причиной.', 'Исправить', 'Отмена')) { return; }
+        if (!await confirmPopover(save, 'Исправить результат? Ученик получит уведомление с причиной.', 'Исправить')) { return; }
 
         save.disabled = true;
         try {
@@ -678,10 +679,9 @@ function wireTaskCredit(root, d) {
         }
         const btn = box.querySelector('.stg-credit');
         btn.addEventListener('click', async () => {
-            const ok = await confirmDialog(
+            const ok = await confirmPopover(btn,
                 'За задание будет выставлен полный балл. Работа останется у ученика, на доработку не вернётся.',
-                'Засчитать',
-                'Отмена'
+                'Засчитать'
             );
             if (!ok) { return; }
 
@@ -718,10 +718,9 @@ function wireWorkCredit(root, d, tasks, canComplete) {
     const btn = root.querySelector('.sum-credit-work');
     if (!btn) { return; }
     btn.addEventListener('click', async () => {
-        const ok = await confirmDialog(
+        const ok = await confirmPopover(btn,
             `Все задания работы (не зачтённых: ${ tasks.length }) будут засчитаны с полным баллом. Работа останется у ученика, на доработку не вернётся.`,
-            'Засчитать работу',
-            'Отмена'
+            'Засчитать работу'
         );
         if (!ok) { return; }
 
@@ -741,10 +740,9 @@ function wireWorkCredit(root, d, tasks, canComplete) {
    Работа — тот же GradeBatchTask с `revoke_credit=1`, экзамен — GradeAttempt с тем же флагом. */
 function wireCreditRevoke(box, btn, d) {
     btn.addEventListener('click', async () => {
-        const ok = await confirmDialog(
+        const ok = await confirmPopover(btn,
             'Зачёт будет отменён: задание снова оценится автоматически, по ответу ученика.',
-            'Отменить зачёт',
-            'Оставить'
+            'Отменить зачёт', { danger: true }
         );
         if (!ok) { return; }
 

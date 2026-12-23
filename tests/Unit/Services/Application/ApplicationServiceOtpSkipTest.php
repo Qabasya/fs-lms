@@ -43,6 +43,7 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		$joinCodes->method( 'hash' )->willReturn( 'hash' );
 		$joinCodes->method( 'expiresAt' )->willReturn( '2030-01-01 00:00:00' );
 		$joinCodes->method( 'applicationExpiresAt' )->willReturn( '2030-01-01 00:00:00' );
+		$joinCodes->method( 'isExpired' )->willReturnCallback( static fn( ?string $date ): bool => '2000-01-01 00:00:00' === $date );
 
 		$crypto = $this->createStub( PiiCryptoService::class );
 		$crypto->method( 'encrypt' )->willReturn( 'enc' );
@@ -123,12 +124,46 @@ class ApplicationServiceOtpSkipTest extends TestCase {
 		$this->service->createApplication( $this->input() );
 	}
 
-	private function pendingJoin( string $type = 'contract', ?string $subject = 'inf_ege', bool $issued = false ): ApplicationDTO {
+	private function pendingJoin( string $type = 'contract', ?string $subject = 'inf_ege', bool $issued = false, ?string $linkExpiry = '2030-01-01 00:00:00', ?string $appExpiry = '2030-02-01 00:00:00' ): ApplicationDTO {
 		return ApplicationDTO::fromArray( array(
 			'id' => 42, 'status' => 'pending_parent', 'join_form_type' => $type, 'join_issued' => (int) $issued,
 			'join_code_hash' => 'old-hash', 'join_code_enc' => 'old-enc',
+			'join_code_expires_at' => $linkExpiry, 'expires_at' => $appExpiry,
 			'subject_key' => $subject, 'created_at' => '', 'updated_at' => '',
 		) );
+	}
+
+	public function test_copy_issued_link_does_not_mutate_expiry(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin( issued: true, linkExpiry: '2030-01-05 00:00:00' ) );
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		$result = $this->service->readIssuedJoin( 42, JoinFormType::Contract );
+		self::assertStringEndsWith( '/lms/join/old-code', $result->joinUrl );
+		self::assertSame( '2030-01-05 00:00:00', $result->expiresAt );
+	}
+
+	public function test_copy_unissued_expired_or_changed_link_is_rejected(): void {
+		$this->repository->method( 'find' )->willReturnOnConsecutiveCalls(
+			$this->pendingJoin(),
+			$this->pendingJoin( issued: true, linkExpiry: '2000-01-01 00:00:00' ),
+			$this->pendingJoin( issued: true, appExpiry: '2000-01-01 00:00:00' ),
+			$this->pendingJoin( 'offer', issued: true )
+		);
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		foreach ( array( 'Выданная ссылка', 'Срок ссылки', 'Срок заявки', 'Выданная ссылка' ) as $message ) {
+			try {
+				$this->service->readIssuedJoin( 42, JoinFormType::Contract );
+				self::fail( 'Ожидался отказ.' );
+			} catch ( \DomainException $e ) {
+				self::assertStringContainsString( $message, $e->getMessage() );
+			}
+		}
+	}
+
+	public function test_stale_create_cannot_renew_issued_link(): void {
+		$this->repository->method( 'find' )->willReturn( $this->pendingJoin( issued: true ) );
+		$this->repository->expects( self::never() )->method( 'updatePendingJoin' );
+		$this->expectException( \DomainException::class );
+		$this->service->refreshJoinExpiry( 42, JoinFormType::Contract, false, false );
 	}
 
 	public function test_switching_to_offer_replaces_code_and_type(): void {

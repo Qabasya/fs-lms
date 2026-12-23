@@ -90,6 +90,23 @@ class UserRepository {
 		);
 	}
 
+	public function countByRole( UserRole $role ): int {
+		return (int) ( count_users()['avail_roles'][ $role->value ] ?? 0 );
+	}
+
+	/** @return UserDTO[] Только поля, необходимые для справочника пользователей. */
+	public function pageByRole( UserRole $role, int $page, int $perPage ): array {
+		$users = get_users( array(
+			'role' => $role->value,
+			'number' => $perPage,
+			'offset' => ( $page - 1 ) * $perPage,
+			'orderby' => 'display_name',
+			'order' => 'ASC',
+			'fields' => array( 'ID', 'display_name', 'user_email' ),
+		) );
+		return array_map( static fn( $user ): UserDTO => new UserDTO( (int) $user->ID, $user->user_email, $user->display_name, $role ), $users );
+	}
+
 	/** @return array<\WP_User> */
 	public function staffWithAssignableRoles(): array {
 		return get_users( array(

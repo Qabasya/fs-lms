@@ -8,6 +8,7 @@ use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Menu;
 use Inc\Enums\Wp\Nonce;
+use Inc\Enums\Wp\PageRoutes;
 use Inc\Modules\VideoLibrary\Callbacks\VideoLibrarySettingsCallbacks;
 use Inc\Modules\VideoLibrary\Config\VideoLibraryConfig;
 use Inc\Modules\VideoLibrary\Services\VideoAccessLogPageService;
@@ -32,6 +33,7 @@ class VideoLibrarySettingsController extends BaseController {
 
 	/** Собственное имя AJAX-действия сохранения (вне core AjaxHook — изоляция). */
 	public const SAVE_ACTION = 'fs_lms_video_library_save';
+	public const MANAGE_READ_ACTION = 'fs_lms_video_library_manage_settings';
 
 	/** Экспорт групповой части `groups.yaml` сервиса fs-video-uploader. */
 	public const EXPORT_GROUPS_ACTION = 'fs_lms_video_library_export_groups';
@@ -47,6 +49,7 @@ class VideoLibrarySettingsController extends BaseController {
 
 	public function register(): void {
 		add_action( 'wp_ajax_' . self::SAVE_ACTION, array( $this->callbacks, 'ajaxSaveSettings' ) );
+		add_action( 'wp_ajax_' . self::MANAGE_READ_ACTION, array( $this->callbacks, 'ajaxManageSettings' ) );
 		add_action( 'wp_ajax_' . self::EXPORT_GROUPS_ACTION, array( $this->callbacks, 'ajaxExportGroups' ) );
 		add_filter( 'fs_lms_settings_tabs', array( $this, 'registerSettingsTab' ) );
 		add_action( 'fs_lms_s3_settings', array( $this, 'renderSection' ) );
@@ -78,9 +81,9 @@ class VideoLibrarySettingsController extends BaseController {
 		}
 
 		$url = add_query_arg(
-			array( 'page' => Menu::Settings->value, 'tab' => 'tab-s3' ),
-			admin_url( 'admin.php' )
-		);
+			array( 'zone' => 'manage', 'screen' => 'manage-settings', 'tab' => 'integrations' ),
+			PageRoutes::UserProfile->url()
+		) . '#s3';
 
 		printf(
 			'<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
@@ -106,7 +109,11 @@ class VideoLibrarySettingsController extends BaseController {
 	 */
 	public function registerSettingsTab( array $tabs ): array {
 		if ( $this->config->isEnabled() ) {
-			$tabs['tab-s3'] = array( 'title' => 'S3 хранилище', 'path' => $this->path( 'inc/Modules/VideoLibrary/templates/settings-tab.php' ), 'group' => 'Интеграции' );
+			$path = $this->path( 'inc/Modules/VideoLibrary/templates/settings-tab.php' );
+			$tabs['tab-s3'] = array(
+				'title' => 'S3 хранилище', 'path' => $path, 'group' => 'Интеграции',
+				'manage' => array( 'path' => $path, 'card' => 's3', 'readAction' => self::MANAGE_READ_ACTION ),
+			);
 		}
 		return $tabs;
 	}
@@ -140,7 +147,7 @@ class VideoLibrarySettingsController extends BaseController {
 		$modules[] = array(
 			'id'           => 'video_library',
 			'title'        => 'Видеозаписи занятий (S3)',
-			'description'  => 'Приём записей занятий от сервиса fs-video-uploader (push в REST), привязка к занятиям и выдача ученикам временными presigned-ссылками из приватного S3. При отключении исчезает секция «Видеозаписи занятий» в Конфигурации, записи в плеере не показываются.',
+			'description'  => 'Приём записей занятий от сервиса fs-video-uploader (push в REST), привязка к занятиям и выдача ученикам временными presigned-ссылками из приватного S3. При отключении исчезает секция «Видеозаписи занятий» в «Интеграции», записи в плеере не показываются.',
 			'enabled'      => $this->config->isEnabled(),
 			'const_locked' => defined( 'FS_LMS_VIDEO_LIBRARY' ),
 			'const_key'    => 'FS_LMS_VIDEO_LIBRARY',

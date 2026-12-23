@@ -2,6 +2,7 @@
 
 declare( strict_types=1 );
 
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Export\DataFieldType;
 use Inc\Enums\Person\PiiAccessReason;
 use Inc\Services\Log\LogNameResolver;
@@ -50,12 +51,14 @@ $sort_url    = add_query_arg( $pii_filters, $base_url );
 			<a href="<?php echo esc_url( $base_url ); ?>" class="button">Сбросить</a>
 		<?php endif; ?>
 
+		<?php if ( current_user_can( Capability::ManageLmsPlatform->value ) && current_user_can( Capability::ExportPII->value ) ) : ?>
 		<button type="button" class="button js-export-log-csv fs-logs__export-btn"
 			data-channel="pii"
 			data-filters="<?php echo esc_attr( wp_json_encode( $pii_filters ) ); ?>">
 			<span class="dashicons dashicons-download"></span>
 			Экспорт CSV
 		</button>
+		<?php endif; ?>
 	</form>
 
 	<p class="fs-logs-summary">

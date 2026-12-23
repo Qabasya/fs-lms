@@ -1,0 +1,29 @@
+@use '../../shared/tokens' as *;
+
+.fs-tabs {
+  position: relative;
+  display: flex;
+  gap: $spacing-xs;
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+
+.fs-tab {
+  flex: 0 0 auto;
+  padding: $spacing-sm $spacing-lg;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: $font-size-sm;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover { color: var(--ink); }
+  &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  &:is([aria-selected='true'], [aria-current='page']) {
+    border-bottom-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+}

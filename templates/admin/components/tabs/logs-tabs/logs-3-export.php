@@ -2,6 +2,7 @@
 
 declare( strict_types=1 );
 
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Export\ExportActionType;
 use Inc\Enums\Export\ExportTarget;
 use Inc\Services\Log\LogNameResolver;
@@ -71,12 +72,14 @@ $sort_url    = add_query_arg( $export_filters, $base_url );
 			<a href="<?php echo esc_url( $base_url ); ?>" class="button">Сбросить</a>
 		<?php endif; ?>
 
+		<?php if ( current_user_can( Capability::ManageLmsPlatform->value ) && current_user_can( Capability::ExportPII->value ) ) : ?>
 		<button type="button" class="button js-export-log-csv fs-logs__export-btn"
 			data-channel="export"
 			data-filters="<?php echo esc_attr( wp_json_encode( $export_filters ) ); ?>">
 			<span class="dashicons dashicons-download"></span>
 			Экспорт CSV
 		</button>
+		<?php endif; ?>
 	</form>
 
 	<p class="fs-logs-summary">Найдено записей: <strong><?php echo number_format_i18n( $export_total ); ?></strong></p>

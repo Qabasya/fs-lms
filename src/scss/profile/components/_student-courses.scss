@@ -97,7 +97,7 @@
 .sc-hpbar { height: rem(7); border-radius: rem(4); background: var(--line-2); overflow: hidden; }
 .sc-hpbar span { display: block; width: var(--progress, 0%); height: 100%; border-radius: rem(4); transition: width .3s; }
 .sc-hact { display: flex; flex-direction: column; gap: rem(9); flex-shrink: 0; min-width: rem(210); }
-.sc-hbtn { justify-content: center; text-decoration: none; padding: rem(11) rem(18); font-size: rem(14); }
+.sc-hbtn { justify-content: center; text-decoration: none; padding-inline: rem(18); font-size: rem(14); }
 
 .sc-subject-action.prof-btn-primary {
   --accent: var(--subject-color, var(--muted-2));

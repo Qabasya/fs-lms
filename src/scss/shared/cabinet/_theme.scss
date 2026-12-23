@@ -75,6 +75,46 @@
   --holiday-bg:     var(--mantine-color-red-0); // ячейка-выходной в календаре КТП
   --holiday-border: var(--mantine-color-red-2);
   --holiday-tag-bg: var(--mantine-color-red-1);
+  --schedule-empty-tone: var(--mantine-color-gray-7);
+  --schedule-empty-hover: var(--mantine-color-gray-0);
+  --journal-warning: var(--mantine-color-orange-7);
+  --journal-future-bg: var(--surface-2);
+  --journal-no-topic-stripe: var(--surface-2);
+  --ranking-fallback: var(--surface-2);
+
+  // Акценты номера, прогресса и завершения работ (исходные оттенки плеера).
+  --work-independent-light: var(--mantine-color-violet-1);
+  --work-independent-color: var(--mantine-color-violet-8);
+  --work-independent-hover: var(--mantine-color-violet-9);
+  --work-practice-light: var(--mantine-color-green-1);
+  --work-practice-color: var(--mantine-color-green-8);
+  --work-practice-hover: var(--mantine-color-green-9);
+  --work-homework-light: var(--mantine-color-orange-1);
+  --work-homework-color: var(--mantine-color-orange-8);
+  --work-homework-hover: var(--mantine-color-orange-9);
+  --work-survey-light: var(--mantine-color-teal-1);
+  --work-survey-color: var(--mantine-color-teal-8);
+  --work-survey-hover: var(--mantine-color-teal-9);
+
+  // Плитки статистики: фон иконки и hover-градиент ученика.
+  --tile-primary-ink: var(--mantine-color-indigo-9);
+  --tile-primary-bg: var(--mantine-color-indigo-1);
+  --tile-primary-tint: var(--mantine-color-indigo-0);
+  --tile-info-ink: var(--mantine-color-cyan-9);
+  --tile-info-bg: var(--mantine-color-cyan-1);
+  --tile-info-tint: var(--mantine-color-cyan-0);
+  --tile-success-ink: var(--mantine-color-teal-9);
+  --tile-success-bg: var(--mantine-color-teal-1);
+  --tile-success-tint: var(--mantine-color-teal-0);
+  --tile-warning-ink: var(--mantine-color-orange-9);
+  --tile-warning-bg: var(--mantine-color-orange-1);
+  --tile-warning-tint: var(--mantine-color-orange-0);
+  --tile-danger-ink: var(--mantine-color-red-9);
+  --tile-danger-bg: var(--mantine-color-red-1);
+  --tile-danger-tint: var(--mantine-color-red-0);
+  --tile-violet-ink: var(--mantine-color-grape-9);
+  --tile-violet-bg: var(--mantine-color-grape-1);
+  --tile-violet-tint: var(--mantine-color-grape-0);
 
   // ── Видео-канва (тёмный хром нативного плеера)
   --video-canvas: var(--mantine-color-dark-9);
@@ -92,10 +132,21 @@
   --radius:    #{t.rem(14)};
   --radius-sm: #{t.rem(9)};
   --radius-xs: #{t.rem(6)};
-  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--mantine-color-gray-9) 5%, transparent), 0 1px 3px color-mix(in srgb, var(--mantine-color-gray-9) 5%, transparent);
-  --shadow-md: 0 4px 12px color-mix(in srgb, var(--mantine-color-gray-9) 8%, transparent), 0 2px 4px color-mix(in srgb, var(--mantine-color-gray-9) 4%, transparent);
-  --shadow-lg: 0 12px 32px color-mix(in srgb, var(--mantine-color-gray-9) 16%, transparent), 0 4px 8px color-mix(in srgb, var(--mantine-color-gray-9) 6%, transparent);
-  --shadow-pop: 0 16px 48px color-mix(in srgb, var(--mantine-color-gray-9) 20%, transparent);
+  --badge-height: #{t.rem(26)};
+  --badge-font-size: #{t.rem(12)};
+  --body-font-size: #{t.rem(14)};
+  --button-radius: var(--radius-sm);
+  --card-head-padding-y: #{t.rem(16)};
+  --card-head-padding-x: #{t.rem(18)};
+  --journal-row-height: #{t.rem(34)};
+  --directory-cell-padding-y: #{t.rem(8)};
+  --shadow-ink: var(--mantine-color-gray-9);
+  --shadow-strength: 100%;
+  --tile-gradient-opacity: 100%;
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .05), transparent), 0 1px 3px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .05), transparent);
+  --shadow-md: 0 4px 12px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .08), transparent), 0 2px 4px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .04), transparent);
+  --shadow-lg: 0 12px 32px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .16), transparent), 0 4px 8px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .06), transparent);
+  --shadow-pop: 0 16px 48px color-mix(in srgb, var(--shadow-ink) calc(var(--shadow-strength) * .20), transparent);
 
   // ── Шрифты (стеки — из ядра токенов)
   --font: #{t.$font-ui};

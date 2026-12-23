@@ -884,6 +884,17 @@ if (!function_exists('wp_timezone')) {
     // Таймзона сайта; управляется $GLOBALS['_fs_test_timezone'] (по умолчанию UTC).
     function wp_timezone(): DateTimeZone { return new DateTimeZone($GLOBALS['_fs_test_timezone'] ?? 'UTC'); }
 }
+if (!function_exists('get_gmt_from_date')) {
+    function get_gmt_from_date(string $date, string $format = 'Y-m-d H:i:s'): string {
+        return (new DateTimeImmutable($date, wp_timezone()))->setTimezone(new DateTimeZone('UTC'))->format($format);
+    }
+}
+if (!function_exists('get_date_from_gmt')) {
+    function get_date_from_gmt(string $date, string $format = 'Y-m-d H:i:s'): string {
+        return (new DateTimeImmutable($date, new DateTimeZone('UTC')))->setTimezone(wp_timezone())->format($format);
+    }
+}
+
 if (!function_exists('update_option')) {
     function update_option(string $option, mixed $value, mixed $autoload = null): bool {
 		if (!empty($GLOBALS['_test_fail_update_option'])) { return false; }
@@ -972,4 +983,8 @@ if ( ! function_exists( 'wp_delete_file' ) ) {
     function wp_delete_file( string $file ): bool {
         return is_file( $file ) && unlink( $file );
     }
+}
+
+if ( ! function_exists( 'number_format_i18n' ) ) {
+    function number_format_i18n( float $number, int $decimals = 0 ): string { return number_format( $number, $decimals ); }
 }

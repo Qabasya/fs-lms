@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
 		<div class="fs-lms-modal-body">
 			<p class="fs-group-students-count description"></p>
 
-			<div class="fs-group-add-students hidden">
+			<div class="fs-group-add-students hidden" <?php if ( isset( $can_enroll_groups ) && ! $can_enroll_groups ) { echo 'data-enroll-locked'; } ?>>
 				<div class="fs-group-add-students__controls">
 					<input type="search" class="regular-text js-add-student-query" placeholder="Поиск ученика по имени, email или логину…">
 					<button type="button" class="button js-add-student-search">Найти</button>

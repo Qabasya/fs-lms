@@ -7,23 +7,15 @@ namespace Inc\Callbacks\System;
 use Inc\Controllers\Pages\BoilerplatePageController;
 use Inc\Controllers\Task\LegacyTaskImportPageController;
 use Inc\Core\BaseController;
-use Inc\DTO\Settings\AcademicPeriodDTO;
+use Inc\Services\Group\GroupAdminView;
+use Inc\Services\Print\PrintCenterView;
 use Inc\DTO\Log\LogPageQueryDTO;
 use Inc\Enums\Log\LogChannel;
 use Inc\Enums\Access\Capability;
-use Inc\Enums\Access\UserRole;
-use Inc\Enums\Course\WeekDay;
 use Inc\Repositories\OptionsRepositories\AcademicPeriodRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
-use Inc\Repositories\OptionsRepositories\UserRepository;
-use Inc\Services\Enrollment\AcademicPeriodService;
-use Inc\Repositories\WPDBRepositories\GroupsRepository;
-use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
-use Inc\Repositories\WPDBRepositories\RoomRepository;
 use Inc\Services\Log\Pages\LogPageRegistry;
-use Inc\Services\Print\PrintCenterService;
-use Inc\Enums\Print\PrintDocument;
-use Inc\Enums\Print\PrintField;
+use Inc\Services\Log\Pages\AttentionLogPageProvider;
 use Inc\Services\Exam\ExamGuestDirectoryService;
 use Inc\Services\Settings\SettingsTabs;
 use Inc\Services\Settings\SettingsViewData;
@@ -61,28 +53,21 @@ class AdminCallbacks extends BaseController {
 	 *
 	 * @param SubjectRepository         $subjects                  Репозиторий предметов
 	 * @param AcademicPeriodRepository  $periods                   Репозиторий учебных периодов
-	 * @param UserRepository            $users                     Репозиторий пользователей
 	 * @param BoilerplatePageController $boilerplatePageController Контроллер страницы boilerplate
-	 * @param AcademicPeriodService     $period_service            Сервис учебных периодов
-	 * @param GroupsRepository          $groupsRepository          Репозиторий групп
-	 * @param StudentRecordRepository   $studentRecordRepository   Репозиторий записей студентов
 	 * @param LogPageRegistry           $logPages                  Реестр провайдеров вкладок «Журналы»
 	 */
 	public function __construct(
 		private readonly SubjectRepository $subjects,
 		private readonly AcademicPeriodRepository $periods,
-		private readonly UserRepository $users,
 		private readonly BoilerplatePageController $boilerplatePageController,
-		private readonly AcademicPeriodService $period_service,
-		private readonly GroupsRepository $groupsRepository,
-		private readonly StudentRecordRepository $studentRecordRepository,
 		private readonly LogPageRegistry $logPages,
-		private readonly RoomRepository  $rooms,
 		private readonly LegacyTaskImportPageController $legacyTaskImportPageController,
-		private readonly PrintCenterService $printCenter,
 		private readonly ExamGuestDirectoryService $examGuests,
 		private readonly SettingsTabs $settingsTabs,
 		private readonly SettingsViewData $settingsViewData,
+		private readonly AttentionLogPageProvider $attentionLogs,
+		private readonly GroupAdminView $groupAdminView,
+		private readonly PrintCenterView $printCenterView,
 	) {
 		parent::__construct();
 	}
@@ -124,124 +109,14 @@ class AdminCallbacks extends BaseController {
 		) );
 	}
 
-	/**
-	 * Форматирует расписание группы построчно с кабинетом каждого дня (Эпик 10):
-	 * «Вторник 09:25 - 10:10 · Каб. 315». Порядок строк — как в `meetings`.
-	 *
-	 * @param array<int,mixed>  $meetings
-	 * @param array<int,string> $roomNames id кабинета → название
-	 */
-	private function formatScheduleWithRooms( array $meetings, array $roomNames ): string {
-		$lines = array();
-		foreach ( $meetings as $mt ) {
-			if ( ! is_array( $mt ) ) {
-				continue;
-			}
-			$day = WeekDay::tryFrom( (string) ( $mt['day'] ?? '' ) );
-			if ( null === $day ) {
-				continue;
-			}
-			$start  = (string) ( $mt['start'] ?? '' );
-			$end    = (string) ( $mt['end'] ?? '' );
-			$time   = ( '' !== $start && '' !== $end ) ? " {$start} - {$end}" : '';
-			$roomId = (int) ( $mt['room'] ?? 0 );
-			$room   = $roomId && isset( $roomNames[ $roomId ] ) ? ' · ' . $roomNames[ $roomId ] : '';
-			$lines[] = $day->fullLabel() . $time . $room;
-		}
-		return implode( "\n", $lines );
-	}
-
-	/**
-	 * Страница групп
-	 *
-	 * @return void
-	 */
 	public function groupsPage(): void {
-		$raw_periods    = $this->periods->readAll();
-		$period_dtos    = array_map( fn( array $p ) => AcademicPeriodDTO::fromArray( $p ), $raw_periods );
-		$sorted         = $this->period_service->getSortedPeriods( $period_dtos );
-		$current_period = $sorted['current'];
-		$other_periods  = $sorted['other'];
-
-		$selected_period_id = $this->sanitizeGetKey( 'period_filter' );
-		if ( '' === $selected_period_id ) {
-			$selected_period_id = $current_period['id'] ?? '';
-		}
-
-		$filter_subject_key = $this->sanitizeGetKey( 'subject_key' );
-		$filter_teacher_id  = $this->sanitizeGetInt( 'teacher_id' );
-		$filter_room_id     = $this->sanitizeGetInt( 'room_id' );
-		$filter_group_type = \Inc\Enums\Course\GroupType::tryFrom( $this->sanitizeGetKey( 'group_type' ) );
-
-		$groups_filters = array_filter( array(
-			'subject_key' => $filter_subject_key,
-			'teacher_id'  => $filter_teacher_id > 0 ? $filter_teacher_id : '',
-			'room_id'     => $filter_room_id > 0 ? $filter_room_id : '',
-			'group_type'  => $filter_group_type?->value ?? '',
-		) );
-
-		$groups   = '' !== $selected_period_id
-			? $this->groupsRepository->findByFilters( $selected_period_id, $filter_subject_key, $filter_teacher_id, $filter_room_id, $filter_group_type )
-			: array();
-		$subjects        = $this->subjects->readAll();    // карта имён для подписи существующих групп
-		$active_subjects = $this->subjects->readActive(); // без архивных — для фильтра и скрытия групп
-		$teachers        = $this->users->getByRole( \Inc\Enums\Access\UserRole::FSTeacher );
-
-		// Группы архивных предметов не показываем в активном списке (предмет «в корзине» целиком).
-		// Данные не удаляются — вернутся при разархивации предмета.
-		$groups = array_filter(
-			$groups,
-			static fn( object $g ): bool => (int) ( $g->self_paced_course_id ?? 0 ) <= 0 && isset( $active_subjects[ $g->subject_key ] )
-		);
-
-		$teacher_map = array();
-		foreach ( $teachers as $t ) {
-			$teacher_map[ $t->id ] = $t->displayName;
-		}
-
-		// Карта «id кабинета → название» для колонки «Кабинет» (Эпик 9).
-		$room_names = array();
-		foreach ( $this->rooms->findAll() as $room ) {
-			$room_names[ $room->id ] = $room->name;
-		}
-
-		$groups_view = array_map(
-			fn( object $g ) => array(
-				'id'           => (int) $g->id,
-				'title'        => $g->name,
-				'period_name'  => $raw_periods[ $g->academic_period_id ]['name'] ?? $g->academic_period_id,
-				'subject_name' => $subjects[ $g->subject_key ]->name ?? $g->subject_key,
-				'teacher_id'   => $g->teacher_id ? (int) $g->teacher_id : null,
-				'teacher_name' => $g->teacher_id ? ( $teacher_map[ (int) $g->teacher_id ] ?? "#{$g->teacher_id}" ) : '—',
-				'room_id'      => isset( $g->room_id ) && $g->room_id ? (int) $g->room_id : null,
-				'room_name'    => isset( $g->room_id ) && $g->room_id ? ( $room_names[ (int) $g->room_id ] ?? '' ) : '',
-				'schedule'     => $this->formatScheduleWithRooms( json_decode( $g->meetings ?? '[]', true ) ?: array(), $room_names ),
-				'schedule_raw' => $g->meetings ?? '[]',
-				'period_id'    => $g->academic_period_id,
-				'subject_key'  => $g->subject_key,
-				'access_mode'  => (string) ( $g->access_mode ?? 'scheduled' ),
-				'is_shared'    => 1 === (int) ( $g->is_shared ?? 0 ),
-				'broadcast_url' => (string) ( $g->broadcast_url ?? '' ),
-				'active_count' => $this->studentRecordRepository->countActiveByGroup( (int) $g->id ),
-			),
-			$groups
-		);
-
-		$this->render(
-			'admin/groups',
-			array(
-				'subjects'           => $active_subjects, // фильтр-дропдаун — без архивных
-				'active_subjects'    => $active_subjects, // дропдаун создания группы — без архивных
-				'academic_periods'   => $raw_periods,
-				'current_period'     => $current_period,
-				'other_periods'      => $other_periods,
-				'selected_period_id' => $selected_period_id,
-				'groups_filters'     => $groups_filters,
-				'groups_view'        => $groups_view,
-				'teachers'           => $teachers,
-				'rooms'              => $this->rooms->findAll( true ),
-			)
-		);
+		$this->render( 'admin/groups', $this->groupAdminView->data( array(
+			'period_filter' => $this->sanitizeGetKey( 'period_filter' ),
+			'subject_key' => $this->sanitizeGetKey( 'subject_key' ),
+			'teacher_id' => $this->sanitizeGetInt( 'teacher_id' ),
+			'room_id' => $this->sanitizeGetInt( 'room_id' ),
+			'group_type' => $this->sanitizeGetKey( 'group_type' ),
+		) ) );
 	}
 
 	/**
@@ -267,26 +142,7 @@ class AdminCallbacks extends BaseController {
 	 * @return void
 	 */
 	public function printCenterPage(): void {
-		$documents = array_map(
-			fn( PrintDocument $d ): array => array(
-				'value'        => $d->value,
-				'label'        => $d->label(),
-				'button_label' => $d->buttonLabel(),
-				'has_template' => $this->printCenter->hasTemplate( $d ),
-				'needs_input'  => $d->needsInput(),
-			),
-			PrintDocument::cases()
-		);
-
-		$this->render(
-			'admin/print-center',
-			array(
-				'documents'    => $documents,
-				'field_groups' => PrintField::grouped(),
-				'programs'     => $this->printCenter->programs(),
-				'can_export'   => current_user_can( Capability::ExportPII->value ),
-			)
-		);
+		$this->render( 'admin/print-center', $this->printCenterView->data() );
 	}
 
 	/**
@@ -327,6 +183,9 @@ class AdminCallbacks extends BaseController {
 			'log_order'   => strtolower( $order ),
 		);
 
+		if ( 'attention' === $active_tab && current_user_can( Capability::ManageLmsPlatform->value ) ) {
+			$data['attention'] = $this->attentionLogs->data( $query );
+		}
 		$this->render( 'admin/logs', array_merge( $data, $this->logPages->data( $channel, $query ) ) );
 	}
 

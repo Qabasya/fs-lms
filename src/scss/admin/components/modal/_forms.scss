@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    FORM ELEMENTS (для форм внутри модалок)
@@ -17,7 +18,7 @@
     display: block;
     font-weight: $font-semibold;
     margin-bottom: $spacing-sm;
-    color: var(--fs-ui-text, #{$color-text-primary});
+    color: var(--fs-ui-text, #{palette.$color-text-primary});
     font-size: $font-size-sm;
   }
 
@@ -26,14 +27,14 @@
 
   @each $type in $input-types {
     input[type="#{$type}"] {
-      @include wp-input($height: var(--fs-ui-control-height-compact, #{$input-height-sm}), $radius: var(--fs-ui-control-radius, #{$border-radius-sm}), $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
+      @include wp-input($height: var(--fs-ui-control-height-compact, #{$input-height-sm}), $radius: var(--fs-ui-control-radius, #{$border-radius-sm}), $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box, $border-color: palette.$color-border-input, $placeholder-color: palette.$color-text-secondary);
     }
   }
 
   // Select и textarea
   select,
   textarea {
-    @include wp-input($height: var(--fs-ui-control-height-compact, #{$input-height-sm}), $radius: var(--fs-ui-control-radius, #{$border-radius-sm}), $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box);
+    @include wp-input($height: var(--fs-ui-control-height-compact, #{$input-height-sm}), $radius: var(--fs-ui-control-radius, #{$border-radius-sm}), $fs: $font-size-sm, $transition: $transition-default, $box-sizing: border-box, $border-color: palette.$color-border-input, $placeholder-color: palette.$color-text-secondary);
   }
 
   // Одинаковая ширина основных полей (название/период/предмет/преподаватель) —
@@ -60,17 +61,17 @@
   .description {
     font-size: $font-size-base;
     font-style: italic;
-    color: var(--fs-ui-muted, #{$color-text-secondary});
+    color: var(--fs-ui-muted, #{palette.$color-text-secondary});
     margin-top: $spacing-xs;
     line-height: 1.4;
   }
 
   // Состояние ошибки валидации
   .error {
-    border-color: $color-danger !important;
+    border-color: palette.$color-danger !important;
 
     + .error-message {
-      color: $color-danger;
+      color: palette.$color-danger;
       font-size: $font-size-base;
       margin-top: $spacing-xs;
       display: block;

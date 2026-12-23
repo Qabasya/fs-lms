@@ -1,5 +1,6 @@
 @use '../../variables' as *;
 @use '../../mixins' as *;
+@use 'palette';
 
 /* =================================================================
    MIXINS (переиспользуемые паттерны)
@@ -8,8 +9,8 @@
 /// Миксин для кнопок модального окна
 /// @param {Color} $bg-color - цвет фона
 /// @param {Color} $hover-color - цвет фона при ховере
-/// @param {Color} $text-color [=$color-text-inverse] - цвет текста
-@mixin modal-button($bg-color, $hover-color, $text-color: $color-text-inverse) {
+/// @param {Color} $text-color [=palette.$color-text-inverse] - цвет текста
+@mixin modal-button($bg-color, $hover-color, $text-color: palette.$color-text-inverse) {
   background: $bg-color;
   color: $text-color;
   transition: $transition-default;

@@ -35,10 +35,10 @@ readonly class ConsentChangeLogPageProvider implements LogPageProviderInterface 
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
-				array( 'consent_type' => $this->sanitizeGetKey( 'consent_type' ) ),
+				array( 'consent_type' => $this->sanitizeKey( 'consent_type', $source ) ),
 				$query->dateFilters()
 			)
 		);

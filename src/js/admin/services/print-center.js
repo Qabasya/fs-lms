@@ -50,6 +50,11 @@ export const PrintCenter = {
     _active:      -1,
 
     init() {
+        this._studentId = 0;
+        this._records = [];
+        this._results = [];
+        this._active = -1;
+        this._generating = false;
         this.$form    = $( '#fs-print-center-form' );
         this.$input   = $( '#fs-print-student' );
         this.$list    = $( '#fs-print-student-list' );
@@ -65,6 +70,12 @@ export const PrintCenter = {
         this.bindCopy();
         this.bindPrograms();
         this.syncButton();
+    },
+
+    destroy() {
+        clearTimeout(this._searchTimer);
+        this._searchSeq++;
+        this._studentId = 0;
     },
 
     // ───────────── Поиск ученика ─────────────
@@ -97,7 +108,7 @@ export const PrintCenter = {
             this.pick( this._results[ Number( e.currentTarget.dataset.index ) ] );
         } );
 
-        this.$input.on( 'blur', () => this.closeList() );
+        this.$input.on( 'blur', () => { this._searchSeq++; clearTimeout(this._searchTimer); this.closeList(); } );
     },
 
     search( query ) {
@@ -112,7 +123,9 @@ export const PrintCenter = {
                 return; // пришёл ответ на устаревший запрос
             }
             this.renderList( res.success ? res.data : [] );
-        } );
+        } ).catch(() => {
+            if (seq === this._searchSeq) this.setStatus('Ошибка поиска. Повторите запрос.');
+        });
     },
 
     renderList( items ) {
@@ -164,6 +177,8 @@ export const PrintCenter = {
     },
 
     resetStudent() {
+        this._searchSeq++;
+        this.closeList();
         this._studentId = 0;
         this._records   = [];
         this.$hint.prop( 'hidden', true );
@@ -184,7 +199,9 @@ export const PrintCenter = {
             }
             this._records = res.success ? res.data : [];
             this.renderRecords();
-        } );
+        } ).catch(() => {
+            if (studentId === this._studentId) this.setStatus('Не удалось загрузить зачисления.');
+        });
     },
 
     renderRecords() {
@@ -258,7 +275,7 @@ export const PrintCenter = {
     syncButton() {
         const record = this.currentRecord();
         const filled = ! this.needsInput() || Object.values( this.inputValues() ).every( ( v ) => '' !== v );
-        const ready  = this._studentId > 0
+        const ready  = !this._generating && this._studentId > 0
             && record?.parent
             && filled
             && ! this.$doc.find( ':selected' ).prop( 'disabled' )
@@ -269,10 +286,11 @@ export const PrintCenter = {
 
     generate() {
         const record = this.currentRecord();
-        if ( ! record ) {
+        if ( ! record || this._generating || this.$submit.prop('disabled') ) {
             return;
         }
 
+        this._generating = true;
         this.$submit.prop( 'disabled', true );
         this.setStatus( 'Формирование…' );
 
@@ -298,7 +316,7 @@ export const PrintCenter = {
         } ).catch( ( xhr ) => {
             this.setStatus( '' );
             showToast( xhr?.responseJSON?.data?.message || xhr?.responseJSON?.data || 'Ошибка соединения.', 'error' );
-        } ).finally( () => this.syncButton() );
+        } ).finally( () => { this._generating = false; this.syncButton(); } );
     },
 
     setStatus( text ) {
@@ -316,6 +334,9 @@ export const PrintCenter = {
 
         $rows.on( 'click', '[data-print-program-save]', ( e ) => {
             const $row = $( e.delegateTarget );
+            if ($row.data('saving')) return;
+            $row.data('saving', true);
+            const $fields = $row.find('input').prop('disabled', true);
             const $btn = $( e.currentTarget ).prop( 'disabled', true );
 
             post( 'savePrintProgram', {
@@ -332,7 +353,7 @@ export const PrintCenter = {
             } ).catch( () => {
                 $btn.prop( 'disabled', false );
                 showToast( 'Ошибка соединения.', 'error' );
-            } );
+            } ).finally(() => { $row.data('saving', false); $fields.prop('disabled', false); });
         } );
     },
 

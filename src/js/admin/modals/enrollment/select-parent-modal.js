@@ -1,3 +1,4 @@
+import { userDirectoryRoot, refreshUserDirectory } from '../../modules/user-directory-scope.js';
 import { debounce } from '../../../common/utils.js';
 import { searchParents, selectExistingParent, removeParentAssignment } from '../../managers/enrollment-api.js';
 /**
@@ -24,6 +25,7 @@ import { searchParents, selectExistingParent, removeParentAssignment } from '../
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../modules/modal-base.js';
 import { AlertModal } from '../alert-modal.js';
 import { ConfirmModal } from '../confirm-modal.js';
+import { confirmPopover } from '../../../common/components/popconfirm.js';
 
 const $ = jQuery;
 
@@ -70,14 +72,14 @@ export const SelectParentModal = {
     /**
      * Привязка обработчиков событий.
      * Используется неймспейсинг '.spm' для всех делегированных событий,
-     * чтобы можно было точечно удалить их через $(document).off('click.spm').
+     * чтобы можно было точечно удалить их через $( userDirectoryRoot() ).off('click.spm').
      * @private
      */
     _bindEvents() {
         // ДЕЛЕГИРОВАНИЕ СОБЫТИЙ ДЛЯ КНОПКИ ОТКРЫТИЯ МОДАЛКИ:
         // Кнопки .js-select-existing-parent могут быть добавлены в DOM динамически
         // (например, после AJAX-обновления таблицы заявок), поэтому используем делегирование.
-        $( document ).on( 'click.spm', '.js-select-existing-parent', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spm', '.js-select-existing-parent', ( e ) => {
             e.preventDefault();
             // Считываем ID заявки из data-атрибута кнопки
             const appId = $( e.currentTarget ).data( 'application-id' );
@@ -86,10 +88,10 @@ export const SelectParentModal = {
 
         // ДЕЛЕГИРОВАНИЕ ДЛЯ КНОПКИ СНЯТИЯ НАЗНАЧЕНИЯ:
         // Кнопка находится в динамически обновляемой таблице.
-        $( document ).on( 'click.spm', '.js-remove-parent-assignment', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spm', '.js-remove-parent-assignment', ( e ) => {
             e.preventDefault();
             const appId = $( e.currentTarget ).data( 'application-id' );
-            this._removeParent( appId );
+            this._removeParent( appId, e.currentTarget );
         } );
 
         // Закрытие модалки при клике на фон, кнопку отмены или крестик
@@ -101,7 +103,10 @@ export const SelectParentModal = {
         // ЖИВОЙ ПОИСК ПО ВВОДУ:
         // По мере набора (с debounce) запускаем поиск, как только введено >= MIN_QUERY символов.
         // Пока символов меньше — прячем результаты, чтобы не мигать «Ничего не найдено».
-        const liveSearch = debounce( () => this._search(), SEARCH_DEBOUNCE_MS );
+        const modal = this.$modal;
+        const liveSearch = debounce( () => {
+            if (this.$modal === modal && modal[0]?.isConnected && !modal.hasClass('hidden')) this._search();
+        }, SEARCH_DEBOUNCE_MS );
         this.$modal.on( 'input', '#spm-search', () => {
             const query = this.$modal.find( '#spm-search' ).val().trim();
             if ( query.length < MIN_QUERY ) {
@@ -258,7 +263,7 @@ export const SelectParentModal = {
 
                 // Назначение сразу отправляет заявку на проверку: у строки другие статус и кнопки
                 // (ссылка родителю больше не нужна), поэтому страница перезагружается целиком.
-                location.reload();
+                refreshUserDirectory();
             },
             () => AlertModal.show( 'Сетевая ошибка.' )
         );
@@ -275,12 +280,16 @@ export const SelectParentModal = {
      * @private
      * @param {string|number} appId - ID заявки.
      */
-    async _removeParent( appId ) {
+    async _removeParent( appId, trigger ) {
         // ПАТТЕРН: Подтверждение через await.
         // ConfirmModal.confirm() возвращает Promise, который разрешается при подтверждении
         // и отклоняется при отмене. Мы ждем результата через await.
         try {
-            await ConfirmModal.confirm( {
+            if (trigger?.closest('.fs-user-panel')) {
+                const anchor = trigger.closest('.fs-row-menu')?.previousElementSibling || trigger;
+                if (!await confirmPopover(anchor, 'Снять назначение родителя? JOIN-ссылка будет обновлена.', 'Снять', { danger: true })) return;
+                if (!anchor.isConnected) return;
+            } else await ConfirmModal.confirm( {
                 message:     'Снять назначение родителя? JOIN-ссылка будет обновлена.',
                 confirmText: 'Снять',
                 isDanger:    true, // Красная кнопка для визуального обозначения опасного действия
@@ -301,7 +310,7 @@ export const SelectParentModal = {
                 }
 
                 // Перезагружаем таблицу с новым состоянием JOIN-ссылки.
-                window.location.reload();
+                refreshUserDirectory();
             },
             () => AlertModal.show( 'Сетевая ошибка.' )
         );

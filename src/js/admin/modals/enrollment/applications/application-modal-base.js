@@ -146,6 +146,7 @@ export const createApplicationModal = ( cfg ) => ( {
         const $display  = $field.find( '.fs-editable-field__display' ); // Span с текстовым отображением значения
         const $input    = $field.find( 'input, select' );              // Само поле ввода
         const $icon     = $field.find( '.dashicons' );                 // Иконка кнопки (карандаш/стрелка назад)
+        const $button   = $field.find( '.fs-editable-field__btn' );
 
         // Определяем текущее состояние: если input скрыт, значит мы в режиме просмотра
         const isEditing = ! $input[0].hidden;
@@ -162,6 +163,7 @@ export const createApplicationModal = ( cfg ) => ( {
             $display.text( $input.is( 'select' ) ? ( $input.find( 'option:selected' ).text() || '—' ) : ( $input.val() || '—' ) );
             // 4. Меняем иконку с "отмены" (undo) обратно на "редактирование" (карандаш)
             $icon.removeClass( 'dashicons-undo' ).addClass( 'dashicons-edit' );
+            $button.attr( 'aria-label', 'Редактировать' );
         } else {
             // ПЕРЕХОД В РЕЖИМ РЕДАКТИРОВАНИЯ:
             // 1. Скрываем текстовое отображение
@@ -172,6 +174,7 @@ export const createApplicationModal = ( cfg ) => ( {
             $input.trigger( 'focus' );
             // 4. Меняем иконку на "отмену", чтобы пользователь мог вернуть значение обратно
             $icon.removeClass( 'dashicons-edit' ).addClass( 'dashicons-undo' );
+            $button.attr( 'aria-label', 'Вернуться к просмотру' );
         }
     },
 
@@ -221,6 +224,7 @@ export const createApplicationModal = ( cfg ) => ( {
             $display[0].hidden = false;
             $input[0].hidden   = true;
             $field.find( '.dashicons' ).removeClass( 'dashicons-undo' ).addClass( 'dashicons-edit' );
+            $field.find( '.fs-editable-field__btn' ).attr( 'aria-label', 'Редактировать' );
         } );
         if ( cfg.accordion ) {
     

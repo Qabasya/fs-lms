@@ -1,5 +1,6 @@
 @use '../variables' as *;
 @use '../mixins' as *;
+@use 'modal/palette';
 
 .fs-lms-status {
   @include badge-base;
@@ -8,28 +9,28 @@
   font-weight: $font-regular;
 
   &--pending-parent {
-    @include badge-colors($wp-admin-yellow-bg, $wp-admin-yellow-text, $wp-admin-yellow);
+    @include badge-colors(palette.$wp-admin-yellow-bg, palette.$wp-admin-yellow-text, palette.$wp-admin-yellow);
   }
 
   &--ready-for-review {
-    @include badge-colors($wp-admin-green-bg, $wp-admin-green-text, $wp-admin-green);
+    @include badge-colors(palette.$wp-admin-green-bg, palette.$wp-admin-green-text, palette.$wp-admin-green);
   }
 
   &--enrolling {
-    @include badge-colors($wp-admin-blue-bg, $wp-admin-blue-text, $wp-admin-blue);
+    @include badge-colors(palette.$wp-admin-blue-bg, palette.$wp-admin-blue-text, palette.$wp-admin-blue);
   }
 
   &--expired {
-    @include badge-colors($wp-admin-gray-bg, $wp-admin-gray-text, $wp-admin-gray);
+    @include badge-colors(palette.$wp-admin-gray-bg, palette.$wp-admin-gray-text, palette.$wp-admin-gray);
   }
 
   &--trash {
-    @include badge-colors($wp-admin-red-bg, $wp-admin-red-text, $wp-admin-red);
+    @include badge-colors(palette.$wp-admin-red-bg, palette.$wp-admin-red-text, palette.$wp-admin-red);
   }
 
   // Не статус заявки, а пометка рядом с ним: ученику выдан временный доступ до зачисления
   &--trial {
-    @include badge-colors($wp-admin-purple-bg, $wp-admin-purple-text, $wp-admin-purple);
+    @include badge-colors(palette.$wp-admin-purple-bg, palette.$wp-admin-purple-text, palette.$wp-admin-purple);
 
     margin-top: $spacing-xs;
   }

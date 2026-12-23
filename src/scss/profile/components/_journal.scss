@@ -54,7 +54,7 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 .hd-col:hover { background: var(--accent-soft); }
 .hd-date { font-size: rem(12); font-weight: 700; color: var(--ink); line-height: 1; }
 
-.jgrid tbody tr { height: rem(34); }
+.jgrid tbody tr { height: var(--journal-row-height); }
 .jgrid tbody tr:hover td { background: var(--accent-soft); }
 
 .jgrid tbody tr:hover .col-idx,
@@ -105,7 +105,7 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 
 .jgrid .gc.att.future {
   cursor: default;
-  background: var(--surface-2);
+  background: var(--journal-future-bg);
 }
 
 /* Ячейка = отметка посещаемости + маркер «есть результаты работ»; сами
@@ -185,10 +185,10 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 
 }
 
-.hd-warning { display: inline-flex; vertical-align: middle; color: var(--mantine-color-orange-7); }
+.hd-warning { display: inline-flex; vertical-align: middle; color: var(--journal-warning); }
 
-.jgrid .gc.att.upcoming { background: var(--surface-2); }
+.jgrid .gc.att.upcoming { background: var(--journal-future-bg); }
 
 .jgrid .gc.no-topic:is(.att, .na) {
-  background: repeating-linear-gradient(45deg, transparent, transparent rem(4), var(--surface-2) rem(4), var(--surface-2) rem(8));
+  background: repeating-linear-gradient(45deg, transparent, transparent rem(4), var(--journal-no-topic-stripe) rem(4), var(--journal-no-topic-stripe) rem(8));
 }

@@ -14,6 +14,8 @@ declare( strict_types=1 );
 
 $page_slug = sanitize_key( $_GET['page'] ?? 'fs_lms_groups' ); // phpcs:ignore
 $base_url  = add_query_arg( array( 'page' => $page_slug, 'period_filter' => $selected_period_id ), admin_url( 'admin.php' ) );
+$can_edit_groups = $can_edit_groups ?? true;
+$can_enroll_groups = $can_enroll_groups ?? true;
 require_once FS_LMS_PATH . 'templates/admin/components/UI/row_actions.php';
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 ?>
@@ -22,18 +24,20 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 
 	<div class="fs-page-header">
 		<div class="fs-page-header__content">
-			<h1 class="fs-page-header__title">Работа с группами</h1>
+			<?php if ( empty( $manage_panel ) ) : ?><h1 class="fs-page-header__title">Работа с группами</h1><?php endif; ?>
 			<div class="fs-page-header__actions">
-				<button type="button" class="button button-primary js-open-group-modal">Добавить группу</button>
+				<?php if ( $can_edit_groups ) : ?><button type="button" class="button button-primary js-open-group-modal">Добавить группу</button><?php endif; ?>
 				<button type="button" class="button js-export-groups">
 					<span class="dashicons dashicons-download"></span>
 					Экспорт CSV
 				</button>
 			</div>
 		</div>
+        <?php if ( empty( $manage_panel ) ) : ?>
         <p class="fs-page-header__desc">
             Здесь создаются и изменяются группы, задаётся их расписание и прикрепляется преподаватель.
         </p>
+        <?php endif; ?>
 	</div>
 
 	<hr class="wp-header-end">
@@ -113,7 +117,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 			<th scope="col" class="column-teacher tw-15">Преподаватель</th>
 			<th scope="col" class="column-schedule ">Расписание</th>
 			<th scope="col" class="column-count tw-5">Активных</th>
-			<th scope="col" class="column-actions tw-7">Действия</th>
+			<th scope="col" class="column-actions tw-15">Действия</th>
 		</tr>
 		</thead>
 
@@ -136,6 +140,8 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 					data-group-id="<?php echo esc_attr( $group['id'] ); ?>"
 					data-group-name="<?php echo esc_attr( $group['title'] ); ?>"
 					data-teacher-id="<?php echo esc_attr( (string) ( $group['teacher_id'] ?? '' ) ); ?>"
+					data-room-id="<?php echo esc_attr( (string) ( $group['room_id'] ?? '' ) ); ?>"
+					data-room-name="<?php echo esc_attr( (string) ( $group['room_name'] ?? '' ) ); ?>"
 					data-broadcast-url="<?php echo esc_attr( (string) ( $group['broadcast_url'] ?? '' ) ); ?>"
 					data-schedule="<?php echo esc_attr( $group['schedule_raw'] ); ?>"
 					data-period-id="<?php echo esc_attr( $group['period_id'] ); ?>"
@@ -161,13 +167,14 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 							<?php echo nl2br( esc_html( $group['schedule'] ) ); ?>
 						<?php endif; ?>
 					</td>
-					<td><?php echo (int) $group['active_count']; ?></td>
+					<td class="fs-group-active-count"><?php echo (int) $group['active_count']; ?></td>
 					<td class="column-actions">
 						<?php
-						render_fs_row_actions( array(
+						if ( $can_edit_groups ) { render_fs_row_actions( array(
 							array(
 								'label' => __( 'Просмотреть', 'fs-lms' ),
 								'class' => 'js-view-group-students',
+								'icon' => \Inc\Enums\Ui\Icon::ActionView,
 								'data-group-id' => $group['id'],
 								'data-group-name' => $group['title'],
 								'data-access-mode' => $group['access_mode'],
@@ -177,13 +184,15 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 							array(
 								'label' => __( 'Редактировать', 'fs-lms' ),
 								'class' => 'js-edit-group',
+								'icon' => \Inc\Enums\Ui\Icon::ActionEdit,
 							),
 							array(
 								'label' => __( 'Удалить', 'fs-lms' ),
 								'class' => 'submitdelete js-delete-group fs-text-danger',
+								'icon' => \Inc\Enums\Ui\Icon::ActionDelete,
 								'data-id' => $group['id'],
 							),
-						) );
+						), ! empty( $manage_panel ) ); }
 						?>
 					</td>
 				</tr>
@@ -199,12 +208,12 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 $modal_dir = rtrim( plugin_dir_path( __FILE__ ), '/' ) . '/components/modals/enrollment/';
 
 $group_modal_path = $modal_dir . 'group-modal.php';
-if ( file_exists( $group_modal_path ) ) {
+if ( $can_edit_groups && file_exists( $group_modal_path ) ) {
 	include $group_modal_path;
 }
 
 $students_modal_path = $modal_dir . 'group-students-modal.php';
-if ( file_exists( $students_modal_path ) ) {
+if ( $can_edit_groups && file_exists( $students_modal_path ) ) {
 	include $students_modal_path;
 }
 ?>

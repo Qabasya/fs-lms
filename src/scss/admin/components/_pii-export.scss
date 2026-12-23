@@ -1,4 +1,5 @@
 @use '../variables' as *;
+@use 'modal/palette';
 
 // =================================================================
 // Модалка подтверждения выгрузки персональных данных (A2)
@@ -23,6 +24,6 @@
   &__hint {
     margin-top: $spacing-xs;
     font-size: $font-size-xs;
-    color: $color-text-secondary;
+    color: palette.$color-text-secondary;
   }
 }

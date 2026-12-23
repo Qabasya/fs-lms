@@ -4,7 +4,7 @@
  * @module StudentsTable
  * @description Менеджер таблицы списка студентов с поддержкой:
  *              - Массового выбора через чекбокс "Select All" с состоянием indeterminate
- *              - Массового отчисления студентов с умной очередью обработки
+ *              - Массового отчисления студентов из общей группы
  *              - Массового экспорта PII-данных выбранных студентов
  *              - Реактивного обновления строк таблицы при отчислении через кастомные события
  *
@@ -13,22 +13,25 @@
  *              fs:student:expel-partial). Это реализация паттерна Pub/Sub, где таблица
  *              является "подписчиком", а менеджер отчисления — "издателем".
  *
- *              Сложная логика массовой обработки:
- *              - Студенты с одним зачислением (singleGroup) отправляются в модалку одним пакетом
- *              - Студенты с несколькими зачислениями (multiGroup) обрабатываются последовательно,
- *                так как для каждого нужно выбрать конкретное зачисление для отчисления
- *              - Используется очередь (_multiGroupQueue) для последовательного открытия модалок
- *
  * @requires jQuery
  * @requires ExpelModal - модальное окно отчисления студентов
  * @requires PiiExportService - выгрузка ПД с предупреждением и выбором режима паролей
  */
 
+import { userDirectoryRoot } from '../../modules/user-directory-scope.js';
 import { ExpelModal } from '../../modals/enrollment/expel-modal.js';
 import { PiiExportService } from '../pii-export-service.js';
 import { escapeHtml as esc } from '../../modules/utils.js';
 
 const $ = jQuery;
+
+function uncheckStudent($row) {
+    const checkbox = $row.find('.js-student-cb')[0];
+    if (checkbox?.checked) {
+        checkbox.checked = false;
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+}
 
 /**
  * Менеджер таблицы студентов.
@@ -40,23 +43,6 @@ export const StudentsTable = {
 
     /** @type {boolean} Флаг для предотвращения повторной инициализации */
     _initialized:       false,
-
-    /**
-     * Очередь студентов с несколькими зачислениями для последовательной обработки.
-     * Каждый студент извлекается из очереди через shift() и открывается в модалке.
-     * После закрытия модалки вызывается следующий студент из очереди.
-     * @private
-     * @type {Array<{id: string|number, name: string, enrollments: Array}>}
-     */
-    _multiGroupQueue:   [],
-
-    /**
-     * Студенты с одним зачислением, ожидающие обработки после завершения очереди multiGroup.
-     * Они будут отправлены в массовую модалку одним пакетом после обработки всех multiGroup.
-     * @private
-     * @type {Array<{id: string|number, name: string, enrollments: Array}>}
-     */
-    _singleGroupPending: [],
 
     /**
      * Инициализация модуля.
@@ -98,7 +84,7 @@ export const StudentsTable = {
         // 
         // e.currentTarget.checked — булево значение состояния чекбокса "Select All".
         // Мы просто передаем его всем чекбоксам .js-student-cb через .prop('checked', ...).
-        $( document ).on( 'change', '#js-select-all-students', ( e ) => {
+        $( userDirectoryRoot() ).on( 'change', '#js-select-all-students', ( e ) => {
             $( '.js-student-cb' ).prop( 'checked', e.currentTarget.checked );
         } );
 
@@ -117,7 +103,7 @@ export const StudentsTable = {
         // Состояние indeterminate — это визуальный индикатор "частичного выбора",
         // который широко используется в файловых менеджерах и email-клиентах.
         // Оно устанавливается через свойство DOM-элемента, а не через атрибут HTML.
-        $( document ).on( 'change', '.js-student-cb', () => {
+        $( userDirectoryRoot() ).on( 'change', '.js-student-cb', () => {
             const total   = $( '.js-student-cb' ).length;
             const checked = $( '.js-student-cb:checked' ).length;
 
@@ -133,7 +119,7 @@ export const StudentsTable = {
         // ==========================================
         // Обработчик клика по кнопке применения массового действия.
         // Логика маршрутизации (export vs expel) находится в методе _applyBulk().
-        $( document ).on( 'click', '#js-bulk-apply', () => this._applyBulk() );
+        $( userDirectoryRoot() ).on( 'click', '#js-bulk-apply', () => this._applyBulk() );
 
         // ==========================================
         // 4. РЕАКТИВНОЕ ОБНОВЛЕНИЕ: ПОЛНОЕ ОТЧИСЛЕНИЕ
@@ -150,11 +136,13 @@ export const StudentsTable = {
         // - Если в будущем появится другой компонент, которому нужно реагировать на отчисление,
         //   он просто подпишется на то же событие без изменения кода менеджера
         // - Легко тестировать: можно программно сгенерировать событие и проверить реакцию
-        $( document ).on( 'fs:student:expelled', ( e, { studentId } ) => {
+        $( userDirectoryRoot() ).on( 'fs:student:expelled', ( e, { studentId } ) => {
             // Находим строку таблицы по ID пользователя WordPress
             // и плавно удаляем её с анимацией fadeOut (300мс).
             // Колбэк внутри fadeOut вызывается после завершения анимации.
-            $( `tr[data-wp-user-id="${ studentId }"]` ).fadeOut( 300, function () {
+            const $row = $( `tr[data-wp-user-id="${ studentId }"]` );
+            uncheckStudent($row);
+            $row.fadeOut( 300, function () {
                 $( this ).remove();
             } );
         } );
@@ -169,9 +157,10 @@ export const StudentsTable = {
         // 
         // Таблица должна обновить строку студента, показав только оставшиеся зачисления.
         // Это сложная операция, так как нужно обновить несколько колонок и data-атрибуты.
-        $( document ).on( 'fs:student:expel-partial', ( e, { studentId, remaining } ) => {
+        $( userDirectoryRoot() ).on( 'fs:student:expel-partial', ( e, { studentId, remaining } ) => {
             const $row = $( `tr[data-wp-user-id="${ studentId }"]` );
             if ( ! $row.length ) return; // Если строка не найдена, выходим
+            uncheckStudent($row);
 
             // Формируем HTML для каждой колонки (esc — общий escapeHtml из modules/utils.js).
             // remaining.map() преобразует массив зачислений в массив строк,
@@ -210,6 +199,7 @@ export const StudentsTable = {
             // Формируем новый массив зачислений с нужными полями и сериализуем в JSON.
             const newEnrollments = remaining.map( r => ( {
                 record_id:    r.record_id,
+                group_id:     r.group_id,
                 subject_name: r.subject_name,
                 group_title:  r.group_title,
             } ) );
@@ -229,18 +219,6 @@ export const StudentsTable = {
     /**
      * Обработка нажатия кнопки "Применить" массовых действий.
      * Маршрутизирует действие к соответствующему обработчику в зависимости от выбранного действия.
-     *
-     * ЛОГИКА МАССОВОГО ОТЧИСЛЕНИЯ:
-     * Студенты разделяются на две группы:
-     * 1. singleGroup — студенты с одним зачислением. Отчисляются одним пакетом через openBulk().
-     * 2. multiGroup — студенты с несколькими зачислениями. Отчисляются последовательно,
-     *    так как для каждого нужно выбрать конкретное зачисление в модалке.
-     *
-     * ПОЧЕМУ РАЗДЕЛЕНИЕ:
-     * Если у студента несколько зачислений, модалка должна показать выпадающий список
-     * для выбора конкретного зачисления. Если отчислять таких студентов пакетом,
-     * пользователь не сможет выбрать, какое зачисление прекратить.
-     * Поэтому multiGroup обрабатываются по одному, а singleGroup — пакетом.
      *
      * @private
      * @memberof StudentsTable
@@ -264,58 +242,16 @@ export const StudentsTable = {
         const $checked = $( '.js-student-cb:checked' );
         if ( ! $checked.length ) return; // Если никто не выбран, выходим
 
-        // Массивы для разделения студентов по количеству зачислений
-        const singleGroup = [];
-        const multiGroup  = [];
-
-        // Проходим по всем отмеченным студентам и классифицируем их
-        $checked.each( ( _, el ) => {
-            // Извлекаем список зачислений из data-атрибута кнопки отчисления.
-            // Атрибут data-expel-enrollments содержит JSON-строку с массивом зачислений.
-            // 
-            // БЕЗОПАСНЫЙ ПАРСИНГ JSON:
-            // Оборачиваем JSON.parse в try...catch, так как атрибут может содержать
-            // невалидный JSON (например, если данные повреждены или не были инициализированы).
-            // Это предотвращает падение всего скрипта при ошибке парсинга одного студента.
+        const students = [];
+        $checked.each( (_, el) => {
             let enrollments = [];
             try {
-                const raw = $( el ).closest( 'tr' ).find( '.js-expel-student' ).attr( 'data-expel-enrollments' );
-                if ( raw ) enrollments = JSON.parse( raw );
-            } catch ( _ ) {
-                // Игнорируем ошибку парсинга, оставляем пустой массив.
-                // Студент будет классифицирован как singleGroup (enrollments.length === 0).
-            }
-
-            // Формируем объект студента с нужными данными
-            const student = {
-                id:          $( el ).val(), // ID студента из value чекбокса
-                name:        $( el ).data( 'student-name' ) || '', // Имя из data-атрибута
-                enrollments, // Массив зачислений
-            };
-
-            // Классификация: если зачислений больше одного — в multiGroup, иначе в singleGroup
-            if ( enrollments.length > 1 ) {
-                multiGroup.push( student );
-            } else {
-                singleGroup.push( student );
-            }
-        } );
-
-        // ==========================================
-        // ЗАПУСК ОБРАБОТКИ
-        // ==========================================
-        // Если есть студенты с несколькими зачислениями — запускаем последовательную обработку.
-        // Студенты с одним зачислением сохраняются в _singleGroupPending и будут обработаны
-        // после завершения очереди multiGroup.
-        if ( multiGroup.length ) {
-            this._multiGroupQueue    = [ ...multiGroup ]; // Копируем массив в очередь
-            this._singleGroupPending = singleGroup; // Сохраняем singleGroup для последующей обработки
-            this._processNextMultiGroup(); // Запускаем обработку первого студента из очереди
-        }
-        // Если multiGroup нет — сразу открываем массовую модалку для singleGroup
-        else {
-            ExpelModal.openBulk( singleGroup );
-        }
+                const raw = $(el).closest('tr').find('.js-expel-student').attr('data-expel-enrollments');
+                if (raw) enrollments = JSON.parse(raw);
+            } catch { /* Missing records must not authorize expulsion. */ }
+            students.push({ id: $(el).val(), name: $(el).data('student-name') || '', enrollments });
+        });
+        ExpelModal.openBulk(students);
     },
 
     /**
@@ -353,67 +289,4 @@ export const StudentsTable = {
         PiiExportService.exportStudents( ids );
     },
 
-    /**
-     * Обработка следующего студента из очереди multiGroup.
-     * Реализует паттерн последовательной обработки через рекурсивный вызов.
-     *
-     * АЛГОРИТМ:
-     * 1. Если очередь multiGroup пуста:
-     *    - Проверяем, есть ли отложенные singleGroup
-     *    - Если есть — открываем массовую модалку для них
-     *    - Выходим
-     * 2. Если очередь не пуста:
-     *    - Извлекаем первого студента из очереди через shift()
-     *    - Устанавливаем колбэк onAfterClose, который вызовет _processNextMultiGroup()
-     *      после закрытия модалки (это обеспечит обработку следующего студента)
-     *    - Открываем модалку для текущего студента
-     *
-     * ПАТТЕРН: Асинхронная очередь через колбэки.
-     * Вместо того чтобы открывать все модалки одновременно (что невозможно физически),
-     * мы открываем одну, ждем её закрытия, затем открываем следующую.
-     * Это создает эффект "мастера" (wizard), где пользователь проходит через каждого студента.
-     *
-     * @private
-     * @memberof StudentsTable
-     * @instance
-     * @returns {void}
-     */
-    _processNextMultiGroup() {
-        // ==========================================
-        // ПРОВЕРКА ЗАВЕРШЕНИЯ ОЧЕРЕДИ
-        // ==========================================
-        // Если очередь multiGroup пуста — проверяем, есть ли отложенные singleGroup
-        if ( ! this._multiGroupQueue.length ) {
-            // Если есть отложенные студенты с одним зачислением — открываем для них массовую модалку
-            if ( this._singleGroupPending.length ) {
-                const pending            = this._singleGroupPending;
-                this._singleGroupPending = []; // Очищаем, чтобы не обработать повторно
-                ExpelModal.openBulk( pending );
-            }
-            return; // Выходим, обработка завершена
-        }
-
-        // ==========================================
-        // ОБРАБОТКА СЛЕДУЮЩЕГО СТУДЕНТА
-        // ==========================================
-        // Извлекаем первого студента из очереди.
-        // shift() удаляет первый элемент из массива и возвращает его.
-        // Это гарантирует, что каждый студент будет обработан ровно один раз.
-        const student = this._multiGroupQueue.shift();
-
-        // Устанавливаем колбэк, который вызовется после закрытия модалки.
-        // ExpelModal.setAfterClose() регистрирует функцию, которая выполнится
-        // в методе close() модалки после завершения анимации закрытия.
-        // 
-        // ВАЖНО: мы передаем ссылку на метод _processNextMultiGroup, 
-        // но не вызываем его сразу. Модалка вызовет его в нужный момент.
-        // Это создает цепочку: модалка закрылась → вызвался колбэк → обработался следующий студент.
-        ExpelModal.setAfterClose( () => this._processNextMultiGroup() );
-
-        // Открываем модалку для текущего студента.
-        // Передаем ID, имя и список зачислений.
-        // Модалка покажет выпадающий список для выбора конкретного зачисления,
-        // так как enrollments.length > 1 (иначе студент не попал бы в multiGroup).
-        ExpelModal.open( student.id, student.name, student.enrollments );
-    },
 };

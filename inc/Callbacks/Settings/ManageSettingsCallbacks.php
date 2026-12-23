@@ -45,6 +45,78 @@ final class ManageSettingsCallbacks extends BaseController {
 		$this->success( array( 'links' => $this->tabs->navigation() ) );
 	}
 
+	public function ajaxGetManageExamSettings(): void {
+		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
+		if ( ! $this->tabs->hasManageExamSettings() ) {
+			$this->error( 'Настройки экзаменов недоступны.' );
+			return;
+		}
+		$this->success( $this->viewData->examSettings() );
+	}
+
+	public function ajaxGetManageIntegrationSettings(): void {
+		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
+		$sections = array();
+		foreach ( $this->tabs->integrationProviders() as $id => $load ) {
+			$section = $load();
+			if ( ! is_array( $section ) || ! is_string( $section['title'] ?? null ) || ! is_array( $section['fields'] ?? null ) ) {
+				continue;
+			}
+			$fields = array();
+			foreach ( $section['fields'] as $field ) {
+				if ( ! is_array( $field ) || ! is_string( $field['name'] ?? null ) || ! preg_match( '/^[a-z0-9_]+$/D', $field['name'] )
+					|| ! in_array( $field['type'] ?? null, array( 'text', 'password' ), true ) ) {
+					continue;
+				}
+				// Return only the declared UI fields; closed values are never sent.
+				$row = array(
+					'name' => $field['name'], 'type' => $field['type'], 'label' => (string) ( $field['label'] ?? '' ),
+					'locked' => (bool) ( $field['locked'] ?? false ), 'constant' => (string) ( $field['constant'] ?? '' ),
+				);
+				$row += 'password' === $field['type']
+					? array( 'configured' => (bool) ( $field['configured'] ?? false ) )
+					: array( 'value' => (string) ( $field['value'] ?? '' ) );
+				$fields[] = $row;
+			}
+			$sections[] = array(
+				'id' => $id, 'title' => $section['title'], 'description' => (string) ( $section['description'] ?? '' ),
+				'help' => isset( $section['help']['url'], $section['help']['text'] ) ? array(
+					'url' => (string) $section['help']['url'], 'text' => (string) $section['help']['text'],
+				) : null,
+				'fields' => $fields,
+				'edit' => $this->hasCapability( Capability::Admin ) ? ( $section['edit'] ?? null ) : null,
+			);
+		}
+		$this->success( array( 'sections' => $sections ) );
+	}
+
+	public function ajaxGetManageConfigSettings(): void {
+		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
+		if ( ! $this->tabs->hasManageConfigSettings() ) {
+			$this->error( 'Конфигурация недоступна.' );
+			return;
+		}
+		$this->success( $this->viewData->coreConfigSettings() );
+	}
+
+	public function ajaxGetManageConsultationSettings(): void {
+		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
+		if ( ! $this->tabs->hasManageConfigSettings() ) {
+			$this->error( 'Настройки консультации недоступны.' );
+			return;
+		}
+		$this->success( $this->viewData->consultationSettings() );
+	}
+
+	public function ajaxGetManageRankingSettings(): void {
+		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
+		if ( ! $this->tabs->hasManageRankingSettings() ) {
+			$this->error( 'Настройки рейтинга недоступны.' );
+			return;
+		}
+		$this->success( $this->viewData->rankingSettings() );
+	}
+
 	public function ajaxGetManageEmailTemplates(): void {
 		$this->authorize( Nonce::ManageSettings, Capability::ManageLmsPlatform );
 		if ( ! $this->tabs->hasManageEmailTemplates() ) {
@@ -115,7 +187,7 @@ final class ManageSettingsCallbacks extends BaseController {
 		}
 		$this->success( $this->viewData->avatarRows() + array(
 			'canPick' => $this->hasCapability( Capability::UploadFiles ),
-			'edit' => array( 'nonce' => Nonce::Avatar->create(), 'actions' => array( 'save' => AjaxHook::SaveAvatar->jsAction() ) ),
+			'edit' => array( 'nonce' => Nonce::Avatar->create(), 'actions' => array( 'save' => AjaxHook::SaveAvatar->jsAction(), 'saveColor' => AjaxHook::SaveSubjectColor->jsAction() ) ),
 		) );
 	}
 

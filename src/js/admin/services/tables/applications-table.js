@@ -9,7 +9,7 @@
  *              - Полное удаление заявки с подтверждением
  *              - Единую обработку AJAX-запросов через обобщенный метод sendAction
  *
- *              Все операции используют делегирование событий через $('body').on(...),
+ *              Все операции используют делегирование событий через $( userDirectoryRoot() ).on(...),
  *              так как строки таблицы могут обновляться динамически (AJAX-фильтры, пагинация).
  *              Деструктивные действия (перемещение в корзину, удаление) требуют подтверждения
  *              через ConfirmModal для предотвращения случайных действий пользователя.
@@ -19,9 +19,11 @@
  * @requires showNotice - утилита для отображения уведомлений в стиле WordPress
  */
 
+import { userDirectoryRoot, refreshUserDirectory, beginUserDirectoryAction } from '../../modules/user-directory-scope.js';
 import { ConfirmModal } from '../../modals/confirm-modal.js';
 import { showNotice } from '../../modules/utils.js';
 import { copyToClipboard } from '../../../common/utils.js';
+import { confirmPopover } from '../../../common/components/popconfirm.js';
 
 // Глобальные переменные WordPress, переданные через wp_localize_script.
 // vars содержит общие настройки плагина (ajaxurl, общие actions).
@@ -61,7 +63,7 @@ export const ApplicationsTable = {
 
     /**
      * Привязка обработчиков событий к элементам таблицы.
-     * Использует делегирование событий через $('body').on(...) для поддержки
+     * Использует делегирование событий через $( userDirectoryRoot() ).on(...) для поддержки
      * динамически добавляемых строк таблицы.
      *
      * ПОЧЕМУ ДЕЛЕГИРОВАНИЕ:
@@ -74,25 +76,30 @@ export const ApplicationsTable = {
      */
     bindEvents() {
         // Копирование JOIN-ссылки в буфер обмена
-        $('body').on('click', '.fs-lms-copy-join', (e) => {
+        $( userDirectoryRoot() ).on('click', '.fs-lms-copy-join', (e) => {
             e.preventDefault();
             this.copyJoinLink(e.currentTarget);
         });
 
+        $( userDirectoryRoot() ).on('click', '[data-join-action]', (e) => {
+            e.preventDefault();
+            this.manageJoinLink(e.currentTarget);
+        });
+
         // Перемещение заявки в корзину (с подтверждением)
-        $('body').on('click', '.js-trash-application', (e) => {
+        $( userDirectoryRoot() ).on('click', '.js-trash-application', (e) => {
             e.preventDefault();
             this.confirmTrash(e.currentTarget);
         });
 
         // Восстановление заявки из корзины (без подтверждения — действие обратимо)
-        $('body').on('click', '.js-restore-application', (e) => {
+        $( userDirectoryRoot() ).on('click', '.js-restore-application', (e) => {
             e.preventDefault();
             this.restore(e.currentTarget);
         });
 
         // Полное удаление заявки (с подтверждением — действие необратимо)
-        $('body').on('click', '.js-delete-application', (e) => {
+        $( userDirectoryRoot() ).on('click', '.js-delete-application', (e) => {
             e.preventDefault();
             this.confirmDelete(e.currentTarget);
         });
@@ -143,6 +150,78 @@ export const ApplicationsTable = {
         }
     },
 
+    /** Manage-only JOIN UI. Mutations never share the read-only copy operation. */
+    async manageJoinLink(btn) {
+        const cell = btn.closest('[data-join-cell]');
+        if (!cell || cell.dataset.busy) return;
+        const operation = btn.dataset.joinAction;
+        const type = btn.dataset.joinTarget || cell.dataset.joinType;
+        const anchor = btn.closest('.fs-row-menu')?.previousElementSibling || btn;
+        const feedback = cell.querySelector('[data-join-feedback]');
+        const release = beginUserDirectoryAction();
+        cell.dataset.busy = '1';
+        const controls = [...cell.querySelectorAll('button')];
+        const execute = async () => {
+            if (!cell.isConnected) return;
+            controls.forEach(control => { control.disabled = true; });
+            feedback.classList.remove('fs-text-danger');
+            feedback.textContent = 'Загрузка…';
+            const response = await $.post(vars.ajaxurl, {
+                action: vars.ajax_actions.touchJoinLink,
+                security: appVars.nonces.manager,
+                application_id: cell.closest('tr').dataset.appId,
+                join_form_type: type,
+                join_operation: operation,
+            });
+            if (!cell.isConnected) return;
+            if (!response.success) {
+                throw new Error(response.data?.message || response.data || 'Не удалось получить ссылку.');
+            }
+            if (operation !== 'copy') {
+                cell.dataset.joinIssued = '1';
+                cell.dataset.joinLive = '1';
+                cell.dataset.joinType = type;
+                cell.querySelector('[data-join-badge]').textContent = type === 'offer' ? 'Оферта' : 'Договор';
+                const menu = cell.querySelector('[data-join-menu]');
+                menu.setAttribute('aria-label', 'Дополнительные действия');
+                menu.dataset.tooltip = 'Дополнительные действия';
+                const term = cell.querySelector('[data-join-term]');
+                term.textContent = 'До ' + response.data.expires_at_display;
+                term.classList.toggle('fs-text-danger', response.data.expires_in < 28800);
+                term.classList.toggle('fs-text-warning', response.data.expires_in >= 28800 && response.data.expires_in < 86400);
+            }
+            const copied = await copyToClipboard(response.data.join_url).catch(() => false);
+            if (!cell.isConnected) return;
+            feedback.textContent = copied ? 'Ссылка скопирована' : 'Не удалось скопировать. Повторите копирование.';
+            feedback.classList.toggle('fs-text-danger', !copied);
+        };
+        try {
+            if (operation === 'renew' || operation === 'switch') {
+                const message = operation === 'renew' ? 'Продлить срок действия ссылки?' :
+                    'Заменить тип анкеты? Прежняя ссылка перестанет действовать.';
+                if (!await confirmPopover(anchor, message, operation === 'renew' ? 'Продлить' : 'Заменить', {
+                    run: async () => {
+                        try { await execute(); }
+                        catch (error) {
+                            feedback.textContent = '';
+                            throw error;
+                        }
+                    },
+                })) return;
+            } else await execute();
+        } catch (error) {
+            if (cell.isConnected) {
+                feedback.classList.add('fs-text-danger');
+                feedback.textContent = error?.message || 'Не удалось получить ссылку. Проверьте соединение.';
+            }
+        } finally {
+            controls.forEach(control => { control.disabled = false; });
+            delete cell.dataset.busy;
+            release();
+            if (anchor.isConnected && (document.activeElement === document.body || cell.contains(document.activeElement))) anchor.focus({ preventScroll: true });
+        }
+    },
+
     /**
      * Показ модального окна подтверждения перед перемещением заявки в корзину.
      *
@@ -154,6 +233,11 @@ export const ApplicationsTable = {
      * @param {HTMLElement} btn - DOM-элемент кнопки "В корзину".
      */
     confirmTrash(btn) {
+        if (btn.closest('.fs-user-panel')) {
+            confirmPopover(btn, 'Переместить заявку в корзину?', 'В корзину', { danger: true })
+                .then(confirmed => { if (confirmed && btn.isConnected) this.moveToTrash(btn); });
+            return;
+        }
         ConfirmModal.confirm({
             title: 'Подтвердите действие',
             message: 'Переместить заявку в корзину?',
@@ -173,6 +257,11 @@ export const ApplicationsTable = {
      * @param {HTMLElement} btn - DOM-элемент кнопки "Удалить".
      */
     confirmDelete(btn) {
+        if (btn.closest('.fs-user-panel')) {
+            confirmPopover(btn, 'Удалить заявку навсегда? Это действие нельзя отменить.', 'Удалить', { danger: true })
+                .then(confirmed => { if (confirmed && btn.isConnected) this.delete(btn); });
+            return;
+        }
         ConfirmModal.confirm({
             title: 'Подтвердите удаление',
             // Явно указываем на необратимость действия — это критически важно для UX.
@@ -272,6 +361,7 @@ export const ApplicationsTable = {
                     // fadeOut(300, ...) — анимация исчезновения за 300мс.
                     // Колбэк внутри fadeOut вызывается ПОСЛЕ завершения анимации,
                     // что гарантирует плавный переход без "прыжков" контента.
+                    if (userDirectoryRoot() !== document) { refreshUserDirectory(); return; }
                     $(btn).closest('tr').fadeOut(300, function () {
                         $(this).remove();
                     });

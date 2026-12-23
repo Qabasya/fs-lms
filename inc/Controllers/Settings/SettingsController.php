@@ -97,6 +97,9 @@ class SettingsController extends AjaxController {
 				}
 				if ( current_user_can( Capability::ManageLmsPlatform->value ) ) {
 					$tabs['tab-7']['data']['load_ranking_settings_view'] = $this->rankingSettingsView->build( ... );
+					$tabs['tab-7']['data']['ranking_settings_url'] = $this->settingsTabs->rankingUrl();
+					$tabs['tab-7']['data']['core_settings_url'] = $this->settingsTabs->configUrl();
+					$tabs['tab-7']['data']['consultation_settings_url'] = $this->settingsTabs->consultationUrl();
 				}
 				return $tabs;
 			}
@@ -111,6 +114,9 @@ class SettingsController extends AjaxController {
 			return;
 		}
 		$tab = $this->sanitizeText( 'tab', 'GET' ) ?: 'tab-1';
+		if ( 'tab-7' === $tab && '1' === $this->sanitizeKey( 'legacy_sections', 'GET' ) && $this->settingsTabs->hasLegacyConfigSections() ) {
+			return;
+		}
 		$destination = $this->settingsTabs->legacyDestination( $tab, $this->sanitizeKey( 'subject_view', 'GET' ) );
 		if ( null !== $destination && wp_safe_redirect( $destination ) ) {
 			exit;
@@ -132,6 +138,11 @@ class SettingsController extends AjaxController {
 			array( AjaxHook::GetManageConsents, $this->manageSettingsCallbacks ),
 			array( AjaxHook::GetManageImport, $this->manageSettingsCallbacks ),
 			array( AjaxHook::GetManageAvatars, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageExamSettings, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageRankingSettings, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageConfigSettings, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageIntegrationSettings, $this->manageSettingsCallbacks ),
+			array( AjaxHook::GetManageConsultationSettings, $this->manageSettingsCallbacks ),
 			array( AjaxHook::SaveManageRoles, $this->rolesCallbacks ),
 			array( AjaxHook::GetRoomDirectory, $this->manageSettingsCallbacks ),
 			// Сохранение кастомного шаблона email-письма

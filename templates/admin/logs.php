@@ -20,21 +20,7 @@ use Inc\Enums\Log\LogChannel;
 // Вкладки строятся циклом из единого реестра каналов: показываются каналы с
 // inAdminLogs() === true; id вкладки, партиал и заголовок (label) берутся из LogChannel.
 // Добавить вкладку = добавить case в LogChannel + строку в adminTab().
-$tabs = array();
-foreach ( LogChannel::cases() as $channel ) {
-	if ( ! $channel->inAdminLogs() ) {
-		continue;
-	}
-	$tab = $channel->adminTab();
-	$tabs[ $tab['id'] ] = array(
-		'channel' => $channel,
-		'label' => $channel->label(),
-		'file'    => '/components/tabs/logs-tabs/' . $tab['partial'] . '.php',
-	);
-}
-
-$tabs = apply_filters( 'fs_lms_log_tabs', $tabs );
-$tabs['attention'] = array( 'label' => 'Требует внимания', 'file' => '/components/tabs/logs-tabs/logs-12-attention.php' );
+$tabs = LogChannel::adminTabs();
 
 $page_slug = sanitize_key( $_GET['page'] ?? 'fs_lms_logs' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 ?>

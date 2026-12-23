@@ -14,7 +14,7 @@ import { esc, emptyState, fmtDate, toast } from './utils.js';
 import { icoDocCheck } from '../common/icons.js';
 import { createApi } from './api.js';
 import { readNav, saveNav } from './nav-state.js';
-import { confirmDialog } from '../common/components/confirm-dialog.js';
+import { confirmPopover } from '../common/components/popconfirm.js';
 import {
     subjectPickerBtnHtml, groupPickerBtnHtml, studentPickerBtnHtml,
     openSubjectPicker, openGroupPicker, openStudentPicker,
@@ -262,36 +262,29 @@ function workCard(w) {
 /** «Засчитать» работу ученику без сдачи: подтверждение → зачёт → перезагрузка сводки. */
 async function creditWork(btn) {
     if (btn.hasAttribute('data-undo')) { return uncreditWork(btn); }
-    const ok = await confirmDialog(
+    const personId = state.personId;
+    const ok = await confirmPopover(btn,
         'За каждое задание работы будет выставлен максимальный балл. Если ученик уже сдал работу, его сдача останется как есть.',
-        'Засчитать',
-        'Отмена'
-    );
-    if (!ok) { return; }
-    btn.disabled = true;
-    try {
-        await worksApi('creditWork', { group_lesson_id: btn.dataset.gl, work_id: btn.dataset.work, person_ids: [state.personId] });
-        toast('Работа засчитана');
-        loadSummary();
-    } catch (e) {
-        toast(e.message || 'Не удалось засчитать работу.', 'error');
-        btn.disabled = false;
-    }
+        'Засчитать', {
+            run: async () => {
+                await worksApi('creditWork', { group_lesson_id: btn.dataset.gl, work_id: btn.dataset.work, person_ids: [personId] });
+                toast('Работа засчитана');
+            },
+        });
+    if (ok && btn.isConnected && state.personId === personId) loadSummary();
 }
 
 /** «Отменить зачёт»: работа снова числится несданной. */
 async function uncreditWork(btn) {
-    const ok = await confirmDialog('Зачёт будет снят, ученик снова станет несдавшим эту работу.', 'Отменить зачёт', 'Назад');
-    if (!ok) { return; }
-    btn.disabled = true;
-    try {
-        await worksApi('uncreditWork', { group_lesson_id: btn.dataset.gl, work_id: btn.dataset.work, person_id: state.personId });
-        toast('Зачёт снят');
-        loadSummary();
-    } catch (e) {
-        toast(e.message || 'Не удалось снять зачёт.', 'error');
-        btn.disabled = false;
-    }
+    const personId = state.personId;
+    const ok = await confirmPopover(btn, 'Зачёт будет снят, ученик снова станет несдавшим эту работу.', 'Отменить зачёт', {
+        danger: true,
+        run: async () => {
+            await worksApi('uncreditWork', { group_lesson_id: btn.dataset.gl, work_id: btn.dataset.work, person_id: personId });
+            toast('Зачёт снят');
+        },
+    });
+    if (ok && btn.isConnected && state.personId === personId) loadSummary();
 }
 
 /* T12.8: дропдауны — общий пикер (picker.js); поиск — student-search.js. */

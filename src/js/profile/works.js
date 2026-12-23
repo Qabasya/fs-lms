@@ -20,7 +20,7 @@ import { icoInbox } from '../common/icons.js';
 import { createApi } from './api.js';
 import { groupPickerBtnHtml, openGroupPicker, optionPickerBtnHtml, openOptionPicker } from './picker.js';
 import { badgeHtml, workCardHtml } from './work-card.js';
-import { confirmDialog } from '../common/components/confirm-dialog.js';
+import { confirmPopover } from '../common/components/popconfirm.js';
 import { readNav, saveNav } from './nav-state.js';
 
 /** Быстрый фильтр списка: ключ = параметр `status` запроса (PassedWorksService::STATUS_*). */
@@ -412,37 +412,30 @@ function studentSubtitle(st) {
 }
 
 /** «Засчитать» одному или всем несдавшим: подтверждение → зачёт → перечитать учеников. */
-async function creditStudents(personIds) {
+async function creditStudents(personIds, anchor) {
     const item = state.selected;
-    const ok = await confirmDialog(
+    const ok = await confirmPopover(anchor,
         'За каждое задание работы будет выставлен максимальный балл. Если ученик уже сдал работу, его сдача останется как есть.',
-        'Засчитать',
-        'Отмена'
-    );
-    if (!ok) { return; }
-    try {
-        const res = await api('creditWork', { group_lesson_id: item.group_lesson_id, work_id: item.work_id, person_ids: personIds });
-        toast(res.credited ? 'Работа засчитана' : 'Засчитывать нечего');
-    } catch (e) {
-        toast(e.message || 'Не удалось засчитать работу.', 'error');
-        return;
-    }
-    loadStudents(item, true);
+        'Засчитать', {
+            run: async () => {
+                const res = await api('creditWork', { group_lesson_id: item.group_lesson_id, work_id: item.work_id, person_ids: personIds });
+                toast(res.credited ? 'Работа засчитана' : 'Засчитывать нечего');
+            },
+        });
+    if (ok && state.selected === item && anchor.isConnected) loadStudents(item, true);
 }
 
 /** «Отменить зачёт» у одного ученика: работа снова числится несданной. */
-async function uncreditStudent(personId) {
+async function uncreditStudent(personId, anchor) {
     const item = state.selected;
-    const ok = await confirmDialog('Зачёт будет снят, ученик снова станет несдавшим эту работу.', 'Отменить зачёт', 'Назад');
-    if (!ok) { return; }
-    try {
-        await api('uncreditWork', { group_lesson_id: item.group_lesson_id, work_id: item.work_id, person_id: personId });
-        toast('Зачёт снят');
-    } catch (e) {
-        toast(e.message || 'Не удалось снять зачёт.', 'error');
-        return;
-    }
-    loadStudents(item, true);
+    const ok = await confirmPopover(anchor, 'Зачёт будет снят, ученик снова станет несдавшим эту работу.', 'Отменить зачёт', {
+        danger: true,
+        run: async () => {
+            await api('uncreditWork', { group_lesson_id: item.group_lesson_id, work_id: item.work_id, person_id: personId });
+            toast('Зачёт снят');
+        },
+    });
+    if (ok && state.selected === item && anchor.isConnected) loadStudents(item, true);
 }
 
 /* ── Wiring ───────────────────────────────────────────────────────────── */
@@ -525,10 +518,10 @@ function wireStepTwo() {
     });
 
     root.querySelectorAll('[data-credit]').forEach((btn) =>
-        btn.addEventListener('click', () => creditStudents([+btn.dataset.credit])));
+        btn.addEventListener('click', () => creditStudents([+btn.dataset.credit], btn)));
     root.querySelectorAll('[data-uncredit]').forEach((btn) =>
-        btn.addEventListener('click', (e) => { e.stopPropagation(); uncreditStudent(+btn.dataset.uncredit); }));
-    root.querySelector('[data-credit-all]')?.addEventListener('click', () => creditStudents([]));
+        btn.addEventListener('click', (e) => { e.stopPropagation(); uncreditStudent(+btn.dataset.uncredit, btn); }));
+    root.querySelector('[data-credit-all]')?.addEventListener('click', event => creditStudents([], event.currentTarget));
 }
 
 /* ── Helpers ──────────────────────────────────────────────────────────── */

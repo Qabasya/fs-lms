@@ -77,10 +77,24 @@ class ProfileViewResolverTest extends TestCase {
 			$config = $resolver->jsConfig( 21 );
 			self::assertSame( array( 'learn', 'manage' ), array_keys( $config['zones'] ) );
 			self::assertSame( $config['screens'][0], $config['zones']['learn']['start'] );
-			self::assertCount( 6, $config['zones']['manage']['nav'] );
+			self::assertCount( 5, $config['zones']['manage']['nav'] );
 			self::assertSame( 'manage-home', $config['zones']['manage']['start'] );
+			self::assertSame( 'Консоль', $config['zones']['manage']['nav'][0]['label'] );
+			self::assertFalse( $config['zones']['manage']['nav'][0]['external'] );
+			self::assertStringContainsString( 'zone=manage&screen=manage-home', $config['zones']['manage']['nav'][0]['href'] );
+			self::assertSame( 'get_manage_modules', $config['zones']['manage']['settings']['actions']['getModules'] );
+			self::assertArrayNotHasKey( 'theme', $config['zones']['manage']['settings'] );
 			self::assertStringContainsString( 'zone=manage&screen=manage-settings', $config['zones']['manage']['nav'][1]['href'] );
 			self::assertSame( 'get_manage_settings_navigation', $config['zones']['manage']['settings']['actions']['getNavigation'] );
+			self::assertNotContains( 'manage-groups', array_column( $config['zones']['manage']['nav'], 'key' ) );
+			self::assertNotContains( 'manage-groups', $config['zones']['manage']['screens'] );
+			self::assertSame( 'get_manage_groups', $config['zones']['manage']['groups']['actions']['getPanel'] );
+			self::assertSame( 'get_manage_print', $config['zones']['manage']['print']['actions']['getPanel'] );
+			foreach ( $config['zones']['manage']['nav'] as $item ) {
+				if ( in_array( $item['label'], array( 'Группы', 'Центр печати' ), true ) ) {
+					self::assertFalse( $item['external'] );
+				}
+			}
 		} finally {
 			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
 		}

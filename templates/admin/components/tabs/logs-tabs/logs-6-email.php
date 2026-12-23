@@ -2,6 +2,7 @@
 
 declare( strict_types=1 );
 
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Email\EmailTemplateType;
 use Inc\Services\Log\LogNameResolver;
 require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
@@ -72,12 +73,14 @@ $sort_url    = add_query_arg( $email_filters, $base_url );
 			<a href="<?php echo esc_url( $base_url ); ?>" class="button">Сбросить</a>
 		<?php endif; ?>
 
+		<?php if ( current_user_can( Capability::ManageLmsPlatform->value ) && current_user_can( Capability::ExportPII->value ) ) : ?>
 		<button type="button" class="button js-export-log-csv fs-logs__export-btn"
 			data-channel="email"
 			data-filters="<?php echo esc_attr( wp_json_encode( $email_filters ) ); ?>">
 			<span class="dashicons dashicons-download"></span>
 			Экспорт CSV
 		</button>
+		<?php endif; ?>
 	</form>
 
 	<p class="fs-logs-summary">Найдено записей: <strong><?php echo number_format_i18n( $email_total ); ?></strong></p>

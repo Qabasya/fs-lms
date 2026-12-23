@@ -5,6 +5,8 @@ declare( strict_types=1 );
 namespace Inc\Services\Settings;
 
 use Inc\Enums\Course\WeekDay;
+use Inc\Enums\Course\WorkType;
+use Inc\Enums\Assessment\AssessmentKind;
 use Inc\DTO\Settings\AcademicPeriodDTO;
 use Inc\Enums\Settings\AvatarEntity;
 use Inc\Enums\Settings\DirectoryCard;
@@ -24,6 +26,7 @@ use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\RoomRepository;
 use Inc\Services\Exam\ExamLaunchChecklist;
+use Inc\Services\Exam\SubjectExamProfileService;
 use Inc\Services\Shared\AvatarService;
 use Inc\Services\Shared\PluginConfig;
 use Inc\Services\Subject\PostTypeResolver;
@@ -42,6 +45,8 @@ final class SettingsViewData {
 		private readonly WooCommerceManager $woo,
 		private readonly ExamLaunchChecklist $examChecklist,
 		private readonly PostManager $posts,
+		private readonly SubjectExamProfileService $examProfiles,
+		private readonly RankingSettingsViewService $rankingView,
 	) {}
 
 	public function load( string $tab, string $subjectView = 'active' ): array {
@@ -55,7 +60,7 @@ final class SettingsViewData {
 			'tab-6' => array( 'subjects' => $this->subjects->readAll(), 'academic_periods' => $this->periods->readAll() ),
 			'tab-exams' => array(
 				'subjects'        => $this->subjects->readAll(),
-				'config'          => $this->config->viewState(),
+				'config'          => array( 'exams' => $this->config->examViewState() ),
 				'exam_products'   => $this->woo->virtualProducts(),
 				'exam_woo_active' => $this->woo->isActive(),
 				'exam_checklist'  => $this->examChecklist->check(),
@@ -63,6 +68,73 @@ final class SettingsViewData {
 			'tab-7' => array( 'subjects' => $this->subjects->readAll(), 'config' => $this->config->viewState() ),
 			default => array(),
 		};
+	}
+
+	/** The SPA receives only the exam configuration, never the unrelated config fields. */
+	public function examSettings(): array {
+		$data = $this->load( 'tab-exams' );
+		$profiles = array();
+		$subjects = array();
+		foreach ( $data['subjects'] as $subject ) {
+			$subjects[] = array( 'key' => $subject->key, 'name' => $subject->name );
+			if ( $subject->archived ) {
+				continue;
+			}
+			$default = $this->examProfiles->defaults( $subject->key );
+			$profile = $subject->examProfile ?? $default;
+			$options = array( '' => 'Без экзамена', 'ege' => 'ЕГЭ', 'oge' => 'ОГЭ' );
+			if ( 'computer' === $this->examProfiles->form( $default )['type'] ) {
+				$options['computer'] = AssessmentKind::from( $default['kind'] )->publicLabel() . ' · компьютерный';
+			}
+			$profiles[] = array(
+				'key' => $subject->key, 'name' => $subject->name,
+				'options' => (object) $options,
+				'fields' => $this->examProfiles->form( $profile ),
+				'rows' => (object) $this->examProfiles->rows( $subject->key, $profile ),
+			);
+		}
+		return array(
+			'subjects' => $subjects, 'profiles' => $profiles,
+			'exams' => $data['config']['exams'], 'products' => $data['exam_products'],
+			'woo' => $data['exam_woo_active'], 'checklist' => $data['exam_checklist'],
+			'editProfiles' => current_user_can( Capability::ManageSubjects->value ) ? array(
+				'nonce' => Nonce::Subject->create(), 'actions' => array( 'save' => AjaxHook::SaveSubjectExam->jsAction() ),
+			) : null,
+			'editConfig' => current_user_can( Capability::Admin->value ) ? array(
+				'nonce' => Nonce::Config->create(), 'actions' => array( 'save' => AjaxHook::SaveConfig->jsAction() ),
+			) : null,
+		);
+	}
+
+	public function coreConfigSettings(): array {
+		return $this->config->coreViewState() + array(
+			'edit' => current_user_can( Capability::Admin->value ) ? array(
+				'nonce' => Nonce::Config->create(), 'actions' => array( 'save' => AjaxHook::SaveConfig->jsAction(), 'generate' => AjaxHook::GenerateKey->jsAction() ),
+			) : null,
+		);
+	}
+
+	public function consultationSettings(): array {
+		return array(
+			'consultation_url' => $this->config->consultationUrl(),
+			'edit' => current_user_can( Capability::Admin->value ) ? array(
+				'nonce' => Nonce::Config->create(), 'actions' => array( 'save' => AjaxHook::SaveConfig->jsAction() ),
+			) : null,
+		);
+	}
+
+	public function rankingSettings(): array {
+		$view = $this->rankingView->build();
+		$subjectRow = static fn( $subject ): array => array( 'key' => $subject->key, 'name' => $subject->name, 'archived' => $subject->archived );
+		return array(
+			'subject_settings' => $view['subject_settings'],
+			'fields' => WorkType::options() + array( 'assessment' => 'Экзамены и контрольные', 'attendance_bonus' => 'Бонус за серию посещений', 'attendance_streak_length' => 'Занятий подряд для бонуса' ),
+			'weights' => $this->config->rankingSettings(),
+			'subjects' => array_values( array_map( $subjectRow, $view['subjects'] ) ),
+			'cards' => array_values( array_map( static fn( array $card ): array => array( 'subject' => $subjectRow( $card['subject'] ), 'policy' => $card['policy'] ), $view['cards'] ) ),
+			'students' => $view['students'], 'hidden_subjects' => $view['hidden_subjects'], 'excluded_students' => $view['excluded_students'],
+			'edit' => array( 'nonce' => Nonce::Config->create(), 'actions' => array( 'save' => AjaxHook::SaveRankingSettings->jsAction() ) ),
+		);
 	}
 
 	public function emailRows(): array {
@@ -176,12 +248,6 @@ final class SettingsViewData {
 					),
 					'allowStudents' => current_user_can( Capability::ExportPII->value ),
 				) : null,
-				'appearance' => array(
-					'nonce' => Nonce::Avatar->create(),
-					'actions' => array( 'saveColor' => AjaxHook::SaveSubjectColor->jsAction(), 'saveAvatar' => AjaxHook::SaveAvatar->jsAction() ),
-					'families' => array_column( SubjectColor::cases(), 'name', 'value' ),
-					'canPickAvatar' => current_user_can( Capability::UploadFiles->value ),
-				),
 			);
 		}
 		if ( $withPeriods ) {
@@ -278,8 +344,15 @@ final class SettingsViewData {
 
 	public function avatarRows(): array {
 		$subjectNames = array();
-		foreach ( $this->subjects->readAll() as $key => $subject ) {
+		$subjects = array();
+		foreach ( $this->subjects->readAll() as $subject ) {
+			$key = $subject->key;
 			$subjectNames[ $key ] = $subject->name;
+			$avatarId = $this->avatars->id( AvatarEntity::Subject, $key );
+			$subjects[] = array(
+				'key' => $key, 'name' => $subject->name, 'archived' => $subject->archived, 'color' => $subject->color,
+				'id' => $avatarId, 'url' => $this->avatars->attachmentUrl( $avatarId ),
+			);
 		}
 		$groups = array();
 		foreach ( $this->groups->findAll() as $group ) {
@@ -296,6 +369,6 @@ final class SettingsViewData {
 			);
 		}
 		$brandId = $this->avatars->id( AvatarEntity::Brand, '' );
-		return array( 'brand' => array( 'id' => $brandId, 'url' => $this->avatars->attachmentUrl( $brandId ) ), 'groups' => $groups );
+		return array( 'brand' => array( 'id' => $brandId, 'url' => $this->avatars->attachmentUrl( $brandId ) ), 'groups' => $groups, 'subjects' => $subjects, 'families' => array_column( SubjectColor::cases(), 'name', 'value' ) );
 	}
 }

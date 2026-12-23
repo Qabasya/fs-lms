@@ -33,14 +33,14 @@ readonly class ErrorLogPageProvider implements LogPageProviderInterface {
 	 *
 	 * @return array<string, mixed>
 	 */
-	public function data( LogPageQueryDTO $query ): array {
+	public function data( LogPageQueryDTO $query, string $source = 'GET' ): array {
 		$filters = array_filter(
 			array_merge(
 				array(
-					'code'    => strtoupper( $this->sanitizeText( 'code', 'GET' ) ),
-					'ref'     => strtoupper( ltrim( $this->sanitizeText( 'ref', 'GET' ), '#' ) ),
-					'user_id' => $this->sanitizeInt( 'user_id', 'GET' ) ?: null,
-					'source'  => $this->sanitizeGetKey( 'source' ),
+					'code'    => strtoupper( $this->sanitizeText( 'code', $source ) ),
+					'ref'     => strtoupper( ltrim( $this->sanitizeText( 'ref', $source ), '#' ) ),
+					'user_id' => $this->sanitizeInt( 'user_id', $source ) ?: null,
+					'source'  => $this->sanitizeKey( 'source', $source ),
 				),
 				$query->dateFilters()
 			)

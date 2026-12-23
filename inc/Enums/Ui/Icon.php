@@ -40,6 +40,17 @@ enum Icon: string {
 	case ChevronDown  = 'chevron_down';
 	case Lock         = 'lock';
 
+	case ActionView = 'action_view';
+	case ActionEdit = 'action_edit';
+	case ActionDelete = 'action_delete';
+	case ActionEnroll = 'action_enroll';
+	case ActionExpel = 'action_expel';
+	case ActionTransfer = 'action_transfer';
+	case ActionMore = 'action_more';
+	case ActionCopy = 'action_copy';
+	case ActionRefresh = 'action_refresh';
+	case ActionLink = 'action_link';
+
 	case Clock = 'clock';
 
 	/** «Завершить работу/контрольную» (флажок). */
@@ -91,6 +102,16 @@ enum Icon: string {
 
 	private function defaultSize(): int {
 		return match ( $this ) {
+			self::ActionView,
+			self::ActionEdit,
+			self::ActionDelete,
+			self::ActionEnroll,
+			self::ActionExpel,
+			self::ActionTransfer,
+			self::ActionMore,
+			self::ActionCopy,
+			self::ActionRefresh,
+			self::ActionLink => 19,
 			self::BrandMark       => 18,
 			self::SidebarCollapse => 17,
 			self::SidebarExpand   => 18,
@@ -128,6 +149,16 @@ enum Icon: string {
 
 	private function body(): string {
 		return match ( $this ) {
+			self::ActionView => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10s3-5.8 8-5.8 8 5.8 8 5.8-3 5.8-8 5.8S2 10 2 10Z"/><circle cx="10" cy="10" r="2.5"/></g>',
+			self::ActionEdit => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 13.5 10-10 3 3-10 10-4 .8.8-3.8ZM12.3 4.7l3 3"/></g>',
+			self::ActionDelete => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M7.5 5.5V3h5v2.5M5 5.5l.8 11h8.4l.8-11M8.2 8.5v5M11.8 8.5v5"/></g>',
+			self::ActionEnroll => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5h6.5v13H10M2.5 10h10m-3.8-3.8 3.8 3.8-3.8 3.8"/></g>',
+			self::ActionExpel => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5h6.5v13H10M12.5 10h-10m3.8-3.8L2.5 10l3.8 3.8"/></g>',
+			self::ActionTransfer => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5h14m-3.5-3.5L17 6.5 13.5 10M17 13.5H3m3.5-3.5L3 13.5 6.5 17"/></g>',
+			self::ActionCopy => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="6" width="10" height="11" rx="1.5"/><path d="M13 6V3H3v11h4"/></g>',
+			self::ActionRefresh => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9a6.5 6.5 0 1 0-1.6 5.3M16.5 3.5V9H11"/></g>',
+			self::ActionLink => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7 3.5-3.5a3.5 3.5 0 0 1 5 5L13 12m-1 1-3.5 3.5a3.5 3.5 0 0 1-5-5L7 8m.5 4.5 5-5"/></g>',
+			self::ActionMore => '<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="15.5" cy="10" r="1"/></g>',
 			self::BrandMark       => '<path d="M3 5.5 10 2l7 3.5L10 9 3 5.5z" fill="#fff"/><path d="M6 8v3.5c0 1.2 1.8 2.2 4 2.2s4-1 4-2.2V8" stroke="#fff" stroke-width="1.4" fill="none"/>',
 			self::SidebarCollapse => '<rect x="2.5" y="3.5" width="15" height="13" rx="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.5"/><path d="M13.8 8 11.8 10l2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
 			self::SidebarExpand   => '<rect x="2.5" y="3.5" width="15" height="13" rx="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.5"/><path d="M11.6 8l2 2-2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',

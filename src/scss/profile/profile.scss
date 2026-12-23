@@ -5,6 +5,7 @@
 @use '../shared/bundle-colors' with ($cabinet: true);
 @use 'variables';
 @use '../shared/cabinet/theme';
+@use '../shared/cabinet/status-chip';
 @use '../shared/chip-palette';
 @use '../shared/code-block';
 @use 'components/base';
@@ -21,6 +22,11 @@
 
 // Изолированный бандл не грузит common.min.css — переиспользуем партиал напрямую.
 @use '../common/components/confirm-dialog';
+@use '../common/components/copy-button' with ($cabinet: true);
+@use '../common/components/clipboard-fallback';
+@use '../common/components/row-actions' with ($cabinet: true);
+@use '../common/components/tabs';
+@use '../common/components/toggle' with ($cabinet: true);
 @use '../common/components/tooltip' with ($cabinet: true);
 @use 'components/notifications';
 @use 'components/journal';

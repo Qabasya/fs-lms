@@ -251,7 +251,7 @@ readonly class PluginConfig {
 	 * Payload для шаблона таба конфигурации.
 	 * Для закрытых значений передаётся только признак наличия.
 	 */
-	public function viewState(): array {
+	public function coreViewState(): array {
 		$testEnvInConfig = defined( 'FS_LMS_TEST_ENV' );
 		$otpInConfig     = defined( 'FS_LMS_OTP_BYPASS_CODE' );
 
@@ -268,24 +268,35 @@ readonly class PluginConfig {
 			),
 			'enc_key_set'     => $this->isEncKeySet(),
 			'hash_salt_set'   => $this->isHashSaltSet(),
+		);
+	}
+
+	public function viewState(): array {
+		return $this->coreViewState() + array(
 			'brand_logo'      => array(
 				'id'  => $this->brandLogoId(),
 				'url' => $this->brandLogoUrl(),
 			),
 			'consultation_url' => $this->consultationUrl(),
 			'ranking'          => $this->rankingSettings(),
-			'exams'            => array(
-				'product_9'            => $this->examProductId( 9 ),
-				'product_11'           => $this->examProductId( 11 ),
-				'hold_minutes'         => $this->examHoldMinutes(),
-				'ip_active_holds'      => $this->examIpActiveHoldsLimit(),
-				'ip_hourly'            => $this->examIpHourlyLimit(),
-				'source_active_holds'  => $this->examSourceActiveHoldsLimit(),
-				'guest_retention_days' => $this->examGuestRetentionDays(),
-				'unpaid_retention_days' => $this->examUnpaidRetentionDays(),
-				'dates'                => $this->examDates(),
-				'contacts'             => $this->centerContactsFallback(),
-			),
+			'exams'            => $this->examViewState(),
 		);
 	}
+
+	/** Exam-only settings view; does not read unrelated secrets, branding or ranking. */
+	public function examViewState(): array {
+		return array(
+			'product_9'            => $this->examProductId( 9 ),
+			'product_11'           => $this->examProductId( 11 ),
+			'hold_minutes'         => $this->examHoldMinutes(),
+			'ip_active_holds'      => $this->examIpActiveHoldsLimit(),
+			'ip_hourly'            => $this->examIpHourlyLimit(),
+			'source_active_holds'  => $this->examSourceActiveHoldsLimit(),
+			'guest_retention_days' => $this->examGuestRetentionDays(),
+			'unpaid_retention_days' => $this->examUnpaidRetentionDays(),
+			'dates'                => $this->examDates(),
+			'contacts'             => $this->centerContactsFallback(),
+		);
+	}
+
 }

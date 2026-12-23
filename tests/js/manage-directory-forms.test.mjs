@@ -39,6 +39,9 @@ test('правка кабинета сохраняет отключённый с
 });
 
 test('редактор предмета сохраняет существующий ключ и передаёт 0 при создании без банка', () => {
+    const markup = directoryFields('subjects', { key: 'old', name: 'Предмет <1>' }, []);
+    assert.match(markup, /name="name" value="Предмет &lt;1&gt;" required/);
+    assert.equal((markup.match(/<input\b/g) || []).length, 1);
     const data = form([['name', 'Новый'], ['key', 'new'], ['tasks_count', '0']]);
     assert.deepEqual(directorySubmission('subjects', { key: 'old' }, data), { action: 'save', params: { key: 'old', name: 'Новый' } });
     assert.deepEqual(directorySubmission('subjects', null, data), { action: 'create', params: { key: 'new', name: 'Новый', tasks_count: '0' } });

@@ -24,7 +24,7 @@ import { fieldPickerHtml, beginFieldPickerLoad, pickerButtonHtml, beginPickerLoa
    getRoster / getFreeRooms / lessonCandidates / createIndividual / updateIndividual (+ updateExtra для `extra`).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { confirmDialog } from '../common/components/confirm-dialog.js';
+import { confirmPopover } from '../common/components/popconfirm.js';
 import { esc, toast, todayIso, openGradePopPositioned, closeGradePop, fmtDate, closeCtxMenu } from './utils.js';
 
 export function openIndiModal( o ) {
@@ -182,7 +182,7 @@ export function openIndiModal( o ) {
     $( '[data-gi="cancel"]' ).addEventListener( 'click', () => { closeStudentPicker(); closeGradePop(); } );
     if ( extra ) {
         $( '[data-gi="delete"]' ).addEventListener( 'click', async () => {
-            if ( ! await confirmDialog( 'Отменить дополнительное занятие? Ученики получат оповещение.', 'Отменить занятие', 'Не отменять' ) ) { return; }
+            if ( ! await confirmPopover( $( '[data-gi="delete"]' ), 'Отменить дополнительное занятие? Ученики получат оповещение.', 'Отменить занятие', { danger: true } ) ) { return; }
             closeGradePop();
             try {
                 await api( 'deleteExtra', { group_id: groupId(), extra_key: extra.extra_key } );

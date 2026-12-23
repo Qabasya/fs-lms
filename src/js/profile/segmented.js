@@ -56,7 +56,16 @@ export function bindCompactSegment(seg, trigger) {
     });
 }
 
-const ACTIVE = 'button.on, button[aria-selected="true"]';
+/** Segmented navigation keeps real link URLs (history, new tab and modifiers). */
+export function segmentedLinksHtml(label, entries) {
+    return `<nav class="prof-seg" aria-label="${esc(label)}">${entries.map(entry => {
+        const data = Object.entries(entry.data || {}).filter(([key]) => /^data-[a-z0-9-]+$/.test(key))
+            .map(([key, value]) => ` ${key}="${esc(value)}"`).join('');
+        return `<a href="${esc(entry.href)}"${data}${entry.active ? ' aria-current="page"' : ''}>${esc(entry.label)}</a>`;
+    }).join('')}</nav>`;
+}
+
+const ACTIVE = 'button.on, button[aria-selected="true"], a[aria-current="page"]';
 
 /**
  * Положение таблетки по ключу переключателя: переживает перерисовку экрана.
@@ -102,7 +111,7 @@ function currentPos(entry) {
 function keyOf(seg) {
     const screen = seg.closest('.prof-screen')?.dataset.screen ?? '';
     const own    = seg.id || seg.dataset.segKey || seg.getAttribute('aria-label') || '';
-    const items  = [...seg.querySelectorAll('button')].map((btn) => Object.values(btn.dataset).join(':'));
+    const items  = [...seg.querySelectorAll('button, a')].map((btn) => Object.values(btn.dataset).join(':'));
     return `${screen}>${own}>${items.join(',')}`;
 }
 
@@ -205,6 +214,6 @@ export function initSegmented(root = document.body) {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['class', 'aria-selected'],
+        attributeFilter: ['class', 'aria-selected', 'aria-current'],
     });
 }

@@ -19,6 +19,8 @@
   /* Не выше и не шире окна: на 1280×720 длинное меню прокручивается, а не уходит за край. */
   max-width: calc(100vw - rem(20)); max-height: calc(100vh - rem(20)); overflow-y: auto; overscroll-behavior: contain;
 }
+.prof-ctx-menu[data-popconfirm-menu] { inset: auto; margin: 0; }
+
 .prof-ctx-menu.open { display: block; animation: profCtxIn $tr ease; }
 
 /* Длинный список (больше 14 пунктов — utils.js CTX_SCROLL_AFTER): видно 14 строк, дальше прокрутка. */
@@ -100,19 +102,52 @@
   max-height: calc(100vh - rem(40)); padding: rem(18) rem(20);
 }
 
-/* Боковая панель: правая половина экрана на всю высоту (на узком экране — на весь экран) */
+/* Боковая панель: правая часть экрана на всю высоту (на узком экране — на весь экран) */
 .prof-grade-pop.is-drawer {
-  top: 0; right: 0; bottom: 0; left: auto; translate: none;
-  width: 50vw; min-width: rem(560); max-width: 100vw; max-height: none;
-  border-radius: 0; border-width: 0 0 0 1px; padding: rem(18) rem(20);
-  display: flex; flex-direction: column; overflow-y: hidden;
-  animation: profDrawerIn $tr-menu; /* выезжает справа, как сворачивание сайдбара — той же длительностью и кривой */
+  @include cab-drawer-frame;
+
+  padding: rem(18) rem(20);
+  display: flex; flex-direction: column;
+  animation: profDrawerIn $tr-drawer;
 }
 
-@keyframes profDrawerIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes profDrawerIn {
+  from { transform: translate3d(100%, 0, 0); }
+
+  to { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes profDrawerOut {
+  from { transform: translate3d(0, 0, 0); }
+
+  to { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes profDrawerBackdropIn {
+  from { opacity: 0; }
+
+  to { opacity: 1; }
+}
+
+@keyframes profDrawerBackdropOut {
+  from { opacity: 1; }
+
+  to { opacity: 0; }
+}
+
+.prof-grade-pop.is-drawer.is-closing {
+  animation: profDrawerOut $tr-drawer-close forwards;
+  pointer-events: none;
+}
+
+.prof-ctx-backdrop.is-drawer-backdrop { animation: profDrawerBackdropIn $tr-drawer; }
+.prof-ctx-backdrop.is-drawer-backdrop.is-closing { animation: profDrawerBackdropOut $tr-drawer-close forwards; }
 
 @media (prefers-reduced-motion: reduce) {
-  .prof-grade-pop.is-drawer { animation: none; }
+  .prof-grade-pop.is-drawer,
+  .prof-grade-pop.is-drawer.is-closing,
+  .prof-ctx-backdrop.is-drawer-backdrop,
+  .prof-ctx-backdrop.is-drawer-backdrop.is-closing { animation: none; }
 }
 .prof-grade-pop.is-drawer .gp-form { min-width: 0; flex: 1 1 auto; }
 

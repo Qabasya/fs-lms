@@ -32,6 +32,7 @@ class AdSyncSettingsController extends BaseController {
 
 	/** Собственное имя AJAX-действия (вне core AjaxHook — изоляция). */
 	public const SAVE_ACTION  = 'fs_lms_ad_sync_save';
+	public const MANAGE_READ_ACTION = 'fs_lms_ad_sync_manage_settings';
 	public const CHECK_ACTION = 'fs_lms_ad_sync_check';
 	public const FLUSH_ACTION = 'fs_lms_ad_sync_flush';
 	public const RETRY_ACTION = 'fs_lms_ad_sync_retry_dead';
@@ -49,6 +50,7 @@ class AdSyncSettingsController extends BaseController {
 
 	public function register(): void {
 		add_action( 'wp_ajax_' . self::SAVE_ACTION, array( $this->callbacks, 'ajaxSaveSettings' ) );
+		add_action( 'wp_ajax_' . self::MANAGE_READ_ACTION, array( $this->callbacks, 'ajaxManageSettings' ) );
 		add_action( 'wp_ajax_' . self::CHECK_ACTION, array( $this->callbacks, 'ajaxCheckConnection' ) );
 		add_action( 'wp_ajax_' . self::FLUSH_ACTION, array( $this->callbacks, 'ajaxDeliverNow' ) );
 		add_action( 'wp_ajax_' . self::RETRY_ACTION, array( $this->callbacks, 'ajaxRetryDead' ) );
@@ -68,7 +70,11 @@ class AdSyncSettingsController extends BaseController {
 	 */
 	public function registerSettingsTab( array $tabs ): array {
 		if ( $this->config->isEnabled() ) {
-			$tabs['tab-adsync'] = array( 'title' => 'AdSync', 'path' => $this->path( 'inc/Modules/AdSync/templates/settings-tab.php' ), 'group' => 'Интеграции' );
+			$path = $this->path( 'inc/Modules/AdSync/templates/settings-tab.php' );
+			$tabs['tab-adsync'] = array(
+				'title' => 'AdSync', 'path' => $path, 'group' => 'Интеграции',
+				'manage' => array( 'path' => $path, 'card' => 'adsync', 'readAction' => self::MANAGE_READ_ACTION ),
+			);
 		}
 		return $tabs;
 	}
@@ -95,7 +101,7 @@ class AdSyncSettingsController extends BaseController {
 		$modules[] = array(
 			'id'           => 'ad_sync',
 			'title'        => 'Синхронизация с доменом (AD)',
-			'description'  => 'Создание учётных записей в Active Directory по заявкам. Сайт сам отправляет задания серверу в офисе (push). При отключении исчезает секция «Синхронизация с доменом» во вкладке «AdSync» настроек.',
+			'description'  => 'Создание учётных записей в Active Directory по заявкам. Сайт сам отправляет задания серверу в офисе (push). При отключении исчезает секция «Синхронизация с доменом» во вкладке «Интеграции» настроек.',
 			'enabled'      => $this->config->isEnabled(),
 			'const_locked' => $const_defined,
 			'const_key'    => 'FS_LMS_AD_SYNC',

@@ -1,4 +1,6 @@
+import { userDirectoryRoot, refreshUserDirectory } from '../../../modules/user-directory-scope.js';
 import { TrialAccessModal } from '../../../modals/enrollment/applications/trial-access-modal.js';
+import { confirmPopover } from '../../../../common/components/popconfirm.js';
 import { ConfirmModal } from '../../../modals/confirm-modal.js';
 import { showNotice } from '../../../modules/utils.js';
 
@@ -17,7 +19,7 @@ export const TrialAccessModalManager = {
     },
 
     _bindEvents() {
-        $( document ).on( 'click', '.js-manage-trial', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click', '.js-manage-trial', ( e ) => {
             const { id, student, subject, active, guest, promo } = e.currentTarget.dataset;
             TrialAccessModal.open( id, student, subject, active === '1', guest, Boolean( guest || promo ) );
         } );
@@ -25,7 +27,12 @@ export const TrialAccessModalManager = {
         TrialAccessModal.$modal.on( 'click', '.js-revoke-trial', ( e ) => {
             const id = $( e.currentTarget ).data( 'id' );
             const promo = e.currentTarget.dataset.promo === '1';
-            TrialAccessModal.close( () => this._confirmRevoke( id, promo ) );
+            const anchor = e.currentTarget;
+            if (anchor.closest('.fs-user-panel')) {
+                this._confirmRevoke(id, promo, anchor);
+            } else {
+                TrialAccessModal.close(() => this._confirmRevoke(id, promo));
+            }
         } );
 
         TrialAccessModal.$modal.on( 'click', '.js-extend-trial', ( e ) => {
@@ -72,7 +79,7 @@ export const TrialAccessModalManager = {
         } )
             .done( ( res ) => {
                 if ( res.success ) {
-                    location.reload();
+                    refreshUserDirectory();
                     return;
                 }
                 TrialAccessModal.showError( res.data?.message || res.data || 'Не удалось выдать доступ.' );
@@ -99,7 +106,7 @@ export const TrialAccessModalManager = {
         } )
             .done( ( res ) => {
                 if ( res.success ) {
-                    location.reload();
+                    refreshUserDirectory();
                     return;
                 }
                 btn.disabled = false;
@@ -115,10 +122,26 @@ export const TrialAccessModalManager = {
      * @private
      * @param {string|number} id ID заявки
      */
-    _confirmRevoke( id, promo ) {
+    _confirmRevoke( id, promo, anchor = null ) {
+        const message = promo ? 'Промоаккаунт и заявка будут удалены. Результат пробного экзамена сохранится. Продолжить?' : 'Ученик потеряет доступ к группе. Учётка, заведённая для доступа, будет удалена вместе с его работами за это время. Продолжить?';
+        if (anchor) {
+            confirmPopover(anchor, message, 'Снять доступ', {
+                danger: true,
+                run: async () => {
+                    const response = await $.post(fs_lms_vars.ajaxurl, {
+                        action: fs_lms_vars.ajax_actions.revokeTrialAccess,
+                        security: appVars.nonces.enroll,
+                        application_id: id,
+                    });
+                    if (!response.success) throw new Error(response.data?.message || response.data || 'Не удалось снять доступ.');
+                    TrialAccessModal.close(() => refreshUserDirectory());
+                },
+            });
+            return;
+        }
         ConfirmModal.confirm( {
             title:       'Снять временный доступ',
-            message:     promo ? 'Промоаккаунт и заявка будут удалены. Результат пробного экзамена сохранится. Продолжить?' : 'Ученик потеряет доступ к группе. Учётка, заведённая для доступа, будет удалена вместе с его работами за это время. Продолжить?',
+            message,
             confirmText: 'Снять доступ',
             cancelText:  'Отмена',
             size:        'sm',
@@ -140,7 +163,7 @@ export const TrialAccessModalManager = {
         } )
             .done( ( res ) => {
                 if ( res.success ) {
-                    location.reload();
+                    refreshUserDirectory();
                     return;
                 }
                 showNotice( res.data?.message || res.data || 'Не удалось снять доступ.', 'error', $( '.fs-lms-applications, .fs-lms-exam-guests' ) );

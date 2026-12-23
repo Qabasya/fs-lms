@@ -89,3 +89,38 @@
   .fs-confirm-overlay,
   .fs-confirm-dialog { animation: none; }
 }
+
+/* Anchored confirmation in the cabinet. Native popover keeps it above scroll containers. */
+.fs-popconfirm {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 320px;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 10px);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  font: inherit;
+
+  p { margin: 0 0 12px; white-space: normal; overflow-wrap: anywhere; }
+  [role="alert"] { color: var(--err-text); }
+}
+
+.fs-popconfirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+
+  .fs-popconfirm-danger {
+    border-color: var(--err);
+    background: var(--err);
+    color: var(--ink-inverse);
+
+    &:hover { background: var(--err-text); border-color: var(--err-text); }
+  }
+}

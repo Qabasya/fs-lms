@@ -10,6 +10,7 @@ declare( strict_types=1 );
  */
 
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Exam\ExamRegistrationStatus;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Log\LogNameResolver;
@@ -152,20 +153,32 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 					<td class="column-title">
 						<?php echo esc_html( '' !== $guest['session'] ? $guest['session'] : 'не записан' ); ?>
 						<?php if ( '' !== $guest['status'] ) : ?>
-							<span class="fs-logs__subline fs-code-sm fs-text-muted"><?php echo esc_html( $guest['status'] ); ?></span>
+							<?php if ( ! empty( $manage_panel ) ) : ?>
+								<div class="fs-guest-status">
+									<?php render_fs_status_chip( $guest['status'], match ( ExamRegistrationStatus::tryFrom( $guest['status_key'] ?? '' ) ) {
+										ExamRegistrationStatus::Confirmed => 'ok',
+										ExamRegistrationStatus::Transferred => 'saved',
+										ExamRegistrationStatus::Cancelled, ExamRegistrationStatus::Missed => 'no',
+										default => 'none',
+									} ); ?>
+								</div>
+							<?php else : ?>
+								<span class="fs-logs__subline fs-code-sm fs-text-muted"><?php echo esc_html( $guest['status'] ); ?></span>
+							<?php endif; ?>
 						<?php endif; ?>
 					</td>
 					<td class="column-actions">
 						<?php if ( '' !== $guest['apply_link'] && $canEnroll ) : ?>
 							<?php render_fs_row_actions( array( array(
-								'label'        => '' === $guest['promo_id'] ? 'Зачислить временно' : 'Промодоступ',
+								'label'        => '' === $guest['promo_id'] ? 'Зачислить временно' : ( ! empty( $manage_panel ) ? 'Промо доступ' : 'Промодоступ' ),
+								'icon'         => \Inc\Enums\Ui\Icon::ActionEnroll,
 								'class'        => 'js-manage-trial',
 								'data-id'      => $guest['promo_id'],
 								'data-guest'   => $guest['guest_id'],
 								'data-subject' => $guest['subject_key'],
 								'data-student' => $guest['name'],
 								'data-active'  => '' === $guest['promo_id'] ? '0' : '1',
-							) ) ); ?>
+							) ), ! empty( $manage_panel ) && '' === $guest['promo_id'] ); ?>
 						<?php elseif ( '' !== $guest['apply_link'] ) : ?>
 							<a href="<?php echo esc_url( $guest['apply_link'] ); ?>" class="js-guest-apply-link" data-link="<?php echo esc_attr( $guest['apply_link'] ); ?>">Выдать ссылку</a>
 						<?php endif; ?>
@@ -176,7 +189,7 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 		</tbody>
 	</table>
 
-	<?php render_fs_pagination( $page, $pages, add_query_arg( 'paged', '%#%', $pageUrl ) ); ?>
+	<?php render_fs_pagination( $page, $pages, add_query_arg( array( 'paged' => '%#%' ), $pageUrl ) ); ?>
 
 </div>
 

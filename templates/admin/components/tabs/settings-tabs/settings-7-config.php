@@ -34,6 +34,16 @@ $can_edit_core = current_user_can( \Inc\Enums\Access\Capability::Admin->value );
 
 	<?php settings_errors(); ?>
 
+	<?php if ( isset( $core_settings_url, $consultation_settings_url, $ranking_settings_url ) ) : ?>
+		<div class="fs-card fs-card--flat">
+			<div class="fs-card__body">
+				<p>Основные настройки перенесены в личный кабинет.</p>
+				<a class="button" href="<?php echo esc_url( $core_settings_url ); ?>">Система</a>
+				<a class="button" href="<?php echo esc_url( $consultation_settings_url ); ?>">Оформление</a>
+				<a class="button" href="<?php echo esc_url( $ranking_settings_url ); ?>">Рейтинг</a>
+			</div>
+		</div>
+	<?php else : ?>
 	<!-- ======== Тестовое окружение ======== -->
 	<form id="fs-config-form" class="fs-config-form">
 		<div class="fs-card fs-card--flat">
@@ -126,7 +136,12 @@ $can_edit_core = current_user_can( \Inc\Enums\Access\Capability::Admin->value );
 		</div>
 	</form>
 
-	<?php if ( isset( $load_ranking_settings_view ) ) : ?>
+	<?php if ( isset( $ranking_settings_url ) ) : ?>
+		<div class="fs-card fs-card--flat" id="fs-ranking-settings">
+			<div class="fs-card__header"><h2 class="fs-card__title">Рейтинг</h2></div>
+			<div class="fs-card__body"><a class="button" href="<?php echo esc_url( $ranking_settings_url ); ?>">Настроить рейтинг</a></div>
+		</div>
+	<?php elseif ( isset( $load_ranking_settings_view ) ) : ?>
 		<?php require FS_LMS_PATH . 'templates/admin/components/tabs/settings-tabs/settings-ranking.php'; ?>
 	<?php endif; ?>
 
@@ -177,6 +192,8 @@ $can_edit_core = current_user_can( \Inc\Enums\Access\Capability::Admin->value );
 
 		</div>
 	</div>
+
+	<?php endif; ?>
 
 	<?php
 	/**

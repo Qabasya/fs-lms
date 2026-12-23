@@ -1,4 +1,6 @@
+import { userDirectoryRoot, refreshUserDirectory } from '../../modules/user-directory-scope.js';
 import { openModal, closeModal, bindEsc, unbindEsc } from '../../modules/modal-base.js';
+import { openExistingPopconfirm } from '../../../common/components/popconfirm.js';
 
 const $ = jQuery;
 
@@ -15,6 +17,7 @@ export const StudentTransferManager = {
         let records = [];
         let person;
         let saving = false;
+        let popup;
 
         function updateChoices() {
             const selected = records.find( record => record.id === Number( source.value ) );
@@ -29,20 +32,29 @@ export const StudentTransferManager = {
             message.textContent = confirm.disabled ? 'Для этого зачисления нет другой доступной группы по этому направлению.' : '';
         }
 
-        $( document ).on( 'click', '.js-transfer-student', function () {
-            trigger = this.closest( '.fs-row-actions' )?.querySelector( '[popovertarget]' );
+        $( userDirectoryRoot() ).on( 'click', '.js-transfer-student', function () {
+            if (saving || popup) return;
+            trigger = this.closest( '.fs-row-menu' )?.previousElementSibling || this;
             person = this.dataset.person;
             records = JSON.parse( this.dataset.records );
             dialog.querySelector( '.js-student-name' ).textContent = this.dataset.name;
             source.replaceChildren( ...records.map( record => new Option( record.name, record.id ) ) );
             updateChoices();
+            if (this.closest('.fs-user-panel') && typeof dialog.showPopover === 'function') {
+                popup = openExistingPopconfirm(trigger, dialog, {
+                    focus: source.hidden ? source.nextElementSibling : source, canClose: () => !saving,
+                    onClose: () => { popup = undefined; },
+                });
+                if (popup) return;
+            }
             openModal( $modal );
-            source.focus();
+            (source.hidden ? source.nextElementSibling : source).focus();
             bindEsc( 'studentTransfer', close );
         } );
         source.addEventListener( 'change', updateChoices );
         function close() {
             if ( saving ) return;
+            if (popup) { popup.close(false); return; }
             unbindEsc( 'studentTransfer' );
             closeModal( $modal, () => trigger?.focus() );
         }
@@ -62,7 +74,8 @@ export const StudentTransferManager = {
                     group_id: target.value,
                 } );
                 if ( response.success ) {
-                    window.location.reload();
+                    popup?.close(true, true);
+                    refreshUserDirectory();
                     return;
                 }
                 message.textContent = response.data?.message || response.data || 'Не удалось перевести ученика.';
@@ -71,6 +84,7 @@ export const StudentTransferManager = {
             } finally {
                 saving = false;
                 $( form.elements ).prop( 'disabled', false );
+                popup?.place();
             }
         } );
     },

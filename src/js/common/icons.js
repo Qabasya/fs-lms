@@ -152,6 +152,12 @@ export const icoCalendarBoard = ( s = 19 ) =>
 export const icoBook = ( s = 19 ) =>
 	stroke20( '<path d="M4 4h7v12H4zM11 4h5v12h-5" stroke="{c}" stroke-width="1.6" stroke-linejoin="round"/>', s );
 
+export const icoSliders = ( s = 19 ) =>
+	stroke20( '<path d="M3 5h14M3 10h14M3 15h14" stroke="{c}" stroke-width="1.6" stroke-linecap="round"/><path d="M7 3v4m6 1v4m-5 1v4" stroke="{c}" stroke-width="2.4" stroke-linecap="round"/>', s );
+
+export const icoPrinter = ( s = 19 ) =>
+	stroke20( '<path d="M6 7V3h8v4M6 14H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2M6 12h8v5H6zM15 10h.5" stroke="{c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', s );
+
 export const icoStar = ( s = 19 ) =>
 	stroke20( '<path d="M10 3 12 7l4.5.6-3.3 3.2.8 4.5L10 13.2 6 15.5l.8-4.5L3.5 7.7 8 7z" stroke="{c}" stroke-width="1.5" stroke-linejoin="round"/>', s );
 
@@ -231,3 +237,12 @@ export const STEP_GLYPHS = {
 /** Глиф типа шага для админки (fill наследуется из CSS, как в конструкторе). */
 export const stepIcon = ( ui, s = 22 ) =>
 	`<svg viewBox="0 0 24 24" width="${ s }" height="${ s }">${ STEP_GLYPHS[ ui ] || STEP_GLYPHS.lecture }</svg>`;
+
+// Контурные иконки действий в таблицах; зеркало Inc\Enums\Ui\Icon.
+export const icoActionView = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10s3-5.8 8-5.8 8 5.8 8 5.8-3 5.8-8 5.8S2 10 2 10Z"/><circle cx="10" cy="10" r="2.5"/></g>', s);
+export const icoActionEdit = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 13.5 10-10 3 3-10 10-4 .8.8-3.8ZM12.3 4.7l3 3"/></g>', s);
+export const icoActionDelete = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h13M7.5 5.5V3h5v2.5M5 5.5l.8 11h8.4l.8-11M8.2 8.5v5M11.8 8.5v5"/></g>', s);
+export const icoActionEnroll = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5h6.5v13H10M2.5 10h10m-3.8-3.8 3.8 3.8-3.8 3.8"/></g>', s);
+export const icoActionExpel = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5h6.5v13H10M12.5 10h-10m3.8-3.8L2.5 10l3.8 3.8"/></g>', s);
+export const icoActionTransfer = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5h14m-3.5-3.5L17 6.5 13.5 10M17 13.5H3m3.5-3.5L3 13.5 6.5 17"/></g>', s);
+export const icoActionMore = (s = 19) => stroke20('<g stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.5" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="15.5" cy="10" r="1"/></g>', s);

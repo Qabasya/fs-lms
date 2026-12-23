@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Modules\DaData\Controllers;
 
 use Inc\Core\BaseController;
+use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
 use Inc\Modules\DaData\Callbacks\DaDataSettingsCallbacks;
 use Inc\Modules\DaData\Config\DaDataConfig;
@@ -13,12 +14,12 @@ use Inc\Shared\Traits\Sanitizer;
 /**
  * Class DaDataSettingsController
  *
- * Admin-настройки модуля DaData: секция в табе «Конфигурация» через generic-хук ядра
- * `fs_lms_config_sections` (ядро о модуле не знает), регистрация в Dashboard
+ * Настройки модуля DaData: секция Manage «Интеграции» через generic-хук ядра
+ * `fs_lms_manage_integrations` (ядро о модуле не знает), регистрация в Dashboard
  * (`fs_lms_dashboard_modules`), тумблер вкл/выкл (`fs_lms_module_toggle_dadata`)
- * и собственный admin-JS (сохранение токена; модуль self-contained, не лезет в core-бандл).
+ * и собственное AJAX-сохранение (без зависимости ядра от модуля).
  *
- * Секция в Конфигурации показывается только когда модуль включён.
+ * Секция в «Интеграции» показывается только когда модуль включён.
  *
  * @package Inc\Modules\DaData\Controllers
  */
@@ -38,10 +39,34 @@ class DaDataSettingsController extends BaseController {
 
 	public function register(): void {
 		add_action( 'wp_ajax_' . self::SAVE_ACTION, array( $this->callbacks, 'ajaxSaveSettings' ) );
-		add_action( 'fs_lms_config_sections', array( $this, 'renderSection' ) );
+		add_filter( 'fs_lms_manage_integrations', array( $this, 'registerManageIntegration' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueueAssets' ) );
 		add_filter( 'fs_lms_dashboard_modules', array( $this, 'registerDashboardModule' ) );
 		add_action( 'fs_lms_module_toggle_dadata', array( $this, 'onToggle' ) );
+	}
+
+	/** Отложенная регистрация: значения читаются только при загрузке «Интеграции». */
+	public function registerManageIntegration( array $providers ): array {
+		if ( $this->config->isEnabled() ) {
+			$providers['dadata'] = $this->manageSettingsView( ... );
+		}
+		return $providers;
+	}
+
+	public function manageSettingsView(): array {
+		return array(
+			'title' => 'Автодополнение DaData',
+			'description' => 'Подсказки ФИО, email и адресов на формах заявки, регистрации на экзамен и завершения регистрации.',
+			'help' => array( 'url' => 'https://dadata.ru/profile/#info', 'text' => 'Откройте Профиль → API, скопируйте API-ключ (секретный ключ не требуется) и сохраните его.' ),
+			'fields' => array(
+				array( 'name' => 'dadata_token', 'label' => 'DaData API Token', 'type' => 'password',
+					'configured' => '' !== $this->config->token(), 'locked' => $this->config->tokenFromConstant(),
+					'constant' => 'DADATA_API_TOKEN' ),
+			),
+			'edit' => current_user_can( Capability::Admin->value ) ? array(
+				'nonce' => Nonce::Config->create(), 'actions' => array( 'save' => self::SAVE_ACTION ),
+			) : null,
+		);
 	}
 
 	/**
@@ -67,7 +92,7 @@ class DaDataSettingsController extends BaseController {
 		$modules[] = array(
 			'id'           => 'dadata',
 			'title'        => 'Автодополнение DaData',
-			'description'  => 'Подсказки ФИО и email в заявке, регистрации на экзамен и завершении регистрации; адреса — при завершении регистрации. При включении в Конфигурации появляется секция с вводом токена.',
+			'description'  => 'Подсказки ФИО и email в заявке, регистрации на экзамен и завершении регистрации; адреса — при завершении регистрации. При включении в «Интеграции» появляется секция с вводом токена.',
 			'enabled'      => $this->config->isEnabled(),
 			'const_locked' => defined( 'FS_LMS_DADATA' ),
 			'const_key'    => 'FS_LMS_DADATA',
@@ -81,7 +106,7 @@ class DaDataSettingsController extends BaseController {
 	}
 
 	public function enqueueAssets( string $hook ): void {
-		if ( 'fs_lms_settings' !== $this->sanitizeGetKey( 'page' ) ) {
+		if ( 'fs_lms_settings' !== $this->sanitizeGetKey( 'page' ) || false === has_filter( 'fs_lms_config_sections' ) ) {
 			return;
 		}
 

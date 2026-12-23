@@ -7,6 +7,7 @@ namespace Unit\Modules\AdSync;
 use Inc\Modules\AdSync\Callbacks\AdSyncSettingsCallbacks;
 use Inc\Modules\AdSync\Config\AdSyncConfig;
 use Inc\Modules\AdSync\Repositories\AdOutboxRepository;
+use Inc\Modules\AdSync\Repositories\AdSyncStateRepository;
 use Inc\Modules\AdSync\Services\AdDeliveryService;
 use Inc\Modules\AdSync\Services\AdExclusionService;
 use Inc\Modules\AdSync\Services\AdFullSyncService;
@@ -22,7 +23,7 @@ class AdSyncSettingsCallbacksTest extends TestCase {
 		$config = $this->createMock( AdSyncConfig::class );
 		$config->method( 'isEnabled' )->willReturn( true );
 		$this->sync = $this->createMock( AdFullSyncService::class );
-		$this->callback = new AdSyncSettingsCallbacks( $config, $this->createMock( SubjectRepository::class ), $this->createMock( AdDeliveryService::class ), $this->createMock( AdOutboxRepository::class ), $this->createMock( AdExclusionService::class ), $this->sync );
+		$this->callback = new AdSyncSettingsCallbacks( $config, $this->createMock( SubjectRepository::class ), $this->createMock( AdDeliveryService::class ), $this->createMock( AdOutboxRepository::class ), $this->createMock( AdExclusionService::class ), $this->sync, $this->createStub( AdSyncStateRepository::class ) );
 	}
 
 	protected function tearDown(): void { fs_test_reset_ajax(); }

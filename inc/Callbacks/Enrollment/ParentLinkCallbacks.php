@@ -71,8 +71,8 @@ class ParentLinkCallbacks extends BaseController {
 	}
 
 	/**
-	 * AJAX: ссылку скопировали — счётчик её жизни идёт заново (72 часа).
-	 * Повторное копирование сбрасывает его. Params: application_id.
+	 * AJAX: чтение выданной ссылки, явная выдача/продление/смена типа.
+	 * Без join_operation сохраняется прежний контракт WP-админки.
 	 */
 	public function ajaxTouchJoinLink(): void {
 		$this->authorize( Nonce::Manager, Capability::ManageApplications );
@@ -84,7 +84,15 @@ class ParentLinkCallbacks extends BaseController {
 			if ( null === $type ) {
 				throw new \DomainException( 'Неизвестный тип анкеты.' );
 			}
-			$result = $this->applications->refreshJoinExpiry( $applicationId, $type, $this->sanitizeBool( 'renew' ) );
+			$operation = $this->sanitizeKey( 'join_operation' );
+			$result = match ( $operation ) {
+				'copy' => $this->applications->readIssuedJoin( $applicationId, $type ),
+				'create' => $this->applications->refreshJoinExpiry( $applicationId, $type, false, false ),
+				'renew' => $this->applications->refreshJoinExpiry( $applicationId, $type, true, true ),
+				'switch' => $this->applications->refreshJoinExpiry( $applicationId, $type, false, true ),
+				'' => $this->applications->refreshJoinExpiry( $applicationId, $type, $this->sanitizeBool( 'renew' ) ),
+				default => throw new \DomainException( 'Неизвестное действие со ссылкой.' ),
+			};
 			$expiresAt = $result->expiresAt;
 		} catch ( \InvalidArgumentException | \DomainException | \RuntimeException $e ) {
 			$this->error( $e->getMessage() );
@@ -96,6 +104,8 @@ class ParentLinkCallbacks extends BaseController {
 			'join_url' => $result->joinUrl,
 			// Локальное время для подписи под кнопкой: срок хранится в UTC.
 			'expires_at_local' => get_date_from_gmt( $expiresAt, 'j F, H:i' ),
+			'expires_at_display' => get_date_from_gmt( $expiresAt, 'd.m.Y, H:i' ),
+			'expires_in' => max( 0, strtotime( $expiresAt . ' UTC' ) - time() ),
 		) );
 	}
 

@@ -14,6 +14,7 @@
  * @requires StudentPersonModal - UI-компонент модального окна
  */
 
+import { userDirectoryRoot } from '../../../modules/user-directory-scope.js';
 import { StudentPersonModal } from '../../../modals/enrollment/person/student-person-modal.js';
 import { createPersonActions } from './person-modal-actions.js';
 import { PiiExportService } from '../../../services/pii-export-service.js';
@@ -74,7 +75,7 @@ export const StudentPersonModalManager = {
     /**
      * Привязка обработчиков событий.
      * Используется неймспейсинг событий (например, 'click.spmm') для точечного управления обработчиками.
-     * Это позволяет в будущем удалить только обработчики этого модуля через $(document).off('click.spmm'),
+     * Это позволяет в будущем удалить только обработчики этого модуля через $( userDirectoryRoot() ).off('click.spmm'),
      * не затрагивая другие части системы.
      * @private
      */
@@ -82,43 +83,43 @@ export const StudentPersonModalManager = {
         // Открытие модального окна при клике на кнопку просмотра студента.
         // Селектор [data-person-type="student"] гарантирует, что обработчик сработает 
         // только для студентов, а не для родителей (у которых person-type="parent").
-        $( document ).on( 'click.spmm', '.js-view-person[data-person-type="student"]', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm', '.js-view-person[data-person-type="student"]', ( e ) => {
             e.preventDefault();
             this._openModal( $( e.currentTarget ) );
         } );
 
         // Раскрытие всех маскированных персональных данных (без перехода в режим редактирования)
-        $( document ).on( 'click.spmm_reveal', '#fs-student-person-modal .js-reveal-all', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm_reveal', '#fs-student-person-modal .js-reveal-all', ( e ) => {
             e.preventDefault();
             this._revealAll();
         } );
 
         // Включение режима редактирования с предварительной загрузкой полных данных
-        $( document ).on( 'click.spmm_edit', '#fs-student-person-modal .js-pmm-edit', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm_edit', '#fs-student-person-modal .js-pmm-edit', ( e ) => {
             e.preventDefault();
             this._startEditing();
         } );
 
         // Отмена редактирования и возврат к режиму просмотра
-        $( document ).on( 'click.spmm_cancel', '#fs-student-person-modal .js-pmm-cancel', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm_cancel', '#fs-student-person-modal .js-pmm-cancel', ( e ) => {
             e.preventDefault();
             StudentPersonModal.setEditing( false );
         } );
 
         // Сохранение изменений данных студента
-        $( document ).on( 'click.spmm_save', '#fs-student-person-modal .js-pmm-save', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm_save', '#fs-student-person-modal .js-pmm-save', ( e ) => {
             e.preventDefault();
             this._save();
         } );
 
         // Снятие блокировки входа аккаунта студента (после серии неверных паролей)
-        $( document ).on( 'click.spmm_unlock', '#fs-student-person-modal .js-pmm-unlock', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm_unlock', '#fs-student-person-modal .js-pmm-unlock', ( e ) => {
             e.preventDefault();
             actions.unlockLogin( StudentPersonModal.getWpUserId(), $( e.currentTarget ) );
         } );
 
         // Экспорт персональных данных студента в файл
-        $( document ).on( 'click.spmm_export', '.js-export-person[data-person-type="student"]', ( e ) => {
+        $( userDirectoryRoot() ).on( 'click.spmm_export', '.js-export-person[data-person-type="student"]', ( e ) => {
             e.preventDefault();
             const personId = parseInt( $( e.currentTarget ).data( 'personId' ), 10 );
             if ( personId ) this._export( personId );
@@ -126,19 +127,19 @@ export const StudentPersonModalManager = {
 
         // Подписка на кастомное событие полного отчисления студента.
         // Если студент отчислен полностью (не осталось ни одного зачисления), закрываем модалку.
-        $( document ).on( 'fs:student:expelled', () => {
+        $( userDirectoryRoot() ).on( 'fs:student:expelled', () => {
             StudentPersonModal.close();
         } );
 
         // Подписка на событие частичного отчисления (удалено одно из нескольких зачислений).
         // Также закрываем модалку, так как данные устарели и требуют перезагрузки.
-        $( document ).on( 'fs:student:expel-partial', () => {
+        $( userDirectoryRoot() ).on( 'fs:student:expel-partial', () => {
             StudentPersonModal.close();
         } );
 
         // Подписка на событие регенерации пароля (может быть вызвано из других частей системы).
         // Деструктуризация { wpUserId, $btn } извлекает параметры события.
-        $( document ).on( 'fs-lms:spm-regenerate-password', ( e, { wpUserId, $btn } ) => {
+        $( userDirectoryRoot() ).on( 'fs-lms:spm-regenerate-password', ( e, { wpUserId, $btn } ) => {
             this._regeneratePassword( wpUserId, $btn );
         } );
     },
