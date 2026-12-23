@@ -12,6 +12,7 @@ use Inc\Repositories\WPDBRepositories\SubstitutionRepository;
 use Inc\Services\Person\PresenceService;
 use Inc\Services\Profile\AdminAlertCronService;
 use Inc\Services\Profile\AdminAlertService;
+use Inc\Services\Profile\DashboardService;
 use Inc\Services\Profile\NotificationService;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +25,7 @@ class AdminAlertCronServiceTest extends TestCase {
 	private GroupLessonRepository&\PHPUnit\Framework\MockObject\MockObject  $groupLessons;
 	private SubstitutionRepository&\PHPUnit\Framework\MockObject\MockObject $substitutions;
 	private PresenceService&\PHPUnit\Framework\MockObject\MockObject        $presence;
+	private DashboardService&\PHPUnit\Framework\MockObject\MockObject $dashboard;
 	private AdminAlertCronService $service;
 
 	/** @var array<int, array{0: NotificationType, 1: string, 2: int[]}> */
@@ -37,6 +39,7 @@ class AdminAlertCronServiceTest extends TestCase {
 		$this->groupLessons  = $this->createMock( GroupLessonRepository::class );
 		$this->substitutions = $this->createMock( SubstitutionRepository::class );
 		$this->presence      = $this->createMock( PresenceService::class );
+		$this->dashboard     = $this->createMock( DashboardService::class );
 
 		$clock = $this->createMock( ClockInterface::class );
 		$clock->method( 'now' )->willReturn( self::NOW );
@@ -54,7 +57,22 @@ class AdminAlertCronServiceTest extends TestCase {
 			$this->substitutions,
 			$this->presence,
 			$clock,
+			$this->dashboard,
 		);
+	}
+
+	public function test_missing_topic_alert_goes_to_plugin_admins_and_teacher_gets_a_separate_reminder(): void {
+		$this->notifications->expects( self::once() )->method( 'adminUserIds' )->willReturn( array( 2 ) );
+		$this->dashboard->method( 'missingTopics' )->with( 0, true )->willReturn( array( array(
+			'key' => '5:2026-05-20 12:30', 'group_id' => 5, 'date' => '2026-05-20', 'teacher_id' => 55,
+		) ) );
+
+		$this->service->missingTopicTick();
+
+		self::assertSame( array(
+			array( NotificationType::MissingTopic, 'missing_topic:5:2026-05-20 12:30', array( 2 ) ),
+			array( NotificationType::MissingTopicTeacher, 'missing_topic_teacher:5:2026-05-20 12:30', array( 55 ) ),
+		), $this->pushed );
 	}
 
 	private function lesson( array $overrides = array() ): GroupLessonDTO {

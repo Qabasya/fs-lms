@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Repositories\WPDBRepositories;
 
 use Inc\DTO\Profile\NotificationDTO;
+use Inc\Enums\Profile\NotificationType;
 use Inc\Enums\Settings\TableName;
 
 /**
@@ -96,13 +97,13 @@ class NotificationRepository {
 	}
 
 	/** @return NotificationDTO[] Последние N уведомлений получателя, свежие сверху. */
-	public function listRecent( int $userId, int $limit = 30 ): array {
+	public function listRecent( int $userId, int $limit = 30, bool $includeMissingTopic = true ): array {
+		$args = array( $this->table, $userId, (int) $includeMissingTopic, NotificationType::MissingTopic->value, $limit );
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE recipient_user_id = %d ORDER BY created_at DESC LIMIT %d',
-				$this->table,
-				$userId,
-				$limit
+				'SELECT * FROM %i WHERE recipient_user_id = %d AND (%d = 1 OR type <> %s)
+				 ORDER BY created_at DESC LIMIT %d',
+				$args
 			),
 			ARRAY_A
 		);
@@ -142,14 +143,13 @@ class NotificationRepository {
 	 *
 	 * @return NotificationDTO[]
 	 */
-	public function listUnseenAfter( int $userId, int $afterId, int $limit = 5 ): array {
+	public function listUnseenAfter( int $userId, int $afterId, int $limit = 5, bool $includeMissingTopic = true ): array {
+		$args = array( $this->table, $userId, (int) $includeMissingTopic, NotificationType::MissingTopic->value, $afterId, $limit );
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE recipient_user_id = %d AND seen_at IS NULL AND id > %d ORDER BY id ASC LIMIT %d',
-				$this->table,
-				$userId,
-				$afterId,
-				$limit
+				'SELECT * FROM %i WHERE recipient_user_id = %d AND (%d = 1 OR type <> %s)
+				 AND seen_at IS NULL AND id > %d ORDER BY id ASC LIMIT %d',
+				$args
 			),
 			ARRAY_A
 		);
@@ -158,12 +158,12 @@ class NotificationRepository {
 	}
 
 	/** Самый свежий id уведомлений получателя (0 — нет ни одного). */
-	public function latestId( int $userId ): int {
+	public function latestId( int $userId, bool $includeMissingTopic = true ): int {
+		$args = array( $this->table, $userId, (int) $includeMissingTopic, NotificationType::MissingTopic->value );
 		return (int) $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				'SELECT MAX(id) FROM %i WHERE recipient_user_id = %d',
-				$this->table,
-				$userId
+				'SELECT MAX(id) FROM %i WHERE recipient_user_id = %d AND (%d = 1 OR type <> %s)',
+				$args
 			)
 		);
 	}
@@ -183,12 +183,13 @@ class NotificationRepository {
 		return $row ? NotificationDTO::fromArray( $row ) : null;
 	}
 
-	public function unseenCount( int $userId ): int {
+	/** Число непросмотренных уведомлений для счётчика колокольчика. */
+	public function unseenCount( int $userId, bool $includeMissingTopic = true ): int {
+		$args = array( $this->table, $userId, (int) $includeMissingTopic, NotificationType::MissingTopic->value );
 		return (int) $this->wpdb->get_var(
 			$this->wpdb->prepare(
-				'SELECT COUNT(*) FROM %i WHERE recipient_user_id = %d AND seen_at IS NULL',
-				$this->table,
-				$userId
+				'SELECT COUNT(*) FROM %i WHERE recipient_user_id = %d AND (%d = 1 OR type <> %s) AND seen_at IS NULL',
+				$args
 			)
 		);
 	}
