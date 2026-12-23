@@ -11,7 +11,6 @@ import { fieldPickerHtml } from './picker.js';
 import { esc, toast, fmtNum, fmtDateTime, fmtDuration } from './utils.js';
 import { icoChevronLeft } from '../common/icons.js';
 import { createApi } from './api.js';
-import { confirmDialog } from '../common/components/confirm-dialog.js';
 import { confirmPopover } from '../common/components/popconfirm.js';
 import { renderTask, hybridGradeBlock, VERDICT_LABEL, verdictKey } from './task-render.js';
 import { scanCard, wireScanUpload } from './exams/exam-scan.js';
@@ -180,8 +179,8 @@ function render(d, history = []) {
                 </div>
                 <div class="smh-actions">
                     ${d.review_url ? `<a class="prof-btn prof-btn-sm" href="${esc(d.review_url)}" target="_blank" rel="noopener">Лист результатов</a>` : ''}
-                    ${guestResultLink ? '<button class="prof-btn prof-btn-sm sum-result-link" title="Выдать ссылку на лист результатов и скопировать её">Лист результатов</button>' : ''}
-                    ${isApproved ? '<span class="sum-approved-badge" title="Ответы открыты ученику">Утверждена</span>' : ''}
+                    ${guestResultLink ? '<button class="prof-btn prof-btn-sm sum-result-link" data-tooltip-placement="anchor" data-tooltip="Выдать ссылку на лист результатов и скопировать её">Лист результатов</button>' : ''}
+                    ${isApproved ? '<span class="stc stc-ok" data-tooltip-placement="anchor" data-tooltip="Ответы открыты ученику">Утверждена</span>' : ''}
                     ${showApproval && !isApproved ? `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary sum-approve"${canApprove ? '' : ' disabled aria-describedby="wrApprovalReason"'}>Утвердить работу</button>` : ''}
                     ${isExam && d.correctable && examApi && !correcting ? '<button class="prof-btn prof-btn-sm sum-correct">Исправить результат</button>' : ''}
                     ${creditableTasks.length ? '<button class="prof-btn prof-btn-sm sum-credit-work">Засчитать работу</button>' : ''}
@@ -233,7 +232,7 @@ function taskChipsHtml(d) {
 
     const chips = tasks.map(t => {
         const label = t.number ? t.number : t.n;
-        return `<button type="button" class="wr-chip is-${esc(verdictKey(t))}" data-anchor="${esc(t.anchor)}" title="Задание ${esc(String(label))}: ${esc(VERDICT_LABEL[verdictKey(t)] || t.verdict)}">${esc(String(label))}</button>`;
+        return `<button type="button" class="wr-chip is-${esc(verdictKey(t))}" data-anchor="${esc(t.anchor)}" data-tooltip-placement="anchor" data-tooltip="Задание ${esc(String(label))}: ${esc(VERDICT_LABEL[verdictKey(t)] || t.verdict)}">${esc(String(label))}</button>`;
     }).join('');
 
     return `<nav class="wr-chips" aria-label="Задания">${chips}</nav>`;
@@ -441,14 +440,14 @@ function wireComplete(root, d) {
 
     btn.addEventListener('click', async () => {
         if (ungraded) {
-            const ok = await confirmDialog(
+            const ok = await confirmPopover(btn,
                 `Не оценено развёрнутых ответов: ${ ungraded }. Они будут зачтены с текущим баллом (по умолчанию 0). Завершить проверку?`,
-                'Завершить проверку',
-                'Отмена'
+                'Завершить проверку'
             );
             if (!ok) { return; }
         }
 
+        if (!btn.isConnected || btn.disabled) return;
         btn.disabled = true;
         try {
             await reviewApi('completeReview', { submission_id: d.submission_id });
@@ -464,13 +463,14 @@ function wireReset(root) {
     const btn = root.querySelector('.sum-reset');
     if (!btn || !current) { return; }
     btn.addEventListener('click', async () => {
-        const ok = await confirmDialog(
+        const ok = await confirmPopover(btn,
             'Все попытки и сдачи ученика по этой работе будут удалены без возможности восстановления. Ученик сможет пройти её заново.',
             'Сбросить попытки',
-            'Отмена'
+            { danger: true }
         );
         if (!ok) { return; }
 
+        if (!btn.isConnected || btn.disabled) return;
         btn.disabled = true;
         try {
             await reviewApi('resetAttempts', { source_type: current.sourceType, source_id: current.sourceId });

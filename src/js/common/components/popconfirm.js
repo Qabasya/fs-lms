@@ -4,6 +4,10 @@ import { confirmDialog } from './confirm-dialog.js';
 let active;
 let activeAnchor;
 
+export function hasOpenPopconfirm() {
+    return Boolean(active);
+}
+
 export function closePopconfirmWithin(root) {
     if (activeAnchor && root.contains(activeAnchor)) active?.(false, true);
 }

@@ -6,7 +6,7 @@ import { fieldPickerHtml } from '../picker.js';
 
 import { esc, emptyState, surnameInitials, plural } from '../utils.js';
 import { hasStarted } from './ktp-calendar-model.js';
-import { icoGrip, icoPinFilled, icoCalendarBoard, icoAlert, icoCamera, icoCalendar } from '../../common/icons.js';
+import { icoGrip, icoCalendarBoard, icoAlert, icoCamera, icoCalendar, icoActionEdit } from '../../common/icons.js';
 
 export function groupBankHeadHtml(picker) {
     return `<div class="tb-group-head"><span class="tb-group-label">Группа:</span>${picker}</div>`;
@@ -20,7 +20,8 @@ export function publicationButtonHtml({ assigned, open, individual, locked }) {
 
 export function changeCourseButtonHtml(canAssignCourse, locked) {
     if (!canAssignCourse) return '';
-    return `<button type="button" class="prof-btn prof-btn-sm" id="ktpChangeCourse" ${locked ? 'disabled title="Снимите публикацию КТП, чтобы сменить курс"' : ''}>Сменить курс</button>`;
+    const button = `<button type="button" class="prof-btn prof-btn-sm" id="ktpChangeCourse" ${locked ? 'disabled' : ''}>Сменить курс</button>`;
+    return locked ? `<span class="ktp-disabled-control" tabindex="0" data-tooltip-placement="anchor" data-tooltip="Снимите публикацию КТП, чтобы сменить курс">${button}</span>` : button;
 }
 
 /* T12.6 (D14): «1/2 · 2/2» — origin+continuation считаются одной темой. */
@@ -68,7 +69,6 @@ function recordingIconHtml(t, videoEnabled) {
 }
 
 export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = true, locked = false) {
-    const pinned = t.is_pinned ? ' pinned' : '';
     const offSchedule = t.off_schedule ? ' off-schedule' : '';
     const draft = t.lesson_draft ? ' is-draft' : '';
     // T12.6: «Продолжить» — только у «родной» строки без продолжения (part 1 из 1); у самого
@@ -84,11 +84,10 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
-    return `<div class="placed-theme${pinned}${offSchedule}${draft}" draggable="${canTeach && !locked}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
+    return `<div class="placed-theme${offSchedule}${draft}" draggable="${canTeach && !locked}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
         <div class="pt-bar">
             ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
-            <span class="pt-pin">${icoPinFilled(11)}</span>
             ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
             ${canTeach && !locked && (canContinue || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
@@ -197,7 +196,7 @@ export function indiSlotChip(it, selectedGlid) {
     const sel = String(it.group_lesson_id) === String(selectedGlid) ? ' selected' : '';
     const sub = has ? esc(it.topic || 'Без названия') : 'Урок не назначен';
     return `<div class="placed-theme indi-slot${has ? '' : ' unassigned'}${sel}" data-glid="${it.group_lesson_id}" title="${esc(it.student_name || '')} · ${esc(sub)}">
-        <button class="indi-edit" data-glid="${it.group_lesson_id}" title="Изменить занятие" aria-label="Изменить">✎</button>
+        <button class="indi-edit" data-glid="${it.group_lesson_id}" data-tooltip-placement="anchor" data-tooltip="Изменить занятие" aria-label="Изменить занятие">${icoActionEdit(14)}</button>
         <span class="pt-num">${esc(time)} · ${esc(it.student_name || '—')}</span>
         <span class="pt-title">${sub}</span>
     </div>`;

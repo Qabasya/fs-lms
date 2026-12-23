@@ -192,3 +192,13 @@ table.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; 
 .jgrid .gc.no-topic:is(.att, .na) {
   background: repeating-linear-gradient(45deg, transparent, transparent rem(4), var(--journal-no-topic-stripe) rem(4), var(--journal-no-topic-stripe) rem(8));
 }
+
+// Preserve the matrix cells, frozen columns and semantic backgrounds; scale only text.
+.jgrid thead :is(.col-name, .col-idx) { background: var(--surface-2); }
+
+@media (min-width: $breakpoint-fullhd) {
+  .jgrid :is(.cn-name, .gc, .hd-name, .hd-date, .cell-idx, .hd-idx),
+  .j-monthnav :is(.jm-count, .jf-label, .kp-btn),
+  .ranking-table .cell-rank,
+  :is(.lrn-group, .lrn-topic, .lrn-date, .wk-row-sub) { font-size: var(--cabinet-list-font-size); }
+}

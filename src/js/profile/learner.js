@@ -165,7 +165,7 @@ function mountHomeCourses(root, courses) {
     const selected = enrolled.find(course => courseKey(course) === homeCourseKey) || enrolled[0];
     const tabs = enrolled.map(course => {
         const active = course === selected;
-        return `<button type="button" class="${active ? 'on' : ''}" aria-pressed="${active}" title="${esc(course.title)}" data-course-key="${esc(courseKey(course))}">${esc(course.title)}</button>`;
+        return `<button type="button" class="${active ? 'on' : ''}" aria-pressed="${active}" data-tooltip-placement="anchor" data-tooltip="${esc(course.title)}" data-course-key="${esc(courseKey(course))}">${esc(course.title)}</button>`;
     }).join('');
     const lesson = latestAvailableLesson(selected);
     card.innerHTML = `<div class="prof-card-head"><h3>Мои курсы</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
@@ -593,9 +593,9 @@ function gradeLessonHtml(g) {
     return `<div class="lrn-grade">
         <button type="button" class="lrn-grade-head lrn-row" aria-expanded="false">
             <span class="lrn-chev">${icoChevronDown(16)}</span>
-            <span class="lrn-group" title="${esc(g.group_name)}">${esc(g.group_name)}</span>
+            <span class="lrn-group" data-tooltip-placement="anchor" data-tooltip="${esc(g.group_name)}">${esc(g.group_name)}</span>
             <span class="lrn-date">${g.date ? esc(fmtDate(g.date)) : '—'}</span>
-            <span class="lrn-topic" title="${esc(g.topic)}">${esc(g.topic)}</span>
+            <span class="lrn-topic" data-tooltip-placement="anchor" data-tooltip="${esc(g.topic)}">${esc(g.topic)}</span>
             <span class="sum-works">${g.works.map((w) => workChipHtml(w)).join('')}</span>
         </button>
         <div class="prof-fold lrn-grade-body"><div class="prof-fold-inner"><div class="wk-sub-list">${cards}</div></div></div>
@@ -697,7 +697,7 @@ function schedCard(it, cls) {
             ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
         </div>
         ${it.teacher || it.kind === 'individual' ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : ''}</div>` : ''}
-        <div class="lc-topic" title="${esc(it.topic || '')}">${it.topic ? esc(it.topic) : '<em>Тема не назначена</em>'}</div>`;
+        <div class="lc-topic" data-tooltip-placement="anchor" data-tooltip="${esc(it.topic || '')}">${it.topic ? esc(it.topic) : '<em>Тема не назначена</em>'}</div>`;
     const tone = scheduleTone(it.kind, it.subject_key);
     const classes = `${cls} lcard${(it.no_topic ?? (!it.topic && it.kind !== 'individual')) ? ' no-topic' : ''}${tone ? ' ' + tone : ''}${it.live ? ' is-now' : ''}`;
 
@@ -780,10 +780,10 @@ function attRow(r) {
         ? (r.works || []).map((w) => (w.url ? workChipHtml(w, `href="${esc(w.url)}"`, 'a') : workChipHtml(w))).join('')
         : '<span class="sum-works-empty">Работ нет</span>';
     return `<div class="lrn-row">
-        <span class="prof-att-mark ${r.present ? 'p' : 'a'}" title="${r.present ? 'Присутствовал' : 'Отсутствовал'}">${r.present ? 'Был' : 'Н'}</span>
-        <span class="lrn-group" title="${esc(r.group_name || '')}">${esc(r.group_name || '')}</span>
+        <span class="prof-att-mark ${r.present ? 'p' : 'a'}" data-tooltip-placement="anchor" data-tooltip="${r.present ? 'Присутствовал' : 'Отсутствовал'}">${r.present ? 'Был' : 'Н'}</span>
+        <span class="lrn-group" data-tooltip-placement="anchor" data-tooltip="${esc(r.group_name || '')}">${esc(r.group_name || '')}</span>
         <span class="lrn-date">${r.date ? esc(fmtDate(r.date)) : '—'}</span>
-        <span class="lrn-topic" title="${esc(r.topic || '')}">${esc(r.topic || '—')}</span>
+        <span class="lrn-topic" data-tooltip-placement="anchor" data-tooltip="${esc(r.topic || '')}">${esc(r.topic || '—')}</span>
         <span class="sum-works">${works}</span>
     </div>`;
 }

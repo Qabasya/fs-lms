@@ -1,3 +1,4 @@
+import { hasOpenPopconfirm } from '../common/components/popconfirm.js';
 import { RowActions } from '../common/components/row-actions.js';
 import { TooltipComponent } from '../common/components/tooltip.js';
 import { initFieldPickers } from './picker.js';
@@ -5,7 +6,7 @@ import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-c
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
 import { getChildId } from './learner-child.js';
-import { esc, shortName, chipBg, chipHtml, subjectColorClass, closeGradePop, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
+import { esc, shortName, chipBg, chipHtml, subjectColorClass, closeGradePop, requestGradePopClose, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
 import { icoHome, icoUsers, icoJournal, icoDocCheck, icoInbox, icoSwap, icoCalendarBoard, icoBook, icoStar, icoClock, icoCaret, icoGear, icoLogout, icoPencil } from '../common/icons.js';
 import { renderRanking } from './ranking.js';
 import { renderDashboard, enterDashboardCustomize } from './dashboard.js';
@@ -750,18 +751,22 @@ function wire() {
     const backdrop = document.getElementById('profCtxBackdrop');
     // Открытое меню (в т.ч. поверх модалки или панели) закрывается первым: панель под ним остаётся.
     const menuOpen = () => document.getElementById('profCtxMenu')?.classList.contains('open');
-    if (backdrop) backdrop.addEventListener('click', () => { if (menuOpen()) { closeCtxMenu(); return; } closeGradePop(); closeCtxMenu(); });
+    if (backdrop) backdrop.addEventListener('click', () => { if (menuOpen()) { closeCtxMenu(); return; } requestGradePopClose(); closeCtxMenu(); });
     // Меню поверх панели/модалки: клик в любое место вне меню закрывает его (подложка лежит под панелью и клик не получает).
     document.addEventListener('pointerdown', e => {
         if (menuOpen() && !e.target.closest('#profCtxMenu') && !e.target.closest('#profCtxBackdrop')) { closeCtxMenu(); }
     }, true);
     document.addEventListener('keydown', e => {
-        if (e.key !== 'Escape') { return; }
-        if (menuOpen()) { closeCtxMenu(); return; }
+        if (e.key !== 'Escape' || e.defaultPrevented) { return; }
+        if (menuOpen()) { e.preventDefault(); closeCtxMenu(); return; }
+        if (hasOpenPopconfirm()) return; // Esc belongs to the topmost native popover.
         if (!document.getElementById('profGradePop')?.classList.contains('open')) {
             closeMenuOnMobile();
+        } else {
+            // Do not let the same Esc immediately dismiss a newly opened discard confirmation.
+            e.preventDefault();
         }
-        closeGradePop();
+        requestGradePopClose();
         closeCtxMenu();
     });
 }

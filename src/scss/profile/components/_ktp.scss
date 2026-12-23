@@ -177,7 +177,7 @@
   overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
 
-// Палитра расписания/КТП (D12): тема по плану — зелёный, закреплено — синий, выходной — красный.
+// Базовая карточка календаря; в КТП все темы имеют один цвет независимо от способа назначения.
 .placed-theme {
   background: var(--surface); border: 1px solid var(--line); border-left: rem(3) solid var(--ok);
   border-radius: rem(5); padding: rem(5) rem(7); font-size: rem(11); line-height: 1.25; cursor: grab;
@@ -191,22 +191,17 @@
 
 .prof-theme-card.ktp-drag-locked { cursor: not-allowed; }
 
-.placed-theme.pinned { border-left-color: var(--accent); }
+.placed-theme:not(.exam-session) { border-left-color: var(--accent); }
 .placed-theme .pt-num { font-weight: 700; color: var(--ok-ink); }
-.placed-theme.pinned .pt-num { color: var(--accent-700); }
+.placed-theme:not(.exam-session) .pt-num { color: var(--accent-700); }
 
-/* Верхняя строка карточки: дедлайны, запись, закрепление (и маркеры), «⋮» справа. */
+/* Верхняя строка карточки: дедлайны, запись, предупреждения, «⋮» справа. */
 .placed-theme .pt-bar { display: flex; align-items: center; gap: rem(4); min-height: rem(18); margin-bottom: rem(3); }
-.placed-theme .pt-pin { color: var(--accent); display: none; }
-.placed-theme.pinned .pt-pin { display: flex; }
 
-/* Этап 4 (★): урок вне расписания — маркер рядом с pt-pin (такие уроки всегда
-   закреплены, is_pinned=1 всегда true у них — сдвинут левее, чтобы не наложиться). */
+/* Урок вне расписания: смысловое предупреждение, без отдельной окраски карточки. */
 .placed-theme .pt-off-schedule { display: flex; align-items: center; color: var(--wait-ink); }
-.placed-theme.off-schedule { border-left-color: var(--wait); }
-.placed-theme.off-schedule .pt-title { color: var(--wait-ink); }
 
-/* #16: тема — жирная, в стиле бывшего номера (pt-num); закреплённая — акцентная. */
+/* Тема — жирная, в КТП акцентная независимо от прежнего способа назначения. */
 .placed-theme .pt-title {
   display: block;
 
@@ -215,7 +210,7 @@
   font-weight: 700;
   color: var(--ok-ink);
 }
-.placed-theme.pinned .pt-title { color: var(--accent-700); }
+.placed-theme:not(.exam-session) .pt-title { color: var(--accent-700); }
 
 /* Урок курса — черновик: по дате ученикам не откроется, пока его не опубликуют. */
 .placed-theme.is-draft { border-left-style: dashed; }
@@ -373,3 +368,7 @@
 .ktp-help { max-width: rem(400); max-height: 70vh; overflow-y: auto; }
 .ktp-help .kh-item { display: flex; flex-direction: column; gap: rem(2); font-size: rem(13); color: var(--ink-2); }
 .ktp-help .kh-item b { font-weight: 600; color: var(--ink); }
+
+.ktp-disabled-control { display: inline-flex; }
+.ktp-disabled-control > :disabled { pointer-events: none; }
+.indi-slot .indi-edit:focus-visible { opacity: 1; }

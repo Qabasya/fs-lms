@@ -99,3 +99,9 @@ export function rowMatches(row, view) {
     }
     return true;
 }
+
+
+// Disabled inputs cannot receive focus; the wrapper exposes the reason to both keyboard and mouse.
+export function disabledReasonHtml(input, reason) {
+    return reason ? `<span class="exam-disabled-reason" tabindex="0" role="group" aria-label="${esc(reason)}" data-tooltip="${esc(reason)}" data-tooltip-placement="anchor">${input}</span>` : input;
+}

@@ -58,6 +58,11 @@ export function renderRowActions(commands, { moreLabel = 'Дополнитель
     return `<div class="fs-row-actions${icons ? ' fs-row-actions--icons' : ''}">${before}${more}${after}</div>`;
 }
 
+/** A command in a closing menu must anchor its next overlay to the visible trigger. */
+export function rowActionAnchor(command) {
+    return command.closest('.fs-row-menu')?.previousElementSibling || command;
+}
+
 export function menuPlacement( rect, height, width, viewport ) {
     const gap = 4;
     const bottom = viewport.top + viewport.height;

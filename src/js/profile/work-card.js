@@ -57,13 +57,13 @@ export function workCardHtml(card) {
     const results = card.lessonResults || [];
     return `<${tag} class="${cls}"${act}>
         <span class="wcard-type">${badgeHtml(card.badge)}</span>
-        <div class="wcard-main" title="${esc([card.title, card.subtitle].filter(Boolean).join(' · '))}">
+        <div class="wcard-main" data-tooltip-placement="anchor" data-tooltip="${esc([card.title, card.subtitle].filter(Boolean).join(' · '))}">
             <span class="wcard-title">${esc(card.title || '—')}</span>
             ${card.subtitle ? `<span class="wcard-sub">${esc(card.subtitle)}</span>` : ''}
         </div>
         ${marksHtml(card.marks)}
         <div class="wcard-when">
-            <span class="wcard-date" title="Последняя сдача работы">${card.date ? esc(fmtDateTime(card.date)) : '—'}</span>
+            <span class="wcard-date" data-tooltip-placement="anchor" data-tooltip="Последняя сдача работы">${card.date ? esc(fmtDateTime(card.date)) : '—'}</span>
             ${durationHtml(card.duration)}
             ${card.action || ''}
         </div>
@@ -117,14 +117,14 @@ export function workChipHtml(w, attrs = '', tag = 'span') {
         if ('pending' === w.display) { text += ' · на проверке'; }
     }
 
-    return `<${tag} class="${cls}"${attrs ? ' ' + attrs : ''} title="${esc(hint)}">${w.badge ? `<b>${esc(w.badge)}</b> ` : ''}${text}${w.overdue ? ' <span class="sum-work-late">просрочено</span>' : ''}</${tag}>`;
+    return `<${tag} class="${cls}"${attrs ? ' ' + attrs : ''} data-tooltip-placement="anchor" data-tooltip="${esc(hint)}">${w.badge ? `<b>${esc(w.badge)}</b> ` : ''}${text}${w.overdue ? ' <span class="sum-work-late">просрочено</span>' : ''}</${tag}>`;
 }
 
 /** Затраченное время: у сдач до появления замера его нет — тогда ничего. */
 function durationHtml(sec) {
     const text = fmtDuration(sec);
     return text
-        ? `<span class="wcard-dur" title="Всего затрачено на работу (все попытки)">${icoClock(12)}${esc(text)}</span>`
+        ? `<span class="wcard-dur" data-tooltip-placement="anchor" data-tooltip="Всего затрачено на работу (все попытки)">${icoClock(12)}${esc(text)}</span>`
         : '';
 }
 
@@ -135,6 +135,6 @@ function marksHtml(marks) {
 
     return `<div class="wcard-marks">${marks.map((m, i) => {
         const kind = MARK_ICON[m] ? m : 'pending';
-        return `<span class="wmark wmark--${kind}" title="${esc(`Задание ${i + 1}: ${MARK_TITLE[kind]}`)}">${MARK_ICON[kind]()}</span>`;
+        return `<span class="wmark wmark--${kind}" data-tooltip-placement="anchor" data-tooltip="${esc(`Задание ${i + 1}: ${MARK_TITLE[kind]}`)}">${MARK_ICON[kind]()}</span>`;
     }).join('')}</div>`;
 }

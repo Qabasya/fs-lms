@@ -230,7 +230,7 @@ function wrap(g, inner) {
             <button type="button" class="jm-arrow" data-mnav="1" ${atLast ? 'disabled' : ''} aria-label="Следующий месяц">›</button>` : ''}
             <span class="jm-count">${d.students.length} уч. · ${monthLessons.length} занятий</span>
             ${filterBar()}
-            <button type="button" class="jm-info" id="jLegendBtn" aria-label="Обозначения и клавиши" title="Обозначения и клавиши">${icoInfo(16)}</button>
+            <button type="button" class="jm-info" id="jLegendBtn" aria-label="Обозначения и клавиши" data-tooltip-placement="anchor" data-tooltip="Обозначения и клавиши">${icoInfo(16)}</button>
         </div>
         <div class="prof-journal-wrap">${inner}</div>
         <div class="j-works-tip" id="jWorksTip" hidden></div>
@@ -268,7 +268,7 @@ const missingTopicTooltip = 'data-tooltip="Для занятия не назна
 function lessonHead(l, i) {
     // Эпик 15: открытая группа — занятия без дат, в шапке порядковый номер урока.
     if (state.data.open || !l.date) {
-        return `<th class="hd-col" data-glid="${l.group_lesson_id}" title="${esc(l.topic)}">
+        return `<th class="hd-col" data-glid="${l.group_lesson_id}" data-tooltip-placement="anchor" data-tooltip="${esc(l.topic)}">
             <div class="hd-date">№${i + 1}</div>
         </th>`;
     }
@@ -279,7 +279,7 @@ function lessonHead(l, i) {
     const roomTip = l.room ? ` · ауд. ${l.room}` : '';
     // T12.6 (D14): продолжение темы — второй столбец той же темы, помечается «(прод.)».
     const contTag = l.is_continuation ? ' (прод.)' : '';
-    return `<th class="hd-col${future ? ' future' : ''}${l.no_topic ? ' no-topic' : ''}" ${l.group_lesson_id == null ? '' : `data-glid="${l.group_lesson_id}"`} ${l.no_topic ? missingTopicTooltip : `title="${esc(l.topic)}${esc(contTag)} · ${l.date}${roomTip}${future ? ' · ещё не прошло' : ''}"`}>
+    return `<th class="hd-col${future ? ' future' : ''}${l.no_topic ? ' no-topic' : ''}" ${l.group_lesson_id == null ? '' : `data-glid="${l.group_lesson_id}"`} ${l.no_topic ? missingTopicTooltip : `data-tooltip-placement="anchor" data-tooltip="${esc(l.topic)}${esc(contTag)} · ${l.date}${roomTip}${future ? ' · ещё не прошло' : ''}"`}>
         <div class="hd-date">${dd}.${m}${l.no_topic ? `<span class="hd-warning" tabindex="0" aria-label="Для занятия не назначена тема!">${icoAlert(16)}</span>` : ''}</div>
         ${l.is_continuation ? '<div class="hd-cont">прод.</div>' : ''}
         ${l.extra_students ? '<div class="hd-cont">доп.</div>' : ''}
@@ -396,7 +396,7 @@ function canOpenSummary() {
 function nameCell(students, s) {
     const inner = `<span class="cn-name">${esc(s.name)}</span>`;
     return canOpenSummary()
-        ? `<button type="button" class="cn-wrap cn-link" data-summary-pid="${s.person_id}" data-href="${esc(profileUrl({ screen: 'summary', gid: state.groupId, pid: s.person_id }))}" title="Открыть сводку по ученику">${inner}</button>`
+        ? `<button type="button" class="cn-wrap cn-link" data-summary-pid="${s.person_id}" data-href="${esc(profileUrl({ screen: 'summary', gid: state.groupId, pid: s.person_id }))}" data-tooltip-placement="anchor" data-tooltip="Открыть сводку по ученику">${inner}</button>`
         : `<div class="cn-wrap">${inner}</div>`;
 }
 
@@ -434,7 +434,7 @@ function openAttPopover(glid, pid, td) {
         <div class="gp-row">
             <button class="prof-btn prof-btn-sm ${st === 'present' ? 'prof-btn-primary' : ''}" data-att="1">Был</button>
             <button class="prof-btn prof-btn-sm ${st === 'absent' ? 'prof-btn-danger' : ''}" data-att="0">Н</button>
-            ${st !== 'none' ? '<button class="prof-btn prof-btn-sm" data-att="" title="Снять отметку">—</button>' : ''}
+            ${st !== 'none' ? '<button class="prof-btn prof-btn-sm" data-att="" data-tooltip-placement="anchor" data-tooltip="Снять отметку">—</button>' : ''}
         </div>`;
 
     pop.querySelectorAll('[data-att]').forEach(b => b.addEventListener('click', () => {

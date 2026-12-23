@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { rowActionAnchor } from '../../src/js/common/components/row-actions.js';
 import { menuPlacement, renderRowActions } from '../../src/js/admin/modules/row-actions.js';
 
 test( 'Only available commands render. The first is primary and a single command has no menu', () => {
@@ -82,4 +83,12 @@ test('icon layout supports direct-only and menu-only rows without placeholder ac
     assert.match(menu, /popovertarget=.*popover>.*Экспорт<\/button>/);
     assert.doesNotMatch(menu, /fs-row-actions__icon/);
     assert.equal(renderRowActions([false], { variant: 'icons' }), '');
+});
+
+test('команда закрывшегося меню привязывает подтверждение к видимой кнопке', () => {
+    const trigger = {};
+    const command = { closest: selector => selector === '.fs-row-menu' ? { previousElementSibling: trigger } : null };
+    assert.equal(rowActionAnchor(command), trigger);
+    const direct = { closest: () => null };
+    assert.equal(rowActionAnchor(direct), direct);
 });

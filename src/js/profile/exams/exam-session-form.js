@@ -12,7 +12,9 @@ import { fieldPickerHtml } from '../picker.js';
    Вызов: openSessionForm({ api, anchor, event, variants, rooms, fixed:{date?, assessmentId?}, edit?, onSaved }).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, openGradePopPositioned, closeGradePop, fmtDate, plural } from '../utils.js';
+import { esc, toast, closeGradePop, fmtDate, plural } from '../utils.js';
+import { icoX } from '../../common/icons.js';
+import { openExamForm } from './exam-form-dismiss.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { endTime } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
@@ -63,7 +65,7 @@ export function openSessionForm(o) {
 
     pop.innerHTML = `
         <div class="gp-form gp-indi gp-exam">
-        <div class="gp-title">${edit ? 'Правка сеанса' : 'Сеанс экзамена'}</div>
+        <div class="gp-form-head"><div class="gp-title">${edit ? 'Правка сеанса' : 'Сеанс экзамена'}</div><button type="button" class="prof-icon-ghost" data-es="close" aria-label="Закрыть">${icoX(18)}</button></div>
         ${locked ? `<div class="gp-warn">${esc(LOCKED_TEXT)}</div>` : ''}
         ${hasPeople ? `<div class="gp-warn">${esc(PEOPLE_TEXT)}</div>` : ''}
         ${dateFixed
@@ -77,11 +79,13 @@ export function openSessionForm(o) {
         <label class="gp-field"><span>Отображать у учеников</span><input type="checkbox" id="esVisible" ${initVisible || !guestsOn ? 'checked' : ''}${!guestsOn || cancelled ? ' disabled' : ''}></label>
         ${guestsOn ? '' : '<div class="gp-hint">Скрыть сеанс от учеников можно, когда в настройках проведения включена запись гостей по ссылкам школ.</div>'}
         <div class="gp-error" id="esError" role="alert" hidden></div>
-        <div class="gp-row">
+        <div class="gp-row gp-form-actions gp-session-actions">
+            <button type="button" class="prof-btn prof-btn-sm" data-es="cancel">${frozen ? 'Закрыть' : 'Отмена'}</button>
+            <div class="gp-session-buttons">
             ${frozen ? '' : `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-es="save">${edit ? 'Сохранить' : 'Добавить'}</button>`}
             ${hasPeople ? '<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-es="move">Перенести сеанс</button><button type="button" class="prof-btn prof-btn-sm" data-es="cancel-session">Отменить сеанс</button>' : ''}
             ${edit && !locked && !hasPeople ? '<button type="button" class="prof-btn prof-btn-sm" data-es="delete">Удалить сеанс</button>' : ''}
-            <button type="button" class="prof-btn prof-btn-sm" data-es="cancel">${frozen ? 'Закрыть' : 'Отмена'}</button>
+            </div>
         </div>
         </div>`;
 
@@ -123,9 +127,9 @@ export function openSessionForm(o) {
     refreshAdditional();
     refreshDerived();
 
-    $('[data-es="cancel"]').addEventListener('click', closeGradePop);
 
-    const peopleAction = (selector, open) => $(selector)?.addEventListener('click', () => open({ api, anchor: o.anchor, session: edit, rooms, onDone: onSaved }));
+
+    const peopleAction = (selector, open) => $(selector)?.addEventListener('click', e => discard(e.currentTarget, () => open({ api, anchor: o.anchor, session: edit, rooms, onDone: onSaved })));
     peopleAction('[data-es="move"]', openMoveSessionForm);
     peopleAction('[data-es="cancel-session"]', openCancelSessionForm);
 
@@ -171,5 +175,10 @@ export function openSessionForm(o) {
         });
     }
 
-    openGradePopPositioned(pop, o.anchor);
+    const discard = openExamForm(pop, o.anchor, {
+        busy: () => $('[data-es="close"]').disabled,
+        closeAnchor: $('[data-es="close"]'),
+    });
+    $('[data-es="close"]').addEventListener('click', e => discard(e.currentTarget));
+    $('[data-es="cancel"]').addEventListener('click', e => discard(e.currentTarget));
 }

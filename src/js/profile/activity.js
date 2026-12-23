@@ -261,7 +261,7 @@ function eventRow(e) {
     const actor = e.actor ? esc(e.actor) : 'система';
     const text  = `${label}${e.detail ? `: ${e.detail}` : ''}`;
     const inner = `
-        <span class="act-event-label" title="${esc(text)}">${esc(text)}</span>
+        <span class="act-event-label" data-tooltip-placement="anchor" data-tooltip="${esc(text)}">${esc(text)}</span>
         <span class="act-event-actor">${actor}</span>
         <time class="act-event-time">${esc(fmtDateTime(e.created_at))}</time>`;
 
@@ -269,7 +269,7 @@ function eventRow(e) {
     const srcType = WORK_SOURCE[e.action];
     const srcId   = Number(e.entity_id);
     if (openWorkReviewCb && srcType && srcType === e.entity_type && srcId > 0) {
-        return `<button type="button" class="act-event act-event--link" data-src-type="${srcType}" data-src-id="${srcId}" title="Открыть работу">${inner}</button>`;
+        return `<button type="button" class="act-event act-event--link" data-src-type="${srcType}" data-src-id="${srcId}" data-tooltip-placement="anchor" data-tooltip="Открыть работу">${inner}</button>`;
     }
 
     return `<div class="act-event">${inner}</div>`;
@@ -366,7 +366,7 @@ function examAttemptChip(attempt) {
         : EXAM_STATUS[attempt.status] || attempt.status;
 
     return `
-    <span class="act-attempt is-neutral" title="${esc(fmtDateTime(attempt.created_at))}">
+    <span class="act-attempt is-neutral" tabindex="0" data-tooltip-placement="anchor" data-tooltip="${esc(fmtDateTime(attempt.created_at))}">
         <span class="act-attempt-n">#${attempt.number} ${esc(score)}</span>
     </span>`;
 }
@@ -398,7 +398,7 @@ function attemptChip(attempt) {
         : fmtDateTime(attempt.created_at);
 
     return `
-    <span class="act-attempt${correct ? ' is-ok' : ' is-err'}" title="${esc(title)}">
+    <span class="act-attempt${correct ? ' is-ok' : ' is-err'}" tabindex="0" data-tooltip-placement="anchor" data-tooltip="${esc(title)}">
         ${mark}<span class="act-attempt-n">#${attempt.number}${score}</span>
         ${hasCode ? '<span class="act-attempt-code">код</span>' : ''}
     </span>`;

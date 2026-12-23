@@ -156,12 +156,14 @@
 
 /* «Управление ссылками»: панель справа; одна строка = школа, ФИО, скидка, число записанных, «Скопировать», сеансы, «⋯» */
 .es-drawer { display: flex; flex-direction: column; min-width: 0; height: 100%; }
-.es-drawer-head { display: flex; align-items: center; gap: t.$spacing-sm; padding-bottom: t.$spacing-md; margin-bottom: t.$spacing-md; border-bottom: 1px solid var(--line-2); }
-.es-drawer-title { font-size: t.$font-size-md; font-weight: t.$font-semibold; color: var(--ink); }
-.es-drawer-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.es-drawer-head { flex: 0 0 auto; padding-bottom: t.$spacing-md; border-bottom: 1px solid var(--line-2); }
+.es-drawer-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.es-drawer-body > * { flex-shrink: 0; }
+.es-drawer-body .gp-title { font-size: t.$font-size-md; font-weight: t.$font-semibold; color: var(--ink); text-transform: none; letter-spacing: normal; }
+.es-open code { overflow-wrap: anywhere; min-width: 0; }
 
 .exam-source {
-  display: flex; align-items: center; gap: t.$spacing-md; /* кнопки — по центру строки (школа + ФИО), а не по верху */
+  display: flex; flex-wrap: wrap; align-items: center; gap: t.$spacing-md;
   padding: t.$spacing-sm 0; border-bottom: 1px solid var(--line-2);
 
   &.is-off .es-school,
@@ -172,13 +174,14 @@
 /* Отметка «открытой записи» в панели: общий `.gp-field input` растягивает любой input до поля ввода, у флажка свои размеры. */
 .es-drawer .gp-field--check input { flex: 0 0 auto; width: auto; height: auto; margin: 0; }
 .es-drawer .gp-field--check span { flex: 1 1 auto; }
-.es-school { min-width: 0; font-size: t.$font-size-sm; font-weight: t.$font-semibold; color: var(--ink); }
+.es-school { overflow-wrap: anywhere; min-width: 0; font-size: t.$font-size-sm; font-weight: t.$font-semibold; color: var(--ink); }
 .es-off { margin-left: t.$spacing-xs; font-size: t.$font-size-2xs; font-weight: t.$font-semibold; color: var(--err); }
 
 .es-tools > .prof-btn,
 .es-tools > .prof-icon-ghost { height: $exam-source-input-height; box-sizing: border-box; }
 .es-tools > .prof-icon-ghost { display: inline-flex; align-items: center; justify-content: center; }
-.es-tools { display: flex; flex: 0 0 auto; align-items: center; gap: t.$spacing-sm; }
+.es-tools { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: t.$spacing-sm; max-width: 100%; }
+.es-tools .exam-disabled-reason button:disabled { pointer-events: none; }
 .es-count { font-size: t.$font-size-xs; color: var(--muted); white-space: nowrap; }
 .es-count b { color: var(--ink); }
 
@@ -190,6 +193,7 @@
 .es-teacher { display: flex; flex-wrap: wrap; align-items: center; gap: t.$spacing-xs; font-size: t.$font-size-xs; color: var(--muted); }
 
 /* Правка ФИО: поле на всю ширину колонки (до кнопок), справа зелёная галочка и красный крестик */
+.es-teacher-name { overflow-wrap: anywhere; }
 .es-teacher.is-editing { flex-wrap: nowrap; }
 .es-icon { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: $exam-source-input-height; height: $exam-source-input-height; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: t.$border-radius-sm; cursor: pointer; }
 .es-icon--ok { color: var(--ok-ink); }
@@ -197,7 +201,7 @@
 .es-icon--no { color: var(--err); }
 .es-icon--no:hover { background: var(--err-soft); border-color: var(--err); }
 .es-holds { margin-left: t.$spacing-xs; }
-.es-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.es-list { flex: 0 0 auto; min-height: 0; }
 .es-edit { display: inline-flex; padding: t.$spacing-xs; color: var(--muted-2); background: none; border: 0; border-radius: t.$border-radius-sm; cursor: pointer; }
 .es-edit:hover { color: var(--accent-700); background: var(--accent-soft); }
 .es-teacher-input { flex: 1 1 auto; min-width: 0; height: $exam-source-input-height; padding: 0 t.$spacing-sm; font: inherit; font-size: t.$font-size-sm; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: t.$border-radius-sm; }
@@ -209,7 +213,7 @@
 .ctx-item.is-disabled:hover { background: none; }
 
 .es-add {
-  display: flex; align-items: center; flex-wrap: wrap; gap: $exam-source-row-gap; margin-top: t.$spacing-md;
+  display: flex; align-items: center; flex-wrap: wrap; gap: t.$spacing-sm; margin-top: auto; padding-top: t.$spacing-md;
 
   // Флажок («без оплаты») полем ввода не считается: свои размеры, строка — высотой кнопки «Добавить».
   input:not([type="checkbox"]) { flex: 1 1 $exam-source-input-width; min-width: $exam-source-input-width; height: $exam-source-input-height; padding: 0 t.$spacing-sm; font: inherit; font-size: t.$font-size-sm; border: 1px solid var(--line); border-radius: t.$border-radius-sm; }
@@ -365,7 +369,20 @@
 .wr-correct-rows { display: flex; flex-wrap: wrap; gap: t.$spacing-md; }
 .wr-correct-hybrid { flex: 1 1 100%; min-width: 0; }
 .wr-correct-row { display: inline-flex; align-items: center; gap: t.$spacing-xs; font-size: t.$font-size-sm; }
-.wr-correct-score { width: $exam-score-width; }
+
+.wr-correct-score {
+  width: $exam-score-width;
+  height: $control-height;
+  box-sizing: border-box;
+  padding-inline: t.$spacing-sm;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+
+  &:focus { @include field-focus; }
+}
 .wr-correct-reason { display: flex; flex-direction: column; gap: t.$spacing-xs; font-size: t.$font-size-sm; color: var(--muted); }
 
 /* «Результаты» (8.7): фильтры в строку, перенос на узких экранах */
@@ -375,7 +392,7 @@
 .exam-results > .prof-ktp-pick,
 .exam-stats > .prof-ktp-pick { align-self: flex-start; max-width: 100%; }
 .exam-results-segs { align-self: flex-start; max-width: 100%; overflow-x: auto; }
-.exam-results-filters { display: flex; flex-wrap: nowrap; align-items: center; gap: t.$spacing-sm; }
+.exam-results-filters { display: flex; flex-wrap: wrap; align-items: center; gap: t.$spacing-sm; }
 
 /* Списки панели фильтров — до 200px; на узких экранах сжимаются, а не переносятся: ряд занимает почти всю ширину контейнера */
 .exam-results-filters .kp-field-picker { flex: 0 1 $exam-filter-select-width; min-width: 0; }
@@ -482,7 +499,25 @@ th.exam-grid-name { z-index: 2; background: var(--surface-2); }
   tbody tr.is-off td:not(.exam-results-check) { color: var(--muted-2); }
 }
 
-.exam-results-check { width: t.rem(40); padding-right: 0; }
+.exam-results-table :is(th, td).exam-results-check { box-sizing: border-box; width: 37px; padding-inline: 12px; }
+.exam-results-table :is(th, td).exam-results-actions { width: 1%; white-space: nowrap; text-align: center; }
+.exam-results-actions .fs-row-actions { justify-content: center; }
+.exam-disabled-reason { display: inline-flex; align-items: center; flex: 0 0 auto; }
+.exam-disabled-reason > :disabled { pointer-events: none; }
+.exam-disabled-reason:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
+
+@media (min-width: $breakpoint-fullhd) {
+    :is(.exam-results-table, .exam-grid) :is(th, td),
+    .exam-results-sub,
+    :is(.exam-results-filters, .exam-conduct-filters, .exam-results-segs, .exam-stats-modes, .wk-filters, .sum-head, .act-filters)
+      :is(.kp-btn, .stu-search-input, .prof-btn, button:not(.fs-row-actions__icon)),
+    .exam-results-segs > button,
+    .exam-stats-modes > button,
+    .act-filters > button,
+    .sum-tabs .fs-tab,
+    .ranking-table :is(th, td) { font-size: var(--cabinet-list-font-size); }
+}
+
 .exam-results-name { font-weight: t.$font-semibold; }
 .exam-results-sub { display: block; margin-top: t.$spacing-xs; font-size: t.$font-size-xs; font-weight: t.$font-regular; color: var(--muted); }
 .exam-results-score { white-space: nowrap; font-variant-numeric: tabular-nums; }

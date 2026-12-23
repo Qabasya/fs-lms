@@ -330,7 +330,7 @@ function itemRow(it) {
     const pending = it.pending ? `<span class="wk-row-pending">на проверке ${it.pending}</span>` : '';
     return `<div class="wk-row" data-key="${esc(rowKey(it))}">
         <span class="wk-type">${badgeHtml(it.badge)}</span>
-        <span class="wk-row-title" title="${esc(it.title)}">${esc(it.title)}<span class="wk-row-sub">${esc([it.group_name, it.topic].filter(Boolean).join(' · '))}</span></span>
+        <span class="wk-row-title" data-tooltip-placement="anchor" data-tooltip="${esc(it.title)}">${esc(it.title)}<span class="wk-row-sub">${esc([it.group_name, it.topic].filter(Boolean).join(' · '))}</span></span>
         <span class="wk-row-stats"><span>сдали ${it.submitted} из ${it.total}</span>${pending}</span>
         <span class="wk-row-date">${esc(fmtDate(it.date))}</span>
         <button type="button" class="prof-btn prof-btn-sm">Открыть</button>

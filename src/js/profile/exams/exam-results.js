@@ -1,3 +1,4 @@
+import { disabledReasonHtml } from './exam-row-filters.js';
 import { actionBarHtml, updateActionBar } from '../manage/action-bar.js';
 import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
@@ -20,6 +21,7 @@ import {
 } from './exam-common.js';
 import { scoreText } from './exam-conduct.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
+import { renderRowActions, rowActionAnchor } from '../../common/components/row-actions.js';
 import { copyToClipboard } from '../../common/utils.js';
 
 const SEGMENTS = [
@@ -160,7 +162,7 @@ function sortedItems() {
 function sortHeaderHtml(key) {
     const on = sort.key === key;
     const arrow = on ? (1 === sort.dir ? ' ↑' : ' ↓') : '';
-    return `<th><button type="button" class="exam-sort${on ? ' on' : ''}" data-sort="${key}" aria-label="Сортировать: ${esc(SORTABLE[key])}">${esc(SORTABLE[key])}${arrow}</button></th>`;
+    return `<th aria-sort="${on ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}"><button type="button" class="exam-sort${on ? ' on' : ''}" data-sort="${key}" aria-label="Сортировать: ${esc(SORTABLE[key])}">${esc(SORTABLE[key])}${arrow}</button></th>`;
 }
 
 function render() {
@@ -170,7 +172,7 @@ function render() {
         <div class="exam-results">
             ${subjectPickerHtml(examSubjects(), currentSubject(), 'examResultsSubjectBtn')}
             <div class="prof-seg exam-results-segs" role="tablist">${SEGMENTS.map(s =>
-                `<button type="button" role="tab" class="${query.status === s.key ? 'on' : ''}" data-status="${s.key}">${esc(s.label)}</button>`).join('')}</div>
+                `<button type="button" role="tab" aria-selected="${query.status === s.key}" class="${query.status === s.key ? 'on' : ''}" data-status="${s.key}">${esc(s.label)}</button>`).join('')}</div>
             <div class="exam-results-filters">
                 ${fieldPickerHtml(filterOptions(f.events, 'id', 'title', 'Все проведения'), query.event_id, 'data-filter="event_id" aria-label="Проведение"')}
                 ${sessions.length ? `${fieldPickerHtml(filterOptions(sessions, 'id', 'label', 'Все сеансы'), query.session_id, 'data-filter="session_id" aria-label="Сеанс"')}` : ''}
@@ -200,7 +202,7 @@ function toolbar() {
 function reportToolbar() {
     if (!canShare()) { return ''; }
     if (!reports) {
-        return '<button type="button" class="prof-btn prof-btn-sm" disabled title="Выберите проведение, чтобы собрать отчёт">Создать отчёт</button>';
+        return disabledReasonHtml('<button type="button" class="prof-btn prof-btn-sm" disabled>Создать отчёт</button>', 'Выберите проведение, чтобы собрать отчёт');
     }
     if (!reporting) { return '<button type="button" class="prof-btn prof-btn-sm" data-report="start">Создать отчёт</button>'; }
     return `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-report="next"${editingReport ? ' hidden' : ''}>Создать отчёт (${reportPicked.size})</button>
@@ -218,9 +220,9 @@ function reportsPanel() {
             <label class="gp-field"><span>Получатель</span>${fieldPickerHtml([{ value: 0, label: 'Без получателя' }, ...reports.sources.map(s => ({ value: s.id, label: s.label }))], 0, 'id="repSource" aria-label="Получатель"')}</label>
             <label class="gp-field"><span>Срок, дней</span><input type="number" id="repDays" min="1" max="90" value="90"></label>
             <div class="gp-error" id="repError" role="alert" hidden></div>
-            <div class="gp-row">
-                <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-report="save">Создать отчёт (${reportPicked.size})</button>
+            <div class="gp-row gp-form-actions">
                 <button type="button" class="prof-btn prof-btn-sm" data-report="close-form">Назад к выбору</button>
+                <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-report="save">Создать отчёт (${reportPicked.size})</button>
             </div>
         </div>` : '';
     if (!reports.reports.length && !form) { return ''; }
@@ -229,9 +231,11 @@ function reportsPanel() {
                 <div class="pr-name">${esc(r.title)}</div>
                 <div class="pr-sub">${r.participation_ids.length} уч. · ${REPORT_STATE[r.state] || ''}${'active' === r.state ? ` до ${esc(fmtDate(r.expires_at.slice(0, 10)))}` : ''}</div>
             </div>
-            ${'active' === r.state ? `<button type="button" class="prof-btn prof-btn-sm" data-report-act="copy">${r.url || !r.link_issued ? 'Скопировать ссылку' : 'Скопировать ссылку (новая)'}</button>
-            <button type="button" class="prof-btn prof-btn-sm" data-report-act="edit">Изменить состав</button>
-            <button type="button" class="prof-btn prof-btn-sm" data-report-act="revoke">Отозвать</button>` : ''}
+            ${'active' === r.state ? renderRowActions([
+                { label: 'Изменить состав', icon: 'edit', 'data-report-act': 'edit' },
+                { label: r.url || !r.link_issued ? 'Скопировать ссылку' : 'Скопировать ссылку (новая)', 'data-report-act': 'copy' },
+                { label: 'Отозвать', class: 'fs-text-danger', 'data-report-act': 'revoke' },
+            ], { variant: 'icons' }) : ''}
         </div>`).join('');
     return `<div class="exam-reports prof-card">
         <div class="exam-panel-head"><div class="exam-panel-title">Отчёты школам</div></div>
@@ -258,7 +262,7 @@ function resultsTableHtml() {
     return `<div class="prof-card exam-results-card">
         <div class="exam-panel-head"><div class="exam-panel-title">Работы</div><div class="exam-panel-sub">${data.items.length} ${plural(data.items.length, 'работа', 'работы', 'работ')}</div></div>
         <div class="exam-grid-scroll"><table class="exam-results-table">
-            <thead><tr>${checking ? `<th class="exam-results-check">${selectAllHtml()}</th>` : ''}${sortHeaderHtml('name')}${sortHeaderHtml('audience')}${sortHeaderHtml('school')}${sortHeaderHtml('session')}${sortHeaderHtml('score')}<th>Статус</th></tr></thead>
+            <thead><tr>${checking ? `<th class="exam-results-check">${selectAllHtml()}</th>` : ''}${sortHeaderHtml('name')}${sortHeaderHtml('audience')}${sortHeaderHtml('school')}${sortHeaderHtml('session')}${sortHeaderHtml('score')}<th>Статус</th>${checking ? '' : '<th class="exam-results-actions">Действия</th>'}</tr></thead>
             <tbody>${sortedItems().map(rowHtml).join('')}</tbody>
         </table></div>
     </div>`;
@@ -290,9 +294,9 @@ function rowHtml(r) {
     const blocked = reporting ? (reports.blocked[r.participation_id] || '') : '';
     const inReport = editingReport && reportById(editingReport)?.participation_ids.includes(r.participation_id);
     const check = reporting
-        ? `<input type="checkbox" class="exam-report-check" data-participation="${r.participation_id}" aria-label="Включить в отчёт"${blocked && !inReport ? ` disabled title="${esc(blocked)}"` : (reportPicked.has(r.participation_id) ? ' checked' : '')}>`
+        ? disabledReasonHtml(`<input type="checkbox" class="exam-report-check" data-participation="${r.participation_id}" aria-label="Включить в отчёт"${blocked && !inReport ? ' disabled' : (reportPicked.has(r.participation_id) ? ' checked' : '')}>`, blocked && !inReport ? blocked : '')
         : (selecting
-            ? `<input type="checkbox" class="exam-conduct-check" data-attempt="${r.attempt_id}" aria-label="Выбрать работу"${reason ? ` disabled title="${esc(reason)}"` : (selected.has(r.attempt_id) ? ' checked' : '')}>`
+            ? disabledReasonHtml(`<input type="checkbox" class="exam-conduct-check" data-attempt="${r.attempt_id}" aria-label="Выбрать работу"${reason ? ' disabled' : (selected.has(r.attempt_id) ? ' checked' : '')}>`, reason)
             : '');
     const when = r.session_date ? `${esc(fmtDate(r.session_date))} · ${esc(r.session_time)}` : '—';
     const off = (reporting && blocked && !inReport) || (selecting && reason);
@@ -304,6 +308,7 @@ function rowHtml(r) {
         <td>${when}</td>
         <td class="exam-results-score">${r.score ? scoreText(r.score) : '—'}</td>
         <td>${resultStatusPillHtml(r.result_status, r.result_status_label, r.audience, r.result_sent)}</td>
+        ${reporting || selecting ? '' : `<td class="exam-results-actions">${renderRowActions([{ label: 'Открыть работу', icon: 'view' }], { variant: 'icons' })}</td>`}
     </tr>`;
 }
 
@@ -363,9 +368,9 @@ function wire() {
                 box.dispatchEvent(new Event('change', { bubbles: true }));
             }
         };
-        row.addEventListener('click', e => { if (!e.target.closest('input')) { act(); } });
+        row.addEventListener('click', e => { if (!e.target.closest('input, .exam-disabled-reason')) { act(); } });
         row.addEventListener('keydown', e => {
-            if (e.target.closest('input')) { return; } // сама галочка переключается штатно
+            if (e.target.closest('input, button, .exam-disabled-reason')) { return; } // интерактивные элементы работают самостоятельно
             if ('Enter' === e.key || (' ' === e.key && row.querySelector('input[type="checkbox"]'))) { e.preventDefault(); act(); }
         });
     });
@@ -415,7 +420,7 @@ function wireReports() {
                 toast(await copyToClipboard(report.url) ? 'Ссылка скопирована. Передайте её школе.' : 'Не удалось скопировать ссылку', 'ok');
                 return;
             }
-            if (report?.link_issued && !await confirmPopover(event.currentTarget, 'Прежняя ссылка перестанет работать.', 'Перевыпустить')) { return; }
+            if (report?.link_issued && !await confirmPopover(rowActionAnchor(event.currentTarget), 'Прежняя ссылка перестанет работать.', 'Перевыпустить')) { return; }
             try {
                 const { url } = await api('issueReportLink', { report_id: id });
                 toast(await copyToClipboard(url) ? 'Ссылка скопирована. Передайте её школе.' : 'Не удалось скопировать ссылку', 'ok');
@@ -423,7 +428,7 @@ function wireReports() {
             } catch (err) { toast(ajaxErrorText(err, 'Не удалось выдать ссылку'), 'error'); }
         });
         row.querySelector('[data-report-act="revoke"]')?.addEventListener('click', async event => {
-            if (!await confirmPopover(event.currentTarget, 'Ссылка на отчёт перестанет работать, школа потеряет доступ.', 'Отозвать', { danger: true })) { return; }
+            if (!await confirmPopover(rowActionAnchor(event.currentTarget), 'Ссылка на отчёт перестанет работать, школа потеряет доступ.', 'Отозвать', { danger: true })) { return; }
             try {
                 await api('revokeReportLink', { report_id: id, version: reportById(id).version });
                 toast('Отчёт отозван');

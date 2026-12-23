@@ -293,7 +293,7 @@ function openSettings(anchor) {
 /** Панель «Управление ссылками»: школы, их ссылки и открытая запись; класс определяется направлением основного варианта. */
 function openLinks() {
     const main = plan.variants.find(v => String(v.id) === String(plan.event.default_assessment_id));
-    openSourcesDrawer({ api, event: plan.event, grade: gradeOfDirection(main && main.direction) });
+    openSourcesDrawer({ api, anchor: document.getElementById('examLinks'), event: plan.event, grade: gradeOfDirection(main && main.direction) });
 }
 
 function openEventMenu() {

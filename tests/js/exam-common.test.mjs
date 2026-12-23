@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { endTime, toDateTimeLocal, sessionsByDate, inPeriod, validateEventForm, seatOptions, resultStatusPillHtml } from '../../src/js/profile/exams/exam-common.js';
-import { progressPillHtml } from '../../src/js/profile/exams/exam-conduct.js';
+import { progressPillHtml, conductActionsHtml } from '../../src/js/profile/exams/exam-conduct.js';
 
 test('промежуточные этапы прохождения жёлтые, неявка красная', () => {
 	for (const status of ['not_started', 'in_progress', 'submitted']) {
@@ -96,4 +96,21 @@ test('места: своё место отмечено и остаётся в с
 test('места: без вместимости и с мусором в занятых список пуст или не ломается', () => {
 	assert.deepEqual(seatOptions(0, [], null), []);
 	assert.deepEqual(seatOptions(2, [null, undefined, 1], null).map(o => o.v), ['2']);
+});
+
+test('действия на проведении используют просмотр, дополнительные действия и удаление с учётом прав', () => {
+    const row = { actions: ['open_work', 'transfer', 'entry_link', 'anonymize', 'delete_guest'], entry_link_url: 'https://example.test/entry' };
+    const limited = conductActionsHtml(row, false);
+    assert.match(limited, /fs-row-actions--icons/);
+    assert.match(limited, /aria-label="Открыть работу"/);
+    assert.match(limited, /data-row-action="transfer"/);
+    assert.match(limited, /data-row-action="copy_entry_link"/);
+    assert.doesNotMatch(limited, /data-row-action="(?:anonymize|delete_guest)"/);
+    const allowed = conductActionsHtml(row, true);
+    assert.match(allowed, /data-row-action="anonymize"/);
+    assert.match(allowed, /data-row-action="delete_guest"/);
+    assert.match(allowed, /class="[^"]*fs-text-danger[^"]*fs-row-actions__icon/);
+    assert.equal((allowed.match(/fs-row-actions__icon/g) || []).length, 2);
+    assert.equal((allowed.match(/fs-row-actions__more/g) || []).length, 1);
+    assert.equal(conductActionsHtml({ actions: [] }), '');
 });

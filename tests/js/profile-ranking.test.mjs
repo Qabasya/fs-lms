@@ -131,8 +131,8 @@ test('динамика места: неизменный контейнер и д
         { ...row, trend: { direction: 'same', baseline_at: '2026-11-06 00:00:00' } },
     ] });
     assert.equal((html.match(/class="ranking-trend-slot"/g) || []).length, 5);
-    assert.match(html, /ranking-trend--up" tabindex="0" role="img" aria-label="Место поднялось" title="Место поднялось"/);
-    assert.match(html, /ranking-trend--down" tabindex="0" role="img" aria-label="Место опустилось" title="Место опустилось"/);
+    assert.match(html, /ranking-trend--up" tabindex="0" role="img" aria-label="Место поднялось" data-tooltip-placement="anchor" data-tooltip="Место поднялось"/);
+    assert.match(html, /ranking-trend--down" tabindex="0" role="img" aria-label="Место опустилось" data-tooltip-placement="anchor" data-tooltip="Место опустилось"/);
     assert.doesNotMatch(html, /2026-11-06|06\.11\.2026/);
     assert.equal((html.match(/aria-hidden="true"/g) || []).length, 3);
     const escaped = rankingTableHtml({ rows: [{ ...row, trend: { direction: 'up', baseline_at: '" onmouseover="bad' } }] });
@@ -148,7 +148,7 @@ test('имя ученика — кнопка-ссылка в «Сводку», �
     }, true);
 
     assert.match(linked, /<button type="button" class="cn-wrap cn-link" data-summary-pid="11" data-summary-gid="1" data-href="[^"]*screen=summary[^"]*gid=1[^"]*pid=11/);
-    assert.match(linked, /title="Открыть сводку по ученику"/);
+    assert.match(linked, /data-tooltip="Открыть сводку по ученику"/);
 
     const plain = rankingTableHtml({
         period: 'Сентябрь — ноябрь',
@@ -287,6 +287,7 @@ test('строка открывает баллы мышью и клавиату�
     const pop = node();
     const close = node();
     pop.querySelector = () => close;
+    pop.querySelectorAll = () => [close];
     const shell = node();
     let rows = [], names = [];
     Object.defineProperty(shell, 'innerHTML', {
@@ -298,7 +299,7 @@ test('строка открывает баллы мышью и клавиату�
     shell.querySelectorAll = selector => selector === '[data-score-row]' ? rows : selector === '[data-summary-pid]' ? names : [];
     shell.querySelector = () => null;
     globalThis.document = { createElement: () => shell, getElementById: id => id === 'profGradePop' ? pop : null };
-    globalThis.window = { fsProfile: { ranking: { subjects: [subject], actions: { getRanking: 'get_ranking' } } }, location: { href: 'https://example.test/profile' } };
+    globalThis.window = { fsProfile: { ranking: { subjects: [subject], actions: { getRanking: 'get_ranking' } } }, location: { href: 'https://example.test/profile' }, removeEventListener() {} };
     FS_LMS_API.request = async () => ({ rows: [{ person_id: 7, name: 'Иван', groups: [{ id: 2 }], score: 9, max_score: 10, breakdown: [] }] });
     const summaries = [];
     renderRanking({ replaceChildren() {}, contains: () => true }, { openSummary: (...args) => summaries.push(args) });

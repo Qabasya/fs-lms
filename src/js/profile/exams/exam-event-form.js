@@ -2,7 +2,7 @@ import { fieldPickerHtml } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    «Настройки проведения» (этап 4.5): название, описание для участника, период «с — по», окно записи, основной вариант,
    запись гостей по ссылкам школ (сами ссылки — в панели «Управление ссылками» рядом с кнопкой настроек, exam-plan.js / exam-sources.js); форма отмены проведения с обязательной причиной.
-   Настройки — модалка (`prof-grade-pop` по центру с затемнением: форма длинная, у якоря не умещалась), отмена — поповер у кнопки; `gp-form`, как у формы сеанса. Клиентская проверка до отправки дублирует серверную, не заменяет:
+   Настройки — боковая панель на основе общего prof-grade-pop, отмена — поповер у кнопки; `gp-form`, как у формы сеанса. Клиентская проверка до отправки дублирует серверную, не заменяет:
    ошибка показывается у поля, при отказе сервера — под формой, введённое не теряется.
 
    Вызов: openEventForm({ api, anchor, subjectKey, event?, variants, canManageGuests, launch, onSaved(eventId) }).
@@ -10,7 +10,10 @@ import { fieldPickerHtml } from '../picker.js';
           openCancelForm({ api, anchor, event, onDone }).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, openGradePopPositioned, openGradePopModal, closeGradePop } from '../utils.js';
+import { esc, toast, openGradePopDrawer, closeGradePop } from '../utils.js';
+import { openExamForm, examFormSnapshot } from './exam-form-dismiss.js';
+import { icoX } from '../../common/icons.js';
+import { confirmPopover } from '../../common/components/popconfirm.js';
 import { toDateTimeLocal, validateEventForm } from './exam-common.js';
 
 import { variantAvailabilityHtml } from './exam-common.js';
@@ -48,7 +51,7 @@ export function openEventForm(o) {
 
     pop.innerHTML = `
         <div class="gp-form gp-indi gp-exam gp-event">
-        <div class="gp-title">${event ? 'Настройки проведения' : 'Новое проведение'}</div>
+        <div class="gp-form-head"><div class="gp-title">${event ? 'Настройки проведения' : 'Новое проведение'}</div><button type="button" class="prof-icon-ghost" data-ev="close-drawer" aria-label="Закрыть">${icoX(18)}</button></div>
         <label class="gp-field"><span>Название</span><input type="text" id="evTitle" maxlength="255" value="${esc(event ? event.title : '')}"></label>
         ${fieldError('title')}
         <label class="gp-field gp-field--top"><span>Описание для участника</span><textarea id="evDescription" rows="3">${esc(event ? event.description : '')}</textarea></label>
@@ -69,9 +72,9 @@ export function openEventForm(o) {
         ${guestReady ? `<label class="gp-field gp-field--check"><input type="checkbox" id="evGuests" ${guestsOn ? 'checked' : ''}${launch.ready || guestsOn ? '' : ' disabled'}><span>Запись гостей по ссылкам школ</span></label>` : ''}
         ${guestReady ? launchChecklistHtml(launch) : ''}
         <div class="gp-error" id="evError" role="alert" hidden></div>
-        <div class="gp-row">
-            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-ev="save">${event ? 'Сохранить' : 'Создать'}</button>
+        <div class="gp-row gp-form-actions">
             <button type="button" class="prof-btn prof-btn-sm" data-ev="cancel">Отмена</button>
+            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-ev="save">${event ? 'Сохранить' : 'Создать'}</button>
         </div>
         </div>`;
 
@@ -91,7 +94,24 @@ export function openEventForm(o) {
         if (refresh) { refresh.addEventListener('click', () => { closeGradePop(); onSaved(event ? event.id : 0); }); }
     };
 
-    $('[data-ev="cancel"]').addEventListener('click', closeGradePop);
+    const form = $('.gp-event');
+    const snapshot = () => examFormSnapshot(form);
+    const initial = snapshot();
+    let confirmingClose = false;
+    const dismiss = async (anchor = $('[data-ev="close-drawer"]')) => {
+        if (confirmingClose || $('[data-ev="save"]').disabled) return;
+        if (snapshot() !== initial) {
+            confirmingClose = true;
+            try {
+                anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                if (!await confirmPopover(anchor, 'Закрыть без сохранения изменений?', 'Не сохранять', { danger: true })) return;
+            } finally { confirmingClose = false; }
+        }
+        if (!form.isConnected) return;
+        closeGradePop();
+    };
+    $('[data-ev="cancel"]').addEventListener('click', event => dismiss(event.currentTarget));
+    $('[data-ev="close-drawer"]').addEventListener('click', event => dismiss(event.currentTarget));
     $('[data-ev="save"]').addEventListener('click', async () => {
         const values = {
             title: $('#evTitle').value,
@@ -130,7 +150,8 @@ export function openEventForm(o) {
         }
     });
 
-    openGradePopModal(pop);
+    openGradePopDrawer(pop, dismiss, o.anchor);
+    $('[data-ev="close-drawer"]').focus();
 }
 
 /** Отмена проведения: причина обязательна. Пока есть записи, сервер откажет — текст отказа показывается в форме. */
@@ -142,12 +163,12 @@ export function openCancelForm(o) {
 
     pop.innerHTML = `
         <div class="gp-form gp-indi gp-exam">
-        <div class="gp-title">Отмена проведения</div>
+        <div class="gp-form-head"><div class="gp-title">Отмена проведения</div><button type="button" class="prof-icon-ghost" data-ev="cross" aria-label="Закрыть">${icoX(18)}</button></div>
         <label class="gp-field gp-field--top"><span>Причина</span><textarea id="evReason" rows="3" placeholder="Что сообщить участникам"></textarea></label>
         <div class="gp-error" id="evCancelError" role="alert" hidden></div>
-        <div class="gp-row">
-            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-ev="confirm">Отменить проведение</button>
+        <div class="gp-row gp-form-actions">
             <button type="button" class="prof-btn prof-btn-sm" data-ev="close">Не отменять</button>
+            <button type="button" class="prof-btn prof-btn-sm prof-btn-danger" data-ev="confirm">Отменить проведение</button>
         </div>
         </div>`;
 
@@ -158,7 +179,7 @@ export function openCancelForm(o) {
         box.textContent = text;
     };
 
-    $('[data-ev="close"]').addEventListener('click', closeGradePop);
+
     $('[data-ev="confirm"]').addEventListener('click', async () => {
         const reason = $('#evReason').value.trim();
         if (!reason) { showError('Укажите причину отмены.'); return; }
@@ -177,5 +198,7 @@ export function openCancelForm(o) {
         onDone();
     });
 
-    openGradePopPositioned(pop, o.anchor);
+    const discard = openExamForm(pop, o.anchor, { busy: () => $('[data-ev="confirm"]').disabled, closeAnchor: $('[data-ev="cross"]') });
+    $('[data-ev="close"]').addEventListener('click', e => discard(e.currentTarget));
+    $('[data-ev="cross"]').addEventListener('click', e => discard(e.currentTarget));
 }

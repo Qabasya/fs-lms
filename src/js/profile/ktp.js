@@ -179,7 +179,7 @@ function render() {
                     </div>
                     <span class="prof-spacer"></span>
                     <div class="ktp-calendar-actions">${changeCourse}${publish}</div>
-                    <button type="button" class="jm-info" id="ktpHelpBtn" aria-label="Как работать с КТП" title="Как работать с КТП">${icoInfo(16)}</button>
+                    <button type="button" class="jm-info" id="ktpHelpBtn" aria-label="Как работать с КТП" data-tooltip="Как работать с КТП" data-tooltip-placement="anchor">${icoInfo(16)}</button>
                 </div>
                 <div class="kal-grid-wrap">
                     <div class="kal-dow">${DOW_RU.map(d => `<span>${d}</span>`).join('')}</div>
@@ -253,16 +253,15 @@ async function wireCoursePicker(replacing) {
     btn.addEventListener('click', async () => {
         if (!isCurrent() || btn.disabled || !sel.value) return;
         const courseId = sel.value;
-        btn.disabled = true;
         if (replacing) {
-            const confirmed = await confirmDialog(
+            const confirmed = await confirmPopover(btn,
                 'Сменить курс? Темы без данных учеников будут заменены. Проведённые занятия, посещаемость и решения останутся в КТП и журнале.',
-                'Сменить курс',
-                'Не менять'
+                'Сменить курс'
             );
             if (!confirmed || !isCurrent()) { if (isCurrent()) btn.disabled = !sel.value; return; }
         }
-        if (!isCurrent()) return;
+        if (!isCurrent() || btn.disabled || sel.value !== courseId) return;
+        btn.disabled = true;
         try {
             const res = await coursesApi('assignCourse', {
                 group_id: groupId,
@@ -531,7 +530,7 @@ async function doPin(glid, day, scheduledAt, endsAt) {
             'Отмена',
             'Поставить вместе'
         );
-        if (!choice) { return; }
+        if (!choice) { return false; }
         together = 'extra' === choice;
     }
 
@@ -548,8 +547,10 @@ async function doPin(glid, day, scheduledAt, endsAt) {
         const text = `${draggedLabel} ${state.data.individual ? 'поставлено' : 'закреплена'} на ${fmtDayMonth(day)}${note}`;
         toast(warnings.length ? `${text}. Внимание: ${warnings.join('; ')}` : text, warnings.length ? 'error' : 'ok');
         await reloadCalendar();
+        return true;
     } catch (err) {
         toast(err.message, 'error');
+        return false;
     }
 }
 

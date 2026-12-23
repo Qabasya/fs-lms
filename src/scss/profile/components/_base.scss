@@ -18,3 +18,14 @@ body { @include cab-body; }
   padding: rem(40) rem(20);
   text-align: center;
 }
+
+// Shared scaling for lists in both cabinet spaces.
+@each $viewport, $size in (
+  $breakpoint-fullhd: $manage-list-font-size-fullhd,
+  $breakpoint-manage-qhd: $manage-list-font-size-qhd,
+  $breakpoint-manage-large: $manage-list-font-size-large
+) {
+  @media (min-width: $viewport) {
+    body { --cabinet-list-font-size: #{$size}; }
+  }
+}

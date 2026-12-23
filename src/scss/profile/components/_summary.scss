@@ -102,26 +102,20 @@
 }
 
 /* Доработка Tasks.md: вкладки «Занятия и прогресс по урокам» / «Работы» экрана «Сводка». */
-.sum-tabs {
-  display: flex;
-  gap: rem(4);
-  border-bottom: 1px solid var(--line);
+.sum-tabs.fs-tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 0;
   margin-bottom: rem(18);
 }
 
-.sum-tab {
+.sum-tab.fs-tab {
   border: 0;
-  background: none;
-  padding: rem(10) rem(14);
-  font: inherit;
-  font-size: rem(13.5);
-  color: var(--muted);
   border-bottom: 2px solid transparent;
+  background: none;
+  font-family: inherit;
   cursor: pointer;
-  transition: color $tr, border-color $tr;
 }
-.sum-tab:hover { color: var(--ink-2); }
-.sum-tab.active { color: var(--accent-700); border-bottom-color: var(--accent); font-weight: 600; }
 
 .sum-course-label {
   display: inline-flex;
@@ -255,12 +249,7 @@
 .sum-reset { color: var(--err); border-color: var(--err-line); }
 
 /* D18: работа утверждена — ответы открыты ученику (замещает кнопку «Утвердить»). */
-.sum-approved-badge {
-  @include ui.cab-badge;
 
-  border-radius: 999px; font-weight: 600;
-  background: var(--ok-soft); color: var(--ok-ink); border: 1px solid var(--ok-line);
-}
 
 .sum-task { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: rem(12) rem(14); }
 .sum-task-head { display: flex; align-items: center; gap: rem(10); margin-bottom: rem(8); }
@@ -420,3 +409,20 @@
 .sum-task-grade--criteria .stg-fb,
 .sum-task-grade--hybrid .stg-fb,
 .sum-task-grade--oge-rubric .stg-fb { flex: 0 0 auto; width: 100%; }
+
+
+// Compact assessment inputs follow the cabinet control geometry.
+:is(.smf-fields input[type='number'], .stg-score, .stgc-points) {
+  height: $control-height;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+
+  &:focus { @include field-focus; }
+}
+
+
+:is(.smf-fields input[type='number'], .stg-score, .stgc-points, .wr-correct-score) { appearance: textfield; }
+
+:is(.smf-fields input[type='number'], .stg-score, .stgc-points, .wr-correct-score)::-webkit-inner-spin-button,
+:is(.smf-fields input[type='number'], .stg-score, .stgc-points, .wr-correct-score)::-webkit-outer-spin-button { appearance: none; margin: 0; }
