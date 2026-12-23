@@ -1,4 +1,6 @@
 import { fieldPickerHtml } from './picker.js';
+import { statusChip } from './components/status-chip.js';
+import { confirmPopover } from '../common/components/popconfirm.js';
 /* ══════════════════════════════════════════════════════════════════════
    Замены (офис, Эпики 5+9) — одно решение = одна форма: КОГО заменяем,
    КТО заменяет, В КАКОМ кабинете и НА КАКОЙ период. Педагог пишется в
@@ -161,7 +163,7 @@ function subRow(s) {
             <div class="subs-row-title">${who}${esc(s.substitute_teacher_name || ('#' + s.substitute_teacher_id))}</div>
             <div class="subs-row-sub">${fmt(s.valid_from)} — ${fmt(s.valid_to)}${s.reason ? ' · ' + esc(s.reason) : ''}</div>
         </div>
-        <span class="subs-badge subs-badge--${st.key}">${st.label}</span>
+        ${statusChip(st.label, { active: 'ok', planned: 'wait', done: 'none' }[st.key])}
         <button class="prof-btn prof-btn-sm subs-revoke" data-revoke="${s.id}">Снять</button>
     </div>`;
 }
@@ -178,7 +180,16 @@ function wire() {
     }
 
     root.querySelectorAll('[data-revoke]').forEach(b =>
-        b.addEventListener('click', () => revoke(+b.dataset.revoke)));
+        b.addEventListener('click', async () => {
+            const row = b.closest('[data-sub]');
+            const label = row.querySelector('.subs-row-title').textContent;
+            const period = row.querySelector('.subs-row-sub').textContent;
+            if (!await confirmPopover(b, `Снять замену: ${label} (${period})?`, 'Снять замену', { danger: true })) return;
+            if (!b.isConnected || b.disabled) return;
+            b.disabled = true;
+            try { await revoke(+b.dataset.revoke); }
+            finally { b.disabled = false; }
+        }));
 }
 
 function openGroupMenu() {

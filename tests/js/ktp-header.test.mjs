@@ -72,3 +72,23 @@ test('указатель перехода в календаре доступен
     assert.match(extraCardHtml(lesson, true), /^<div [^>]*data-url="\/lesson\/"/);
     assert.doesNotMatch(extraCardHtml(lesson, false), /^<div [^>]*data-url/);
 });
+
+test('старое закрепление не меняет разметку и не показывает булавку в карточке КТП', () => {
+    const lesson = { group_lesson_id: 7, topic: 'Тема', part: 1, total_parts: 1 };
+    const manual = placedThemeHtml({ ...lesson, is_pinned: true }, false);
+    assert.equal(manual, placedThemeHtml({ ...lesson, is_pinned: false }, false));
+    assert.doesNotMatch(manual, /pt-pin|placed-theme pinned/);
+    assert.match(placedThemeHtml({ ...lesson, off_schedule: true }, false), /pt-off-schedule/);
+});
+
+test('КТП без преподавательского доступа не показывает инструменты проведения даже для незапертого календаря', () => {
+    const lesson = { group_lesson_id: 1, n: 1, topic: 'Тема', part: 1, total_parts: 1, player_url: '/lesson/', recording_url: '/recording/' };
+    for (const locked of [false, true]) {
+        const card = placedThemeHtml(lesson, true, true, false, locked);
+        assert.match(card, /draggable="false"/);
+        assert.doesNotMatch(card, /pt-more|pt-deadlines|pt-recording|data-url=/);
+    }
+    const extra = extraCardHtml({ ...lesson, extra_key: 'extra' }, false);
+    assert.doesNotMatch(extra, /pt-extra-more|data-url=/);
+    assert.match(changeCourseButtonHtml(true, false), /Сменить курс/);
+});

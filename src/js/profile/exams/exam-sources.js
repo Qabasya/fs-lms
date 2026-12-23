@@ -1,7 +1,7 @@
 import { fieldPickerHtml, openMultiPicker } from '../picker.js';
 /* ══════════════════════════════════════════════════════════════════════
    «Управление ссылками» (этап 4.6): источники приглашений проведения — школа, класс, преподаватель — и их ссылки.
-   Панель справа (половина экрана), открывается из «Настроек проведения» при включённой записи гостей по ссылкам школ.
+   Панель справа, открывается из «Настроек проведения» при включённой записи гостей по ссылкам школ.
 
    Одна строка = один источник: школа и число записанных, под ней ФИО (правится на месте) и скидка; справа «Скопировать»,
    выбор сеансов и меню «⋯» (перевыпустить, удалить запись). Аккордеона нет.
@@ -12,9 +12,10 @@ import { fieldPickerHtml, openMultiPicker } from '../picker.js';
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, toast, openCtxMenuRaw, closeCtxMenu, fmtDayMonth, openGradePopDrawer, closeGradePop } from '../utils.js';
+import { disabledReasonHtml } from './exam-row-filters.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { copyToClipboard } from '../../common/utils.js';
-import { icoPencil, icoCopy, icoX, icoCaret, icoCheck } from '../../common/icons.js';
+import { icoCopy, icoX, icoCaret, icoCheck, icoActionMore, icoActionEdit } from '../../common/icons.js';
 import { exactSchool, schoolKeyOf } from '../../common/school-suggest.js';
 import { initSchoolSuggest } from '../../frontend/services/school-suggest.js';
 
@@ -62,28 +63,29 @@ export function sessionsLabel(source, sessions) {
  * @param {Array<{id:number, status:string}>} [sessions] сеансы проведения (для подписи выбора сеансов)
  */
 export function sourceRowHtml(source, sessions = []) {
+    const copyReason = !source.has_link ? 'Ссылка создаётся…' : (!source.url ? 'Адрес этой ссылки не сохранён — перевыпустите её' : '');
     const link = source.has_link
-        ? `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary es-copy" data-src="copy" title="${source.url ? 'Скопировать ссылку' : 'Адрес этой ссылки не сохранён — перевыпустите её'}" ${source.url ? '' : 'disabled'}>${icoCopy(13)}<span>Скопировать</span></button>`
-        : `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary es-copy" data-src="copy" title="Ссылка создаётся…" disabled>${icoCopy(13)}<span>Скопировать</span></button>`;
+        ? `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary es-copy" data-src="copy" data-tooltip="Скопировать ссылку" data-tooltip-placement="anchor" ${source.url ? '' : 'disabled'}>${icoCopy(13)}<span>Скопировать</span></button>`
+        : `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary es-copy" data-src="copy" disabled>${icoCopy(13)}<span>Скопировать</span></button>`;
     const registered = Number(source.registered) || 0;
 
     return `<div class="exam-source${source.is_active ? '' : ' is-off'}" data-id="${source.id}">
         <div class="es-main">
             <div class="es-school">${esc(source.school_name)}${source.is_active ? '' : ' <span class="es-off">отключена</span>'} · <span class="es-count" title="Записано по этой ссылке (действующие записи)">Записано: <b>${registered}</b></span></div>
             <div class="es-teacher"><span class="es-teacher-name">${esc(source.teacher_name)}</span>
-                <button type="button" class="es-edit" data-src="edit-teacher" title="Изменить ФИО преподавателя" aria-label="Изменить ФИО преподавателя">${icoPencil(12)}</button>
+                <button type="button" class="es-edit" data-src="edit-teacher" data-tooltip="Изменить ФИО преподавателя" data-tooltip-placement="anchor" aria-label="Изменить ФИО преподавателя">${icoActionEdit(16)}</button>
                 ${discountChipHtml(source.discount_percent)}${source.active_holds ? `<span class="es-holds">броней: ${source.active_holds}</span>` : ''}</div>
         </div>
         <div class="es-tools">
-            ${link}
-            <button type="button" class="prof-btn prof-btn-sm es-sessions" data-src="sessions" aria-haspopup="dialog" aria-expanded="false" title="На какие сеансы можно записаться по этой ссылке"><span>${esc(sessionsLabel(source, sessions))}</span>${icoCaret(12, 'es-caret')}</button>
-            <button type="button" class="prof-icon-ghost" data-src="menu" aria-label="Действия со ссылкой">⋮</button>
+            ${disabledReasonHtml(link, copyReason)}
+            <button type="button" class="prof-btn prof-btn-sm es-sessions" data-src="sessions" aria-haspopup="dialog" aria-expanded="false" data-tooltip="На какие сеансы можно записаться по этой ссылке" data-tooltip-placement="anchor"><span>${esc(sessionsLabel(source, sessions))}</span>${icoCaret(12, 'es-caret')}</button>
+            <button type="button" class="prof-icon-ghost" data-src="menu" aria-haspopup="menu" aria-expanded="false" aria-label="Действия со ссылкой" data-tooltip="Действия со ссылкой" data-tooltip-placement="anchor">${icoActionMore(19)}</button>
         </div>
     </div>`;
 }
 
 /**
- * Панель «Управление ссылками» поверх страницы. Закрытие крестиком и Esc/подложкой — просто закрывает; `onBack` (если задан)
+ * Панель «Управление ссылками» поверх страницы. Закрытие крестиком, Esc или подложкой проверяет несохранённый ввод; `onBack` (если задан)
  * вызывается при «← К настройкам», чтобы вернуть форму настроек проведения.
  *
  * @param {{api: Function, event: {id:number, sessions?:Array}, grade: number, onBack?: Function}} o `grade` — 11/9 по направлению основного варианта, 0 — варианта нет.
@@ -93,19 +95,36 @@ export function openSourcesDrawer(o) {
     if (!pop) { return; }
 
     pop.innerHTML = `<div class="gp-form es-drawer">
-        <div class="es-drawer-head">
+        <div class="gp-form-head es-drawer-head">
             ${o.onBack ? '<button type="button" class="prof-btn prof-btn-sm" data-src="back">← К настройкам</button>' : ''}
-            <div class="es-drawer-title">Управление ссылками</div>
-            <span class="prof-spacer"></span>
-            <button type="button" class="prof-icon-ghost" data-src="close" aria-label="Закрыть">${icoX(14)}</button>
+            <div class="gp-title">Управление ссылками</div>
+            <button type="button" class="prof-icon-ghost" data-src="close" aria-label="Закрыть">${icoX(18)}</button>
         </div>
         <div class="es-drawer-body" id="evSources"></div>
     </div>`;
-    pop.querySelector('[data-src="close"]').addEventListener('click', closeGradePop);
-    pop.querySelector('[data-src="back"]')?.addEventListener('click', () => o.onBack());
+    const body = pop.querySelector('#evSources');
+    const close = pop.querySelector('[data-src="close"]');
+    let confirming = false;
+    const dismiss = async (anchor = close, next = closeGradePop) => {
+        if (confirming || body.getAttribute('aria-busy') === 'true') return;
+        const dirty = ['#srcSchool', '#srcTeacher', '.es-teacher-input'].some(selector => {
+            const field = body.querySelector(selector);
+            return field && field.value !== (field.defaultValue || '');
+        }) || Number(body.querySelector('#srcDiscount')?.value || 0) !== 0;
+        if (dirty) {
+            confirming = true;
+            try {
+                if (!await confirmPopover(anchor, 'Закрыть без сохранения изменений?', 'Не сохранять', { danger: true })) return;
+            } finally { confirming = false; }
+        }
+        if (body.isConnected) next();
+    };
+    close.addEventListener('click', () => dismiss());
+    pop.querySelector('[data-src="back"]')?.addEventListener('click', e => dismiss(e.currentTarget, o.onBack));
 
-    openGradePopDrawer(pop);
-    renderSourcesSection(pop.querySelector('#evSources'), o);
+    openGradePopDrawer(pop, dismiss, o.anchor);
+    close.focus();
+    renderSourcesSection(body, o);
 }
 
 /**
@@ -119,10 +138,12 @@ export function renderSourcesSection(container, o) {
     const { api, event, grade } = o;
     const sessions = event.sessions || [];
     let sources = [];
+    let busy = false;
     const issued = new Set(); // источники, которым ссылку уже пробовали выдать (без повторов при сбое)
     let open = { enabled: false, url: '' }; // открытая запись: гость сам выбирает класс по общему адресу страницы записи
 
     const draw = () => {
+        if (!container.isConnected) return;
         container.innerHTML = `
             <label class="gp-field gp-field--check"><input type="checkbox" data-open="toggle" ${open.enabled ? 'checked' : ''}${grade ? '' : ' disabled'}>
                 <span>Гости без ссылки школы выбирают класс на странице записи (отчётов школам по ним нет)</span></label>
@@ -145,6 +166,7 @@ export function renderSourcesSection(container, o) {
     const reload = async () => {
         try {
             const res = await api('getSources', { event_id: event.id });
+            if (!container.isConnected) return;
             sources = res.sources || [];
             open = res.public || open;
             // Ссылка создаётся сама: у строки без неё (старые записи) выдаём её здесь, по одному разу за открытие панели.
@@ -164,13 +186,19 @@ export function renderSourcesSection(container, o) {
     };
 
     const act = async (fn, okText) => {
+        if (busy || !container.isConnected) return;
+        busy = true;
+        container.setAttribute('aria-busy', 'true');
         try {
             await fn();
             if (okText) { toast(okText); }
+            await reload();
         } catch (err) {
+            // Не перерисовывать незаписанные поля при ошибке валидации.
+            const toggle = container.querySelector('[data-open="toggle"]');
+            if (toggle) toggle.checked = open.enabled;
             toast(err.message, 'error');
-        }
-        await reload();
+        } finally { busy = false; container.removeAttribute('aria-busy'); }
     };
 
     /** Поля школы, которые saveSource требует при любой правке строки (меняется только то, что передано дополнительно). */
@@ -192,18 +220,22 @@ export function renderSourcesSection(container, o) {
 
         box.classList.add('is-editing');
         box.innerHTML = `<input type="text" class="es-teacher-input" maxlength="255" aria-label="ФИО преподавателя" value="${esc(source.teacher_name)}">
-            <button type="button" class="es-icon es-icon--ok" data-src="teacher-save" title="Сохранить" aria-label="Сохранить">${icoCheck(16)}</button>
-            <button type="button" class="es-icon es-icon--no" data-src="teacher-cancel" title="Отмена" aria-label="Отмена">${icoX(14)}</button>`;
+            <button type="button" class="es-icon es-icon--ok" data-src="teacher-save" data-tooltip="Сохранить" data-tooltip-placement="anchor" aria-label="Сохранить">${icoCheck(16)}</button>
+            <button type="button" class="es-icon es-icon--no" data-src="teacher-cancel" data-tooltip="Отмена" data-tooltip-placement="anchor" aria-label="Отмена">${icoX(14)}</button>`;
         const input = box.querySelector('input');
         input.focus();
         input.select();
 
         const save = () => act(() => api('saveSource', { ...baseFields(source), teacher_name: input.value }), 'ФИО преподавателя изменено');
         box.querySelector('[data-src="teacher-save"]').addEventListener('click', save);
-        box.querySelector('[data-src="teacher-cancel"]').addEventListener('click', draw);
+        const cancel = () => {
+            draw();
+            container.querySelector(`.exam-source[data-id="${id}"] [data-src="edit-teacher"]`)?.focus();
+        };
+        box.querySelector('[data-src="teacher-cancel"]').addEventListener('click', cancel);
         input.addEventListener('keydown', (e) => {
             if ('Enter' === e.key) { e.preventDefault(); save(); }
-            if ('Escape' === e.key) { e.stopPropagation(); draw(); }
+            if ('Escape' === e.key) { e.preventDefault(); e.stopPropagation(); cancel(); }
         });
     }
 
@@ -228,12 +260,33 @@ export function renderSourcesSection(container, o) {
         const id = source.id;
         const blocked = (Number(source.registered) || 0) > 0 || (Number(source.active_holds) || 0) > 0;
         const items = [];
-        if (source.has_link || source.revoked) { items.push('<div class="ctx-item" data-act="reissue">Перевыпустить ссылку</div>'); }
-        if (!source.is_active) { items.push('<div class="ctx-item" data-act="enable">Включить ссылку</div>'); }
+        if (source.has_link || source.revoked) { items.push('<button type="button" class="ctx-item prof-compact-option" role="menuitem" data-act="reissue">Перевыпустить ссылку</button>'); }
+        if (!source.is_active) { items.push('<button type="button" class="ctx-item prof-compact-option" role="menuitem" data-act="enable">Включить ссылку</button>'); }
         items.push(blocked
-            ? '<div class="ctx-item is-disabled" data-act="blocked" title="По ссылке есть записи — удалить её нельзя">Удалить запись</div>'
-            : '<div class="ctx-item danger" data-act="delete">Удалить запись</div>');
-        openCtxMenuRaw(items.join(''), btn, null, { alignRight: true, flip: true });
+            ? '<button type="button" class="ctx-item prof-compact-option is-disabled" role="menuitem" aria-disabled="true" data-act="blocked" data-tooltip="По ссылке есть записи — удалить её нельзя">Удалить запись</button>'
+            : '<button type="button" class="ctx-item prof-compact-option danger" role="menuitem" data-act="delete">Удалить запись</button>');
+        const menu = openCtxMenuRaw(items.join(''), btn, () => {
+            btn.setAttribute('aria-expanded', 'false');
+            menu.removeAttribute('role');
+            menu.removeAttribute('aria-label');
+            if (btn.isConnected && menu.contains(document.activeElement)) btn.focus();
+        }, { alignRight: true, flip: true });
+        if (!menu) return;
+        btn.setAttribute('aria-expanded', 'true');
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', 'Действия со ссылкой');
+        const choices = [...menu.querySelectorAll('button')];
+        choices.forEach((choice, index) => {
+            choice.tabIndex = -1;
+            choice.addEventListener('keydown', e => {
+                if (e.key === 'Tab') { closeCtxMenu(); return; }
+                const next = { ArrowDown: (index + 1) % choices.length, ArrowUp: (index + choices.length - 1) % choices.length, Home: 0, End: choices.length - 1 }[e.key];
+                if (next === undefined) return;
+                e.preventDefault();
+                choices[next].focus();
+            });
+        });
+        choices[0]?.focus();
 
         const bind = (name, handler) => {
             document.querySelector(`#profCtxMenu [data-act="${name}"]`)?.addEventListener('click', () => { closeCtxMenu(); handler(); });
@@ -243,7 +296,6 @@ export function renderSourcesSection(container, o) {
             await act(async () => { await api('reissueSourceLink', { source_id: id }); }, 'Ссылка перевыпущена');
         });
         bind('enable', () => act(() => api('toggleSource', { source_id: id, active: 1 }), 'Ссылка включена'));
-        bind('blocked', () => toast('По ссылке есть записи — удалить её нельзя.', 'error'));
         bind('delete', async () => {
             const text = `Запись «${source.school_name}», преподаватель ${source.teacher_name}, будет удалена вместе со ссылкой без возможности восстановления. Удаление предназначено для тестовых ссылок.`;
             if (!await confirmPopover(btn, text, 'Удалить', { danger: true })) { return; }

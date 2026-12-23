@@ -121,3 +121,16 @@
      имя липнет слева — мобильный паттерн журнала. */
   .ranking-table .col-name { width: $ranking-mobile-name-width; min-width: $ranking-mobile-name-width; }
 }
+
+// Ranking has no index column preceding the learner name.
+.ranking-table thead .col-name { left: 0; }
+
+.ranking-table tbody .cell-name {
+  position: sticky;
+  left: 0;
+  z-index: $z-journal-sticky-col;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line);
+}
+
+.jgrid.ranking-table--learner tbody tr:not(.ranking-self):hover .cell-name { background: var(--surface); }

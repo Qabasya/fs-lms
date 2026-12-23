@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { openGradePopPositioned, closeGradePop } from '../../src/js/profile/utils.js';
+import { openGradePopPositioned, openGradePopModal, openGradePopDrawer, requestGradePopClose, closeGradePop } from '../../src/js/profile/utils.js';
 
 function stand(t) {
     const previousWindow = globalThis.window;
@@ -98,4 +98,44 @@ test('без параметра форма по-прежнему центрир�
     const s = stand(t);
     openGradePopPositioned(s.pop, s.anchor);
     assert.equal(s.pop.style.left, '1140px'); // 1450 - 620 / 2
+});
+
+test('закрытие модальной формы проходит через её обработчик, а другая форма его не наследует', t => {
+    const s = stand(t);
+    let dismissals = 0;
+    openGradePopModal(s.pop, () => { dismissals++; });
+    requestGradePopClose();
+    assert.equal(dismissals, 1);
+    assert.equal(s.classes.has('open'), true);
+    openGradePopPositioned(s.pop, s.anchor);
+    requestGradePopClose();
+    assert.equal(dismissals, 1);
+    assert.equal(s.classes.has('open'), false);
+});
+
+test('якорная форма с обработчиком закрытия сохраняет форму до решения и возвращает фокус', t => {
+    const s = stand(t);
+    let focus = 0, dismissals = 0;
+    s.anchor.focus = () => { focus++; };
+    openGradePopPositioned(s.pop, s.anchor, { onDismiss: () => { dismissals++; }, restoreFocus: true });
+    requestGradePopClose();
+    assert.equal(dismissals, 1);
+    assert.equal(s.classes.has('open'), true);
+    assert.equal(focus, 0);
+    closeGradePop();
+    assert.equal(focus, 1);
+});
+
+test('дровер возвращает фокус только своему живому якорю', t => {
+    const s = stand(t);
+    let focus = 0;
+    s.anchor.focus = () => { focus++; };
+    globalThis.window.matchMedia = () => ({ matches: true });
+    openGradePopDrawer(s.pop, undefined, s.anchor);
+    requestGradePopClose();
+    assert.equal(focus, 1);
+    openGradePopDrawer(s.pop, undefined, s.anchor);
+    s.anchor.isConnected = false;
+    requestGradePopClose();
+    assert.equal(focus, 1);
 });

@@ -10,8 +10,9 @@
    дату — это перенос занятия (в т.ч. уже начавшегося).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { toast, openGradePopPositioned, closeGradePop } from '../utils.js';
-import { icoAlert } from '../../common/icons.js';
+import { esc, toast, closeGradePop } from '../utils.js';
+import { openProfileForm } from '../components/form-dismiss.js';
+import { icoAlert, icoX } from '../../common/icons.js';
 
 /**
  * @param {Object}   o
@@ -23,7 +24,7 @@ import { icoAlert } from '../../common/icons.js';
  * @param {boolean}  [o.dateEditable] Показать поле даты (перенос занятия на другой день)
  * @param {string}   [o.title]     Заголовок (по умолчанию — «Урок вне расписания»)
  * @param {string}   [o.saveLabel] Подпись кнопки (по умолчанию — «Назначить урок»)
- * @param {Function} o.onConfirm   ({ day, scheduledAt, endsAt }) => void
+ * @param {Function} o.onConfirm   ({ day, scheduledAt, endsAt }) => Promise<boolean>
  */
 export function openOffScheduleModal( o ) {
     const pop = document.getElementById( 'profGradePop' );
@@ -36,31 +37,50 @@ export function openOffScheduleModal( o ) {
 
     pop.innerHTML = `
         <div class="gp-form gp-offsched">
-        <div class="gp-title">${ title }</div>
+        <div class="gp-form-head"><div class="gp-title">${ esc(title) }</div><button type="button" class="prof-icon-ghost" data-os="close" aria-label="Закрыть">${icoX(18)}</button></div>
         ${ o.individual ? '' : `<div class="gp-warn">${ icoAlert( 15 ) }<span>В этот день нет занятия по расписанию. Выберите время группового урока.</span></div>` }
-        ${ o.dateEditable ? `<div class="gp-field"><span>Дата</span><input type="date" id="osDay" value="${ o.day }"></div>` : '' }
-        <div class="gp-field"><span>Время</span><div class="gp-time"><input type="time" id="osTime" value="${ initTime }"><span class="gp-dash">–</span><input type="time" id="osTimeEnd" value="${ initTimeEnd }"></div></div>
-        <div class="gp-row">
-            <button class="prof-btn prof-btn-sm prof-btn-primary" data-os="save">${ saveLabel }</button>
-            <button class="prof-btn prof-btn-sm" data-os="cancel">Отмена</button>
+        ${ o.dateEditable ? `<div class="gp-field"><span>Дата</span><input type="date" id="osDay" aria-label="Дата" value="${ esc(o.day) }"></div>` : '' }
+        <div class="gp-field"><span>Время</span><div class="gp-time"><input type="time" id="osTime" aria-label="Время начала" value="${ esc(initTime) }"><span class="gp-dash">–</span><input type="time" id="osTimeEnd" aria-label="Время окончания" value="${ esc(initTimeEnd) }"></div></div>
+        <div class="gp-row gp-form-actions">
+            <button type="button" class="prof-btn prof-btn-sm" data-os="cancel">Отмена</button>
+            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-os="save">${ esc(saveLabel) }</button>
         </div>
         </div>`;
 
     const $ = sel => pop.querySelector( sel );
 
-    $( '[data-os="cancel"]' ).addEventListener( 'click', closeGradePop );
-    $( '[data-os="save"]' ).addEventListener( 'click', () => {
+    const closeAnchor = $('[data-os="close"]');
+    let busy = false;
+    const setBusy = value => {
+        busy = value;
+        ['save', 'cancel', 'close'].forEach(action => { $(`[data-os="${action}"]`).disabled = value; });
+        ['osDay', 'osTime', 'osTimeEnd'].forEach(id => {
+            const field = $(`#${id}`);
+            if (field) field.disabled = value;
+        });
+    };
+    const discard = openProfileForm(pop, o.anchor, { closeAnchor, busy: () => busy });
+    $('[data-os="cancel"]').addEventListener('click', e => discard(e.currentTarget));
+    closeAnchor.addEventListener('click', () => discard());
+    $( '[data-os="save"]' ).addEventListener( 'click', async () => {
+        if (busy) return;
         const day = o.dateEditable ? $( '#osDay' ).value : o.day;
         const time = $( '#osTime' ).value;
         const timeEnd = $( '#osTimeEnd' ).value;
         if ( ! day ) { toast( 'Укажите дату', 'error' ); return; }
         if ( ! time || ! timeEnd ) { toast( 'Укажите время', 'error' ); return; }
         if ( timeEnd <= time ) { toast( 'Время окончания должно быть позже начала', 'error' ); return; }
-        closeGradePop();
-        o.onConfirm( { day, scheduledAt: `${ day } ${ time }:00`, endsAt: `${ day } ${ timeEnd }:00` } );
+        setBusy(true);
+        try {
+            const saved = await o.onConfirm({ day, scheduledAt: `${day} ${time}:00`, endsAt: `${day} ${timeEnd}:00` });
+            if (saved && closeAnchor.isConnected) closeGradePop();
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            if (closeAnchor.isConnected) setBusy(false);
+        }
     } );
 
-    openGradePopPositioned( pop, o.anchor );
 }
 
 /** '15:00' → '16:00' — дефолт времени окончания (начало + 1 час). */

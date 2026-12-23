@@ -77,3 +77,9 @@ test('в строке нет ни ключа, ни хеша ссылки', () =>
 
 	assert.doesNotMatch(html, /secret|abc/);
 });
+
+test('меню ссылки доступно с клавиатуры, а причина блокировки копирования — в общей подсказке', () => {
+    const html = sourceRowHtml(source({ url: '' }), sessions);
+    assert.match(html, /data-src="menu" aria-haspopup="menu" aria-expanded="false"/);
+    assert.match(html, /tabindex="0" role="group" aria-label="Адрес этой ссылки не сохранён — перевыпустите её"/);
+});

@@ -3,7 +3,7 @@ import { createApi } from './api.js';
 import { esc, profileUrl, openGradePopModal, closeGradePop, subjectColorClass, cursorTooltipPosition } from './utils.js';
 import { subjectPickerBtnHtml, openSubjectPicker, groupPickerBtnHtml, openGroupPicker, optionPickerBtnHtml, openOptionPicker } from './picker.js';
 import { readNav, saveNav } from './nav-state.js';
-import { icoArrowUp, icoArrowDown } from '../common/icons.js';
+import { icoArrowUp, icoArrowDown, icoX } from '../common/icons.js';
 
 const scoreLabels = { practice: 'Практика', independent: 'Самостоятельная работа', homework: 'Домашняя работа', survey: 'Опрос', assessment: 'Экзамены и контрольные', attendance_bonus: 'Серии посещений' };
 const scoreNumber = value => Number(value).toLocaleString('ru-RU', { maximumFractionDigits: 2 });
@@ -25,7 +25,7 @@ export function scoreBreakdownHtml(row) {
     });
     const percentage = !row.max_unknown && !row.score_unknown && Number(row.max_score) > 0
         ? ` (${scoreNumber(Number(row.score) / Number(row.max_score) * 100)}%)` : '';
-    return `<div class="gp-title">Баллы: ${esc(row.name || 'Ученик')}</div><ul class="ranking-score-list">${parts.join('')}</ul><p class="ranking-score-total">Итого: <strong>${result(row.score, row.max_score, row.max_unknown, row.score_unknown)}${percentage}</strong></p>`;
+    return `<div class="gp-form-head"><div class="gp-title">Баллы: ${esc(row.name || 'Ученик')}</div><button type="button" class="prof-icon-ghost" data-score-close aria-label="Закрыть">${icoX(18)}</button></div><ul class="ranking-score-list">${parts.join('')}</ul><p class="ranking-score-total">Итого: <strong>${result(row.score, row.max_score, row.max_unknown, row.score_unknown)}${percentage}</strong></p>`;
 }
 
 function rankTrendHtml(trend) {
@@ -34,7 +34,7 @@ function rankTrendHtml(trend) {
     }
     const label = trend.direction === 'up' ? 'Место поднялось' : 'Место опустилось';
     const icon = trend.direction === 'up' ? icoArrowUp(16) : icoArrowDown(16);
-    return `<span class="ranking-trend-slot"><span class="ranking-trend ranking-trend--${trend.direction}" tabindex="0" role="img" aria-label="${esc(label)}" title="${esc(label)}">${icon}</span></span>`;
+    return `<span class="ranking-trend-slot"><span class="ranking-trend ranking-trend--${trend.direction}" tabindex="0" role="img" aria-label="${esc(label)}" data-tooltip-placement="anchor" data-tooltip="${esc(label)}">${icon}</span></span>`;
 }
 
 /**
@@ -72,7 +72,7 @@ export function rankingTableHtml(data, canOpenSummary = false, learner = false) 
         const inner = `<span class="cn-name">${esc(row.name || '—')}</span>`;
         const gid = row.groups?.[0]?.id;
         return canOpenSummary && gid
-            ? `<button type="button" class="cn-wrap cn-link" data-summary-pid="${row.person_id}" data-summary-gid="${gid}" data-href="${esc(profileUrl({ screen: 'summary', gid, pid: row.person_id }))}" title="Открыть сводку по ученику">${inner}</button>`
+            ? `<button type="button" class="cn-wrap cn-link" data-summary-pid="${row.person_id}" data-summary-gid="${gid}" data-href="${esc(profileUrl({ screen: 'summary', gid, pid: row.person_id }))}" data-tooltip-placement="anchor" data-tooltip="Открыть сводку по ученику">${inner}</button>`
             : `<div class="cn-wrap">${inner}</div>`;
     };
     return `<div class="prof-journal-wrap"><div class="j-scroll"><table class="jgrid ranking-table${learner ? ' ranking-table--learner' : ''} ${subjectColorClass(data?.subject_key)}">
@@ -134,8 +134,10 @@ export function renderRanking(root, handlers = {}, screen = 'ranking') {
                 const pop = document.getElementById('profGradePop');
                 if (!pop) return;
                 pop.innerHTML = `<div class="gp-form ranking-score-form">${scoreBreakdownHtml(row)}<div class="gp-row"><button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-score-close>Закрыть</button></div></div>`;
-                pop.querySelector('[data-score-close]').addEventListener('click', () => { closeGradePop(); button.focus(); });
-                openGradePopModal(pop);
+                const dismiss = () => { closeGradePop(); button.focus(); };
+                pop.querySelectorAll('[data-score-close]').forEach(close => close.addEventListener('click', dismiss));
+                openGradePopModal(pop, dismiss);
+                pop.querySelector('[data-score-close]').focus();
             };
             button.addEventListener('click', event => {
                 if (!event.target.closest('[data-summary-pid]')) open();

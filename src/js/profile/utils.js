@@ -10,6 +10,7 @@ export { esc };
 /* Shared utilities: toast, HTML escaping, formatting, context menu state */
 
 import { showSlotToast } from '../common/components/toast.js';
+import { closePopconfirmWithin } from '../common/components/popconfirm.js';
 import { icoCheck } from '../common/icons.js';
 
 /**
@@ -293,8 +294,13 @@ export function closeCtxMenu() {
 /* ── Grade popover (shared) ────────────────────────────────────── */
 let positionedGradePop = null;
 let gradeDrawerCloseTimer;
+let gradePopDismiss;
+let gradePopReturnFocus;
 
 function resetGradeDrawerMotion(pop) {
+    gradePopDismiss = undefined;
+    gradePopReturnFocus = undefined;
+    clearGradePopPositioning();
     if (gradeDrawerCloseTimer !== undefined) clearTimeout(gradeDrawerCloseTimer);
     gradeDrawerCloseTimer = undefined;
     pop.classList.remove('is-closing');
@@ -325,8 +331,10 @@ function repositionGradePop() {
  * @param {HTMLElement} anchor
  * @param {{alignEnd?: boolean}} [options]
  */
-export function openGradePopPositioned(pop, anchor, { alignEnd = false } = {}) {
+export function openGradePopPositioned(pop, anchor, { alignEnd = false, onDismiss, restoreFocus = false } = {}) {
     resetGradeDrawerMotion(pop);
+    gradePopDismiss = onDismiss;
+    gradePopReturnFocus = restoreFocus ? anchor : undefined;
     pop.classList.remove('is-drawer', 'is-modal');
     pop.classList.add('open');
     positionedGradePop = { pop, anchor, alignEnd };
@@ -355,9 +363,10 @@ function positionGradePop(pop, anchor, alignEnd = false) {
 }
 
 /* Тот же поповер, но по центру экрана с затемнением: для длинных форм, которым тесно у якоря (настройки проведения). */
-export function openGradePopModal(pop) {
+export function openGradePopModal(pop, onDismiss) {
     resetGradeDrawerMotion(pop);
     pop.classList.remove('is-drawer');
+    gradePopDismiss = onDismiss;
     pop.classList.add('open', 'is-modal');
     pop.style.left = '';
     pop.style.top = '';
@@ -366,9 +375,11 @@ export function openGradePopModal(pop) {
 }
 
 /* Тот же поповер боковой панелью справа с затемнением: для списков, которым тесно в модалке (ссылки школ). */
-export function openGradePopDrawer(pop) {
+export function openGradePopDrawer(pop, onDismiss, anchor) {
     resetGradeDrawerMotion(pop);
     pop.classList.remove('is-modal');
+    gradePopDismiss = onDismiss;
+    gradePopReturnFocus = anchor;
     pop.classList.add('open', 'is-drawer');
     pop.style.left = '';
     pop.style.top = '';
@@ -376,16 +387,26 @@ export function openGradePopDrawer(pop) {
     if (backdrop) backdrop.classList.add('open', 'dim', 'is-drawer-backdrop');
 }
 
+export function requestGradePopClose() {
+    if (gradePopDismiss) return gradePopDismiss();
+    closeGradePop();
+}
+
 export function closeGradePop() {
+    gradePopDismiss = undefined;
     clearGradePopPositioning();
     const pop = document.getElementById('profGradePop');
     const backdrop = document.getElementById('profCtxBackdrop');
+    if (pop?.contains) closePopconfirmWithin(pop);
     function finish() {
+        const returnFocus = gradePopReturnFocus;
+        gradePopReturnFocus = undefined;
         gradeDrawerCloseTimer = undefined;
         pop?.classList.remove('open', 'is-modal', 'is-drawer', 'is-closing');
         backdrop?.classList.remove('is-closing', 'is-drawer-backdrop', 'dim');
         const menu = document.getElementById('profCtxMenu');
         if (!menu || !menu.classList.contains('open')) backdrop?.classList.remove('open');
+        if (returnFocus?.isConnected && !returnFocus.disabled) returnFocus.focus({ preventScroll: true });
     }
     if (pop?.classList.contains('is-drawer') && pop.classList.contains('open')) {
         if (gradeDrawerCloseTimer !== undefined) return;

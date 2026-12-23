@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { rowMatches, groupSelectHtml, schoolSelectHtml, pruneView, SELF_REGISTERED, UNREGISTERED } from '../../src/js/profile/exams/exam-row-filters.js';
+import { disabledReasonHtml, rowMatches, groupSelectHtml, schoolSelectHtml, pruneView, SELF_REGISTERED, UNREGISTERED } from '../../src/js/profile/exams/exam-row-filters.js';
 
 const rows = [
 	{ audience: 'student', name: 'Иванов Пётр', group: '10А', school: 'Лицей 5' },
@@ -59,4 +59,14 @@ test('поиск по ID работы совпадает только с пол�
     assert.equal(rowMatches(row, { ...view, search: '12' }), false);
     assert.equal(rowMatches(row, { ...view, audience: 'student' }), false);
     assert.equal(rowMatches(row, { ...view, search: 'иванов' }), true);
+});
+
+test('причина недоступного выбора доступна с клавиатуры и экранируется', () => {
+    const input = '<input type="checkbox" disabled>';
+    const html = disabledReasonHtml(input, '<Причина> "нет"');
+    assert.match(html, /tabindex="0"/);
+    assert.match(html, /data-tooltip="&lt;Причина&gt; &quot;нет&quot;"/);
+    assert.match(html, /<input type="checkbox" disabled>/);
+    assert.doesNotMatch(html, /<Причина>/);
+    assert.equal(disabledReasonHtml(input, ''), input);
 });

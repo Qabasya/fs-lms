@@ -96,13 +96,13 @@ function studentRow(s) {
     const linked = 'function' === typeof state.handlers.openSummary;
     const indis = s.individual.length
         ? `<div class="pr-indis">${s.individual.map(x => `
-            <span class="pr-indi pr-indi-${esc(x.status)}" title="${esc(STATUS_LABEL[x.status] || x.status)}">
+            <span class="pr-indi pr-indi-${esc(x.status)}" data-tooltip="${esc(STATUS_LABEL[x.status] || x.status)}" data-tooltip-placement="anchor">
                 <span class="pr-indi-date">${x.date ? esc(fmtDate(x.date)) : '—'}</span>${x.label ? ' · ' + esc(x.label) : ''}
             </span>`).join('')}</div>`
         : '<div class="pr-indis pr-indis-empty">Индивидуальных занятий нет</div>';
 
     return `
-    <div class="pr-row${linked ? ' pr-row--link' : ''}" data-pid="${s.person_id}"${linked ? ` tabindex="0" title="Открыть сводку по ученику" data-href="${esc(profileUrl({ screen: 'summary', gid: state.groupId, pid: s.person_id }))}"` : ''}>
+    <div class="pr-row${linked ? ' pr-row--link' : ''}" data-pid="${s.person_id}"${linked ? ` tabindex="0" data-tooltip-placement="anchor" data-tooltip="Открыть сводку по ученику" data-href="${esc(profileUrl({ screen: 'summary', gid: state.groupId, pid: s.person_id }))}"` : ''}>
         <div class="pr-info">
             <div class="pr-name">${esc(s.name)}</div>
             ${indis}

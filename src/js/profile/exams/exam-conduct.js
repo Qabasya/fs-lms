@@ -14,14 +14,14 @@ import { fieldPickerHtml, optionPickerBtnHtml } from '../picker.js';
 import { esc, toast, emptyState, openCtxMenu, openGradePopPositioned, closeGradePop, plural, fmtDate } from '../utils.js';
 import { ajaxErrorText } from '../../common/utils.js';
 import { icoCalendarBoard, icoAlert } from '../../common/icons.js';
-import { confirmDialog } from '../../common/components/confirm-dialog.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
+import { renderRowActions, rowActionAnchor } from '../../common/components/row-actions.js';
 import { createApi } from '../api.js';
 import { DOW_JS } from '../constants.js';
 import { bindPhoneMask } from '../../common/input-masks.js';
 import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
-import { audienceSegHtml, searchHtml, groupSelectHtml, schoolSelectHtml, rowMatches, pruneView, UNREGISTERED } from './exam-row-filters.js';
+import { disabledReasonHtml, audienceSegHtml, searchHtml, groupSelectHtml, schoolSelectHtml, rowMatches, pruneView, UNREGISTERED } from './exam-row-filters.js';
 
 const REFRESH_MS = 30000;
 const TICK_MS = 1000;
@@ -422,7 +422,7 @@ function tilesHtml(t) {
 /** Бейдж сеанса строки в режиме «Все сеансы»: день недели, дата, время; по клику открывается этот сеанс. У гостя стоит в одной строке с пилюлями. */
 function sessionBadgeHtml(r) {
     return allSessions && r.session
-        ? `<button type="button" class="exam-conduct-session-badge" data-pick-session="${r.session.id}" title="Открыть этот сеанс">${esc(sessionStamp(r.session))}</button>`
+        ? `<button type="button" class="exam-conduct-session-badge" data-pick-session="${r.session.id}" data-tooltip-placement="anchor" data-tooltip="Открыть этот сеанс">${esc(sessionStamp(r.session))}</button>`
         : '';
 }
 
@@ -452,7 +452,7 @@ function rowHtml(r) {
         </div>
         ${score}${left}${pill}${result}
         ${'guest' === r.audience ? guestLinkButtonHtml(r) : ''}
-        ${r.actions.length ? '<button type="button" class="prof-btn prof-btn-sm prof-btn-ghost" data-menu aria-label="Действия">⋯</button>' : ''}
+        ${conductActionsHtml(r, Boolean(examConfig()?.canAnonymizeGuests))}
     </div>`;
 }
 
@@ -501,8 +501,9 @@ function holdRowHtml(h) {
 /** Чекбокс режима выбора: у неготовых работ неактивен, причина — в подсказке. */
 function checkboxHtml(r) {
     const reason = approvalBlockReason(r);
-    return `<input type="checkbox" class="exam-conduct-check" data-attempt="${r.attempt_id || ''}" aria-label="Выбрать работу"
-        ${reason ? `disabled title="${esc(reason)}"` : (selected.has(r.attempt_id) ? 'checked' : '')}>`;
+    const input = `<input type="checkbox" class="exam-conduct-check" data-attempt="${r.attempt_id || ''}" aria-label="Выбрать работу"
+        ${reason ? 'disabled' : (selected.has(r.attempt_id) ? 'checked' : '')}>`;
+    return disabledReasonHtml(input, reason);
 }
 
 /** «37 / 56 · 84» для ЕГЭ, «15 / 19 · оценка 4» для ОГЭ; при незавершённой проверке вторичного балла нет. */
@@ -650,15 +651,24 @@ function wire() {
         }
         runAction(btn.dataset.link, row, btn);
     }));
-    root.querySelectorAll('.exam-conduct-row [data-menu]').forEach(btn => btn.addEventListener('click', () => {
+    root.querySelectorAll('.exam-conduct-row [data-row-action]').forEach(btn => btn.addEventListener('click', () => {
         const row = board.rows.find(r => r.registration_id === Number(btn.closest('.exam-conduct-row').dataset.reg));
-        if (!row) { return; }
-        const items = row.actions.filter(a => !['anonymize', 'delete_guest'].includes(a) || examConfig()?.canAnonymizeGuests).map(a => ({ v: a, label: actionLabel(a, row) }));
-        if (row.entry_link_url && row.actions.includes('entry_link')) {
-            items.unshift({ v: 'copy_entry_link', label: 'Скопировать ссылку' });
-        }
-        openCtxMenu(btn, items, v => runAction(v, row, btn), { alignRight: true });
+        if (row) runAction(btn.dataset.rowAction, row, rowActionAnchor(btn));
     }));
+}
+
+export function conductActionsHtml(row, canAnonymize = false) {
+    const actions = row.actions.filter(action => !['anonymize', 'delete_guest'].includes(action) || canAnonymize);
+    const commands = actions.map(action => ({
+        label: actionLabel(action, row),
+        icon: action === 'open_work' ? 'view' : ['delete_registration', 'delete_guest'].includes(action) ? 'delete' : undefined,
+        class: ['anonymize', 'delete_guest', 'delete_registration'].includes(action) ? 'fs-text-danger' : '',
+        'data-row-action': action,
+    }));
+    if (row.entry_link_url && actions.includes('entry_link')) {
+        commands.unshift({ label: 'Скопировать ссылку', 'data-row-action': 'copy_entry_link' });
+    }
+    return renderRowActions(commands, { variant: 'icons' });
 }
 
 function actionLabel(action, row) {
@@ -756,7 +766,7 @@ function runAction(action, row, anchor) {
 }
 
 /** Поповер с полем причины; `fields` — HTML дополнительных полей перед причиной. */
-function openPop(anchor, { title, fieldsHtml = '', submit, onSubmit }) {
+function openPop(anchor, { title, fieldsHtml = '', submit, onSubmit, confirmation = '', danger = false }) {
     const pop = document.getElementById('profGradePop');
     if (!pop) { return; }
     pop.innerHTML = `<div class="gp-form gp-exam">
@@ -764,20 +774,49 @@ function openPop(anchor, { title, fieldsHtml = '', submit, onSubmit }) {
         ${fieldsHtml}
         <label class="gp-field gp-field--top"><span>Причина</span><textarea id="ecReason" rows="3" maxlength="500"></textarea></label>
         <div class="gp-error" id="ecError" role="alert" hidden></div>
-        <div class="gp-row">
-            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-ec="ok">${esc(submit)}</button>
+        <p class="gp-warn" data-ec="warning" hidden>${esc(confirmation)}</p>
+        <div class="gp-row gp-form-actions">
             <button type="button" class="prof-btn prof-btn-sm" data-ec="cancel">Закрыть</button>
+            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-ec="ok">${esc(confirmation ? 'Продолжить' : submit)}</button>
         </div>
     </div>`;
     const $ = sel => pop.querySelector(sel);
     const showError = text => { const box = $('#ecError'); box.hidden = false; box.textContent = text; };
-    $('[data-ec="cancel"]').addEventListener('click', closeGradePop);
-    $('[data-ec="ok"]').addEventListener('click', async () => {
-        const reason = $('#ecReason').value.trim();
+    const cancel = $('[data-ec="cancel"]');
+    const ok = $('[data-ec="ok"]');
+    const reasonInput = $('#ecReason');
+    let confirming = false;
+    function setConfirming(value) {
+        confirming = value;
+        $('[data-ec="warning"]').hidden = !value;
+        reasonInput.readOnly = value;
+        cancel.textContent = value ? 'Назад' : 'Закрыть';
+        ok.textContent = value || !confirmation ? submit : 'Продолжить';
+        ok.classList.toggle('prof-btn-danger', value && danger);
+        ok.classList.toggle('prof-btn-primary', !(value && danger));
+    }
+    cancel.addEventListener('click', () => {
+        if (confirming) { setConfirming(false); reasonInput.focus(); }
+        else closeGradePop();
+    });
+    ok.addEventListener('click', async () => {
+        if (ok.disabled) return;
+        const reason = reasonInput.value.trim();
         if (!reason) { showError('Укажите причину.'); return; }
-        const err = await onSubmit(reason, $);
-        if (false === err) { return; } // отказ в подтверждении: форма остаётся открытой
-        if (err) { showError(err); } else { closeGradePop(); }
+        $('#ecError').hidden = true;
+        if (confirmation && !confirming) { setConfirming(true); return; }
+        ok.disabled = cancel.disabled = true;
+        try {
+            const err = await onSubmit(reason, $);
+            if (!ok.isConnected) return;
+            if (false === err) return;
+            if (err) showError(err);
+            else closeGradePop();
+        } catch (err) {
+            if (ok.isConnected) showError(err.message);
+        } finally {
+            ok.disabled = cancel.disabled = false;
+        }
     });
     openGradePopPositioned(pop, anchor);
 }
@@ -786,10 +825,10 @@ function openReasonForm(anchor, o) {
     openPop(anchor, {
         title: o.title,
         submit: o.submit,
+        confirmation: o.confirm,
+        danger: o.submit === 'Удалить' || o.submit === 'Отменить запись',
         onSubmit: async reason => {
-            if (!await confirmDialog(o.confirm, o.submit, 'Не отменять')) { return false; }
-            await o.run(reason);
-            return '';
+            return await o.run(reason) ? '' : false;
         },
     });
 }
@@ -816,8 +855,7 @@ function openTransferForm(anchor, row) {
         onSubmit: async (reason, $) => {
             const target = $('#ecTarget');
             if (!target) { return 'Нет другого сеанса со свободным местом.'; }
-            await act('transferRegistration', { registration_id: row.registration_id, target_session_id: target.value, reason }, 'Запись перенесена');
-            return '';
+            return await act('transferRegistration', { registration_id: row.registration_id, target_session_id: target.value, reason }, 'Запись перенесена') ? '' : false;
         },
     });
 }

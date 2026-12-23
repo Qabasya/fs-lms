@@ -191,7 +191,7 @@ function scheduleFilters(container, items) {
             const options = [{ value: '', label: all }, ...scheduleFilterOptions(items, field, label, field === 'group_id' ? selected.subject_key : '')];
             const text = options.find(o => o.value === selected[field])?.label || all;
             return optionPickerBtnHtml(text, `sched-filter-${field}`, `${title}: ${text}`);
-        }).join('') + `<button type="button" class="kp-btn prof-sched-reset" title="Сбросить фильтры" aria-label="Сбросить фильтры">${icoReset(16)}</button>`;
+        }).join('') + `<button type="button" class="kp-btn prof-sched-reset" data-tooltip-placement="anchor" data-tooltip="Сбросить фильтры" aria-label="Сбросить фильтры">${icoReset(16)}</button>`;
         container.querySelector('.prof-sched-reset').addEventListener('click', () => {
             if (!Object.values(selected).some(Boolean)) return;
             fields.forEach(([field]) => { selected[field] = ''; });
@@ -233,9 +233,9 @@ function lessonCard(it, cls) {
         return `<div class="${cls} lcard ${scheduleTone('exam', it.subject_key)}" role="button" tabindex="0" data-exam-session="${it.session_id}">
             <div class="lc-row">
                 <span class="lc-time">${esc(it.start)}</span>
-                <span class="lc-grp" title="${esc(it.title)}">${esc(it.title)}</span>
+                <span class="lc-grp" data-tooltip-placement="anchor" data-tooltip="${esc(it.title)}">${esc(it.title)}</span>
             </div>
-            <div class="lc-row lc-teacher"><span class="lc-name" title="${esc(details)}">${esc(details)}</span></div>
+            <div class="lc-row lc-teacher"><span class="lc-name" data-tooltip-placement="anchor" data-tooltip="${esc(details)}">${esc(details)}</span></div>
             <div class="lc-topic">записано ${it.occupied} из ${it.capacity}</div>
         </div>`;
     }
@@ -251,7 +251,7 @@ function lessonCard(it, cls) {
             ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
         </div>
         ${it.teacher || tags ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${tags}</div>` : ''}
-        <div class="lc-topic" title="${esc(it.topic || '')}">${it.no_topic || !it.topic ? '<em>Тема не назначена</em>' : esc(it.topic)}</div>
+        <div class="lc-topic" data-tooltip-placement="anchor" data-tooltip="${esc(it.topic || '')}">${it.no_topic || !it.topic ? '<em>Тема не назначена</em>' : esc(it.topic)}</div>
     </div>`;
 }
 

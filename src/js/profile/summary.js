@@ -205,8 +205,8 @@ function render() {
 }
 
 function tabsHtml() {
-    return `<div class="sum-tabs">${TABS.map(t => `
-        <button type="button" class="sum-tab${t.key === state.tab ? ' active' : ''}" data-tab="${t.key}">${esc(t.label)}</button>`).join('')}</div>`;
+    return `<div class="sum-tabs fs-tabs">${TABS.map(t => `
+        <button type="button" class="sum-tab fs-tab${t.key === state.tab ? ' active' : ''}" aria-current="${t.key === state.tab ? 'page' : 'false'}" data-tab="${t.key}">${esc(t.label)}</button>`).join('')}</div>`;
 }
 
 function lessonsHtml() {
@@ -337,7 +337,7 @@ function strip(l) {
 
 function progressBadge(p) {
     if (!p) { return ''; }
-    return `<span class="sum-progress${p.failed ? ' has-fail' : ''}" title="Прогресс по шагам урока: ${p.done}/${p.total}${p.failed ? ', есть проваленные шаги' : ''}">${p.done}/${p.total}</span>`;
+    return `<span class="sum-progress${p.failed ? ' has-fail' : ''}" data-tooltip-placement="anchor" data-tooltip="Прогресс по шагам урока: ${p.done}/${p.total}${p.failed ? ', есть проваленные шаги' : ''}">${p.done}/${p.total}</span>`;
 }
 
 function lessonCard(l) {
@@ -355,12 +355,12 @@ function lessonCard(l) {
 
     return `
     <div class="sum-card">
-        <span class="sum-strip sum-strip-${esc(st)}" title="${esc(stripTitle || '')}"></span>
+        <span class="sum-strip sum-strip-${esc(st)}" data-tooltip-placement="anchor" data-tooltip="${esc(stripTitle || '')}"></span>
         <div class="sum-card-body">
             <span class="sum-date">${l.date ? esc(fmtDate(l.date)) : ''}</span>
             <span class="sum-kind sum-kind-${esc(l.kind)}">${esc(KIND_LABEL[l.kind] || l.kind)}</span>
             <span class="sum-prog-cell">${progressBadge(l.progress)}</span>
-            <div class="sum-topic" title="${esc(l.topic || '')}">${esc(l.topic || '—')}</div>
+            <div class="sum-topic" data-tooltip-placement="anchor" data-tooltip="${esc(l.topic || '')}">${esc(l.topic || '—')}</div>
             ${works}
         </div>
     </div>`;

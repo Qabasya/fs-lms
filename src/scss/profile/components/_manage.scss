@@ -8,32 +8,22 @@
   --card-head-padding-x: #{rem(16)};
 
   @media (min-width: profile.$breakpoint-fullhd) {
-    --manage-list-font-size: #{profile.$manage-list-font-size-fullhd};
-
     :is(table, th, td,
       .fs-tab, .fs-directory-views, .fs-directory-actions, .fs-directory-field,
       .subsubsub, .fs-logs-filters, .bulkactions, .fs-log-summary, .fs-logs-summary,
       .fs-log-pagination, .tablenav-pages, .fs-user-subnets) {
-      font-size: var(--manage-list-font-size);
+      font-size: var(--cabinet-list-font-size);
     }
 
     :is(.subsubsub a, .subsubsub .count, .fs-directory-views a) {
-      font-size: var(--manage-list-font-size);
+      font-size: var(--cabinet-list-font-size);
     }
 
     // Only the toolbar controls; row actions and controls inside table cells retain their own styles.
     :is(.fs-directory-actions, .fs-logs-filters, .tablenav, .bulkactions)
       :is(.kp-btn, .prof-btn, .button, .page-numbers, input:not([type='hidden']), select):not(table *) {
-      font-size: var(--manage-list-font-size);
+      font-size: var(--cabinet-list-font-size);
     }
-  }
-
-  @media (min-width: profile.$breakpoint-manage-qhd) {
-    --manage-list-font-size: #{profile.$manage-list-font-size-qhd};
-  }
-
-  @media (min-width: profile.$breakpoint-manage-large) {
-    --manage-list-font-size: #{profile.$manage-list-font-size-large};
   }
 
   .fs-settings-heading {
@@ -773,8 +763,9 @@
   @include meta.load-css('../../admin/components/application-status');
   @include meta.load-css('../../admin/components/utilities');
 
-  .fs-lms-modal { z-index: 9999; }
-  .fs-lms-alert-modal { z-index: 10000; }
+  // Use the shared modal tier above WordPress chrome, including user drawers.
+  .fs-lms-modal { z-index: $z-modal-root; }
+  .fs-lms-alert-modal { z-index: $z-modal-alert; }
   .fs-lms-modal-content { background: var(--surface); color: var(--ink); }
   .fs-lms-modal-header { background: var(--surface); color: var(--ink); border-bottom: 1px solid var(--line); }
   .fs-lms-modal-content .fs-lms-modal-header :is(h2, button) { color: var(--ink); }
@@ -1005,13 +996,6 @@ html.modal-open .prof-screen.active { overflow: hidden; }
       .fs-group-meta, .fs-schedule-day-row { grid-template-columns: minmax(0, 1fr); }
     }
   }
-}
-
-// The group's legacy dialog lives above the normal profile overlay layer.
-// Keep the shared picker and its dismiss backdrop above that dialog only while it is open.
-html.modal-open:has(.fs-user-panel .fs-lms-modal.active) {
-  .prof-ctx-backdrop { z-index: 10001; }
-  .prof-ctx-menu { z-index: 10002; }
 }
 
 /* JOIN is a dedicated cell, not a row action column. */

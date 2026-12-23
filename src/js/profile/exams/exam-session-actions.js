@@ -10,8 +10,10 @@ import { fieldPickerHtml } from '../picker.js';
    `session` — { id, date, time_start, room_id, version }, `rooms` — [{ id, name, seats }].
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, openGradePopPositioned, closeGradePop, plural } from '../utils.js';
+import { esc, toast, closeGradePop, plural } from '../utils.js';
 import { ajaxErrorText } from '../../common/utils.js';
+import { icoX } from '../../common/icons.js';
+import { openExamForm } from './exam-form-dismiss.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 
 const STALE_CODE = 'X-STALE';
@@ -27,13 +29,13 @@ function openForm(o, { title, fieldsHtml, submit, close }) {
     if (!pop) { return null; }
 
     pop.innerHTML = `<div class="gp-form gp-indi gp-exam">
-        <div class="gp-title">${esc(title)}</div>
+        <div class="gp-form-head"><div class="gp-title">${esc(title)}</div><button type="button" class="prof-icon-ghost" data-esa="cross" aria-label="Закрыть">${icoX(18)}</button></div>
         ${fieldsHtml}
         <label class="gp-field gp-field--top"><span>Причина</span><textarea id="esReason" rows="3" maxlength="500" placeholder="Что сообщить участникам"></textarea></label>
         <div class="gp-error" id="esActionError" role="alert" hidden></div>
-        <div class="gp-row">
-            <button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-esa="ok">${esc(submit)}</button>
+        <div class="gp-row gp-form-actions">
             <button type="button" class="prof-btn prof-btn-sm" data-esa="close">${esc(close)}</button>
+            <button type="button" class="prof-btn prof-btn-sm ${fieldsHtml ? 'prof-btn-primary' : 'prof-btn-danger'}" data-esa="ok">${esc(submit)}</button>
         </div>
     </div>`;
 
@@ -45,9 +47,13 @@ function openForm(o, { title, fieldsHtml, submit, close }) {
         box.querySelector('[data-esa="refresh"]')?.addEventListener('click', () => { closeGradePop(); o.onDone(); });
     };
     const setBusy = busy => pop.querySelectorAll('[data-esa]').forEach(btn => { btn.disabled = busy; });
-    $('[data-esa="close"]').addEventListener('click', closeGradePop);
+    const open = () => {
+        const discard = openExamForm(pop, o.anchor, { busy: () => $('[data-esa="ok"]').disabled, closeAnchor: $('[data-esa="cross"]') });
+        $('[data-esa="close"]').addEventListener('click', e => discard(e.currentTarget));
+        $('[data-esa="cross"]').addEventListener('click', e => discard(e.currentTarget));
+    };
 
-    return { pop, $, showError, setBusy };
+    return { pop, $, showError, setBusy, open };
 }
 
 function reportFailure(form, err) {
@@ -91,7 +97,7 @@ export function openMoveSessionForm(o) {
         o.onDone();
     });
 
-    openGradePopPositioned(form.pop, o.anchor);
+    form.open();
 }
 
 export function openCancelSessionForm(o) {
@@ -113,5 +119,5 @@ export function openCancelSessionForm(o) {
         o.onDone();
     });
 
-    openGradePopPositioned(form.pop, o.anchor);
+    form.open();
 }

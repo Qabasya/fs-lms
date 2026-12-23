@@ -90,16 +90,42 @@ test('new journal loads only its endpoint and renders native tabs as profile lin
 });
 
 test('audit and auth tables expose safe details and render unlock only with permission', () => {
-    const source = { ...data, rows: [{ id: 2, actor: '<actor>', entity: '<entity>', entityId: 7, note: '<note>', details: ['<line>'], ua: '<agent>', result: 'failure', resultLabel: '<result>' }], options: {}, filters: {} };
+    const source = { ...data, rows: [{ id: 2, actor: '<actor>', entity: '<entity>', entityId: 7, note: '<note>', reason: '<reason>', details: ['<line>'], ua: '<agent>', result: 'failure', resultLabel: '<result>' }], options: {}, filters: {} };
     assert.match(journalHtml(source, 'tab-0'), /&lt;entity&gt;/);
     assert.match(journalHtml(source, 'tab-1'), /&lt;note&gt;/);
     const auth = journalHtml(source, 'tab-8', false, true);
-    assert.match(auth, /&lt;line&gt;/);
-    assert.match(auth, /&lt;agent&gt;/);
+    assert.match(auth, /&lt;reason&gt; <button type="button" class="fs-log-user" data-log-detail="2"/);
+    assert.doesNotMatch(auth, /<details>|<line>|<agent>|&lt;line&gt;|&lt;agent&gt;/);
+    assert.match(journalHtml({ ...source, rows: [{ id: 3, details: [], ua: 'Browser' }] }, 'tab-8'), /data-log-detail="3"/);
+    assert.doesNotMatch(journalHtml({ ...source, rows: [{ id: 4, details: [], ua: '' }] }, 'tab-8'), /data-log-detail/);
     assert.match(auth, /data-log-unlock-submit/);
     assert.doesNotMatch(auth, /data-log-export/);
     assert.doesNotMatch(journalHtml(source, 'tab-8'), /data-log-unlock-submit/);
     assert.doesNotMatch(journalHtml(source, 'tab-1', false, true), /data-log-unlock-submit/);
+});
+
+test('auth details open the shared drawer as plain text with reason and user-agent', async t => {
+    const old = FS_LMS_API.request;
+    t.after(() => { FS_LMS_API.request = old; });
+    FS_LMS_API.request = async () => ({ ...data, rows: [{ id: 5, reason: '<reason>', details: ['<line>', 'Another detail'], ua: '<browser>' }], filters: {}, options: {}, tabs: [{ id: 'tab-8', native: true, label: 'Аутентификация' }] });
+    const surface = () => ({ innerHTML: '', setAttribute() {}, removeAttribute() {} });
+    const nav = surface();
+    const content = surface();
+    const title = {};
+    const message = {};
+    const dialog = { open: false, querySelector: name => name === '#fs-log-report-title' ? title : message, showModal() { this.open = true; }, close() { this.open = false; } };
+    const handlers = new Map();
+    const root = { ...surface(), querySelector: name => ({ '[data-log-tabs]': nav, '[data-log-content]': content, '[data-log-report-dialog]': dialog })[name],
+        addEventListener: (event, callback) => handlers.set(event, callback), removeEventListener: event => handlers.delete(event) };
+    const cleanup = renderManageLogs(root, { nonce: 'read', actions: { getLog: 'get' } }, new URL('https://example.test/profile/?tab=tab-8'));
+    await new Promise(resolve => setImmediate(resolve));
+    const button = { dataset: { logDetail: '5' }, hasAttribute: () => false };
+    await handlers.get('click')({ target: { closest: selector => selector === 'button' ? button : null } });
+    assert.equal(dialog.open, true);
+    assert.equal(title.textContent, 'Аутентификация — подробности');
+    assert.equal(message.textContent, '<reason>\n\n<line>\n\nAnother detail\n\nUser-Agent: <browser>');
+    cleanup();
+    assert.equal(dialog.open, false);
 });
 
 test('unlock IP uses separate authorized action and blocks repeat submit', async t => {

@@ -4,6 +4,7 @@
 @use 'rows' as rows;
 @use '../variables' as *;
 @use '../../shared/cabinet/ui' as *;
+@use '../../shared/tokens' as tokens;
 
 /* Тост — единый примитив кабинета+плеера (cabinet/_ui: .prof-toast ≡ .toast). */
 .prof-toast { @include cab-toast($z-toast); }
@@ -106,6 +107,7 @@
 .prof-grade-pop.is-drawer {
   @include cab-drawer-frame;
 
+  z-index: tokens.$z-modal-root;
   padding: rem(18) rem(20);
   display: flex; flex-direction: column;
   animation: profDrawerIn $tr-drawer;
@@ -140,7 +142,20 @@
   pointer-events: none;
 }
 
-.prof-ctx-backdrop.is-drawer-backdrop { animation: profDrawerBackdropIn $tr-drawer; }
+.prof-ctx-backdrop.is-drawer-backdrop {
+  z-index: tokens.$z-modal-root - 1;
+  animation: profDrawerBackdropIn $tr-drawer;
+}
+
+// Drawers cover the WP admin bar, but their own menus and feedback remain usable.
+html:has(.prof-grade-pop.is-drawer.open, :is(.fs-user-panel, .fs-operational-panel) .fs-lms-modal.active) {
+  .prof-ctx-menu { z-index: tokens.$z-modal-root + 2; }
+  .prof-toast { z-index: tokens.$z-toast; }
+}
+
+html:has(:is(.fs-user-panel, .fs-operational-panel) .fs-lms-modal.active) {
+  .prof-ctx-backdrop:not(.is-drawer-backdrop) { z-index: tokens.$z-modal-root + 1; }
+}
 .prof-ctx-backdrop.is-drawer-backdrop.is-closing { animation: profDrawerBackdropOut $tr-drawer-close forwards; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -154,11 +169,7 @@
 /* Поповер у якоря под admin-bar: его высота — без высоты бара, иначе верх формы прячется под ней (позицию считает utils.js) */
 body.admin-bar .prof-grade-pop:not(.is-drawer, .is-modal) { max-height: calc(100vh - rem(20) - #{$admin-bar-h}); }
 
-/* WP admin-bar (fixed, поверх всего) не должна перекрывать верх панели: 32px, на узких экранах 46px (в px — бар от rem не зависит) */
-body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
-
 @media screen and (max-width: $bp-wp) {
-  body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h-mobile; }
   body.admin-bar .prof-grade-pop:not(.is-drawer, .is-modal) { max-height: calc(100vh - rem(20) - #{$admin-bar-h-mobile}); }
 }
 
@@ -187,7 +198,7 @@ body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
 .gp-row .prof-btn { flex: 1; }
 .gp-field { display: flex; align-items: center; justify-content: space-between; gap: rem(8); margin-bottom: rem(8); font-size: rem(12); color: var(--muted); }
 
-.gp-field input { flex: 1 1 rem(160); height: rem(32); padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-xs); font: inherit; font-size: rem(13); color: var(--ink); background: var(--surface); }
+.gp-field input { flex: 1 1 rem(160); height: $control-height; padding: 0 rem(8); border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: rem(13); color: var(--ink); background: var(--surface); }
 .gp-field > .kp-field-picker { flex: 1 1 rem(160); min-width: 0; max-width: none; }
 
 .gp-field input:focus { @include field-focus; }
@@ -252,3 +263,97 @@ body.admin-bar .prof-grade-pop.is-drawer { top: $admin-bar-h; }
 .ctx-item--multi:focus-within { background: var(--surface-2); }
 .ctx-item--multi input { flex: 0 0 auto; width: auto; height: auto; margin: 0; }
 .ctx-item--multi:first-child { border-bottom: 1px solid var(--line); font-weight: 600; }
+
+
+// Large forms use the cabinet overlay layout; anchored grading controls keep their compact geometry.
+.gp-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: rem(12);
+  margin-bottom: rem(16);
+
+  .gp-title {
+    margin: 0;
+    font-size: rem(18);
+    font-weight: 700;
+    color: var(--ink);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+}
+
+.gp-row.gp-form-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: rem(12);
+  margin-top: rem(16);
+
+  .prof-btn { flex: 0 0 auto; }
+}
+
+.prof-grade-pop.is-drawer .gp-event {
+  width: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  .gp-field:not(.gp-field--check) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: rem(6);
+    margin-bottom: rem(12);
+
+    > span:first-child { flex: 0 0 auto; font-weight: 600; }
+    > :is(input, textarea, .kp-field-picker, .gp-time) { flex: 0 0 auto; width: 100%; }
+  }
+
+  .gp-time {
+    flex-direction: column;
+    align-items: stretch;
+    input { flex: 0 0 auto; width: 100%; box-sizing: border-box; }
+  }
+
+  .gp-field input:not([type='checkbox']) { box-sizing: border-box; }
+}
+
+
+.gp-field :is(input[type='number'], input[type='date'], input[type='datetime-local'], input[type='time']) {
+  box-sizing: border-box;
+  min-width: 0;
+  height: $control-height;
+  border-radius: var(--radius-sm);
+}
+
+.gp-field input[type='number'] { appearance: textfield; }
+
+.gp-field input[type='number']::-webkit-inner-spin-button,
+.gp-field input[type='number']::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.gp-session-buttons {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: rem(8);
+
+  .prof-btn { flex: 0 0 auto; }
+}
+
+.ctx-item[role="menuitem"]:focus-visible { background: var(--surface-2); }
+
+// Long anchored forms retain usable input widths on small viewports.
+@media (max-width: $breakpoint-mobile) {
+  :is(.gp-indi, .gp-offsched):has(.gp-form-head) .gp-field:not(.gp-field--check) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: rem(4);
+    min-height: 0;
+    margin-bottom: rem(10);
+
+    > span { flex: 0 0 auto; }
+    > :is(input:not([type="checkbox"]), .kp-field-picker, .gp-time, textarea) { width: 100%; min-width: 0; flex: 0 0 auto; }
+  }
+
+  :is(.gp-indi, .gp-offsched):has(.gp-form-head) .gp-time input { min-width: 0; }
+}

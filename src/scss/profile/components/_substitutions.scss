@@ -2,7 +2,6 @@
    Замены (офис) — единый экран: педагог + кабинет.
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
-@use '../../shared/cabinet/ui' as ui;
 
 .prof-subs {
   padding: rem(22) rem(26) rem(40);
@@ -98,10 +97,11 @@
 
 .subs-field input,
 .subs-reason {
-  height: rem(34);
+  height: $control-height;
+  box-sizing: border-box;
   padding: 0 rem(9);
   border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   font: inherit;
   font-size: rem(13);
   color: var(--ink);
@@ -159,29 +159,4 @@
 }
 
 /* ── Статус замены ─────────────────────────────────────────────────────── */
-.subs-badge {
-  @include ui.cab-badge;
-
-  flex: 0 0 auto;
-  font-weight: 600;
-  border-radius: 999px;
-  border: 1px solid transparent;
-}
-
-.subs-badge--active {
-  color: var(--ok-ink);
-  background: var(--ok-soft);
-  border-color: var(--ok-line);
-}
-
-.subs-badge--planned {
-  color: var(--wait-ink);
-  background: var(--wait-soft);
-  border-color: var(--wait-line);
-}
-
-.subs-badge--done {
-  color: var(--muted);
-  background: var(--surface-2);
-  border-color: var(--line-2);
-}
+.subs-row > .stc { flex: 0 0 auto; }

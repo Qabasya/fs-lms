@@ -40,7 +40,7 @@ export function answerTimeHtml(t) {
     const hint = changed
         ? 'Первое время — сколько прошло до первого ответа, второе — сколько прошло от начала до последнего ответа'
         : 'Сколько времени прошло от начала до ответа на задание';
-    return `<span class="st-time" title="${esc(hint)}">${esc(text)}</span>`;
+    return `<span class="st-time" data-tooltip-placement="anchor" data-tooltip="${esc(hint)}">${esc(text)}</span>`;
 }
 
 /* Верно после ошибки в проверке кнопкой до сдачи — отдельный (жёлтый) вердикт. */

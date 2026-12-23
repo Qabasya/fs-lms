@@ -9,6 +9,7 @@ import { archiveHtml, mountLogArchive } from './log-archive.js';
 
 const errorFilters = ['ref', 'code', 'source', 'user_id'];
 const col = (label, key, width) => ({ label, key, width });
+const detailButton = row => ` <button type="button" class="fs-log-user" data-log-detail="${esc(row.id)}">Подробнее</button>`;
 const channels = {
     'tab-10': { title: 'Найденные ошибки', fields: [], columns: [
         { label: 'Страница', render: row => /^https?:\/\//i.test(row.url || '') ? `<a href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a>` : esc(row.title) },
@@ -37,7 +38,7 @@ const channels = {
     'tab-8': { title: 'Аутентификация', export: 'exportAuth', fields: [['login', 'Логин или email'], ['action_filter', 'Действие', 'Все действия'], ['result', 'Результат', 'Все результаты'], ['reason', 'Причина', 'Все причины']], columns: [
         col('Логин', 'login', 20), col('Действие', 'action', 15),
         { label: 'Результат', width: 7, render: row => `<span class="stc ${row.result === 'success' ? 'stc-ok' : 'stc-no'}">${esc(row.resultLabel)}</span>` },
-        { label: 'Причина', render: row => `${esc(row.reason)}${row.details?.length ? `<details><summary>Подробнее</summary>${row.details.map(line => `<div>${esc(line)}</div>`).join('')}${row.ua ? `<small>${esc(row.ua)}</small>` : ''}</details>` : ''}` },
+        { label: 'Причина', render: row => `${esc(row.reason)}${row.details?.length || row.ua ? detailButton(row) : ''}` },
         col('IP', 'ip', 10),
     ] },
     'tab-2': { title: 'Доступ к ПД', export: 'exportPii', fields: [['actor_id', 'ID пользователя'], ['person_id', 'ID субъекта ПД']], columns: [
@@ -76,14 +77,12 @@ function sortable(data, label, key) {
 }
 
 export function errorLogHtml(data, canExport = false) {
-    const details = row => row.details.length
-        ? ` <button type="button" class="fs-log-user" data-log-detail="${esc(row.id)}">Подробнее</button>` : '';
     const columns = [
         { ...sortable(data, 'Инцидент', 'id'), identifier: true, render: row => `<code>#${esc(row.ref)}</code>` },
         { ...sortable(data, 'Дата', 'created_at'), date: true, key: 'date' },
         { label: 'Пользователь', width: 15, render: row => row.userId ? `<button type="button" class="fs-log-user" data-log-user="${esc(row.userId)}">${esc(row.user)}</button>` : esc(row.user) },
         { label: 'Код', width: 10, render: row => `<span class="stc ${row.source === 'client' ? 'fs-log-client' : 'stc-no'}">${esc(row.code)}</span><small>${esc(row.codeLabel)}</small>` },
-        { label: 'Сообщение', render: row => `${esc(row.message)}${details(row)}` },
+        { label: 'Сообщение', render: row => `${esc(row.message)}${row.details.length ? detailButton(row) : ''}` },
         { label: 'Где', width: 15, render: row => `<code>${esc(row.action ?? '')}</code><small>${esc(row.path)}</small>` },
         { label: 'IP', width: 10, key: 'ip' },
     ];
@@ -237,8 +236,12 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
             const dialog = root.querySelector('[data-log-report-dialog]');
             if (row && dialog && !dialog.open) {
                 const body = dialog.querySelector('[data-log-report-text]');
-                body.textContent = row.message;
-                if (target.dataset.logDetail) {
+                const isAuth = activeTab() === 'tab-8';
+                dialog.querySelector('#fs-log-report-title').textContent = isAuth ? 'Аутентификация — подробности' : 'Сообщение об ошибке';
+                body.textContent = isAuth
+                    ? [row.reason, ...(row.details || []), row.ua ? `User-Agent: ${row.ua}` : ''].filter(Boolean).join('\n\n')
+                    : row.message;
+                if (target.dataset.logDetail && !isAuth) {
                     const list = document.createElement('dl');
                     for (const item of row.details || []) {
                         const name = document.createElement('dt');
