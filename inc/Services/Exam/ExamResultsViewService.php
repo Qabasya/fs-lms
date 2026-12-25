@@ -113,7 +113,7 @@ class ExamResultsViewService {
 					),
 					$events
 				),
-				'sessions' => 1 === count( $selected ) ? $this->eventView->siblings( $selected[0] ) : array(),
+				'sessions' => 1 === count( $selected ) ? $this->eventView->siblings( $selected[0], false ) : array(),
 				'sources'  => 1 === count( $selected ) ? $this->eventView->sourceOptions( $selected[0]->id ) : array(),
 				'groups'   => array_map(
 					static fn ( int $id, string $name ): array => array(

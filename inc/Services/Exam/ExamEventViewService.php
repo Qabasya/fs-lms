@@ -1,6 +1,6 @@
 <?php
 /**
- * Варианты фильтров проведения для доски и списка результатов.
+ * Варианты фильтров проведения для доски, результатов и статистики.
  *
  * @package FS_LMS
  */
@@ -16,7 +16,7 @@ use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
 use Inc\Repositories\WPDBRepositories\ExamSourceRepository;
 use Inc\Repositories\WPDBRepositories\RoomRepository;
 
-/** Варианты фильтров проведения для доски и списка результатов. */
+/** Варианты фильтров проведения для доски, результатов и статистики. */
 class ExamEventViewService {
 
 	/** Получает сеансы и источники для общих сводок и фильтров проведения. */
@@ -44,11 +44,11 @@ class ExamEventViewService {
 	}
 
 	/**
-	 * Сеансы проведения для переключателя.
+	 * Сеансы проведения для переключателей. Число записей запрашивается только для доски.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	public function siblings( ExamEventDTO $event ): array {
+	public function siblings( ExamEventDTO $event, bool $includeRegistered = true ): array {
 		$list   = array();
 		$nowUtc = $this->time->nowUtc();
 		$roomNames = array_column( $this->rooms->findAll(), 'name', 'id' );
@@ -57,18 +57,21 @@ class ExamEventViewService {
 				continue;
 			}
 			$start  = $this->time->toLocal( $session->scheduledAt );
-			$list[] = array(
+			$item = array(
 				'id'         => $session->id,
 				'date'       => substr( $start, 0, 10 ),
 				'time_start' => substr( $start, 11, 5 ),
 				'room_name'  => $roomNames[ $session->roomId ] ?? '',
 				'free'       => $session->freeSeats(),
-				// Действующие записи сеанса — подпись в переключателе доски.
-				'registered' => $this->registrations->countActiveBySession( $session->id ),
 				'status'     => $session->status,
 				// Сеанс уже закончился: переключатель его показывает, но переносить на него записи нельзя.
 				'is_past'    => $session->plannedEndAt <= $nowUtc,
 			);
+			// Число записей нужно только на доске, не в фильтрах сводок.
+			if ( $includeRegistered ) {
+				$item['registered'] = $this->registrations->countActiveBySession( $session->id );
+			}
+			$list[] = $item;
 		}
 
 		return $list;

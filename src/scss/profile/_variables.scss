@@ -79,9 +79,8 @@ $exam-source-btn-width: t.rem(140); // «Скопировать» и выбор 
 
 // Список ссылок прокручивается сам: после ~10 строк (строка источника ≈ 56px).
 $exam-source-row-gap: t.rem(32); // промежуток между полями ряда «Школа / класс / ФИО / без оплаты / Добавить»
-$exam-filter-height: $control-height;
 $exam-filter-select-width: 200px; // выпадающие списки панели фильтров — ровно 200px, без масштаба rem кабинета
-$exam-session-pick-width: t.rem(207.5); // выбор сеанса по ширине выбора предмета: 249px на FullHD при масштабе кабинета 1.2
+$exam-session-pick-width: 380px; // день, кабинет, дата, время и число записей
 $exam-row-height: 40px; // высота строки таблиц статистики — ровно в пикселях, без масштаба rem кабинета
 $exam-stat-min-width: t.rem(120);
 $exam-score-width: t.rem(72);

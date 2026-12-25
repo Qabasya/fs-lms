@@ -107,10 +107,7 @@ class ExamGuestDirectoryService {
 		if ( empty( $row['scheduled_at'] ) ) {
 			return '';
 		}
-		$local = new \DateTimeImmutable( $this->time->toLocal( (string) $row['scheduled_at'] ), wp_timezone() );
-		$days  = array( 'Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб' );
-		$room  = trim( (string) ( $row['room_name'] ?? '' ) );
-		return $days[ (int) $local->format( 'w' ) ] . ' · ' . ( '' === $room ? 'Кабинет не указан' : $room ) . ' · ' . $local->format( 'd.m.Y, H:i' );
+		return ExamSessionLabel::fromLocal( $this->time->toLocal( (string) $row['scheduled_at'] ), (string) ( $row['room_name'] ?? '' ) );
 	}
 
 	/**

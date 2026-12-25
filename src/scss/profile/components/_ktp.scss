@@ -325,7 +325,8 @@
 
 /* #1: банк уроков (индивидуальный режим) — поиск + слоты на сквозном календаре */
 .prof-theme-bank .indi-search {
-  margin: rem(10) rem(10) 0; padding: rem(7) rem(10);
+  margin: rem(10) rem(10) 0; padding: 0 rem(10);
+  box-sizing: border-box; height: $picker-height; min-height: $picker-height;
   border: 1px solid var(--line); border-radius: var(--radius-sm);
   background: var(--surface-2); font-family: inherit; font-size: rem(13); color: var(--ink-2);
 }

@@ -7,13 +7,13 @@ import { fieldPickerHtml } from '../picker.js';
    Разметка — существующая: prof-seg (сегменты), prof-stat-tile (плитки), stu-search (поиск). Сеть — createApi(window.fsProfile.exams).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, emptyState, fmtDate, plural } from '../utils.js';
+import { esc, emptyState, plural } from '../utils.js';
 import { ajaxErrorText } from '../../common/utils.js';
 import { icoCalendarBoard, icoAlert } from '../../common/icons.js';
 import { createApi } from '../api.js';
 import { audienceSegHtml, searchHtml, groupSelectHtml, schoolSelectHtml, rowMatches } from './exam-row-filters.js';
 import {
-    examConfig, examSubjects, currentSubject, setCurrentSubject, subjectPickerHtml, wireSubjectPicker, noSubjectsHtml, 
+    examConfig, examSubjects, currentSubject, setCurrentSubject, subjectPickerHtml, wireSubjectPicker, noSubjectsHtml, sessionPickerLabel,
 } from './exam-common.js';
 
 
@@ -105,7 +105,7 @@ function render() {
             ${subjectPickerHtml(examSubjects(), currentSubject(), 'examStatsSubjectBtn')}
             <div class="exam-results-filters">
                 ${fieldPickerHtml(options(f.events, e => e.title, 'Все проведения'), query.event_id, 'data-filter="event_id" aria-label="Проведение"')}
-                ${f.sessions.length ? `${fieldPickerHtml(options(f.sessions, s => `${fmtDate(s.date)} · ${s.time_start}`, 'Все сеансы'), query.session_id, 'data-filter="session_id" aria-label="Сеанс"')}` : ''}
+                ${f.sessions.length ? `${fieldPickerHtml(options(f.sessions, s => sessionPickerLabel(s), 'Все сеансы'), query.session_id, 'data-filter="session_id" aria-label="Сеанс"')}` : ''}
                 ${audienceSegHtml(query.audience)}
                 ${searchHtml(query.audience, view.search, 'examStatsSearch')}${groupSelectHtml(tableRows(), query.audience, view.group)}${schoolSelectHtml(tableRows(), query.audience, view.school)}
             </div>

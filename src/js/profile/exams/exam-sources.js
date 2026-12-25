@@ -11,8 +11,9 @@ import { fieldPickerHtml, openMultiPicker } from '../picker.js';
    Класс определяется направлением основного варианта проведения и показывается текстом: выбрать его нельзя.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, openCtxMenuRaw, closeCtxMenu, fmtDayMonth, openGradePopDrawer, closeGradePop } from '../utils.js';
+import { esc, toast, openCtxMenuRaw, closeCtxMenu, openGradePopDrawer, closeGradePop } from '../utils.js';
 import { disabledReasonHtml } from './exam-row-filters.js';
+import { sessionPickerLabel } from './exam-common.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { copyToClipboard } from '../../common/utils.js';
 import { icoCopy, icoX, icoCaret, icoCheck, icoActionMore, icoActionEdit } from '../../common/icons.js';
@@ -78,7 +79,7 @@ export function sourceRowHtml(source, sessions = []) {
         </div>
         <div class="es-tools">
             ${disabledReasonHtml(link, copyReason)}
-            <button type="button" class="prof-btn prof-btn-sm es-sessions" data-src="sessions" aria-haspopup="dialog" aria-expanded="false" data-tooltip="На какие сеансы можно записаться по этой ссылке" data-tooltip-placement="anchor"><span>${esc(sessionsLabel(source, sessions))}</span>${icoCaret(12, 'es-caret')}</button>
+            <button type="button" class="prof-btn prof-btn-sm es-sessions" data-src="sessions" aria-label="Сеансы" aria-haspopup="dialog" aria-expanded="false" data-tooltip="На какие сеансы можно записаться по этой ссылке" data-tooltip-placement="anchor"><span>${esc(sessionsLabel(source, sessions))}</span>${icoCaret(12, 'es-caret')}</button>
             <button type="button" class="prof-icon-ghost" data-src="menu" aria-haspopup="menu" aria-expanded="false" aria-label="Действия со ссылкой" data-tooltip="Действия со ссылкой" data-tooltip-placement="anchor">${icoActionMore(19)}</button>
         </div>
     </div>`;
@@ -246,7 +247,7 @@ export function renderSourcesSection(container, o) {
         if (!list.length) { toast('Сеансов пока нет', 'error'); return; }
 
         const chosen = [...new Set((source.session_ids || []).map(Number))].filter(id => list.some(s => Number(s.id) === id));
-        const options = list.map(s => ({ value: s.id, label: `${fmtDayMonth(s.date)} · ${s.time_start || ''} · ${s.room_name || ''}` }));
+        const options = list.map(s => ({ value: s.id, label: sessionPickerLabel(s) }));
         openMultiPicker(btn, options, chosen.length ? chosen : options.map(option => option.value), values => {
             const checked = values.map(Number);
             const next = checked.length === list.length ? [] : checked.sort((a, b) => a - b);

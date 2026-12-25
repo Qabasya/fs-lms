@@ -40,6 +40,12 @@
 .ctx-item .ctx-sw { width: rem(22); height: rem(20); border-radius: rem(5); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: rem(10); font-weight: 700; color: var(--ink-inverse); }
 .ctx-item .ctx-lbl { @include rows.single-line; }
 
+// Полная подпись сеанса должна читаться даже на узком экране.
+.prof-ctx-menu:is([aria-label="Сеанс"], [aria-label="Сеансы"]) .ctx-lbl {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .prof-compact-option {
   width: 100%;
   border: 0;

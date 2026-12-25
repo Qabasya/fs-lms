@@ -47,8 +47,10 @@
 }
 
 .stu-search-input {
+  box-sizing: border-box;
   width: 100%;
-  height: rem(44);
+  height: $picker-height;
+  min-height: $picker-height;
   padding: 0 rem(12) 0 rem(36);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);

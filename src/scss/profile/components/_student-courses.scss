@@ -114,11 +114,13 @@
 
 /* ── Заголовок программы + поиск ─────────────────────────────────────── */
 .sc-prog-head { flex-wrap: wrap; row-gap: rem(10); }
+.sc-prog-head .prof-btn { height: $picker-height; min-height: $picker-height; }
 
 .sc-search {
   display: flex; align-items: center; gap: rem(7); margin-left: auto;
   background: var(--surface-2); border: 1px solid var(--line);
-  border-radius: 999px; padding: rem(6) rem(12); width: rem(230); color: var(--muted-2);
+  border-radius: 999px; padding: 0 rem(12); width: rem(230); color: var(--muted-2);
+  box-sizing: border-box; height: $picker-height; min-height: $picker-height;
 }
 .sc-search input { border: none; background: transparent; outline: none; font: inherit; font-size: rem(13); color: var(--ink); width: 100%; }
 .sc-search svg { flex-shrink: 0; }

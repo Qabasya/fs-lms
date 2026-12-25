@@ -130,7 +130,8 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 
 .prof-side-search input {
   width: 100%; box-sizing: border-box;
-  padding: rem(6) rem(10); border-radius: var(--radius-sm);
+  height: $picker-height; min-height: $picker-height;
+  padding: 0 rem(10); border-radius: var(--radius-sm);
   border: 1px solid var(--line); background: var(--surface-2);
   font-size: rem(12.5); color: var(--ink-2); font-family: inherit;
   transition: border-color $tr;

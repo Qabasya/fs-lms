@@ -11,15 +11,14 @@ import { fieldPickerHtml, optionPickerBtnHtml } from '../picker.js';
    Права и список действий строки решает сервер (`actions`); клиент только рисует.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, emptyState, openCtxMenu, openGradePopPositioned, closeGradePop, plural, fmtDate } from '../utils.js';
+import { esc, toast, emptyState, openCtxMenu, openGradePopPositioned, closeGradePop, fmtDate } from '../utils.js';
 import { ajaxErrorText } from '../../common/utils.js';
 import { icoCalendarBoard, icoAlert } from '../../common/icons.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { renderRowActions, rowActionAnchor } from '../../common/components/row-actions.js';
 import { createApi } from '../api.js';
-import { DOW_JS } from '../constants.js';
 import { bindPhoneMask } from '../../common/input-masks.js';
-import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions } from './exam-common.js';
+import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions, sessionPickerLabel } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
 import { disabledReasonHtml, audienceSegHtml, searchHtml, groupSelectHtml, schoolSelectHtml, rowMatches, pruneView, UNREGISTERED } from './exam-row-filters.js';
 
@@ -376,19 +375,9 @@ function eventSwitcher() {
         ${fieldPickerHtml(events.map(e => ({ value: e.session_id, label: e.title })), events.find(e => e.id === board.event.id)?.session_id, 'data-event aria-label="Проведение"')}</div>`;
 }
 
-/** «Пн» для даты ISO (локальный день без сдвига часового пояса). */
-function weekdayOf(date) {
-    return DOW_JS[new Date(`${date}T00:00:00`).getDay()] || '';
-}
-
-/** «Пн · 12.10.2026 · 10:00» — день недели, дата и время сеанса; так же подписан бейдж строки. */
-function sessionStamp(x) {
-    return `${weekdayOf(x.date)} · ${fmtDate(x.date)} · ${x.time_start}`;
-}
-
-/** Подпись сеанса в выборе: «день недели · кабинет · дата, время · записано». */
+/** Подпись выбора сеанса на доске включает число действующих записей. */
 export function sessionLabel(x) {
-    return `${weekdayOf(x.date)} · ${x.room_name || 'Кабинет не указан'} · ${fmtDate(x.date)}, ${x.time_start} · ${x.registered} ${plural(x.registered, 'запись', 'записи', 'записей')}`;
+    return sessionPickerLabel(x, 'registered');
 }
 
 /** Выбор сеанса — кнопка `kp-btn` как у предмета, без чипа; меню открывает wire(). */
@@ -419,10 +408,10 @@ function tilesHtml(t) {
     </div>`;
 }
 
-/** Бейдж сеанса строки в режиме «Все сеансы»: день недели, дата, время; по клику открывается этот сеанс. У гостя стоит в одной строке с пилюлями. */
+/** Бейдж сеанса строки в режиме «Все сеансы»: день недели, кабинет, дата, время; по клику открывается этот сеанс. У гостя стоит в одной строке с пилюлями. */
 function sessionBadgeHtml(r) {
     return allSessions && r.session
-        ? `<button type="button" class="exam-conduct-session-badge" data-pick-session="${r.session.id}" data-tooltip-placement="anchor" data-tooltip="Открыть этот сеанс">${esc(sessionStamp(r.session))}</button>`
+        ? `<button type="button" class="exam-conduct-session-badge" data-pick-session="${r.session.id}" data-tooltip-placement="anchor" data-tooltip="Открыть этот сеанс">${esc(sessionPickerLabel(board.sessions.find(s => s.id === r.session.id) || r.session))}</button>`
         : '';
 }
 
@@ -845,12 +834,12 @@ function openSeatMenu(anchor, row) {
 }
 
 function openTransferForm(anchor, row) {
-    const options = board.sessions.filter(x => x.id !== sessionId && x.free > 0 && 'open' === x.status && !x.is_past);
+    const options = board.sessions.filter(x => x.id !== (row.session?.id ?? sessionId) && x.free > 0 && 'open' === x.status && !x.is_past);
     openPop(anchor, {
         title: 'Назначить другой сеанс',
         submit: 'Перенести',
         fieldsHtml: options.length
-            ? `<label class="gp-field"><span>Сеанс</span>${fieldPickerHtml(options.map(x => ({ value: x.id, label: `${fmtDate(x.date)} · ${x.time_start} · ${x.free} ${plural(x.free, 'место', 'места', 'мест')}` })), undefined, 'id="ecTarget" aria-label="Сеанс"')}</label>`
+            ? `<label class="gp-field"><span>Сеанс</span>${fieldPickerHtml(options.map(x => ({ value: x.id, label: sessionPickerLabel(x, 'free') })), undefined, 'id="ecTarget" aria-label="Сеанс"')}</label>`
             : '<div class="gp-warn">Нет другого сеанса со свободным местом.</div>',
         onSubmit: async (reason, $) => {
             const target = $('#ecTarget');

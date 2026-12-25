@@ -549,10 +549,7 @@
     margin-inline-start: auto;
   }
 
-  .fs-ranking-exclusions {
-    .stu-search { width: min(100%, rem(360)); }
-    .stu-search-input { height: profile.$control-height; }
-  }
+  .fs-ranking-exclusions .stu-search { width: min(100%, rem(360)); }
 
   .fs-ranking-subject, .fs-ranking-selected {
     display: flex;
@@ -944,6 +941,16 @@
   }
 
   input[type='checkbox'] { accent-color: var(--accent); }
+}
+
+// Панели фильтров используют высоту обычного пикера, не компактных действий таблицы.
+.fs-manage :is(.fs-logs-filters, [data-log-filters], [data-user-filters]) {
+  :is(input[type='search'], input[type='text'], input[type='number'], input[type='date'], input[type='datetime-local'], input[type='time'], select, .kp-btn, .prof-btn, .button) {
+    box-sizing: border-box;
+    height: profile.$picker-height;
+    min-height: profile.$picker-height;
+    padding-block: 0;
+  }
 }
 
 html.modal-open .prof-screen.active { overflow: hidden; }

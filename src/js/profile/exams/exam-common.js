@@ -4,10 +4,26 @@
    Сеть — только через createApi(window.fsProfile.exams) в самих экранах.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, emptyState, toast } from '../utils.js';
+import { esc, emptyState, toast, fmtDate, plural } from '../utils.js';
+import { DOW_JS } from '../constants.js';
 import { ajaxErrorText } from '../../common/utils.js';
 import { subjectPickerBtnHtml, openSubjectPicker } from '../picker.js';
 import { icoCalendarBoard } from '../../common/icons.js';
+
+/** Подпись локального сеанса для всех пикеров. Количество записей или мест — только там, где оно нужно. */
+export function sessionPickerLabel(session, count = '') {
+    const date = session.date || '';
+    const weekday = DOW_JS[new Date(`${date}T00:00:00Z`).getUTCDay()] || '';
+    const room = String(session.room_name || '').trim() || 'Кабинет не указан';
+    const when = [fmtDate(date), session.time_start].filter(Boolean).join(', ');
+    const parts = [weekday, room, when].filter(Boolean);
+    if (count === 'registered' && session.registered != null) {
+        parts.push(`${session.registered} ${plural(session.registered, 'запись', 'записи', 'записей')}`);
+    } else if (count === 'free' && session.free != null) {
+        parts.push(`${session.free} ${plural(session.free, 'место', 'места', 'мест')}`);
+    }
+    return parts.join(' · ');
+}
 
 /** Ширина, до которой кабинет считается телефоном: перетаскивания нет, сеанс добавляется кнопкой. */
 export const PHONE_MAX_WIDTH = 720;

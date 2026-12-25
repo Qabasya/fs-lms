@@ -21,6 +21,7 @@ use Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository;
 use Inc\Repositories\WPDBRepositories\ExamParticipantRepository;
 use Inc\Repositories\WPDBRepositories\ExamPaymentLinkRepository;
 use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
+use Inc\Repositories\WPDBRepositories\RoomRepository;
 
 /**
  * Очередь «Оплачено, требуется помощь» (этап 8.8.3): оплаченные гостевые заявки, которым не хватило места, и уже урегулированные.
@@ -46,6 +47,7 @@ class ExamPaymentQueueService {
 		private readonly ExamAccessGuard $guard,
 		private readonly ExamTime $time,
 		private readonly UserManager $users,
+		private readonly RoomRepository $rooms,
 	) {}
 
 	/**
@@ -66,15 +68,17 @@ class ExamPaymentQueueService {
 	 */
 	private function needsHelp( int $actorUserId ): array {
 		$items = array();
+		$roomNames = null;
 		foreach ( $this->applications->listByState( GuestApplicationState::PaidNeedsResolution->value ) as $application ) {
 			$event = $this->events->find( $application->eventId );
 			if ( null === $event || ! $this->guard->canResolvePayments( $actorUserId, $event ) ) {
 				continue;
 			}
 
+			$roomNames ??= array_column( $this->rooms->findAll(), 'name', 'id' );
 			$items[] = $this->base( $application, $event->title, $event->ownerUserId ) + array(
 				'reason'  => $this->reasonFor( $application ),
-				'targets' => $this->targets( $application ),
+				'targets' => $this->targets( $application, $roomNames ),
 			);
 		}
 
@@ -143,9 +147,10 @@ class ExamPaymentQueueService {
 	/**
 	 * Сеансы того же проведения, куда можно перенести: открыты, не закончились, есть свободное место; свой сеанс заявки не предлагается.
 	 *
+	 * @param array<int, string> $roomNames Названия кабинетов, прочитанные пакетно.
 	 * @return list<array{id: int, label: string, free: int}>
 	 */
-	private function targets( ExamGuestApplicationDTO $application ): array {
+	private function targets( ExamGuestApplicationDTO $application, array $roomNames ): array {
 		$now     = $this->time->nowUtc();
 		$targets = array();
 		foreach ( $this->sessions->findByEvent( $application->eventId ) as $session ) {
@@ -155,7 +160,7 @@ class ExamPaymentQueueService {
 			}
 			$targets[] = array(
 				'id'    => $session->id,
-				'label' => $this->sessionLabel( $session->scheduledAt ),
+				'label' => ExamSessionLabel::fromLocal( $this->time->toLocal( $session->scheduledAt ), $roomNames[ $session->roomId ] ?? '' ),
 				'free'  => $free,
 			);
 		}

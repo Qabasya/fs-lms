@@ -11,8 +11,6 @@ namespace Inc\Services\Exam;
 
 use Inc\Enums\Exam\ExamAudience;
 
-use Inc\Enums\Exam\ExamSessionStatus;
-
 use Inc\Enums\Exam\ExamEventStatus;
 
 use Inc\DTO\Assessment\AttemptDTO;
@@ -31,7 +29,6 @@ use Inc\Repositories\WPDBRepositories\ExamEventRepository;
 use Inc\Repositories\WPDBRepositories\ExamParticipantRepository;
 use Inc\Repositories\WPDBRepositories\ExamParticipationRepository;
 use Inc\Repositories\WPDBRepositories\ExamRegistrationRepository;
-use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
 use Inc\Services\Assessment\ScoringUnits;
 use Inc\Shared\CodedException;
 
@@ -62,7 +59,7 @@ class ExamStatsService {
 	/** Получает ответы и шкалы для статистики в проверенной области доступа к проведению. */
 	public function __construct(
 		private readonly ExamEventRepository $events,
-		private readonly ExamSessionRepository $sessions,
+		private readonly ExamEventViewService $eventView,
 		private readonly ExamParticipationRepository $participations,
 		private readonly ExamRegistrationRepository $registrations,
 		private readonly AssessmentAttemptRepository $attempts,
@@ -72,7 +69,6 @@ class ExamStatsService {
 		private readonly ScoringUnits $scoringUnits,
 		private readonly AssessmentManager $assessments,
 		private readonly ExamFormatRegistry $formats,
-		private readonly ExamTime $time,
 		private readonly ExamParticipantRepository $participants,
 		private readonly ExamParticipantNameService $names,
 		private readonly ExamParticipantProfileService $profiles,
@@ -137,7 +133,7 @@ class ExamStatsService {
 					),
 					$available
 				),
-				'sessions' => 1 === count( $selected ) ? $this->sessionOptions( $selected[0] ) : array(),
+				'sessions' => 1 === count( $selected ) ? $this->eventView->siblings( $selected[0], false ) : array(),
 			),
 			'format'  => $kpi['format'],
 			'kpi'     => $kpi['kpi'],
@@ -561,28 +557,6 @@ class ExamStatsService {
 	 */
 	private function avg( array $values ): float {
 		return round( array_sum( $values ) / count( $values ), 1 );
-	}
-
-	/**
-	 * Готовит список сеансов проведения с локальными подписями даты и времени.
-	 *
-	 * @return list<array{id: int, date: string, time_start: string}>
-	 */
-	private function sessionOptions( ExamEventDTO $event ): array {
-		$list = array();
-		foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-			if ( ExamSessionStatus::Cancelled->value === $session->status ) {
-				continue;
-			}
-			$start  = $this->time->toLocal( $session->scheduledAt );
-			$list[] = array(
-				'id'         => $session->id,
-				'date'       => substr( $start, 0, 10 ),
-				'time_start' => substr( $start, 11, 5 ),
-			);
-		}
-
-		return $list;
 	}
 
 	/**

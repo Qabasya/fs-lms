@@ -104,16 +104,36 @@ class ExamStatsServiceTest extends TestCase {
 		$formats = $this->createMock( ExamFormatRegistry::class );
 		$formats->method( 'for' )->willReturn( null );
 		$time = $this->createStub( ExamTime::class );
+		$time->method( 'toLocal' )->willReturnArgument( 0 );
 
 		$this->service = $this->makeService( $assessments, $scoringUnits, $formats, $time );
 	}
 
 	private function makeService( AssessmentManager $assessments, ScoringUnits $units, ExamFormatRegistry $formats, ExamTime $time, ?ExamScoreService $scores = null, ?ExamAccessGuard $guard = null ): ExamStatsService {
+		$sessions = $this->createStub( ExamSessionRepository::class );
+		$sessions->method( 'findByEvent' )->willReturn( array(
+			$this->examSession(),
+			$this->examSession( array( 'id' => '8', 'room_id' => '999' ) ),
+			$this->examSession( array( 'id' => '9', 'status' => 'cancelled' ) ),
+		) );
+		$rooms = $this->createStub( \Inc\Repositories\WPDBRepositories\RoomRepository::class );
+		$rooms->method( 'findAll' )->willReturn( array( new \Inc\DTO\Course\RoomDTO( 2, 'Кабинет 2', 12, array(), true ) ) );
+		$eventView = new \Inc\Services\Exam\ExamEventViewService( $sessions, $this->createStub( \Inc\Repositories\WPDBRepositories\ExamSourceRepository::class ), $this->registrations, $time, $rooms );
 		return new ExamStatsService(
-			$this->events, $this->createMock( ExamSessionRepository::class ), $this->participations, $this->registrations, $this->attempts, $this->answers,
-			$scores ?? $this->scores, $guard ?? $this->guard, $units, $assessments, $formats, $time,
+			$this->events, $eventView, $this->participations, $this->registrations, $this->attempts, $this->answers,
+			$scores ?? $this->scores, $guard ?? $this->guard, $units, $assessments, $formats,
 			$this->participantRepo, $this->nameService, $this->profileService
 		);
+	}
+
+	public function test_session_filter_carries_local_date_time_and_room_without_registration_counts(): void {
+		$this->registrations->expects( self::never() )->method( 'countActiveBySession' );
+		$sessions = $this->service->overview( 10, array( 'subject_key' => 'inf_ege', 'event_id' => 3 ) )['filters']['sessions'];
+		self::assertSame( array( 7, 8 ), array_column( $sessions, 'id' ) );
+		self::assertSame( array( 'Кабинет 2', '' ), array_column( $sessions, 'room_name' ) );
+		self::assertSame( '2026-03-10', $sessions[0]['date'] );
+		self::assertSame( '07:00', $sessions[0]['time_start'] );
+		self::assertArrayNotHasKey( 'registered', $sessions[0] );
 	}
 
 	private function assessment(): AssessmentDTO {

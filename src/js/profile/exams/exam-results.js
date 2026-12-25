@@ -17,7 +17,7 @@ import { createApi } from '../api.js';
 import {
     examConfig, examSubjects, currentSubject, setCurrentSubject, subjectPickerHtml, wireSubjectPicker, noSubjectsHtml,
     approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons,
-    newestEventId, resultStatusPillHtml,
+    newestEventId, resultStatusPillHtml, sessionPickerLabel,
 } from './exam-common.js';
 import { scoreText } from './exam-conduct.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
@@ -167,7 +167,7 @@ function sortHeaderHtml(key) {
 
 function render() {
     const f = data.filters;
-    const sessions = f.sessions.map(x => ({ id: x.id, label: `${fmtDate(x.date)} · ${x.time_start}` }));
+    const sessions = f.sessions.map(x => ({ id: x.id, label: sessionPickerLabel(x) }));
     root.innerHTML = `
         <div class="exam-results">
             ${subjectPickerHtml(examSubjects(), currentSubject(), 'examResultsSubjectBtn')}
