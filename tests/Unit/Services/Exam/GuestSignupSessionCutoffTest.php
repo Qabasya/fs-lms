@@ -33,8 +33,8 @@ class GuestSignupSessionCutoffTest extends TestCase {
 		parent::tearDown();
 	}
 
-	/** @return list<int> ID сеансов, показанных гостю в момент `$nowUtc` */
-	private function offered( string $nowUtc ): array {
+	/** @return array ID сеансов или данные закрытой формы. */
+	private function offered( string $nowUtc, bool $closedView = false ): array {
 		$GLOBALS['_fs_test_timezone'] = 'Europe/Moscow';
 
 		$sessions = $this->createMock( ExamSessionRepository::class );
@@ -47,8 +47,12 @@ class GuestSignupSessionCutoffTest extends TestCase {
 		$clock = $this->createStub( ClockInterface::class );
 		$clock->method( 'now' )->willReturn( $nowUtc );
 
+		$events = $this->createStub( ExamEventRepository::class );
+		$events->method( 'find' )->willReturn( $this->examEvent() );
+		$subjects = $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class );
+		$subjects->method( 'getByKey' )->willReturn( new \Inc\DTO\Subject\SubjectDTO( 'inf_ege', 'Информатика ЕГЭ' ) );
 		$service = new GuestSignupViewService(
-			$this->createMock( ExamEventRepository::class ),
+			$events,
 			$sessions,
 			$rooms,
 			$this->createMock( AssessmentManager::class ),
@@ -61,16 +65,24 @@ class GuestSignupSessionCutoffTest extends TestCase {
 			new ExamTime( $clock ),
 			$this->createMock( PostManager::class ),
 			$this->createMock( GuestPublicSignupService::class ),
+			$subjects,
 		);
 
 		$method = new \ReflectionMethod( $service, 'sessionCards' );
 		$event  = $this->examEvent();
 
-		return array_column( $method->invoke( $service, $event, $nowUtc, ExamSourceDTO::fromArray( array(
+		$source = ExamSourceDTO::fromArray( array(
 			'id' => '14', 'event_id' => '3', 'school_key' => 's', 'school_name' => 'Ш', 'school_name_normalized' => 'ш', 'grade' => '11', 'teacher_name' => 'Т',
 			'label' => 'Ш · 11', 'is_active' => '1', 'key_generation' => '1', 'created_by_user_id' => '10', 'version' => '1',
 			'created_at' => '2026-03-01 00:00:00', 'updated_at' => '2026-03-01 00:00:00',
-		) ) ), 'id' );
+		) );
+		return $closedView ? $service->build( $source ) : array_column( $method->invoke( $service, $event, $nowUtc, $source ), 'id' );
+	}
+
+	public function test_closed_signup_keeps_subject_and_event_title(): void {
+		$result = $this->offered( '2026-10-29 20:00:00', true );
+		self::assertSame( 'closed', $result['state'] );
+		self::assertSame( array( 'title' => 'Пробный ЕГЭ', 'subject' => 'Информатика ЕГЭ' ), $result['event'] );
 	}
 
 	public function test_day_before_both_sessions_are_offered(): void {

@@ -151,7 +151,7 @@ $pageUrl       = add_query_arg( array_filter( array( 'orderby' => $orderby, 'ord
 						<?php endif; ?>
 					</td>
 					<td class="column-title">
-						<?php echo esc_html( '' !== $guest['session'] ? $guest['session'] : 'не записан' ); ?>
+						<?php echo esc_html( '' !== $guest['session_label'] ? $guest['session_label'] : 'не записан' ); ?>
 						<?php if ( '' !== $guest['status'] ) : ?>
 							<?php if ( ! empty( $manage_panel ) ) : ?>
 								<div class="fs-guest-status">

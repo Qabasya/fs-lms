@@ -115,13 +115,14 @@ class ExamParticipantRepository extends AbstractExamRepository {
 		}
 
 		$sql = 'SELECT p.*, promo.id AS promo_application_id, ev.subject_key, pn.id AS participation_id, pn.staff_confirmed_at, pn.staff_notified_at, pn.event_id, ev.title AS event_title, r.id AS registration_id, r.status AS registration_status,
-				s.id AS session_id, s.scheduled_at, s.planned_end_at, s.status AS session_status
+			s.id AS session_id, s.scheduled_at, s.planned_end_at, s.status AS session_status, rm.name AS room_name
 			FROM %i p
 			LEFT JOIN %i promo ON promo.promo_guest_id = p.id
 			LEFT JOIN %i pn ON pn.participant_id = p.id
 			LEFT JOIN %i ev ON ev.id = pn.event_id
 			LEFT JOIN %i r ON r.id = COALESCE( pn.active_registration_id, ( SELECT MAX( r2.id ) FROM %i r2 WHERE r2.participation_id = pn.id ) )
 			LEFT JOIN %i s ON s.id = r.session_id
+			LEFT JOIN %i rm ON rm.id = s.room_id AND rm.deleted_at IS NULL
 			WHERE ' . implode( ' AND ', $where ) . '
 			ORDER BY p.created_at DESC, p.id DESC, pn.id DESC';
 
@@ -137,6 +138,7 @@ class ExamParticipantRepository extends AbstractExamRepository {
 						TableName::ExamRegistrations->prefixed(),
 						TableName::ExamRegistrations->prefixed(),
 						TableName::ExamSessions->prefixed(),
+						TableName::Rooms->prefixed(),
 					),
 					$params
 				)
@@ -188,19 +190,21 @@ class ExamParticipantRepository extends AbstractExamRepository {
 	public function guestSessionOptions(): array {
 		return $this->readRows(
 			$this->wpdb->prepare(
-				'SELECT DISTINCT ev.id AS event_id, ev.title AS event_title, ev.subject_key, s.id AS session_id, s.scheduled_at
+				'SELECT DISTINCT ev.id AS event_id, ev.title AS event_title, ev.subject_key, s.id AS session_id, s.scheduled_at, rm.name AS room_name
 				FROM %i p
 				JOIN %i pn ON pn.participant_id = p.id
 				JOIN %i ev ON ev.id = pn.event_id
 				LEFT JOIN %i r ON r.participation_id = pn.id
 				LEFT JOIN %i s ON s.id = r.session_id
+				LEFT JOIN %i rm ON rm.id = s.room_id AND rm.deleted_at IS NULL
 				WHERE p.person_id IS NULL
 				ORDER BY ev.id DESC, s.scheduled_at',
 				$this->table,
 				TableName::ExamParticipations->prefixed(),
 				TableName::ExamEvents->prefixed(),
 				TableName::ExamRegistrations->prefixed(),
-				TableName::ExamSessions->prefixed()
+				TableName::ExamSessions->prefixed(),
+				TableName::Rooms->prefixed()
 			)
 		);
 	}

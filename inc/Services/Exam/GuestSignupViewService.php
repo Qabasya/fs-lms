@@ -18,6 +18,7 @@ use Inc\Enums\Exam\ExamDirection;
 use Inc\Enums\Exam\ExamSessionStatus;
 use Inc\Managers\Assessment\AssessmentManager;
 use Inc\Managers\Wp\PostManager;
+use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\WPDBRepositories\ExamEventRepository;
 use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
 use Inc\Repositories\WPDBRepositories\RoomRepository;
@@ -58,6 +59,7 @@ class GuestSignupViewService {
 		private readonly ExamTime $time,
 		private readonly PostManager $posts,
 		private readonly GuestPublicSignupService $publicSignup,
+		private readonly SubjectRepository $subjects,
 	) {}
 
 	/**
@@ -79,7 +81,10 @@ class GuestSignupViewService {
 				// Скидка по ссылке преподавателя, %: показывается гостю явно (0 — полная цена, у открытой записи не бывает).
 				'discount' => $source->effectiveDiscount(),
 			),
-			'event'    => array( 'title' => $event->title ?? '' ),
+			'event'    => array(
+				'title'   => $event->title ?? '',
+				'subject' => null !== $event ? ( $this->subjects->getByKey( $event->subjectKey )?->name ?? '' ) : '',
+			),
 			'contacts' => $contacts,
 			'sessions' => array(),
 		);

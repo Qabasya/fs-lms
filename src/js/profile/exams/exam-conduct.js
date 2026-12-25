@@ -386,9 +386,9 @@ function sessionStamp(x) {
     return `${weekdayOf(x.date)} · ${fmtDate(x.date)} · ${x.time_start}`;
 }
 
-/** Подпись сеанса в выборе: «день недели · дата · начало · записано». */
-function sessionLabel(x) {
-    return `${sessionStamp(x)} · ${x.registered}`;
+/** Подпись сеанса в выборе: «день недели · кабинет · дата, время · записано». */
+export function sessionLabel(x) {
+    return `${weekdayOf(x.date)} · ${x.room_name || 'Кабинет не указан'} · ${fmtDate(x.date)}, ${x.time_start} · ${x.registered} ${plural(x.registered, 'запись', 'записи', 'записей')}`;
 }
 
 /** Выбор сеанса — кнопка `kp-btn` как у предмета, без чипа; меню открывает wire(). */

@@ -14,6 +14,7 @@ use Inc\Enums\Exam\ExamSessionStatus;
 use Inc\Repositories\WPDBRepositories\ExamRegistrationRepository;
 use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
 use Inc\Repositories\WPDBRepositories\ExamSourceRepository;
+use Inc\Repositories\WPDBRepositories\RoomRepository;
 
 /** Варианты фильтров проведения для доски и списка результатов. */
 class ExamEventViewService {
@@ -24,6 +25,7 @@ class ExamEventViewService {
 		private readonly ExamSourceRepository $sources,
 		private readonly ExamRegistrationRepository $registrations,
 		private readonly ExamTime $time,
+		private readonly RoomRepository $rooms,
 	) {}
 
 	/**
@@ -49,6 +51,7 @@ class ExamEventViewService {
 	public function siblings( ExamEventDTO $event ): array {
 		$list   = array();
 		$nowUtc = $this->time->nowUtc();
+		$roomNames = array_column( $this->rooms->findAll(), 'name', 'id' );
 		foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
 			if ( ExamSessionStatus::Cancelled->value === $session->status ) {
 				continue;
@@ -58,6 +61,7 @@ class ExamEventViewService {
 				'id'         => $session->id,
 				'date'       => substr( $start, 0, 10 ),
 				'time_start' => substr( $start, 11, 5 ),
+				'room_name'  => $roomNames[ $session->roomId ] ?? '',
 				'free'       => $session->freeSeats(),
 				// Действующие записи сеанса — подпись в переключателе доски.
 				'registered' => $this->registrations->countActiveBySession( $session->id ),

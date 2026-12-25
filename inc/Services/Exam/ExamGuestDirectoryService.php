@@ -82,7 +82,7 @@ class ExamGuestDirectoryService {
 			$rowEvent = (int) $row['event_id'];
 			$events[ $rowEvent ] = $this->eventLabel( (string) $row['event_title'], (string) ( $row['subject_key'] ?? '' ) );
 			if ( isset( $row['session_id'] ) && ( 0 === $eventId || $rowEvent === $eventId ) ) {
-				$sessions[ (int) $row['session_id'] ] = $this->time->toLocal( (string) $row['scheduled_at'] ) . ' · ' . (string) $row['event_title'];
+				$sessions[ (int) $row['session_id'] ] = $this->sessionLabel( $row ) . ' · ' . $this->eventLabel( (string) $row['event_title'], (string) ( $row['subject_key'] ?? '' ) );
 			}
 		}
 		$schools = array();
@@ -100,6 +100,17 @@ class ExamGuestDirectoryService {
 		}
 
 		return $title . ' · ' . ( $this->subjects->getByKey( $subjectKey )?->name ?? $subjectKey );
+	}
+
+	/** @param array<string, mixed> $row */
+	private function sessionLabel( array $row ): string {
+		if ( empty( $row['scheduled_at'] ) ) {
+			return '';
+		}
+		$local = new \DateTimeImmutable( $this->time->toLocal( (string) $row['scheduled_at'] ), wp_timezone() );
+		$days  = array( 'Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб' );
+		$room  = trim( (string) ( $row['room_name'] ?? '' ) );
+		return $days[ (int) $local->format( 'w' ) ] . ' · ' . ( '' === $room ? 'Кабинет не указан' : $room ) . ' · ' . $local->format( 'd.m.Y, H:i' );
 	}
 
 	/**
@@ -140,6 +151,7 @@ class ExamGuestDirectoryService {
 			'created_at' => $this->time->toLocal( $participant->createdAt ),
 			'event'      => (string) ( $row['event_title'] ?? '' ),
 			'session'    => isset( $row['scheduled_at'] ) ? $this->time->toLocal( (string) $row['scheduled_at'] ) : '',
+			'session_label' => $this->sessionLabel( $row ),
 			'session_utc' => (string) ( $row['scheduled_at'] ?? '' ),
 			'status'     => null !== $status ? $status->label() : '',
 			'status_key' => $status?->value ?? '',

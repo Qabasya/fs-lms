@@ -38,7 +38,7 @@ class ExamGuestDirectoryServiceTest extends TestCase {
 			array(
 				'id' => 1, 'person_id' => null, 'school_name' => 'Школа 5', 'grade' => 9,
 				'created_at' => '2026-03-01 10:00:00', 'updated_at' => '2026-03-01 10:00:00', 'name_enc' => 'x',
-				'event_title' => 'Пробный ЕГЭ', 'scheduled_at' => '2026-03-12 07:00:00', 'registration_status' => 'confirmed',
+				'event_title' => 'Пробный ЕГЭ', 'scheduled_at' => '2026-03-12 07:00:00', 'room_name' => 'Кабинет 3', 'registration_status' => 'confirmed',
 			),
 		) )->page( 1, 20 );
 
@@ -48,6 +48,7 @@ class ExamGuestDirectoryServiceTest extends TestCase {
 		self::assertSame( 'Школа 5', $result['rows'][0]['school'] );
 		self::assertSame( '9', $result['rows'][0]['grade'] );
 		self::assertSame( '2026-03-12 07:00:00', $result['rows'][0]['session'] );
+		self::assertSame( 'Чт · Кабинет 3 · 12.03.2026, 07:00', $result['rows'][0]['session_label'] );
 		self::assertSame( 'Запись подтверждена', $result['rows'][0]['status'] );
 		self::assertSame( 'confirmed', $result['rows'][0]['status_key'] );
 	}
@@ -60,6 +61,7 @@ class ExamGuestDirectoryServiceTest extends TestCase {
 		self::assertSame( 'Обезличен', $result['rows'][0]['name'] );
 		self::assertSame( '', $result['rows'][0]['phone'] );
 		self::assertSame( '', $result['rows'][0]['session'] );
+		self::assertSame( '', $result['rows'][0]['session_label'] );
 	}
 
 	public function test_sorts_by_name_and_session_with_missing_session_last(): void {
@@ -76,7 +78,7 @@ class ExamGuestDirectoryServiceTest extends TestCase {
 	/** @return list<array<string, mixed>> Два проведения: информатика и неизвестный предмет, у каждого по сеансу. */
 	private function options(): array {
 		return array(
-			array( 'event_id' => 2, 'event_title' => 'Пробный', 'subject_key' => 'inf', 'session_id' => 20, 'scheduled_at' => '2026-03-12 07:00:00' ),
+			array( 'event_id' => 2, 'event_title' => 'Пробный', 'subject_key' => 'inf', 'session_id' => 20, 'scheduled_at' => '2026-03-12 07:00:00', 'room_name' => 'Кабинет 3' ),
 			array( 'event_id' => 1, 'event_title' => 'Зимний', 'subject_key' => 'math', 'session_id' => 10, 'scheduled_at' => '2026-03-10 07:00:00' ),
 		);
 	}
@@ -93,6 +95,8 @@ class ExamGuestDirectoryServiceTest extends TestCase {
 
 		self::assertSame( array( 20, 10 ), array_keys( $service->filterOptions()['sessions'] ) );
 		self::assertSame( array( 20 ), array_keys( $service->filterOptions( 2 )['sessions'] ) );
+		self::assertSame( 'Чт · Кабинет 3 · 12.03.2026, 07:00 · Пробный · Информатика ЕГЭ', $service->filterOptions()['sessions'][20] );
+		self::assertStringContainsString( 'Кабинет не указан', $service->filterOptions()['sessions'][10] );
 	}
 
 	public function test_schools_are_narrowed_by_the_chosen_event(): void {

@@ -139,7 +139,7 @@ export function mountUserPanel(root, tab, runtime, onRefresh) {
             if (widget === StudentTransferManager && !root.querySelector('#fs-transfer-student')) continue;
             widget.init();
         }
-        for (const form of root.querySelectorAll('#fs-transfer-student, #fs-expel-modal, #fs-trial-access-modal')) {
+        for (const form of root.querySelectorAll('#fs-transfer-student, #fs-expel-modal, #fs-trial-access-modal, .fs-lms-exam-guests .fs-logs-filters')) {
             destroyPickers.push(mountLegacySelectPickers(form));
         }
         if (bulkBars[tab]) destroyBar = mountActionBar(root, { ...bulkBars[tab], canRun: () => !requests.size && !externalActions && !refreshPending });

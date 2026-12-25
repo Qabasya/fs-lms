@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { endTime, toDateTimeLocal, sessionsByDate, inPeriod, validateEventForm, seatOptions, resultStatusPillHtml } from '../../src/js/profile/exams/exam-common.js';
-import { progressPillHtml, conductActionsHtml } from '../../src/js/profile/exams/exam-conduct.js';
+import { progressPillHtml, conductActionsHtml, sessionLabel } from '../../src/js/profile/exams/exam-conduct.js';
+
+test('выбор сеанса содержит кабинет, местную дату, время и число записей', () => {
+    const session = {date: '2026-03-12', time_start: '10:00', room_name: 'Кабинет 3', registered: 2};
+    assert.equal(sessionLabel(session), 'Чт · Кабинет 3 · 12.03.2026, 10:00 · 2 записи');
+    assert.equal(sessionLabel({...session, room_name: '', registered: 0}), 'Чт · Кабинет не указан · 12.03.2026, 10:00 · 0 записей');
+});
 
 test('промежуточные этапы прохождения жёлтые, неявка красная', () => {
 	for (const status of ['not_started', 'in_progress', 'submitted']) {

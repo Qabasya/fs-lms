@@ -5,6 +5,7 @@ const labels = {
     period_filter: 'Учебный период', subject_key: 'Предмет', teacher_id: 'Преподаватель',
     group_type: 'Тип группы', room_id: 'Кабинет',
     record_id: 'Из группы', group_id: 'В группу', reason: 'Причина',
+    event_id: 'Экзамен', school: 'Школа', session_id: 'Сеанс',
 };
 
 export function selectPickerModel(select) {

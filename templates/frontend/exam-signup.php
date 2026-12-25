@@ -18,7 +18,7 @@ declare( strict_types=1 );
  *
  * @var string                       $state     form | full | closed | unavailable
  * @var array{school: string, grade: int, teacher: string, public?: bool, free?: bool, discount?: int}   $source
- * @var array{title: string}         $event
+ * @var array{title: string, subject: string}         $event
  * @var array<string, string>        $contacts  phone, email, hours, city, street
  * @var list<array<string, mixed>>   $sessions  Карточки сеансов
  * @var string                       $direction Направление («ЕГЭ» / «ОГЭ»)
@@ -41,7 +41,7 @@ $contact_phone = (string) ( $contacts['phone'] ?? '' );
 <main class="fs-lms-join-page fs-exam-signup" id="fs-exam-signup" data-state="<?php echo esc_attr( $state ); ?>">
 	<div class="fs-join-card">
 		<!-- Заголовок «Запись на экзамен» — h1 страницы (тема); здесь его не дублируем -->
-		<p class="fs-join-card__subtitle"><?php echo esc_html( (string) ( $event['title'] ?? '' ) ); ?></p>
+		<p class="fs-join-card__subtitle"><?php echo esc_html( implode( ' · ', array_filter( array( (string) ( $event['subject'] ?? '' ), (string) ( $event['title'] ?? '' ) ), static fn( string $part ): bool => '' !== $part ) ) ); ?></p>
 
 		<?php if ( 'form' !== $state ) : ?>
 			<?php

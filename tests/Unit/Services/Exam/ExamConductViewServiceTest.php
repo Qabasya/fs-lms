@@ -64,6 +64,19 @@ class ExamConductViewServiceTest extends TestCase {
 	private \Inc\Services\Exam\ExamParticipantProfileService&\PHPUnit\Framework\MockObject\MockObject $profiles;
 	private ExamConductViewService $service;
 
+	public function test_session_options_include_room_names_in_one_lookup(): void {
+		$sessions = $this->createStub( ExamSessionRepository::class );
+		$sessions->method( 'findByEvent' )->willReturn( array(
+			$this->examSession( array( 'id' => '1', 'room_id' => '21' ) ),
+			$this->examSession( array( 'id' => '2', 'room_id' => '22' ) ),
+		) );
+		$rooms = $this->createMock( RoomRepository::class );
+		$rooms->expects( self::once() )->method( 'findAll' )->willReturn( array( new \Inc\DTO\Course\RoomDTO( 21, 'Кабинет 21', 12, array(), true ) ) );
+		$rooms->expects( self::never() )->method( 'find' );
+		$view = new \Inc\Services\Exam\ExamEventViewService( $sessions, $this->sources, $this->registrations, $this->time, $rooms );
+		self::assertSame( array( 'Кабинет 21', '' ), array_column( $view->siblings( $this->examEvent() ), 'room_name' ) );
+	}
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -120,7 +133,7 @@ class ExamConductViewServiceTest extends TestCase {
 			$this->tokens,
 			$this->guestBoard,
 			new UserManager(),
-			new \Inc\Services\Exam\ExamEventViewService( $this->sessions, $this->sources, $this->registrations, $this->time ),
+			new \Inc\Services\Exam\ExamEventViewService( $this->sessions, $this->sources, $this->registrations, $this->time, $this->createStub( \Inc\Repositories\WPDBRepositories\RoomRepository::class ) ),
 			$this->profiles,
 		);
 	}
@@ -291,7 +304,7 @@ class ExamConductViewServiceTest extends TestCase {
 			$this->tokens,
 			$this->guestBoard,
 			new UserManager(),
-			new \Inc\Services\Exam\ExamEventViewService( $sessions, $this->sources, $this->registrations, $this->time ),
+			new \Inc\Services\Exam\ExamEventViewService( $sessions, $this->sources, $this->registrations, $this->time, $this->createStub( \Inc\Repositories\WPDBRepositories\RoomRepository::class ) ),
 			$this->profiles,
 		);
 	}
@@ -366,7 +379,7 @@ class ExamConductViewServiceTest extends TestCase {
 			$this->tokens,
 			$this->guestBoard,
 			new UserManager(),
-			new \Inc\Services\Exam\ExamEventViewService( $this->sessions, $this->sources, $this->registrations, $this->time ),
+			new \Inc\Services\Exam\ExamEventViewService( $this->sessions, $this->sources, $this->registrations, $this->time, $this->createStub( \Inc\Repositories\WPDBRepositories\RoomRepository::class ) ),
 			$this->createMock( \Inc\Services\Exam\ExamParticipantProfileService::class ),
 		);
 
@@ -533,7 +546,7 @@ class ExamConductViewServiceTest extends TestCase {
 			$this->tokens,
 			$this->guestBoard,
 			new UserManager(),
-			new \Inc\Services\Exam\ExamEventViewService( $this->sessions, $this->sources, $this->registrations, $this->time ),
+			new \Inc\Services\Exam\ExamEventViewService( $this->sessions, $this->sources, $this->registrations, $this->time, $this->createStub( \Inc\Repositories\WPDBRepositories\RoomRepository::class ) ),
 			$this->createMock( \Inc\Services\Exam\ExamParticipantProfileService::class ),
 		);
 
