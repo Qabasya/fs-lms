@@ -21,6 +21,37 @@ use PHPUnit\Framework\TestCase;
 
 final class ManageLogViewTest extends TestCase {
 
+	public function test_auth_page_resolves_all_logins_once_and_skips_filter_dictionary_when_requested(): void {
+		$repo = $this->createMock( \Inc\Repositories\WPDBRepositories\Log\AuthLogRepository::class );
+		$repo->expects( self::never() )->method( 'distinctActions' );
+		$repo->expects( self::once() )->method( 'countFiltered' )->willReturn( 100 );
+		$ids = array_map( static fn( int $i ) => 'login' . $i, range( 1, 50 ) );
+		$rows = array_map( static fn( int $i ) => new \Inc\DTO\Log\AuthLogDTO( $i, 'login' . $i, 'login', 'failure', '192.0.2.1', '', '2026-12-22 12:00:00', 'test', array() ), range( 1, 50 ) );
+		$repo->expects( self::once() )->method( 'list' )->willReturn( $rows );
+		$names = $this->createMock( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class );
+		$names->expects( self::once() )->method( 'identifiers' )->with( $ids, true )->willReturn( array( 'login1' => 'WP display' ) );
+		$view = new ManageLogView(
+			$this->createStub( PiiAccessLogPageProvider::class ),
+			$this->createStub( ExportLogPageProvider::class ),
+			$this->createStub( DataChangeLogPageProvider::class ),
+			$this->createStub( ConsentChangeLogPageProvider::class ),
+			$this->createStub( EmailLogPageProvider::class ),
+			$this->createStub( \Inc\Services\Log\Pages\EntityAuditLogPageProvider::class ),
+			$this->createStub( \Inc\Services\Log\Pages\EnrollmentAuditLogPageProvider::class ),
+			new \Inc\Services\Log\Pages\AuthLogPageProvider( $repo ),
+			$this->createStub( \Inc\Services\Log\Pages\ContentReportLogPageProvider::class ),
+			$this->createStub( \Inc\Services\Log\Pages\ExamLogPageProvider::class ),
+			$this->createStub( \Inc\Services\Log\Pages\AttentionLogPageProvider::class ),
+			$names,
+			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
+		);
+		$result = $view->data( LogChannel::Auth, new LogPageQueryDTO( 2, 50, 'id', 'DESC', '', '', includeOptions: false ) );
+		self::assertCount( 50, $result['rows'] );
+		self::assertSame( 'WP display', $result['rows'][0]['login'] );
+		self::assertSame( 'login50', $result['rows'][49]['login'] );
+		self::assertSame( 100, $result['total'] );
+	}
+
 	public function test_data_changes_do_not_serialize_encrypted_values_and_email_reads_post_filters(): void {
 		$options = $this->createStub( LogOptionsResolver::class );
 		$options->method( 'persons' )->willReturn( array( 42 => 'Person' ) );
@@ -44,6 +75,8 @@ final class ManageLogViewTest extends TestCase {
 			$this->createStub( \Inc\Services\Log\Pages\ContentReportLogPageProvider::class ),
 			$this->createStub( \Inc\Services\Log\Pages\ExamLogPageProvider::class ),
 			$this->createStub( \Inc\Services\Log\Pages\AttentionLogPageProvider::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ),
+			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
 		);
 		$query = new LogPageQueryDTO( 1, 50, 'id', 'DESC', '', '', personId: 42 );
 		$oldPost = $_POST;
@@ -74,11 +107,14 @@ final class ManageLogViewTest extends TestCase {
 		$export = $this->createMock( \Inc\Repositories\WPDBRepositories\Log\ExportLogRepository::class );
 		$export->expects( self::once() )->method( 'list' )->with( array( 'actor_user_id' => 7, 'data_type' => 'test' ), 1, 50, 'id', 'DESC' )->willReturn( array(
 			new \Inc\DTO\Log\ExportLogDTO( 2, 0, null, 'test', 'test', 'test', null, '192.0.2.1', 'hidden-ua', '2026-12-22 12:00:00' ),
+			new \Inc\DTO\Log\ExportLogDTO( 4, 0, null, 'test', 'groups', 'test', json_encode( range( 1, 100 ) ), '192.0.2.1', null, '2026-12-22 12:00:00' ),
 		) );
 		$consents = $this->createMock( \Inc\Repositories\WPDBRepositories\Log\ConsentChangeLogRepository::class );
 		$consents->expects( self::once() )->method( 'list' )->with( array( 'consent_type' => 'test' ), 1, 50, 'id', 'DESC' )->willReturn( array(
 			new \Inc\DTO\Log\ConsentChangeLogDTO( 3, null, null, null, 'test', 'hidden-old-hash', str_repeat( 'a', 32 ) . 'hidden-tail', null, 'agent', '2026-12-22 12:00:00' ),
 		) );
+		$names = $this->createMock( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class );
+		$names->expects( self::once() )->method( 'exportTargets' )->with( 'groups', array( 1, 2, 3 ) )->willReturn( array( 1 => 'A', 3 => 'C' ) );
 		$view = new ManageLogView(
 			new PiiAccessLogPageProvider( $pii ),
 			new ExportLogPageProvider( $export, $options ),
@@ -91,6 +127,8 @@ final class ManageLogViewTest extends TestCase {
 			$this->createStub( \Inc\Services\Log\Pages\ContentReportLogPageProvider::class ),
 			$this->createStub( \Inc\Services\Log\Pages\ExamLogPageProvider::class ),
 			$this->createStub( \Inc\Services\Log\Pages\AttentionLogPageProvider::class ),
+			$names,
+			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
 		);
 		$query = new LogPageQueryDTO( 1, 50, 'id', 'DESC', '', '', actorId: 7 );
 		$oldPost = $_POST;
@@ -103,6 +141,7 @@ final class ManageLogViewTest extends TestCase {
 			$data = $view->data( LogChannel::Export, $query );
 			self::assertSame( 7, $data['filters']->actor_id );
 			self::assertSame( '—', $data['rows'][0]['targets'] );
+			self::assertSame( 'A, #2, C …', $data['rows'][1]['targets'] );
 			self::assertStringNotContainsString( 'hidden-ua', json_encode( $data ) );
 			$data = $view->data( LogChannel::ConsentChange, $query );
 			self::assertSame( str_repeat( 'a', 32 ) . '…', $data['rows'][0]['hash'] );
@@ -138,6 +177,8 @@ final class ManageLogViewTest extends TestCase {
 			$this->createStub( \Inc\Services\Log\Pages\ContentReportLogPageProvider::class ),
 			$this->createStub( \Inc\Services\Log\Pages\ExamLogPageProvider::class ),
 			$this->createStub( \Inc\Services\Log\Pages\AttentionLogPageProvider::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ),
+			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
 		);
 		$query = new LogPageQueryDTO( 1, 50, 'id', 'DESC', '', '' );
 		$oldPost = $_POST;
@@ -192,6 +233,8 @@ final class ManageLogViewTest extends TestCase {
 				$this->createStub( \Inc\Services\Exam\ExamTime::class ),
 			),
 			$this->createStub( \Inc\Services\Log\Pages\AttentionLogPageProvider::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ),
+			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
 		);
 		$query = new LogPageQueryDTO( 1, 50, 'id', 'DESC', '2026-12-22', '' );
 		$oldPost = $_POST;

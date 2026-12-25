@@ -9,6 +9,8 @@ use Inc\DTO\Profile\ProfileContext;
 use Inc\Enums\Access\UserRole;
 use Inc\DTO\Profile\LearnerDashboardDTO;
 use Inc\Services\Profile\HomeLayoutService;
+use Inc\Services\Log\StudentActivityLogger;
+use Inc\Enums\Log\TrackedPage;
 use Inc\Services\Profile\LearnerService;
 use Inc\Services\Profile\ProfileViewResolver;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +20,7 @@ class LearnerCallbacksTest extends TestCase {
 	private LearnerService&\PHPUnit\Framework\MockObject\MockObject $service;
 	private ProfileViewResolver&\PHPUnit\Framework\MockObject\MockObject $resolver;
 	private HomeLayoutService&\PHPUnit\Framework\MockObject\MockObject $layouts;
+	private StudentActivityLogger&\PHPUnit\Framework\MockObject\MockObject $activity;
 	private LearnerCallbacks $cb;
 
 	protected function setUp(): void {
@@ -28,7 +31,8 @@ class LearnerCallbacksTest extends TestCase {
 		$this->resolver = $this->createMock( ProfileViewResolver::class );
 		$this->layouts  = $this->createMock( HomeLayoutService::class );
 		$this->layouts->method( 'get' )->willReturn( array( 'sections' => array( 'tiles', 'schedule', 'deadlines' ), 'tiles' => null ) );
-		$this->cb       = new LearnerCallbacks( $this->service, $this->resolver, $this->layouts );
+		$this->activity = $this->createMock( StudentActivityLogger::class );
+		$this->cb       = new LearnerCallbacks( $this->service, $this->resolver, $this->layouts, $this->activity );
 	}
 
 	public function test_student_sees_only_self_ignoring_param(): void {
@@ -70,6 +74,7 @@ class LearnerCallbacksTest extends TestCase {
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxGetLearnerProfile() );
 
 		self::assertSame( array( 'tiles', 'schedule', 'deadlines' ), $r->payload['home_layout']['sections'] );
+		self::assertArrayNotHasKey( 'activity_recorded', $r->payload );
 	}
 
 	public function test_save_home_layout_stores_normalized_layout_for_current_user(): void {
@@ -114,6 +119,76 @@ class LearnerCallbacksTest extends TestCase {
 		$this->layouts->expects( self::never() )->method( 'save' );
 		$_POST = array( 'layout' => '{}' );
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxSaveHomeLayout() )->success );
+	}
+
+
+	public function test_profile_records_activity_for_actual_child_and_actor(): void {
+		$userId = get_current_user_id();
+		$this->resolver->method( 'context' )->willReturn( new ProfileContext( $userId, 3, UserRole::FSParent, 7, true, array( array( 'personId' => 7 ), array( 'personId' => 8 ) ) ) );
+		$this->service->expects( self::once() )->method( 'build' )->with( 8, false )->willReturn( new LearnerDashboardDTO( null, array(), array(), array(), array(), array(), array(), array(), array() ) );
+		$this->activity->expects( self::once() )->method( 'pageViewed' )->with( $userId, 8, TrackedPage::Home );
+		$_POST = array( 'student_person_id' => '8', 'activity_page' => 'home', 'activity_security' => 'n', 'user_id' => '999' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxVisitLearnerProfile() );
+		self::assertTrue( $r->success );
+		self::assertTrue( $r->payload['activity_recorded'] );
+	}
+
+	public function test_no_activity_on_background_read_or_missing_nonce_or_invalid_page(): void {
+		$this->resolver->method( 'context' )->willReturn( new ProfileContext( 1, 5, UserRole::FSStudent, 5, false ) );
+		$this->service->method( 'build' )->willReturn( new LearnerDashboardDTO( null, array(), array(), array(), array(), array(), array(), array(), array() ) );
+		$this->activity->expects( self::never() )->method( 'pageViewed' );
+		$_POST = array( 'activity_page' => 'home', 'activity_security' => 'n' );
+		$read = fs_test_capture_json( fn() => $this->cb->ajaxGetLearnerProfile() );
+		self::assertTrue( $read->success );
+		self::assertArrayNotHasKey( 'activity_recorded', $read->payload );
+		foreach ( array( array(), array( 'activity_page' => 'home' ), array( 'activity_page' => 'invalid', 'activity_security' => 'n' ) ) as $params ) {
+			$_POST = $params;
+			$r = fs_test_capture_json( fn() => $this->cb->ajaxVisitLearnerProfile() );
+			self::assertTrue( $r->success );
+			self::assertFalse( $r->payload['activity_recorded'] ?? false );
+		}
+	}
+
+	public function test_failed_activity_does_not_break_profile(): void {
+		$this->resolver->method( 'context' )->willReturn( new ProfileContext( 1, 5, UserRole::FSStudent, 5, false ) );
+		$this->service->method( 'build' )->willReturn( new LearnerDashboardDTO( null, array(), array(), array(), array(), array(), array(), array(), array() ) );
+		$this->activity->expects( self::once() )->method( 'pageViewed' )->with( get_current_user_id(), 5, TrackedPage::Grades )->willThrowException( new \RuntimeException( 'test' ) );
+		$_POST = array( 'student_person_id' => '999', 'activity_page' => 'grades', 'activity_security' => 'n' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxVisitLearnerProfile() );
+		self::assertTrue( $r->success );
+		self::assertFalse( $r->payload['activity_recorded'] );
+	}
+
+	public function test_profile_visit_requires_login_and_registered_authenticated_action(): void {
+		$GLOBALS['_fs_test_hook_registrations'] = array();
+		try {
+			$container = new class($this->cb) extends \Inc\Core\Container {
+				public array $requested = array();
+				public function __construct(private LearnerCallbacks $callback) {}
+				public function get(string $class): object {
+					$this->requested[] = $class;
+					return $this->callback;
+				}
+			};
+			$controller = new \Inc\Controllers\Profile\LearnerProfileController(
+				new \Inc\Core\DeferredCallbacks( $container ),
+			);
+			$controller->register();
+			$hooks = array_column( $GLOBALS['_fs_test_hook_registrations'], 'hook' );
+			$visitHook = \Inc\Enums\Wp\AjaxHook::VisitLearnerProfile;
+			self::assertContains( $visitHook->action(), $hooks );
+			self::assertNotContains( $visitHook->noPrivAction(), $hooks );
+			self::assertSame( array(), $container->requested );
+			$handler = $GLOBALS['_fs_test_hook_registrations'][array_search( $visitHook->action(), $hooks, true )]['callback'];
+		} finally {
+			unset( $GLOBALS['_fs_test_hook_registrations'] );
+		}
+		$GLOBALS['_test_logged_in'] = false;
+		$this->activity->expects( self::never() )->method( 'pageViewed' );
+		$this->service->expects( self::never() )->method( 'build' );
+		$_POST = array( 'activity_page' => 'home', 'activity_security' => 'n' );
+		self::assertFalse( fs_test_capture_json( $handler )->success );
+		self::assertSame( array( LearnerCallbacks::class ), $container->requested );
 	}
 
 }

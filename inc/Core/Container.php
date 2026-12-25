@@ -62,6 +62,11 @@ class Container {
 	 * @throws Exception Если встроенный тип (string, int и т.д.) не имеет значения по умолчанию
 	 */
 	public function get( string $class ): object {
+		// Infrastructure factories must share this request's container, not autowire a second one.
+		if ( self::class === $class ) {
+			return $this;
+		}
+
 		// Если объект уже создан, просто отдаем его (синглтон)
 		if ( isset( $this->instances[ $class ] ) ) {
 			return $this->instances[ $class ];

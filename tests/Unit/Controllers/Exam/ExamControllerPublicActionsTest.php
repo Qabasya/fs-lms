@@ -4,14 +4,9 @@ declare( strict_types=1 );
 
 namespace Unit\Controllers\Exam;
 
-use Inc\Callbacks\Exam\ExamConductCallbacks;
-use Inc\Callbacks\Exam\ExamEventCallbacks;
-use Inc\Callbacks\Exam\ExamResultCallbacks;
-use Inc\Callbacks\Exam\ExamSourceCallbacks;
-use Inc\Callbacks\Exam\ExamStatsCallbacks;
-use Inc\Callbacks\Exam\GuestApplicationCallbacks;
-use Inc\Callbacks\Exam\LearnerExamCallbacks;
 use Inc\Controllers\Exam\ExamController;
+use Inc\Core\Container;
+use Inc\Core\DeferredCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 use PHPUnit\Framework\TestCase;
 
@@ -21,11 +16,7 @@ use PHPUnit\Framework\TestCase;
 class ExamControllerPublicActionsTest extends TestCase {
 
 	public function test_guest_session_cannot_register_change_or_cancel(): void {
-		$controller = new ExamController(
-			$this->createMock( LearnerExamCallbacks::class ), $this->createMock( ExamEventCallbacks::class ), $this->createMock( ExamSourceCallbacks::class ),
-			$this->createMock( ExamConductCallbacks::class ), $this->createMock( ExamResultCallbacks::class ), $this->createMock( ExamStatsCallbacks::class ),
-			$this->createMock( GuestApplicationCallbacks::class ), $this->createMock( \Inc\Callbacks\Exam\GuestEntryCallbacks::class ), $this->createMock( \Inc\Callbacks\Exam\ExamReportCallbacks::class ), $this->createMock( \Inc\Callbacks\Exam\ExamPaymentQueueCallbacks::class ), $this->createMock( \Inc\Callbacks\Exam\ExamUnregisteredCallbacks::class )
-		);
+		$controller = new ExamController( new DeferredCallbacks( new Container() ) );
 		$method = new \ReflectionMethod( $controller, 'publicAjaxActions' );
 		$method->setAccessible( true );
 		$public = array_map( static fn ( array $pair ): AjaxHook => $pair[0], $method->invoke( $controller ) );

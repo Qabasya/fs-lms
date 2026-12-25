@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Controllers\Group;
 
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 use Inc\Callbacks\Course\SubstitutionCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
@@ -15,19 +16,17 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class SubstitutionController extends AjaxController {
 
-	public function __construct(
-		private readonly SubstitutionCallbacks $callbacks,
-	) {
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
 	protected function ajaxActions(): array {
 		return array(
-			array( AjaxHook::AssignSubstitute,      $this->callbacks ),
-			array( AjaxHook::RevokeSubstitute,      $this->callbacks ),
-			array( AjaxHook::GetGroupSubstitutions, $this->callbacks ),
-			array( AjaxHook::GetSubstitutionsData,  $this->callbacks ),
-			array( AjaxHook::SetRoomOverride,       $this->callbacks ),
+			$this->deferred->ajax( AjaxHook::AssignSubstitute, SubstitutionCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RevokeSubstitute, SubstitutionCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetGroupSubstitutions, SubstitutionCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetSubstitutionsData, SubstitutionCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SetRoomOverride, SubstitutionCallbacks::class ),
 		);
 	}
 }

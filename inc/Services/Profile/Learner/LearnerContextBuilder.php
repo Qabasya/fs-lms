@@ -71,19 +71,27 @@ class LearnerContextBuilder {
 		$teacherNames = array(); // кэш id→display_name на всё построение.
 
 		$rowsByGroup = $this->groupLessons->listByGroups( array_keys( $groups ) );
+		$visibleRows = array();
 		foreach ( array_keys( $groups ) as $gid ) {
-			$groupRows         = $rowsByGroup[ $gid ] ?? array();
-			$groupRows         = array_values( array_filter( $groupRows, static fn( GroupLessonDTO $row ): bool => ! $row->kind->isIndividual() || $row->studentPersonId === $personId ) );
-			$effectiveTeachers = $this->effectiveTeacher->forLessons( $groupRows );
-			$contentRows       = array_values( array_filter( $groupRows, static fn( GroupLessonDTO $row ): bool => ( $row->lessonId ?? 0 ) > 0 ) );
-			$completed         = $this->progress->completedLessons( $personId, $contentRows );
-			$gates             = $this->gate->resolveLessons( $personId, $contentRows );
-			foreach ( $groupRows as $row ) {
-				$item                  = $this->lessonCard( $row, $groups[ $gid ], $personId, $roomNames, $teacherNames, $effectiveTeachers, $completed, $gates );
-				$lessonMap[ $row->id ] = $item;
-				$allLessons[]          = $item;
-				$rawRows[ $row->id ]   = $row;
+			foreach ( $rowsByGroup[ $gid ] ?? array() as $row ) {
+				if ( ! $row->kind->isIndividual() || $row->studentPersonId === $personId ) {
+					$visibleRows[] = $row;
+				}
 			}
+		}
+
+		// All rows belong to the same learner. One progress and gate batch across groups
+		// instead of repeating the same assessment/exam lock lookups for each group.
+		$contentRows = array_values( array_filter( $visibleRows, static fn( GroupLessonDTO $row ): bool => ( $row->lessonId ?? 0 ) > 0 ) );
+		$this->lessons->prime( array_map( static fn( GroupLessonDTO $row ): int => (int) $row->lessonId, $contentRows ) );
+		$effectiveTeachers = $this->effectiveTeacher->forLessons( $visibleRows );
+		$completed = $this->progress->completedLessons( $personId, $contentRows );
+		$gates = $this->gate->resolveLessons( $personId, $contentRows );
+		foreach ( $visibleRows as $row ) {
+			$item = $this->lessonCard( $row, $groups[ $row->groupId ], $personId, $roomNames, $teacherNames, $effectiveTeachers, $completed, $gates );
+			$lessonMap[ $row->id ] = $item;
+			$allLessons[] = $item;
+			$rawRows[ $row->id ] = $row;
 		}
 
 		usort( $allLessons, static fn( $a, $b ) => strcmp( (string) $b['scheduled_at'], (string) $a['scheduled_at'] ) );

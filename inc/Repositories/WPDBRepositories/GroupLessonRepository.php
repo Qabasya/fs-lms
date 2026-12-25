@@ -784,6 +784,26 @@ class GroupLessonRepository {
 		return (int) $this->wpdb->update( $this->table, array( 'room_id' => null ), array( 'room_id' => $roomId ) );
 	}
 
+	/** Only current real lesson candidates; no attendance subqueries, work metadata or calendar expansion. */
+	public function currentCandidatesByGroups( array $groupIds, string $now, string $fallbackFrom ): array {
+		$result = array();
+		foreach ( array_chunk( array_values( array_unique( $groupIds ) ), 500 ) as $ids ) {
+			$in = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
+				"SELECT id, group_id, position, scheduled_at, ends_at, status, teacher_user_id, kind FROM %i WHERE group_id IN ($in) AND scheduled_at <= %s AND (ends_at >= %s OR (ends_at IS NULL AND scheduled_at > %s)) ORDER BY group_id ASC, position ASC, id ASC",
+				array_merge( array( $this->table ), $ids, array( $now, $now, $fallbackFrom ) )
+			), ARRAY_A );
+			if ( ! is_array( $rows ) || '' !== $this->wpdb->last_error ) {
+				throw new \RuntimeException( 'Не удалось определить текущее занятие.' );
+			}
+			foreach ( $rows as $row ) {
+				$dto = GroupLessonDTO::fromArray( $row );
+				$result[ $dto->groupId ][] = $dto;
+			}
+		}
+		return $result;
+	}
+
 	/**
 	 * Запланированные занятия, начинающиеся в интервале ($from, $to] — используется
 	 * для уведомлений о дедлайне ДЗ к следующему занятию.
@@ -929,14 +949,17 @@ class GroupLessonRepository {
 	 * @param int[] $groupIds Group IDs.
 	 * @return array<int, GroupLessonDTO[]>
 	 */
-	public function listByGroups( array $groupIds ): array {
+	public function listByGroups( array $groupIds, bool $strict = false ): array {
 		$result = array();
 		foreach ( array_chunk( array_values( array_unique( $groupIds ) ), 500 ) as $ids ) {
 			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
-				'SELECT ' . $this->topicColumns() . " FROM %i gl WHERE gl.group_id IN ($placeholders) ORDER BY gl.group_id ASC, gl.position ASC",
+				'SELECT ' . $this->topicColumns() . " FROM %i gl WHERE gl.group_id IN ($placeholders) ORDER BY gl.group_id ASC, gl.position ASC, gl.id ASC",
 				array_merge( array( TableName::Attendance->prefixed(), $this->table ), $ids )
 			), ARRAY_A );
+			if ( $strict && ( '' !== $this->wpdb->last_error || ! is_array( $rows ) ) ) {
+				throw new \RuntimeException( 'Не удалось прочитать занятия групп.' );
+			}
 			foreach ( $rows ?: array() as $row ) {
 				$dto = GroupLessonDTO::fromArray( $row );
 				$result[ $dto->groupId ][] = $dto;

@@ -73,18 +73,40 @@ class WorkMarksService {
 	 */
 	private function fromSubmission( int $submissionId ): array {
 		$sub = $this->submissions->find( $submissionId );
-		return null === $sub || null !== $sub->taskId ? array() : array_column( $this->submissionTasks( $sub ), 'mark' );
+		return null === $sub ? array() : $this->marksForSubmission( $sub );
+	}
+
+	/** Reuse the aggregate and the complete fact list for its delivery when available. */
+	public function marksForSubmission( SubmissionDTO $sub, ?array $facts = null ): array {
+		return null !== $sub->taskId ? array() : array_column( $this->submissionTasks( $sub, $facts ), 'mark' );
 	}
 
 	/** Вердикт и дата сдачи ответа по ID задачи, в порядке работы. */
-	public function submissionTasks( SubmissionDTO $sub ): array {
+	public function submissionTasks( SubmissionDTO $sub, ?array $facts = null ): array {
 		$snapshot = json_decode( (string) $sub->answerText, true );
 		$snapshot = is_array( $snapshot ) ? $snapshot : array();
 
 		$rowsByTask = array();
-		foreach ( $this->submissions->listPerTaskByStudentWorkLesson( $sub->studentPersonId, $sub->groupLessonId, $sub->workId ) as $row ) {
-			if ( null !== $row->taskId ) {
+		if ( null !== $facts ) {
+			foreach ( $facts as $row ) {
+				if ( null === $row->taskId || $row->studentPersonId !== $sub->studentPersonId || $row->groupLessonId !== $sub->groupLessonId || $row->workId !== $sub->workId ) {
+					continue;
+				}
+				if ( isset( $rowsByTask[ $row->taskId ] ) ) {
+					// Legacy duplicate facts have no guaranteed ordering. Preserve the existing
+					// single-work read in this exceptional case instead of changing its winner.
+					$facts = null;
+					break;
+				}
 				$rowsByTask[ $row->taskId ] = $row;
+			}
+		}
+		if ( null === $facts ) {
+			$rowsByTask = array();
+			foreach ( $this->submissions->listPerTaskByStudentWorkLesson( $sub->studentPersonId, $sub->groupLessonId, $sub->workId ) as $row ) {
+				if ( null !== $row->taskId ) {
+					$rowsByTask[ $row->taskId ] = $row;
+				}
 			}
 		}
 

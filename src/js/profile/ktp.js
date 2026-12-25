@@ -34,7 +34,7 @@ let calendarRequest = 0;
 /* Контекст модуля инд. занятий: общий стейт + колбек меню групп (см. ktp-individual). */
 let indiCtx = null;
 
-export function renderKTP(r) {
+export function renderKTP(r, { gid, date = '' } = {}) {
     root = r;
     const p = window.fsProfile || {};
     state = {
@@ -66,13 +66,15 @@ export function renderKTP(r) {
 
     // Состояние из адреса (nav-state.js): группа и месяц, на которых остановились до ухода в плеер.
     const nav = readNav('ktp');
-    state.pendingMonth = nav.m || null;
-    if (state.canTeach && nav.g && String(INDI_ID) === nav.g) {
+    const requested = gid == null ? null : state.groups.find(g => String(g.id) === String(gid));
+    if (gid != null && !requested) toast('Группа недоступна', 'error');
+    state.pendingMonth = requested ? (/^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : null) : nav.m || null;
+    if (!requested && state.canTeach && nav.g && String(INDI_ID) === nav.g) {
         saveNav('ktp', { g: INDI_ID });
         loadIndividual(indiCtx);
         return;
     }
-    state.groupId = (state.groups.find(g => String(g.id) === nav.g) || state.groups[0]).id;
+    state.groupId = (requested || state.groups.find(g => String(g.id) === nav.g) || state.groups[0]).id;
     renderGroupLoading();
     loadCalendar();
 }

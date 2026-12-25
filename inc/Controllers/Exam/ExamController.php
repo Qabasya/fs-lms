@@ -1,6 +1,6 @@
 <?php
 /**
- * AJAX экзаменов. Все действия — для вошедших пользователей (ученик, родитель, сотрудник):
+ * AJAX экзаменов. Основные действия — для вошедших пользователей; гостевые выделены отдельно.
  *
  * @package FS_LMS
  */
@@ -21,28 +21,17 @@ use Inc\Callbacks\Exam\GuestApplicationCallbacks;
 use Inc\Callbacks\Exam\GuestEntryCallbacks;
 use Inc\Callbacks\Exam\LearnerExamCallbacks;
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
 /**
- * AJAX экзаменов. Все действия — для вошедших пользователей (ученик, родитель, сотрудник):
+ * AJAX экзаменов. Основные действия — для вошедших пользователей; гостевые выделены отдельно.
  * доступ к данным проверяют сами коллбеки (нонс + владелец данных / право + область).
  */
 class ExamController extends AjaxController {
 
-	/** Получает AJAX-обработчики по ответственностям для регистрации экзаменных хуков. */
-	public function __construct(
-		private readonly LearnerExamCallbacks $learner,
-		private readonly ExamEventCallbacks $events,
-		private readonly ExamSourceCallbacks $sources,
-		private readonly ExamConductCallbacks $conduct,
-		private readonly ExamResultCallbacks $results,
-		private readonly ExamStatsCallbacks $stats,
-		private readonly GuestApplicationCallbacks $guest,
-		private readonly GuestEntryCallbacks $guestEntry,
-		private readonly ExamReportCallbacks $reportCallbacks,
-		private readonly ExamPaymentQueueCallbacks $paymentQueue,
-		private readonly ExamUnregisteredCallbacks $unregistered,
-	) {
+	/** Регистрирует ленивые обработчики по ответственностям; доступ проверяют прежние коллбеки. */
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
@@ -51,81 +40,81 @@ class ExamController extends AjaxController {
 	 */
 	protected function ajaxActions(): array {
 		return array(
-			array( AjaxHook::GetLearnerExams, $this->learner ),
-			array( AjaxHook::RegisterForExam, $this->learner ),
-			array( AjaxHook::ChangeExamRegistration, $this->learner ),
-			array( AjaxHook::CancelExamRegistration, $this->learner ),
-			array( AjaxHook::GetExamReview, $this->learner ),
-			array( AjaxHook::DownloadLearnerExamScan, $this->learner ),
+			$this->deferred->ajax( AjaxHook::GetLearnerExams, LearnerExamCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RegisterForExam, LearnerExamCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ChangeExamRegistration, LearnerExamCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CancelExamRegistration, LearnerExamCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamReview, LearnerExamCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DownloadLearnerExamScan, LearnerExamCallbacks::class ),
 
-			array( AjaxHook::GetExamPlan, $this->events ),
-			array( AjaxHook::SaveExamSession, $this->events ),
-			array( AjaxHook::DeleteExamSession, $this->events ),
-			array( AjaxHook::SaveExamEvent, $this->events ),
-			array( AjaxHook::PublishExamEvent, $this->events ),
-			array( AjaxHook::MoveExamSession, $this->events ),
-			array( AjaxHook::CancelExamSession, $this->events ),
-			array( AjaxHook::CancelExamEvent, $this->events ),
-			array( AjaxHook::DeleteExamEvent, $this->events ),
+			$this->deferred->ajax( AjaxHook::GetExamPlan, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveExamSession, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteExamSession, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveExamEvent, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::PublishExamEvent, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::MoveExamSession, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CancelExamSession, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CancelExamEvent, ExamEventCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteExamEvent, ExamEventCallbacks::class ),
 
-			array( AjaxHook::GetExamConduct, $this->conduct ),
-			array( AjaxHook::CancelExamRegistrationByStaff, $this->conduct ),
-			array( AjaxHook::TransferExamRegistration, $this->conduct ),
-			array( AjaxHook::ExtendExamAttempt, $this->conduct ),
-			array( AjaxHook::MarkExamArrival, $this->conduct ),
-			array( AjaxHook::SetExamSeat, $this->conduct ),
-			array( AjaxHook::AssignExamPaperVariant, $this->conduct ),
-			array( AjaxHook::AddExamGuestOnSite, $this->conduct ),
-			array( AjaxHook::AddExamStudent, $this->conduct ),
-			array( AjaxHook::IssueExamGuestPayLink, $this->conduct ),
-			array( AjaxHook::AcceptExamHoldWithoutPayment, $this->conduct ),
-			array( AjaxHook::AdmitExamGuest, $this->conduct ),
-			array( AjaxHook::ConfirmExamGuest, $this->conduct ),
-			array( AjaxHook::NotifyExamGuest, $this->conduct ),
-			array( AjaxHook::DeleteExamRegistration, $this->conduct ),
-			array( AjaxHook::IssueExamEntryLink, $this->conduct ),
-			array( AjaxHook::GetExamPaymentQueue, $this->paymentQueue ),
-			array( AjaxHook::ResolveExamPayment, $this->paymentQueue ),
-			array( AjaxHook::MarkExamLinkPassed, $this->conduct ),
-			array( AjaxHook::GetExamReports, $this->reportCallbacks ),
-			array( AjaxHook::SaveExamReport, $this->reportCallbacks ),
-			array( AjaxHook::AddExamReportMember, $this->reportCallbacks ),
-			array( AjaxHook::RemoveExamReportMember, $this->reportCallbacks ),
-			array( AjaxHook::IssueExamReportLink, $this->reportCallbacks ),
-			array( AjaxHook::RevokeExamReportLink, $this->reportCallbacks ),
-			array( AjaxHook::AnonymizeExamGuest, $this->conduct ),
-			array( AjaxHook::DeleteExamGuest, $this->conduct ),
-			array( AjaxHook::IssueExamResultLink, $this->conduct ),
-			array( AjaxHook::RevokeExamResultLink, $this->conduct ),
-			array( AjaxHook::ApproveExamAttempts, $this->conduct ),
-			array( AjaxHook::CorrectExamResult, $this->conduct ),
-			array( AjaxHook::ExportExamParticipants, $this->conduct ),
-			array( AjaxHook::GetExamPrintList, $this->conduct ),
-			array( AjaxHook::GetExamUnregistered, $this->unregistered ),
-			array( AjaxHook::ExportExamUnregistered, $this->unregistered ),
-			array( AjaxHook::GetExamUnregisteredPrintList, $this->unregistered ),
+			$this->deferred->ajax( AjaxHook::GetExamConduct, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CancelExamRegistrationByStaff, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::TransferExamRegistration, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExtendExamAttempt, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::MarkExamArrival, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SetExamSeat, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AssignExamPaperVariant, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AddExamGuestOnSite, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AddExamStudent, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::IssueExamGuestPayLink, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AcceptExamHoldWithoutPayment, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AdmitExamGuest, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ConfirmExamGuest, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::NotifyExamGuest, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteExamRegistration, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::IssueExamEntryLink, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamPaymentQueue, ExamPaymentQueueCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ResolveExamPayment, ExamPaymentQueueCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::MarkExamLinkPassed, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamReports, ExamReportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveExamReport, ExamReportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AddExamReportMember, ExamReportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RemoveExamReportMember, ExamReportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::IssueExamReportLink, ExamReportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RevokeExamReportLink, ExamReportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AnonymizeExamGuest, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteExamGuest, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::IssueExamResultLink, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RevokeExamResultLink, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ApproveExamAttempts, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CorrectExamResult, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportExamParticipants, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamPrintList, ExamConductCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamUnregistered, ExamUnregisteredCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportExamUnregistered, ExamUnregisteredCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamUnregisteredPrintList, ExamUnregisteredCallbacks::class ),
 
-			array( AjaxHook::GetExamResults, $this->results ),
-			array( AjaxHook::GetExamStats, $this->stats ),
+			$this->deferred->ajax( AjaxHook::GetExamResults, ExamResultCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetExamStats, ExamStatsCallbacks::class ),
 
-			array( AjaxHook::GetExamSources, $this->sources ),
-			array( AjaxHook::SaveExamSource, $this->sources ),
-			array( AjaxHook::IssueExamSourceLink, $this->sources ),
-			array( AjaxHook::ReissueExamSourceLink, $this->sources ),
-			array( AjaxHook::RevokeExamSourceLink, $this->sources ),
-			array( AjaxHook::ToggleExamSource, $this->sources ),
-			array( AjaxHook::DeleteExamSource, $this->sources ),
-			array( AjaxHook::SetExamPublicRegistration, $this->sources ),
+			$this->deferred->ajax( AjaxHook::GetExamSources, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveExamSource, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::IssueExamSourceLink, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ReissueExamSourceLink, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RevokeExamSourceLink, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ToggleExamSource, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteExamSource, ExamSourceCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SetExamPublicRegistration, ExamSourceCallbacks::class ),
 		);
 	}
 
 	/** Гость (и вошедший ученик на публичной форме): запись по ссылке школы и проверка статуса заказа. Защита — nonce `ExamGuest` и ключ заказа. */
 	protected function publicAjaxActions(): array {
 		return array(
-			array( AjaxHook::SubmitExamGuestApplication, $this->guest ),
-			array( AjaxHook::TrackExamSignupForm, $this->guest ),
-			array( AjaxHook::CheckExamApplicationStatus, $this->guest ),
-			array( AjaxHook::EndExamGuestSession, $this->guestEntry ),
+			$this->deferred->ajax( AjaxHook::SubmitExamGuestApplication, GuestApplicationCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::TrackExamSignupForm, GuestApplicationCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CheckExamApplicationStatus, GuestApplicationCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::EndExamGuestSession, GuestEntryCallbacks::class ),
 		);
 	}
 }

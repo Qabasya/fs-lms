@@ -8,6 +8,7 @@ use Inc\Contracts\GradeSourceInterface;
 use Inc\DTO\Course\GradebookEntryDTO;
 use Inc\Enums\Course\GradeBadge;
 use Inc\Enums\Course\SubmissionStatus;
+use Inc\Enums\Course\WorkType;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
@@ -26,21 +27,39 @@ class SubmissionGradeSource implements GradeSourceInterface {
 		return $this->toEntries( $this->submissions->listForGradebookByGroup( $groupId ) );
 	}
 
+	public function entriesForGroupLessons( int $groupId, array $lessonIds ): array {
+		return $this->toEntries( $this->submissions->listForGradebookByGroupLessons( $groupId, $lessonIds ) );
+	}
+
+	public function journalBadges( int $groupId ): array {
+		return array_map( static fn( $type ): GradeBadge => GradeBadge::fromWorkType( WorkType::fromValueOrDefault( (string) $type ) ), $this->submissions->gradebookWorkTypes( $groupId ) );
+	}
+
 	public function entriesForStudent( int $studentPersonId ): array {
 		return $this->toEntries( $this->submissions->listForGradebookByStudent( $studentPersonId ) );
 	}
 
 	private function toEntries( array $submissions ): array {
 		$entries = array();
+		$deliveries = $this->groupLessons->findByIds( array_values( array_unique( array_map( static fn( $sub ): int => $sub->groupLessonId, $submissions ) ) ) );
+		$workIds = array_values( array_unique( array_map( static fn( $sub ): int => $sub->workId, $submissions ) ) );
+		$this->works->prime( $workIds );
+		$titles = array();
+		foreach ( $workIds as $id ) {
+			$titles[ $id ] = $this->works->get( $id )?->title;
+		}
+		$fallbackIds = array();
 		foreach ( $submissions as $sub ) {
-			$gl     = $this->groupLessons->find( $sub->groupLessonId );
-			$lesson = ( $gl && $gl->lessonId ) ? $this->lessonManager->get( $gl->lessonId ) : null;
-			// Название самой работы, а не тема занятия: карточки уже сгруппированы
-			// по занятиям (Tasks.md, п. 7), и тема в заголовке карточки лишь
-			// дублировала бы заголовок группы. Тема — запасной вариант для работ,
-			// удалённых из банка.
-			$work   = $this->works->get( $sub->workId );
-			$title  = $work?->title ?: ( $lesson?->topic ?: "Работа #{$sub->workId}" );
+			$gl = $deliveries[ $sub->groupLessonId ] ?? null;
+			if ( empty( $titles[ $sub->workId ] ) && $gl?->lessonId ) {
+				$fallbackIds[] = $gl->lessonId;
+			}
+		}
+		$topics = $this->lessonManager->topicsByIds( array_values( array_unique( $fallbackIds ) ) );
+		foreach ( $submissions as $sub ) {
+			$gl = $deliveries[ $sub->groupLessonId ] ?? null;
+			// Use a title projection as fallback for deleted works; no lesson step metadata needed.
+			$title = ( $titles[ $sub->workId ] ?? '' ) ?: ( ( $topics[ $gl?->lessonId ?? 0 ] ?? '' ) ?: "Работа #{$sub->workId}" );
 
 			// В журнал приходят только агрегатные строки сдачи (репозиторий
 			// отсекает per-task по task_id IS NULL): score=correct,

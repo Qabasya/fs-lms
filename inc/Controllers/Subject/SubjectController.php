@@ -11,18 +11,17 @@ use Inc\Callbacks\Subject\SubjectBundleCallbacks;
 use Inc\Callbacks\Subject\SubjectCrudCallbacks;
 use Inc\Callbacks\Subject\SubjectDataCallbacks;
 use Inc\Callbacks\Subject\SubjectImportExportCallbacks;
-use Inc\Callbacks\Subject\SubjectPageCallbacks;
 use Inc\Callbacks\Subject\SubjectValidationCallbacks;
 use Inc\Callbacks\Subject\TaxonomySettingsCallbacks;
 use Inc\Callbacks\Task\TemplateCallbacks;
 use Inc\Callbacks\Task\TemplateManagerCallbacks;
 use Inc\Contracts\LogEventDispatcherInterface;
+use Inc\Core\DeferredCallbacks;
 use Inc\DTO\Log\Events\EntityChangedEvent;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Log\EntityType;
 use Inc\Enums\Log\LogEvent;
 use Inc\Enums\Log\OperationType;
-use Inc\Managers\Wp\PostManager;
 use Inc\Registrars\SubjectContentRegistrar;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\OptionsRepositories\TaxonomyRepository;
@@ -55,44 +54,12 @@ class SubjectController extends AjaxController {
 	use NumericSorter;
 	use TemplateRenderer;
 
-	/**
-	 * Конструктор.
-	 *
-	 * @param SubjectRepository            $subjects                 Репозиторий предметов
-	 * @param SubjectContentRegistrar      $content_registrar        Регистрация CPT и таксономий предметов
-	 * @param TaxonomyRepository           $taxonomies               Репозиторий таксономий
-	 * @param SubjectCrudCallbacks         $crud_callbacks           Коллбеки CRUD
-	 * @param SubjectDataCallbacks         $data_callbacks           Коллбеки получения данных
-	 * @param SubjectImportExportCallbacks $import_export_callbacks  Коллбеки импорта/экспорта
-	 * @param TaxonomySettingsCallbacks    $taxonomy_callbacks       Коллбеки таксономий
-	 * @param TemplateManagerCallbacks     $template_callbacks       Коллбеки шаблонов
-	 * @param PostManager                  $posts                    Менеджер постов
-	 * @param SubjectPageCallbacks         $page_callbacks           Коллбеки страниц
-	 * @param SubjectValidationCallbacks   $validation_callbacks     Коллбеки валидации
-	 * @param ContentCacheService          $cache_service            Сервис кеширования
-	 * @param TemplateCallbacks            $task_page_callbacks      Коллбеки фронтенда заданий
-	 * @param TaskNumberTermGuard          $task_number_guard        Валидация терминов таксономии "Номера заданий"
-	 * @param SubjectBundleCallbacks       $bundle_callbacks         Коллбеки полного пакета переноса предмета
-	 * @param SubjectTaskListFilters       $task_list_filters        Фильтры нативной таблицы заданий предмета
-	 */
 	public function __construct(
 		private readonly SubjectRepository $subjects,
 		private readonly SubjectContentRegistrar $content_registrar,
 		private readonly TaxonomyRepository $taxonomies,
-		private readonly SubjectCrudCallbacks $crud_callbacks,
-		private readonly SubjectDataCallbacks $data_callbacks,
-		private readonly SubjectImportExportCallbacks $import_export_callbacks,
-		private readonly TaxonomySettingsCallbacks $taxonomy_callbacks,
-		private readonly TemplateManagerCallbacks $template_callbacks,
-		private readonly PostManager $posts,
-		private readonly SubjectPageCallbacks $page_callbacks,
-		private readonly SubjectValidationCallbacks $validation_callbacks,
-		private readonly ContentCacheService $cache_service,
-		private readonly TemplateCallbacks $task_page_callbacks,
 		private readonly LogEventDispatcherInterface $logEvents,
-		private readonly TaskNumberTermGuard $task_number_guard,
-		private readonly SubjectBundleCallbacks $bundle_callbacks,
-		private readonly SubjectTaskListFilters $task_list_filters,
+		private readonly DeferredCallbacks $deferred,
 	) {
 		parent::__construct();
 	}
@@ -121,7 +88,7 @@ class SubjectController extends AjaxController {
 		}
 
 		// Валидация обязательных таксономий при сохранении поста
-		add_filter( 'wp_insert_post_data', array( $this->validation_callbacks, 'validateRequiredTaxonomies' ), 10, 2 );
+		add_filter( 'wp_insert_post_data', $this->deferred->callback( SubjectValidationCallbacks::class, 'validateRequiredTaxonomies' ), 10, 2 );
 
 		// Регистрация AJAX-обработчиков (унаследовано из AjaxController)
 		parent::register();
@@ -129,29 +96,29 @@ class SubjectController extends AjaxController {
 		// Настройка числовой сортировки терминов таксономий
 		$this->setupTermSorting();
 
-		add_action( 'admin_notices', array( $this->validation_callbacks, 'showEmptyRequiredTaxNotice' ) );
+		add_action( 'admin_notices', $this->deferred->callback( SubjectValidationCallbacks::class, 'showEmptyRequiredTaxNotice' ) );
 		add_action( 'created_term', array( $this, 'onTermCreated' ), 10, 3 );
 
 		// Валидация терминов "Номера заданий" на нативных экранах WP (edit-tags.php):
 		// добавление — pre_insert_term, переименование (в т.ч. быстрое) — edit_terms.
-		add_filter( 'pre_insert_term', array( $this->task_number_guard, 'validateInsert' ), 10, 2 );
-		add_filter( 'wp_insert_term_data', array( $this->task_number_guard, 'normalizeSlug' ), 10, 2 );
-		add_action( 'edit_terms', array( $this->task_number_guard, 'validateUpdate' ), 10, 3 );
+		add_filter( 'pre_insert_term', $this->deferred->callback( TaskNumberTermGuard::class, 'validateInsert' ), 10, 2 );
+		add_filter( 'wp_insert_term_data', $this->deferred->callback( TaskNumberTermGuard::class, 'normalizeSlug' ), 10, 2 );
+		add_action( 'edit_terms', $this->deferred->callback( TaskNumberTermGuard::class, 'validateUpdate' ), 10, 3 );
 		// Удаление номера с привязанными записями: право прячет ссылку, действие — страховка.
-		add_filter( 'map_meta_cap', array( $this->task_number_guard, 'restrictDeleteCapability' ), 10, 4 );
-		add_action( 'pre_delete_term', array( $this->task_number_guard, 'preventDeleteWithContent' ), 10, 2 );
+		add_filter( 'map_meta_cap', $this->deferred->callback( TaskNumberTermGuard::class, 'restrictDeleteCapability' ), 10, 4 );
+		add_action( 'pre_delete_term', $this->deferred->callback( TaskNumberTermGuard::class, 'preventDeleteWithContent' ), 10, 2 );
 
 
 
 		// Очистка кеша при сохранении или удалении поста
 		// 'save_post' — хук сохранения поста (передаёт ID и объект поста)
-		add_action( 'save_post', array( $this->cache_service, 'clearRecentContentCache' ), 10, 2 );
+		add_action( 'save_post', $this->deferred->callback( ContentCacheService::class, 'clearRecentContentCache' ), 10, 2 );
 
 		// 'delete_post' — хук удаления поста (передаёт ID поста)
-		add_action( 'delete_post', array( $this->cache_service, 'clearCacheOnDelete' ) );
+		add_action( 'delete_post', $this->deferred->callback( ContentCacheService::class, 'clearCacheOnDelete' ) );
 
 		// 'template_include' — фильтр для подмены шаблона темы
-		add_filter( 'template_include', array( $this->task_page_callbacks, 'loadTaskFrontendTemplate' ) );
+		add_filter( 'template_include', $this->deferred->callback( TemplateCallbacks::class, 'loadTaskFrontendTemplate' ) );
 
 		// Фильтры над нативной таблицей заданий предмета.
 		add_action( 'restrict_manage_posts', array( $this, 'renderTaskListFilters' ), 10, 2 );
@@ -177,7 +144,7 @@ class SubjectController extends AjaxController {
 			return;
 		}
 
-		$this->render( 'admin/subject/task-filters', $this->task_list_filters->data( $post_type ) );
+		$this->render( 'admin/subject/task-filters', ($this->deferred->callback( SubjectTaskListFilters::class, 'data' ))( $post_type ) );
 	}
 
 	/**
@@ -217,30 +184,30 @@ class SubjectController extends AjaxController {
 	protected function ajaxActions(): array {
 		return array(
 			// CRUD-операции с предметами
-			array( AjaxHook::StoreSubject, $this->crud_callbacks ),
-			array( AjaxHook::SaveSubjectExam, $this->crud_callbacks ),
-			array( AjaxHook::UpdateSubject, $this->crud_callbacks ),
-			array( AjaxHook::DeleteSubject, $this->crud_callbacks ),
-			array( AjaxHook::ToggleSubjectArchive, $this->crud_callbacks ),
+			$this->deferred->ajax( AjaxHook::StoreSubject, SubjectCrudCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveSubjectExam, SubjectCrudCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UpdateSubject, SubjectCrudCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteSubject, SubjectCrudCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ToggleSubjectArchive, SubjectCrudCallbacks::class ),
 			// Получение данных (таблицы, списки)
-			array( AjaxHook::GetPostsTable, $this->data_callbacks ),
-			array( AjaxHook::GetTasksByNumber, $this->data_callbacks ),
-			array( AjaxHook::GetRecentTasks, $this->data_callbacks ),
-			array( AjaxHook::GetRecentArticles, $this->data_callbacks ),
+			$this->deferred->ajax( AjaxHook::GetPostsTable, SubjectDataCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetTasksByNumber, SubjectDataCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetRecentTasks, SubjectDataCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetRecentArticles, SubjectDataCallbacks::class ),
 			// Импорт/экспорт предметов
-			array( AjaxHook::ExportSubject, $this->import_export_callbacks ),
-			array( AjaxHook::ImportSubject, $this->import_export_callbacks ),
-			array( AjaxHook::PreviewSubjectImport, $this->import_export_callbacks ),
+			$this->deferred->ajax( AjaxHook::ExportSubject, SubjectImportExportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ImportSubject, SubjectImportExportCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::PreviewSubjectImport, SubjectImportExportCallbacks::class ),
 			// Полный пакет переноса предмета (ZIP)
-			array( AjaxHook::ExportSubjectBundle, $this->bundle_callbacks ),
-			array( AjaxHook::PreviewSubjectBundle, $this->bundle_callbacks ),
-			array( AjaxHook::ImportSubjectBundle, $this->bundle_callbacks ),
+			$this->deferred->ajax( AjaxHook::ExportSubjectBundle, SubjectBundleCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::PreviewSubjectBundle, SubjectBundleCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ImportSubjectBundle, SubjectBundleCallbacks::class ),
 			// Управление таксономиями
-			array( AjaxHook::StoreTaxonomy, $this->taxonomy_callbacks ),
-			array( AjaxHook::UpdateTaxonomy, $this->taxonomy_callbacks ),
-			array( AjaxHook::DeleteTaxonomy, $this->taxonomy_callbacks ),
+			$this->deferred->ajax( AjaxHook::StoreTaxonomy, TaxonomySettingsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UpdateTaxonomy, TaxonomySettingsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteTaxonomy, TaxonomySettingsCallbacks::class ),
 			// Управление шаблонами метабоксов
-			array( AjaxHook::UpdateTermTemplate, $this->template_callbacks ),
+			$this->deferred->ajax( AjaxHook::UpdateTermTemplate, TemplateManagerCallbacks::class ),
 		);
 	}
 

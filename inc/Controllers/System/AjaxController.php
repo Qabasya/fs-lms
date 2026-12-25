@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Controllers\System;
 
+use Closure;
 use Inc\Contracts\ServiceInterface;
 use Inc\Core\BaseController;
 use Inc\Enums\Wp\AjaxHook;
@@ -33,7 +34,7 @@ use Inc\Enums\Wp\AjaxHook;
  * - **ajaxActions()** — регистрирует хуки только для авторизованных пользователей (wp_ajax_{action})
  * - **publicAjaxActions()** — регистрирует хуки для всех (wp_ajax_{action} + wp_ajax_nopriv_{action})
  *
- * Каждый элемент массива — это пара [AjaxHook, объект_коллбека].
+ * Каждый элемент массива — это пара [AjaxHook, объект_коллбека или готовый Closure].
  * Имя метода коллбека определяется через AjaxHook::callbackMethod().
  */
 abstract class AjaxController extends BaseController implements ServiceInterface {
@@ -73,15 +74,15 @@ abstract class AjaxController extends BaseController implements ServiceInterface
 		// Регистрация хуков для авторизованных пользователей
 		foreach ( $this->ajaxActions() as [ $hook, $callback ] ) {
 			// add_action() с хуком action() (wp_ajax_{value})
-			add_action( $hook->action(), array( $callback, $hook->callbackMethod() ) );
+			add_action( $hook->action(), $callback instanceof Closure ? $callback : array( $callback, $hook->callbackMethod() ) );
 		}
 
 		// Регистрация публичных хуков (для всех пользователей)
 		foreach ( $this->publicAjaxActions() as [ $hook, $callback ] ) {
 			// Хук для авторизованных пользователей (wp_ajax_{action})
-			add_action( $hook->action(), array( $callback, $hook->callbackMethod() ) );
+			add_action( $hook->action(), $callback instanceof Closure ? $callback : array( $callback, $hook->callbackMethod() ) );
 			// Хук для неавторизованных пользователей (wp_ajax_nopriv_{action})
-			add_action( $hook->noPrivAction(), array( $callback, $hook->callbackMethod() ) );
+			add_action( $hook->noPrivAction(), $callback instanceof Closure ? $callback : array( $callback, $hook->callbackMethod() ) );
 		}
 	}
 

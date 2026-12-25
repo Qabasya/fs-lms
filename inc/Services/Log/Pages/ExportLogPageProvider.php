@@ -53,8 +53,8 @@ readonly class ExportLogPageProvider implements LogPageProviderInterface {
 			'export_page'          => $query->page,
 			'export_total'         => $this->repository->countFiltered( $filters ),
 			'export_rows'          => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'export_data_types'    => $this->repository->distinctDataTypes(),
-			'export_actor_options' => $this->options->actors( $this->repository->distinctActorUserIds() ),
+			'export_data_types'    => $query->includeOptions ? $this->repository->distinctDataTypes() : array(),
+			'export_actor_options' => $query->includeOptions ? $this->options->actors( $this->repository->distinctActorUserIds() ) : array(),
 		);
 	}
 }

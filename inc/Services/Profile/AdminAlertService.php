@@ -95,14 +95,22 @@ class AdminAlertService {
 	 * @return array<int, array{person_id: int, group_id: int, student_name: string, group_name: string, count: int, first_lesson_id: int}>
 	 */
 	public function absenceStreaks(): array {
+		return $this->absenceStreaksFor( $this->activeGroups() );
+	}
+
+	private function absenceStreaksFor( array $groups, ?array $recordsByGroup = null, ?array $lessonsByGroup = null ): array {
 		$out = array();
-		foreach ( $this->activeGroups() as $group ) {
+		foreach ( $groups as $group ) {
 			if ( $this->isSharedGroup( $group ) ) {
 				continue;
 			}
 
-			$names   =$this->studentNames( (int) $group->id );
-			$streaks = $this->attendance->absenceStreaks( (int) $group->id );
+			$groupId = (int) $group->id;
+			$records = null === $recordsByGroup ? $this->records->findActiveByGroupId( $groupId ) : ( $recordsByGroup[ $groupId ] ?? array() );
+			$names = $this->studentNames( $records );
+			$streaks = null === $lessonsByGroup
+				? $this->attendance->absenceStreaks( $groupId )
+				: $this->attendance->absenceStreaks( $groupId, $lessonsByGroup[ $groupId ] ?? array() );
 			foreach ( $streaks as $personId => $lessonIds ) {
 				if ( ! isset( $names[ $personId ] ) || count( $lessonIds ) < AttendanceService::ADMIN_ABSENCE_STREAK ) {
 					continue;
@@ -130,22 +138,26 @@ class AdminAlertService {
 	 * @return array<int, array{person_id: int, group_id: int, student_name: string, group_name: string, count: int, first_key: string, latest_due: string}>
 	 */
 	public function homeworkStreaks(): array {
+		return $this->homeworkStreaksFor( $this->activeGroups() );
+	}
+
+	private function homeworkStreaksFor( array $groups, ?array $recordsByGroup = null, ?array $lessonsByGroup = null ): array {
 		$now = $this->clock->now();
 		$out = array();
 
-		foreach ( $this->activeGroups() as $group ) {
+		foreach ( $groups as $group ) {
 			if ( $this->isSharedGroup( $group ) ) {
 				continue;
 			}
 
 			$groupId = (int) $group->id;
-			$records = $this->records->findActiveByGroupId( $groupId );
+			$records = null === $recordsByGroup ? $this->records->findActiveByGroupId( $groupId ) : ( $recordsByGroup[ $groupId ] ?? array() );
 			if ( empty( $records ) ) {
 				continue;
 			}
 
 			$rows = array_values( array_filter(
-				$this->groupLessons->listByGroup( $groupId ),
+				null === $lessonsByGroup ? $this->groupLessons->listByGroup( $groupId ) : ( $lessonsByGroup[ $groupId ] ?? array() ),
 				static fn( GroupLessonDTO $row ): bool => ! $row->kind->isIndividual()
 			) );
 			$due  = $this->homework->dueHomework( $rows, $now );
@@ -158,9 +170,10 @@ class AdminAlertService {
 				$submitted[ $sub->studentPersonId ][ $sub->groupLessonId ][ $sub->workId ] = true;
 			}
 
+			$latestFirst = array_reverse( $due );
 			foreach ( $records as $rec ) {
 				$streak = array();
-				foreach ( array_reverse( $due ) as $item ) {
+				foreach ( $latestFirst as $item ) {
 					if ( $item['due_at'] < $rec->enrolledAt || isset( $submitted[ $rec->studentPersonId ][ $item['row']->id ][ $item['work']->id ] ) ) {
 						break;
 					}
@@ -222,9 +235,10 @@ class AdminAlertService {
 	/**
 	 * Строки блока «Требует внимания» главной администратора.
 	 *
+	 * @param array<int,GroupLessonDTO[]> $knownPrograms Already-loaded complete programs; empty groups must have an explicit key.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function forDashboard(): array {
+	public function forDashboard( array $knownPrograms = array() ): array {
 		$now    = $this->clock->now();
 		$nowGmt = $this->clock->now( 'mysql', true );
 		$rows   = array();
@@ -242,11 +256,22 @@ class AdminAlertService {
 			);
 		}
 
-		foreach ( $this->absenceStreaks() as $a ) {
+		// The two streaks share an identical set of active, non-shared groups,
+		// enrollment records and program rows. Reuse one snapshot for both.
+		$groups = array_values( array_filter( $this->activeGroups(), fn( object $group ): bool => ! $this->isSharedGroup( $group ) ) );
+		$ids = array_map( static fn( object $group ): int => (int) $group->id, $groups );
+		$recordsByGroup = $this->records->findActiveByGroups( $ids );
+		$missing = array_values( array_diff( $ids, array_keys( $knownPrograms ) ) );
+		$lessonsByGroup = $knownPrograms;
+		if ( $missing ) {
+			$lessonsByGroup += $this->groupLessons->listByGroups( $missing, true );
+		}
+
+		foreach ( $this->absenceStreaksFor( $groups, $recordsByGroup, $lessonsByGroup ) as $a ) {
 			$rows[] = array( 'kind' => 'absence' ) + $a;
 		}
 
-		foreach ( $this->homeworkStreaks() as $h ) {
+		foreach ( $this->homeworkStreaksFor( $groups, $recordsByGroup, $lessonsByGroup ) as $h ) {
 			$rows[] = array( 'kind' => 'homework' ) + $h;
 		}
 
@@ -272,9 +297,9 @@ class AdminAlertService {
 	}
 
 	/** @return array<int, string> person id → снапшот-имя активных учеников группы */
-	private function studentNames( int $groupId ): array {
+	private function studentNames( array $records ): array {
 		$names = array();
-		foreach ( $this->records->findActiveByGroupId( $groupId ) as $rec ) {
+		foreach ( $records as $rec ) {
 			$names[ $rec->studentPersonId ] = trim( "{$rec->snapshotLastName} {$rec->snapshotFirstName}" );
 		}
 

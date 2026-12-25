@@ -1,51 +1,74 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const root = { innerHTML: '' };
-const groups = [{id: 1}, {id: 2}];
+const groups = [{id: 1, name: "Первая"}, {id: 2, name: "Вторая"}];
 const requests = [];
-let current = 2;
 globalThis.window = {
     location: {href: 'https://example.test/profile/?screen=journal'},
+    history: {state: null, replaceState() {}},
     fsProfile: { groups, journal: {actions: {getJournal: 'journal'}}, dashboard: {actions: {getDashboard: 'dashboard'}} },
-    FS_LMS_API: { request: (action, nonce, params) => {
-        requests.push({action, params});
-        return action === 'dashboard' ? Promise.resolve({current_group_id: current}) : new Promise(() => {});
-    } },
+    FS_LMS_API: { request: () => { throw new Error('unexpected request'); } },
 };
 
-const transport = window.FS_LMS_API.request;
 const { renderJournal, setJournalGroup } = await import('../../src/js/profile/journal.js');
-window.FS_LMS_API.request = transport;
+const tick = () => new Promise(setImmediate);
+const grid = { addEventListener() {}, querySelector() { return null; } };
+const surface = () => ({ innerHTML: '', querySelector(selector) { return selector === '.jgrid' || selector === '#jScroll' ? grid : null; }, querySelectorAll() { return []; } });
+const payload = id => ({ group_id: id, students: [{ person_id: 17, name: 'Ученик' }], lessons: [{ group_lesson_id: id, date: '2000-10-01', topic: `Группа ${id}` }], attendance: {} });
 
-test('журнал выбирает текущую группу, сохраняет defaults и явную ссылку', async () => {
-    await renderJournal(root);
-    assert.equal(requests.at(-1).params.group_id, 2);
-    current = null;
-    await renderJournal(root);
-    assert.equal(requests.at(-1).params.group_id, 1);
+test('журнал получает автовыбор и данные одним запросом, явная ссылка имеет приоритет', async () => {
+    let selected = 2;
+    window.FS_LMS_API.request = async (action, nonce, params) => {
+        requests.push({ action, params });
+        return payload(params.auto_select ? selected : params.group_id);
+    };
+    const view = surface();
+    await renderJournal(view);
+    await tick();
+    assert.deepEqual(requests, [{ action: 'journal', params: { group_id: 1, monthly: 1, auto_select: 1, available_group_ids: [1, 2] } }]);
+    assert.match(view.innerHTML, /Группа 2/);
+    selected = 1;
+    requests.length = 0;
+    await renderJournal(view);
+    await tick();
+    assert.match(view.innerHTML, /Группа 1/);
     window.location.href += '&journal_g=2';
     requests.length = 0;
-    await renderJournal(root);
-    assert.deepEqual(requests.map(r => r.action), ['journal']);
-    assert.equal(requests[0].params.group_id, 2);
+    await renderJournal(view);
+    await tick();
+    assert.deepEqual(requests, [{ action: 'journal', params: { group_id: 2, monthly: 1 } }]);
 });
 
 test('задержавшийся автовыбор не отменяет ручной выбор группы', async () => {
     window.location.href = 'https://example.test/profile/?screen=journal';
     let resolve;
     window.FS_LMS_API.request = (action, nonce, params) => {
-        if (action === 'dashboard') return new Promise(r => { resolve = r; });
         requests.push({action, params});
-        return new Promise(() => {});
+        if (params.auto_select) return new Promise(r => { resolve = r; });
+        return Promise.resolve(payload(params.group_id));
     };
     requests.length = 0;
-    const pending = renderJournal(root);
+    const view = surface();
+    await renderJournal(view);
     setJournalGroup(1);
-    resolve({current_group_id: 2});
+    await tick();
+    resolve(payload(2));
+    await tick();
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1].params, { group_id: 1, monthly: 1 });
+    assert.match(view.innerHTML, /Группа 1/);
+    assert.doesNotMatch(view.innerHTML, /Группа 2/);
+});
+
+test('прямой переход из уведомления в момент монтажа не запускает автовыбор', async () => {
+    window.location.href = 'https://example.test/profile/?screen=journal';
+    requests.length = 0;
+    window.FS_LMS_API.request = async (action, nonce, params) => { requests.push({ action, params }); return payload(params.group_id); };
+    const pending = renderJournal(surface());
+    setJournalGroup(2);
     await pending;
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].params.group_id, 1);
+    await tick();
+    assert.deepEqual(requests, [{ action: 'journal', params: { group_id: 2, monthly: 1 } }]);
 });
 
 test('журнал сортирует по русскому алфавиту и сохраняет отметки учеников', async () => {

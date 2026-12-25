@@ -4,7 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Log\Pages;
 
-use Inc\Repositories\WPDBRepositories\PersonRepository;
+use Inc\Repositories\WPDBRepositories\Log\LogNameRepository;
 
 /**
  * Class LogOptionsResolver
@@ -19,11 +19,8 @@ use Inc\Repositories\WPDBRepositories\PersonRepository;
  */
 readonly class LogOptionsResolver {
 
-	/**
-	 * @param PersonRepository $persons Репозиторий физлиц
-	 */
 	public function __construct(
-		private PersonRepository $persons,
+		private LogNameRepository $names,
 	) {}
 
 	/**
@@ -36,9 +33,9 @@ readonly class LogOptionsResolver {
 	public function actors( array $userIds ): array {
 		$options = array();
 
+		$names = $this->names->users( $userIds );
 		foreach ( $userIds as $uid ) {
-			$user            = get_userdata( $uid );
-			$options[ $uid ] = $user ? $user->display_name : "User #{$uid}";
+			$options[ $uid ] = $names[ $uid ] ?? "User #{$uid}";
 		}
 
 		return $options;
@@ -56,11 +53,11 @@ readonly class LogOptionsResolver {
 			return array();
 		}
 
-		$persons = $this->persons->findByIds( $personIds );
+		$persons = $this->names->personOptions( $personIds );
 		$options = array();
 
 		foreach ( $personIds as $pid ) {
-			$options[ $pid ] = isset( $persons[ $pid ] ) ? $persons[ $pid ]->fullName() : "Person #{$pid}";
+			$options[ $pid ] = $persons[ $pid ] ?? "Person #{$pid}";
 		}
 
 		return $options;

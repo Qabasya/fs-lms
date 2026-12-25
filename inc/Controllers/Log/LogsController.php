@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Controllers\Log;
 
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 
 use Inc\Callbacks\Log\LogArchiveCallbacks;
 use Inc\Callbacks\Log\LogsCallbacks;
@@ -37,18 +38,8 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class LogsController extends AjaxController {
 
-	/**
-	 * Конструктор контроллера.
-	 *
-	 * @param LogsCallbacks       $logsCallbacks    Коллбеки для операций с логами
-	 * @param LogArchiveCallbacks $archiveCallbacks Коллбеки месячного архива журналов
-	 */
-	public function __construct(
-		private readonly LogsCallbacks $logsCallbacks,
-		private readonly LogArchiveCallbacks $archiveCallbacks,
-		private readonly LoginSecurityCallbacks $loginSecurityCallbacks,
-		private readonly ManageLogsCallbacks $manageLogsCallbacks,
-	) {
+	/** Регистрирует обработчики без преждевременной сборки графа экспорта и журналов. */
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
@@ -70,27 +61,27 @@ class LogsController extends AjaxController {
 	protected function ajaxActions(): array {
 		return array(
 			// Доменный экспорт
-			array( AjaxHook::ExportGroups,           $this->logsCallbacks ),
-			array( AjaxHook::ExportStudents,         $this->logsCallbacks ),
-			array( AjaxHook::ExportParents,          $this->logsCallbacks ),
-			array( AjaxHook::ExportArchive,          $this->logsCallbacks ),
+			$this->deferred->ajax( AjaxHook::ExportGroups, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportStudents, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportParents, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportArchive, LogsCallbacks::class ),
 			// Журналы
-			array( AjaxHook::ExportEntityAuditLog,   $this->logsCallbacks ),
-			array( AjaxHook::ExportEnrollmentLog,    $this->logsCallbacks ),
-			array( AjaxHook::ExportPiiLog,            $this->logsCallbacks ),
-			array( AjaxHook::ExportExportLog,         $this->logsCallbacks ),
-			array( AjaxHook::ExportDataChangeLog,     $this->logsCallbacks ),
-			array( AjaxHook::ExportConsentChangeLog,  $this->logsCallbacks ),
-			array( AjaxHook::ExportEmailLog,          $this->logsCallbacks ),
-			array( AjaxHook::ExportAuthLog,           $this->logsCallbacks ),
-			array( AjaxHook::UnlockLoginIp,           $this->loginSecurityCallbacks ),
-			array( AjaxHook::GetManageLog,            $this->manageLogsCallbacks ),
-			array( AjaxHook::GetManageErrorLog,       $this->manageLogsCallbacks ),
-			array( AjaxHook::ExportErrorLog,          $this->logsCallbacks ),
+			$this->deferred->ajax( AjaxHook::ExportEntityAuditLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportEnrollmentLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportPiiLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportExportLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportDataChangeLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportConsentChangeLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportEmailLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportAuthLog, LogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UnlockLoginIp, LoginSecurityCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetManageLog, ManageLogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetManageErrorLog, ManageLogsCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportErrorLog, LogsCallbacks::class ),
 			// Месячный архив тяжёлых журналов
-			array( AjaxHook::GetLogArchiveStatus,     $this->archiveCallbacks ),
-			array( AjaxHook::ExportLogArchive,        $this->archiveCallbacks ),
-			array( AjaxHook::PurgeLogArchive,         $this->archiveCallbacks ),
+			$this->deferred->ajax( AjaxHook::GetLogArchiveStatus, LogArchiveCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ExportLogArchive, LogArchiveCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::PurgeLogArchive, LogArchiveCallbacks::class ),
 		);
 	}
 }

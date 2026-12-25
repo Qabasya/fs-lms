@@ -9,7 +9,7 @@
 
 import { esc, toast, firstWord, emptyState, fmtDate, profileUrl } from './utils.js';
 import { icoUsers } from '../common/icons.js';
-import { createApi } from './api.js';
+import { createApi, apiReadEpoch } from './api.js';
 import { openIndiModal } from './indi-modal.js';
 
 const STATUS_LABEL = { scheduled: 'запланировано', done: 'проведено', cancelled: 'отменено' };
@@ -17,6 +17,8 @@ const STATUS_LABEL = { scheduled: 'запланировано', done: 'пров�
 let root = null;
 let state = null;
 let api = null;
+let requestedGroup = null;
+let requestVersion = 0;
 
 export function renderGroups(r, handlers = {}) {
     root = r;
@@ -24,31 +26,48 @@ export function renderGroups(r, handlers = {}) {
     state = {
         groups:   Array.isArray(p.groups) ? p.groups : [],
         cfg:      p.roster || null,
-        groupId:  (p.groups && p.groups[0]) ? p.groups[0].id : null,
+        groupId:  p.groups?.find(g => String(g.id) === String(requestedGroup))?.id ?? p.groups?.[0]?.id ?? null,
         data:     null,
         handlers,
     };
-    api = createApi(state.cfg);
+    requestedGroup = null;
+    api = createApi(state.cfg, { share: ['getRoster'] });
     if (!state.groups.length || !state.cfg) { root.innerHTML = empty('Нет групп', 'За вами не закреплены группы.'); return; }
     load();
 }
 
 /** Вызывается из сайдбара (app.js) при выборе группы. */
 export function setGroupsGroup(gid) {
-    if (!state) return;
+    if (!state) { requestedGroup = gid; return; }
+    if (state.groupId === gid && state.loading && state.readEpoch === apiReadEpoch()) return;
     state.groupId = gid;
     load();
 }
 
+export function refreshGroupsIfChanged() {
+    if (state?.cfg && state.groupId && state.readEpoch !== apiReadEpoch()) load();
+}
+
 async function load() {
-    if (!state.groupId) { root.innerHTML = empty('Нет группы', ''); return; }
+    const currentState = state;
+    const version = ++requestVersion;
+    const gid = state.groupId;
+    const current = () => currentState === state && version === requestVersion && gid === state.groupId;
+    state.data = null;
+    state.readEpoch = apiReadEpoch();
+    if (!gid) { root.innerHTML = empty('Нет группы', ''); return; }
+    state.loading = true;
+    root.innerHTML = '<div class="prof-roster"><div class="rev-loading">Загрузка…</div></div>';
     try {
-        state.data = await api('getRoster', { group_id: state.groupId });
+        const data = await api('getRoster', { group_id: gid });
+        if (!current()) return;
+        state.data = data;
+        render();
     } catch (e) {
-        root.innerHTML = empty('Не удалось загрузить ростер', e.message);
-        return;
+        if (current()) root.innerHTML = empty('Не удалось загрузить ростер', e.message);
+    } finally {
+        if (current()) state.loading = false;
     }
-    render();
 }
 
 function group() { return state.groups.find(g => g.id === state.groupId) || state.groups[0]; }

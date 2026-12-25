@@ -128,3 +128,38 @@ test('shared enrollment widgets refresh only the active directory and release th
     assert.equal(userDirectoryRoot(), b.root);
     unbindUserDirectoryScope(b);
 });
+
+test('native directory tab starts data and panel downloads together, and ignores a late panel after navigation', async t => {
+    const oldRequest = FS_LMS_API.request;
+    const oldWindow = globalThis.window;
+    t.after(() => { FS_LMS_API.request = oldRequest; globalThis.window = oldWindow; });
+    globalThis.window = { location: { href: 'https://example.test/profile/?tab=tab-2' }, addEventListener() {}, removeEventListener() {} };
+    let dataResolve, panelResolve, imports = 0, mounts = 0;
+    const requests = [];
+    FS_LMS_API.request = async (action, nonce, params) => {
+        requests.push(params.tab);
+        if (params.tab === 'tab-2') return new Promise(resolve => { dataResolve = resolve; });
+        return teachers;
+    };
+    const f = fixture();
+    const cleanup = renderManageUsers(f.root, { ...config, tabs: [...tabs, { id: 'tab-2', label: 'Ученики', native: true }] }, new URL('https://example.test/profile/?tab=tab-2'), {
+        loadPanel() {
+            imports++;
+            assert.ok(window.fs_lms_vars && window.fs_lms_applications_vars);
+            return new Promise(resolve => { panelResolve = resolve; });
+        },
+    });
+    await tick();
+    assert.deepEqual(requests, ['tab-2']);
+    assert.equal(imports, 1);
+    cleanup.route(new URL('https://example.test/profile/?tab=tab-4'));
+    await tick();
+    assert.deepEqual(requests, ['tab-2', 'tab-4']);
+    assert.equal(imports, 1);
+    dataResolve({ html: '<div>Old students</div>' });
+    panelResolve({ mountUserPanel() { mounts++; } });
+    await tick();
+    assert.equal(mounts, 0);
+    assert.match(f.content.innerHTML, /&lt;ФИО&gt;/);
+    cleanup();
+});

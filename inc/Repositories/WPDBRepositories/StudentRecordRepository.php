@@ -162,6 +162,52 @@ class StudentRecordRepository {
 		return array_map( fn( array $r ) => StudentRecordDTO::fromArray( $r ), $rows ?: array() );
 	}
 
+	/** @param int[] $groupIds @return array<int, StudentRecordDTO[]> */
+	public function findActiveByGroups( array $groupIds ): array {
+		$result = array();
+		foreach ( array_chunk( array_values( array_unique( $groupIds ) ), 500 ) as $ids ) {
+			$in = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
+				"SELECT * FROM %i WHERE group_id IN ($in) AND status = %s ORDER BY group_id ASC, enrolled_at DESC",
+				array_merge( array( $this->table ), $ids, array( EnrollmentStatus::Active->value ) )
+			), ARRAY_A );
+			if ( ! is_array( $rows ) || '' !== $this->wpdb->last_error ) {
+				throw new \RuntimeException( 'Не удалось прочитать активные записи учеников.' );
+			}
+			foreach ( $rows as $row ) {
+				$record = StudentRecordDTO::fromArray( $row );
+				$result[ $record->groupId ][] = $record;
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Активный состав разрешённых групп для расписания: только поля подписи и подсчёта.
+	 * @param int[] $groupIds
+	 * @return array<int, array{count:int,names:array<int,string>}>
+	 */
+	public function activeRostersByGroups( array $groupIds ): array {
+		$result = array();
+		foreach ( array_chunk( array_values( array_unique( $groupIds ) ), 500 ) as $ids ) {
+			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
+				"SELECT group_id, student_person_id, snapshot_last_name, snapshot_first_name FROM %i WHERE group_id IN ($placeholders) AND status = %s ORDER BY group_id ASC, enrolled_at DESC",
+				array_merge( array( $this->table ), $ids, array( EnrollmentStatus::Active->value ) )
+			), ARRAY_A );
+			if ( ! is_array( $rows ) || '' !== $this->wpdb->last_error ) {
+				throw new \RuntimeException( 'Не удалось прочитать состав групп.' );
+			}
+			foreach ( $rows as $row ) {
+				$gid = (int) $row['group_id'];
+				$result[ $gid ] ??= array( 'count' => 0, 'names' => array() );
+				++$result[ $gid ]['count'];
+				$result[ $gid ]['names'][ (int) $row['student_person_id'] ] = trim( ( $row['snapshot_last_name'] ?? '' ) . ' ' . ( $row['snapshot_first_name'] ?? '' ) );
+			}
+		}
+		return $result;
+	}
+
 	/**
 	 * Находит активные записи, где указанный пользователь является родителем.
 	 *

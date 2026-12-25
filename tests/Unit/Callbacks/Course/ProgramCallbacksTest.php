@@ -108,6 +108,23 @@ class ProgramCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetSubjectCourses() )->success );
 	}
 
+	public function test_compact_program_uses_same_group_permission_and_does_not_read_full_program(): void {
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
+		$this->program->expects( self::once() )->method( 'activityLessonChoices' )->with( 5 )->willReturn( array( array( 'row' => array( 'id' => 42, 'scheduledAt' => null ), 'topic' => 'Тема' ) ) );
+		$this->program->expects( self::never() )->method( 'getProgram' );
+		$_POST = array( 'group_id' => '5', 'compact' => '1' );
+		$result = fs_test_capture_json( fn() => $this->cb->ajaxGetGroupProgram() );
+		self::assertTrue( $result->success );
+		self::assertSame( 42, $result->payload[0]['row']['id'] );
+	}
+
+	public function test_compact_program_denied_for_foreign_group(): void {
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
+		$this->program->expects( self::never() )->method( 'activityLessonChoices' );
+		$_POST = array( 'group_id' => '5', 'compact' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupProgram() )->success );
+	}
+
 	public function test_get_group_activity_returns_events_payload(): void {
 		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		$this->events->method( 'listByGroup' )->willReturn( array() );

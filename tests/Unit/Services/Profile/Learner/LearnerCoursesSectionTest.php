@@ -27,6 +27,7 @@ class LearnerCoursesSectionTest extends TestCase {
 
 	private ExamLockService&MockObject $lock;
 	private CourseManager&MockObject $courses;
+	private LessonManager&MockObject $lessons;
 	private AssessmentManager&MockObject $assessments;
 	private LearnerCoursesSection $section;
 	private \Inc\Services\Profile\Learner\SelfPacedCourseCatalog $catalog;
@@ -42,11 +43,12 @@ class LearnerCoursesSectionTest extends TestCase {
 		);
 
 		$this->courses = $this->createMock( CourseManager::class );
+		$this->lessons = $this->createMock( LessonManager::class );
 		$this->catalog = $this->createMock( \Inc\Services\Profile\Learner\SelfPacedCourseCatalog::class );
 		$this->access = $this->createMock( \Inc\Services\Enrollment\SelfPacedAccessPolicy::class );
 		$this->section = new LearnerCoursesSection(
 			$this->courses,
-			$this->createMock( LessonManager::class ),
+			$this->lessons,
 			$this->createMock( LessonProgressService::class ),
 			$this->lock,
 			$this->createMock( LearnerContextBuilder::class ),
@@ -126,6 +128,19 @@ class LearnerCoursesSectionTest extends TestCase {
 		self::assertSame( array( 8, 9 ), array_column( $cards, 'id' ) );
 		self::assertSame( array( 1, 1 ), array_column( $cards, 'course_id' ) );
 		self::assertTrue( $cards[0]['enrolled'] );
+	}
+
+	public function test_same_course_loads_once_and_only_missing_lesson_titles_are_projected(): void {
+		$this->courses->expects( self::once() )->method( 'get' )->with( 1 )->willReturn( CourseDTO::fromArray( array( 'id' => 1, 'modules' => array( array( 'title' => 'Модуль', 'lesson_ids' => array( 17, 18 ) ) ) ) ) );
+		$this->lessons->expects( self::once() )->method( 'topicsByIds' )->with( array( 17, 18 ) )->willReturn( array( 17 => 'Тема' ) );
+		$this->lessons->expects( self::never() )->method( 'get' );
+		$group = $this->group() + array( 'course_title' => 'Курс' );
+		$cards = $this->section->buildCourses( array( 8 => $group, 9 => $group ), array(), array(), array(), 10 );
+		self::assertSame( array( 'Курс', 'Курс' ), array_column( $cards, 'title' ) );
+		foreach ( $cards as $card ) {
+			self::assertSame( array( 'Тема', 'Урок 2' ), array_column( $card['modules'][0]['lessons'], 'title' ) );
+			self::assertSame( array( 'locked', 'locked' ), array_column( $card['modules'][0]['lessons'], 'status' ) );
+		}
 	}
 
 	public function test_paused_service_course_retains_progress_but_strips_player_urls(): void {

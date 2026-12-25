@@ -13,13 +13,33 @@ use Inc\Services\Profile\RankingAssignmentsService;
 use PHPUnit\Framework\TestCase;
 
 class RankingAssignmentsServiceTest extends TestCase {
+	public function test_snapshot_option_is_read_once_for_distinct_lessons_and_reloaded_next_calculation(): void {
+		$repository = $this->createStub( LearnerRankingRepository::class );
+		$rows = array();
+		foreach ( array( 3, 4 ) as $id ) {
+			$rows[] = array( 'student_person_id' => 1, 'group_lesson_id' => $id, 'lesson_id' => null, 'scheduled_at' => '2026-12-01 09:00:00', 'opened_at' => '2026-12-01 09:00:00', 'visibility' => 'open', 'work_ids_snapshot' => '[]', 'extra_work_ids' => '[]' );
+		}
+		$repository->method( 'assignmentLessons' )->willReturn( $rows );
+		$snapshots = $this->createMock( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
+		$snapshots->expects( self::never() )->method( 'forLesson' );
+		$snapshots->expects( self::exactly( 2 ) )->method( 'forLessons' )->with( array( 3, 4 ) )->willReturnOnConsecutiveCalls(
+			array( 3 => array( 7 => array( 'issued_at' => '2026-12-01 09:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ),
+				4 => array( 8 => array( 'issued_at' => '2026-12-01 09:00:00', 'source' => 'homework', 'task_points' => array( 13 => 2 ) ) ) ),
+			array()
+		);
+		$service = new RankingAssignmentsService( $repository, $this->createStub( WorkManager::class ), $this->createStub( LessonManager::class ), $snapshots );
+		$tasks = $service->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' );
+		self::assertSame( array( 12, 13 ), array_column( $tasks, 'task_id' ) );
+		self::assertSame( array(), $service->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' ) );
+	}
+
 	public function test_extra_added_before_manual_open_is_counted_when_lesson_opens(): void {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-11-30 12:00:00', 'opened_at' => '2026-12-01 09:00:00', 'visibility' => 'open', 'work_ids_snapshot' => '[]', 'extra_work_ids' => '[7]' ) ) );
 		$works = $this->createStub( WorkManager::class );
 		$works->method( 'get' )->willReturn( new WorkDTO( 7, 'math', 'Работа', WorkType::Homework, array( 12 ), '', 1, 'publish' ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-11-29 10:00:00', 'pending' => true ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-11-29 10:00:00', 'pending' => true ) ) ) );
 		$service = new RankingAssignmentsService( $repository, $works, $this->createStub( LessonManager::class ), $snapshots );
 		self::assertSame( array(), $service->tasks( 'math', '2026-09-01 00:00:00', '2026-12-01 00:00:00', '2026-12-05 00:00:00' ) );
 		self::assertCount( 1, $service->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' ) );
@@ -38,7 +58,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-12-01 09:00:00', 'opened_at' => null, 'visibility' => 'open', 'work_ids_snapshot' => '[]', 'extra_work_ids' => '[]' ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-11-30 10:00:00', 'pending' => true ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-11-30 10:00:00', 'pending' => true ) ) ) );
 		$works = $this->createStub( WorkManager::class );
 		$works->method( 'get' )->willReturn( new WorkDTO( 7, 'math', 'Работа', WorkType::Homework, array( 12 ), '', 1, 'publish' ) );
 		$service = new RankingAssignmentsService( $repository, $works, $this->createStub( LessonManager::class ), $snapshots );
@@ -116,7 +136,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-11-30 12:00:00', 'opened_at' => null, 'visibility' => 'open', 'work_ids_snapshot' => '[]', 'extra_work_ids' => '[7]' ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-12-02 10:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-12-02 10:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) ) );
 		$works = $this->createStub( WorkManager::class );
 		$works->method( 'get' )->willReturn( new WorkDTO( 7, 'math', 'Работа', WorkType::Practice, array( 13 ), '', 1, 'publish' ) );
 		$service = new RankingAssignmentsService( $repository, $works, $this->createStub( LessonManager::class ), $snapshots );
@@ -132,7 +152,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-11-30 12:00:00', 'opened_at' => null, 'visibility' => 'open', 'work_ids_snapshot' => '[7]', 'extra_work_ids' => '[]' ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-11-30 12:00:00', 'pending' => true, 'publication_unconfirmed' => true, 'source' => 'homework' ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-11-30 12:00:00', 'pending' => true, 'publication_unconfirmed' => true, 'source' => 'homework' ) ) ) );
 		$repository->method( 'workEvents' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'work_id' => 7, 'task_id' => 12, 'task_points' => 3, 'solved_at' => '2026-11-30 15:00:00' ), array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'work_id' => 7, 'task_id' => 12, 'task_points' => 3, 'solved_at' => '2026-11-30 16:00:00' ) ) );
 		$service = new RankingAssignmentsService( $repository, $this->createStub( WorkManager::class ), $this->createStub( LessonManager::class ), $snapshots );
 		$tasks = $service->tasks( 'math', '2026-09-01 00:00:00', '2026-12-01 00:00:00', '2026-12-05 00:00:00' );
@@ -148,7 +168,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-11-30 12:00:00', 'opened_at' => null, 'visibility' => 'open', 'work_ids_snapshot' => '[7]', 'extra_work_ids' => '[]' ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-11-30 23:59:59', 'pending' => true, 'publication_unconfirmed' => true, 'source' => 'homework' ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-11-30 23:59:59', 'pending' => true, 'publication_unconfirmed' => true, 'source' => 'homework' ) ) ) );
 		$repository->method( 'workEvents' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'work_id' => 7, 'task_id' => 12, 'task_points' => 3, 'solved_at' => '2026-12-02 10:00:00' ) ) );
 		$service = new RankingAssignmentsService( $repository, $this->createStub( WorkManager::class ), $this->createStub( LessonManager::class ), $snapshots );
 		foreach ( array( array( '2026-09-01 00:00:00', '2026-12-01 00:00:00' ), array( '2026-12-01 00:00:00', '2027-03-01 00:00:00' ) ) as $period ) {
@@ -164,7 +184,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-11-30 12:00:00', 'opened_at' => '2026-12-02 09:00:00', 'visibility' => 'open', 'work_ids_snapshot' => '[7]', 'extra_work_ids' => '[]' ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-11-30 12:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-11-30 12:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) ) );
 		$repository->method( 'workEvents' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'work_id' => 7, 'task_id' => 12 ) ) );
 		$service = new RankingAssignmentsService( $repository, $this->createStub( WorkManager::class ), $this->createStub( LessonManager::class ), $snapshots );
 		$autumn = $service->tasks( 'math', '2026-09-01 00:00:00', '2026-12-01 00:00:00', '2026-12-05 00:00:00' );
@@ -178,7 +198,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repo->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => null, 'opened_at' => null, 'visibility' => 'hidden', 'work_ids_snapshot' => '[]', 'extra_work_ids' => '[]' ) ) );
 		$repo->method( 'workEvents' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'work_id' => 7, 'task_id' => 12 ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-11-30 12:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-11-30 12:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) ) );
 		$service = new RankingAssignmentsService( $repo, $this->createStub( WorkManager::class ), $this->createStub( LessonManager::class ), $snapshots );
 		$rows = $service->tasks( 'math', '2026-09-01 00:00:00', '2026-12-01 00:00:00', '2026-12-05 00:00:00' );
 		self::assertCount( 1, $rows );
@@ -190,7 +210,7 @@ class RankingAssignmentsServiceTest extends TestCase {
 		$repository = $this->createStub( LearnerRankingRepository::class );
 		$repository->method( 'assignmentLessons' )->willReturn( array( array( 'student_person_id' => 1, 'group_lesson_id' => 3, 'lesson_id' => null, 'scheduled_at' => '2026-11-30 12:00:00', 'opened_at' => null, 'visibility' => 'open', 'work_ids_snapshot' => '[]', 'extra_work_ids' => '[]' ) ) );
 		$snapshots = $this->createStub( \Inc\Repositories\OptionsRepositories\RankingAssignmentSnapshotRepository::class );
-		$snapshots->method( 'forLesson' )->willReturn( array( 7 => array( 'issued_at' => '2026-12-02 10:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) );
+		$snapshots->method( 'forLessons' )->willReturn( array( 3 => array( 7 => array( 'issued_at' => '2026-12-02 10:00:00', 'source' => 'homework', 'task_points' => array( 12 => 3 ) ) ) ) );
 		$service = new RankingAssignmentsService( $repository, $this->createStub( WorkManager::class ), $this->createStub( LessonManager::class ), $snapshots );
 		$tasks = $service->tasks( 'math', '2026-12-01 00:00:00', '2027-03-01 00:00:00', '2026-12-05 00:00:00' );
 		self::assertCount( 1, $tasks );

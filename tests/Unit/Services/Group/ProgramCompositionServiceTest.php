@@ -74,6 +74,19 @@ class ProgramCompositionServiceTest extends TestCase {
 		self::assertSame( $row, $program[0]['row'] );
 	}
 
+	public function test_activity_choices_are_compact_ordered_and_exclude_individual_lessons(): void {
+		$group = $this->makeRow( 42, 'group' );
+		$individual = $this->makeRow( 43, 'individual' );
+		$other = $this->makeRow( 44, 'group' );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroup' )->with( 5 )->willReturn( array( $group, $individual, $other ) );
+		$this->lessonManager->expects( self::never() )->method( 'get' );
+		$this->lessonManager->expects( self::once() )->method( 'topicsByIds' )->with( array( (int) $group->lessonId, (int) $other->lessonId ) )->willReturn( array( $group->lessonId => 'Тема' ) );
+		self::assertSame( array(
+			array( 'row' => array( 'id' => 42, 'scheduledAt' => $group->scheduledAt ), 'topic' => 'Тема' ),
+			array( 'row' => array( 'id' => 44, 'scheduledAt' => $other->scheduledAt ), 'topic' => 'Тема' ),
+		), $this->service->activityLessonChoices( 5 ) );
+	}
+
 	public function test_continue_lesson_inserts_unpinned_row_right_after_origin(): void {
 		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group', null, null, 10 ) ); // position 0
 		$this->lessonManager->method( 'get' )->willReturn( $this->makeLesson( 'inf' ) );

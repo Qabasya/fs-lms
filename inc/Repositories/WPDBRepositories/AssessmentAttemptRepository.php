@@ -249,6 +249,20 @@ class AssessmentAttemptRepository {
 		return array_map( [ AttemptDTO::class, 'fromArray' ], $rows ?: [] );
 	}
 
+	/** Journal portion: only attempts linked to the requested columns. */
+	public function listByGroupLessonsForGradebook( int $groupId, array $lessonIds ): array {
+		if ( array() === $lessonIds ) { return array(); }
+		$placeholders = implode( ', ', array_fill( 0, count( $lessonIds ), '%d' ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Generated placeholders only.
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE group_id = %d AND group_lesson_id IN ($placeholders) AND status IN ('graded','submitted') AND exam_participation_id IS NULL ORDER BY id ASC", array_merge( array( $this->table, $groupId ), $lessonIds ) ), ARRAY_A );
+		return array_map( array( AttemptDTO::class, 'fromArray' ), $rows ?: array() );
+	}
+
+	/** Only linked assessments contribute a badge to the group-wide journal filters. */
+	public function journalAssessmentIds( int $groupId ): array {
+		return array_map( 'intval', $this->wpdb->get_col( $this->wpdb->prepare( "SELECT DISTINCT assessment_id FROM %i WHERE group_id = %d AND group_lesson_id IS NOT NULL AND status IN ('graded','submitted') AND exam_participation_id IS NULL", $this->table, $groupId ) ) ?: array() );
+	}
+
 	/**
 	 * Попытки НЕСКОЛЬКИХ групп со статусом graded|submitted — для вкладки «Работы»
 	 * (D3, .docs/Tasks.md): один запрос вместо цикла по группам пользователя

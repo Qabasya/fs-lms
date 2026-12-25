@@ -281,3 +281,12 @@ export function variantAvailabilityHtml(unavailable = []) {
     if (!unavailable.length) return '';
     return unavailable.map(v => `<div class="gp-warn"><strong>${esc(v.title)}</strong>: ${esc(v.reason)}</div>`).join('');
 }
+
+/** «37 / 56 · 84» для ЕГЭ, «15 / 19 · оценка 4» для ОГЭ; при незавершённой проверке вторичного балла нет. */
+export function scoreText(sc) {
+    const base = `${sc.primary} / ${sc.primary_max}`;
+    if (sc.pending) { return `${esc(base)} · проверка не завершена`; }
+    if (null !== sc.secondary) { return `${esc(base)} · ${sc.secondary}`; }
+    if (null !== sc.grade) { return `${esc(base)} · оценка ${sc.grade}`; }
+    return esc(base);
+}

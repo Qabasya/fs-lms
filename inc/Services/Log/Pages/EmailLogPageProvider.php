@@ -54,8 +54,8 @@ readonly class EmailLogPageProvider implements LogPageProviderInterface {
 			'email_page'           => $query->page,
 			'email_total'          => $this->repository->countFiltered( $filters ),
 			'email_rows'           => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'email_type_options'   => $this->repository->distinctEmailTypes(),
-			'email_person_options' => $this->options->persons( $this->repository->distinctPersonIds() ),
+			'email_type_options'   => $query->includeOptions ? $this->repository->distinctEmailTypes() : array(),
+			'email_person_options' => $query->includeOptions ? $this->options->persons( $this->repository->distinctPersonIds() ) : array(),
 		);
 	}
 }

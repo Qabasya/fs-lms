@@ -79,6 +79,7 @@ async function request(action, nonce, params) {
 
 const READ_ACTION = /^(get|list|count)/;
 const cacheStore  = new Map(); // ключ → { at, json }
+const sharedReads = new Map(); // только явно разрешённые незавершённые чтения, без TTL
 const inflight    = new Map(); // ключ → Promise<string> (запрос предзагрузки, общий с настоящими вызовами)
 let cacheEpoch    = 0;         // растёт при сбросе: ответ, начатый до записи, в кеш не попадает
 
@@ -87,11 +88,16 @@ export function clearApiCache() {
     cacheEpoch++;
     cacheStore.clear();
     inflight.clear();
+    sharedReads.clear();
 }
 
-function cacheKey(action, params) {
+export const apiReadEpoch = () => cacheEpoch;
+
+function cacheKey(action, nonce, params) {
+    const profile = typeof window !== 'undefined' ? window.fsProfile || {} : {};
+    const scope = [typeof window !== 'undefined' ? ajaxUrl() : '', nonce, profile.user?.id, profile.role, profile.readOnly, profile.subjectPersonId];
     const sorted = Object.keys(params || {}).sort().map((k) => [k, params[k]]);
-    return action + '|' + JSON.stringify(sorted);
+    return JSON.stringify([scope, action, sorted]);
 }
 
 /**
@@ -119,18 +125,49 @@ function loadJson(key, action, nonce, params, share = false) {
  * с сервером в фоне и, если ответ изменился, позвать `callOpts.onUpdate(свежие данные)`.
  */
 function readCached(rule, action, nonce, params, callOpts) {
-    const key   = cacheKey(action, params);
+    const key   = cacheKey(action, nonce, params);
     const entry = cacheStore.get(key);
     if (entry && Date.now() - entry.at < rule.ttl) {
         if (rule.swr && typeof callOpts.onUpdate === 'function') {
             const shown = entry.json;
+            const epoch = cacheEpoch;
             loadJson(key, action, nonce, params)
-                .then((json) => { if (json !== shown) { callOpts.onUpdate(JSON.parse(json)); } })
+                .then((json) => { if (epoch === cacheEpoch && key === cacheKey(action, nonce, params) && json !== shown) { callOpts.onUpdate(JSON.parse(json)); } })
                 .catch(() => { /* фоновая сверка: показанное остаётся */ });
         }
         return Promise.resolve(JSON.parse(entry.json));
     }
     return loadJson(key, action, nonce, params).then((json) => JSON.parse(json));
+}
+
+/**
+ * Join an explicitly allowed scalar read only while it is in flight.
+ * No sharing of writes, files, nested payloads, or completed responses.
+ */
+function readShared(action, nonce, params) {
+    if (Object.values(params || {}).some(value => value !== null && typeof value === 'object')) {
+        return FS_LMS_API.request(action, nonce, params);
+    }
+    const key = cacheKey(action, nonce, params);
+    const epoch = cacheEpoch;
+    const assertCurrent = () => {
+        if (epoch !== cacheEpoch || key !== cacheKey(action, nonce, params)) {
+            const error = new Error('Данные изменились. Повторите загрузку.');
+            error.code = 'STALE_READ';
+            throw error;
+        }
+    };
+    let promise = sharedReads.get(key);
+    if (!promise) {
+        promise = FS_LMS_API.request(action, nonce, params)
+            .then(data => {
+                assertCurrent();
+                return JSON.stringify(data === undefined ? null : data);
+            })
+            .finally(() => { if (sharedReads.get(key) === promise) sharedReads.delete(key); });
+        sharedReads.set(key, promise);
+    }
+    return promise.then(json => { assertCurrent(); return JSON.parse(json); });
 }
 
 /** Запись: кеш сбрасывается до запроса и после ответа (успешного или нет — сервер мог успеть измениться). */
@@ -152,14 +189,16 @@ export const FS_LMS_API = {
      * где actionKey — логический ключ действия из блока.
      *
      * @param {{nonce:string, actions:Object<string,string>}} block
-     * @param {{cache?:Object<string,number|{ttl:number,swr?:boolean}>, passive?:string[]}} [opts]
+     * @param {{cache?:Object<string,number|{ttl:number,swr?:boolean}>, passive?:string[], share?:string[]}} [opts]
      *        cache — ключи действий, чтение которых кешируется (число = ttl в мс);
-     *        passive — ключи, не читающие и не меняющие данные (не сбрасывают кеш).
+     *        passive — ключи, не читающие и не меняющие данные (не сбрасывают кеш);
+     *        share — чтения со скалярными параметрами, объединяемые только до ответа.
      * @returns {((actionKey:string, params?:Object, callOpts?:{onUpdate?:Function})=>Promise<any>) & {prefetch:Function}}
      */
     createApi(block, opts = {}) {
         const rules   = opts.cache || {};
         const passive = new Set(opts.passive || []);
+        const share = new Set(opts.share || []);
 
         const resolve = (actionKey) => {
             const action = block && block.actions ? block.actions[actionKey] : null;
@@ -176,6 +215,9 @@ export const FS_LMS_API = {
                 const rule = typeof rules[actionKey] === 'number' ? { ttl: rules[actionKey] } : rules[actionKey];
                 return readCached(rule, action, block.nonce, params, callOpts);
             }
+            if (READ_ACTION.test(actionKey) && share.has(actionKey)) {
+                return readShared(action, block.nonce, params);
+            }
             if (READ_ACTION.test(actionKey) || passive.has(actionKey)) {
                 return FS_LMS_API.request(action, block.nonce, params);
             }
@@ -187,7 +229,7 @@ export const FS_LMS_API = {
             const action = resolve(actionKey);
             const rule   = rules[actionKey];
             if (!action || rule === undefined) { return; }
-            const key   = cacheKey(action, params);
+            const key   = cacheKey(action, block.nonce, params);
             const entry = cacheStore.get(key);
             const ttl   = typeof rule === 'number' ? rule : rule.ttl;
             if (entry && Date.now() - entry.at < ttl) { return; }

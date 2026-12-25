@@ -51,7 +51,7 @@ readonly class ErrorLogPageProvider implements LogPageProviderInterface {
 			'error_page'    => $query->page,
 			'error_total'   => $this->repository->countFiltered( $filters ),
 			'error_rows'    => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'error_codes'   => $this->repository->distinctCodes(),
+			'error_codes'   => $query->includeOptions ? $this->repository->distinctCodes() : array(),
 		);
 	}
 }

@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Controllers\Course;
 
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 
 use Inc\Callbacks\Course\CloneCallbacks;
 use Inc\Callbacks\Course\CourseBuilderCallbacks;
@@ -20,30 +21,26 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class CourseController extends AjaxController {
 
-	public function __construct(
-		private readonly CourseCallbacks        $callbacks,
-		private readonly CourseBuilderCallbacks $builderCallbacks,
-		private readonly CloneCallbacks         $cloneCallbacks,
-	) {
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
 	protected function ajaxActions(): array {
 		return array(
-			array( AjaxHook::GetCourseLessonCandidates, $this->callbacks ),
-			array( AjaxHook::CreateCourseDraft,         $this->builderCallbacks ),
-			array( AjaxHook::GetCourseBuilder,          $this->builderCallbacks ),
-			array( AjaxHook::SaveCourseStructure,       $this->builderCallbacks ),
-			array( AjaxHook::CreateLessonInModule,      $this->builderCallbacks ),
-			array( AjaxHook::ImportLessonsFromSubject,  $this->builderCallbacks ),
-			array( AjaxHook::UpdateLessonMeta,          $this->builderCallbacks ),
-			array( AjaxHook::SaveCourseMeta,            $this->builderCallbacks ),
-			array( AjaxHook::CloneLesson,               $this->cloneCallbacks ),
-			array( AjaxHook::CloneWork,                 $this->cloneCallbacks ),
-			array( AjaxHook::CloneAssessment,           $this->cloneCallbacks ),
-			array( AjaxHook::CloneCourse,               $this->cloneCallbacks ),
-			array( AjaxHook::CloneTask,                 $this->cloneCallbacks ),
-			array( AjaxHook::ForkLessonForGroup,        $this->cloneCallbacks ),
+			$this->deferred->ajax( AjaxHook::GetCourseLessonCandidates, CourseCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CreateCourseDraft, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetCourseBuilder, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveCourseStructure, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CreateLessonInModule, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ImportLessonsFromSubject, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UpdateLessonMeta, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveCourseMeta, CourseBuilderCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CloneLesson, CloneCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CloneWork, CloneCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CloneAssessment, CloneCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CloneCourse, CloneCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::CloneTask, CloneCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ForkLessonForGroup, CloneCallbacks::class ),
 		);
 	}
 }

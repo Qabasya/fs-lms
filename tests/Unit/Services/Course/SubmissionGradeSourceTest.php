@@ -56,7 +56,7 @@ class SubmissionGradeSourceTest extends TestCase {
 		$this->submissions->method( 'listForGradebookByGroup' )->willReturn( array(
 			$this->sub( '2026-06-05 10:00:00', '2026-06-01 00:00:00' ), // late
 		) );
-		$this->groupLessons->method( 'find' )->willReturn( $this->row() );
+		$this->groupLessons->method( 'findByIds' )->with( array( 5 ) )->willReturn( array( 5 => $this->row() ) );
 
 		$entries = $this->source->entriesForGroup( 1 );
 
@@ -68,10 +68,30 @@ class SubmissionGradeSourceTest extends TestCase {
 		$this->submissions->method( 'listForGradebookByGroup' )->willReturn( array(
 			$this->sub( '2026-05-30 10:00:00', '2026-06-01 00:00:00' ), // on time
 		) );
-		$this->groupLessons->method( 'find' )->willReturn( $this->row() );
+		$this->groupLessons->method( 'findByIds' )->with( array( 5 ) )->willReturn( array( 5 => $this->row() ) );
 
 		$entries = $this->source->entriesForGroup( 1 );
 
 		self::assertFalse( $entries[0]->isLate );
 	}
+	public function test_student_grade_source_batches_delivery_and_work_reads_preserving_missing_titles_and_order(): void {
+		$sub = static fn( int $id, int $gl, int $work ) => SubmissionDTO::fromArray( array(
+			'id' => $id, 'student_person_id' => 10, 'group_lesson_id' => $gl, 'work_id' => $work, 'work_type' => 'homework',
+			'status' => 'graded', 'score' => 1, 'max_score' => 2,
+		) );
+		$this->submissions->method( 'listForGradebookByStudent' )->with( 10 )->willReturn( array( $sub( 1, 5, 3 ), $sub( 2, 5, 3 ), $sub( 3, 6, 4 ), $sub( 4, 99, 5 ) ) );
+		$this->groupLessons->expects( self::once() )->method( 'findByIds' )->with( array( 5, 6, 99 ) )->willReturn( array(
+			5 => $this->row(), 6 => GroupLessonDTO::fromArray( array( 'id' => 6, 'group_id' => 2, 'lesson_id' => 7, 'position' => 0 ) ),
+		) );
+		$this->groupLessons->expects( self::never() )->method( 'find' );
+		$this->works->expects( self::once() )->method( 'prime' )->with( array( 3, 4, 5 ) );
+		$this->works->expects( self::exactly( 3 ) )->method( 'get' )->willReturnCallback( static fn( int $id ) => 3 === $id ? new \Inc\DTO\Course\WorkDTO( 3, 'inf', 'ДЗ', WorkType::Homework, array(), '', 1, 'publish' ) : null );
+		$this->lessonManager->expects( self::once() )->method( 'topicsByIds' )->with( array( 7 ) )->willReturn( array( 7 => 'Тема' ) );
+		$this->lessonManager->expects( self::never() )->method( 'get' );
+		$entries = $this->source->entriesForStudent( 10 );
+		self::assertSame( array( 1, 2, 3, 4 ), array_column( $entries, 'sourceId' ) );
+		self::assertSame( array( 'ДЗ', 'ДЗ', 'Тема', 'Работа #5' ), array_column( $entries, 'title' ) );
+		self::assertSame( array( 1, 1, 2, 0 ), array_column( $entries, 'groupId' ) );
+	}
+
 }

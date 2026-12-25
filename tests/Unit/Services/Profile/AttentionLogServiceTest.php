@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Unit\Services\Profile;
 
 use Inc\Services\Profile\AttentionLogService;
+use Inc\Repositories\WPDBRepositories\Log\AttentionLogRepository;
 use PHPUnit\Framework\TestCase;
 
 final class AttentionLogServiceTest extends TestCase {
@@ -37,4 +38,34 @@ final class AttentionLogServiceTest extends TestCase {
 		self::assertSame( 'Группа не зафиксирована', AttentionLogService::displayDescription( 'Иван Иванов', 'Иван Иванов', 'missing_topic' ) );
 		self::assertSame( 'Группа: Математика · Работ на проверке: 3', AttentionLogService::displayDescription( 'Группа: Математика · Работ на проверке: 3', 'Иван Иванов', 'queue' ) );
 	}
+	public function test_snapshot_preserves_keys_roles_and_first_occurrence(): void {
+		$repo = $this->createMock( AttentionLogRepository::class );
+		$repo->expects( self::once() )->method( 'synchronize' )->with( array(
+			hash( 'sha256', 'absence|7|9|12' ) => array(
+				'actor_role' => 'student', 'actor_id' => 9, 'actor_name' => 'Student', 'event_type' => 'absence',
+				'description' => 'Группа: Test · Пропущено подряд: 3',
+			),
+			hash( 'sha256', 'fill|7|0|22' ) => array(
+				'actor_role' => 'staff', 'actor_id' => 0, 'actor_name' => 'Не назначен', 'event_type' => 'fill',
+				'description' => 'Группа: Test',
+			),
+			hash( 'sha256', 'queue|7|0|' ) => array(
+				'actor_role' => 'staff', 'actor_id' => 8, 'actor_name' => 'Teacher', 'event_type' => 'queue',
+				'description' => 'Группа: Test · Работ на проверке: 4',
+			),
+		), false );
+		$alert = array( 'kind' => 'absence', 'group_id' => 7, 'group_name' => 'Test', 'person_id' => 9, 'student_name' => 'Student', 'first_lesson_id' => 12, 'count' => 3 );
+		( new AttentionLogService( $repo ) )->record( array(
+			'alerts' => array( $alert, array( 'count' => 4 ) + $alert ),
+			'to_fill' => array( array( 'group_id' => 7, 'group_name' => 'Test', 'group_lesson_id' => 22 ) ),
+			'to_review' => array( array( 'group_id' => 7, 'group_name' => 'Test', 'teacher_id' => 8, 'teacher_name' => 'Teacher', 'count' => 4 ) ),
+		) );
+	}
+
+	public function test_incomplete_snapshot_is_not_synchronized(): void {
+		$repo = $this->createMock( AttentionLogRepository::class );
+		$repo->expects( self::never() )->method( 'synchronize' );
+		( new AttentionLogService( $repo ) )->record( array( 'alerts' => array() ) );
+	}
+
 }

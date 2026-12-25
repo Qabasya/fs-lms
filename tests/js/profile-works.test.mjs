@@ -128,14 +128,17 @@ test('без выбора группы список не запрашивает�
     assert.match(root.html, /Выберите группу/);
 });
 
-test('идущая сейчас группа выбирается с самостоятельной работой', async () => {
+test('идущая сейчас группа и первая порция работ приходят одним запросом', async () => {
     const groups = [{ id: 5, name: 'Группа', subject: 'Информатика' }];
-    const { calls } = await setup((action) => action === 'dashboard'
-        ? { today: [{ group_id: 5, state: 'now', end: '16:00' }] }
-        : { items: [], next: null, pending_total: 0 }, { groups, selected: null, dashboard: true });
-    await tick();
-    assert.equal(calls[1].params.group_id, 5);
-    assert.equal(calls[1].params.type, 'independent');
+    const { calls, root } = await setup(() => ({ selected_group_id: 5, selected_type: 'independent', items: [item(5, 3)], next: null, pending_total: 0 }), { groups, selected: null, dashboard: true });
+    assert.deepEqual(calls, [{ action: 'passed', params: { group_id: 0, type: '', status: '', sort: '', cursor: '', auto_select: 1, available_group_ids: [5] } }]);
+    assert.match(root.html, /Работа 3/);
+});
+
+test('без текущего занятия автовыбор не загружает все группы', async () => {
+    const { calls, root } = await setup(() => ({ selected_group_id: 0, selected_type: '', items: [], next: null }), { groups: [{id: 5, name: 'Группа'}], selected: null });
+    assert.equal(calls.length, 1);
+    assert.match(root.html, /Выберите группу/);
 });
 
 test('первая порция грузится для выбранной группы; видно сдачи, ожидающие проверки, и число у фильтра', async () => {
@@ -394,15 +397,16 @@ test('из внимания открывается указанная групп
     assert.match(root.html, /КОГЭ-2/);
 });
 
-test('поздний ответ главной не меняет группу из уведомления на текущее занятие', async () => {
+test('поздний ответ автовыбора не меняет группу из уведомления на текущее занятие', async () => {
     const groups = [{id: 1, name: 'КЕГЭ-6'}, {id: 2, name: 'КОГЭ-2'}];
-    let resolveDashboard;
-    const dashboard = new Promise(resolve => { resolveDashboard = resolve; });
-    const { root, calls, openWorksFor } = await setup(action => action === 'dashboard' ? dashboard : { items: [], next: null }, { groups, selected: null, dashboard: true });
+    let resolveAuto;
+    const auto = new Promise(resolve => { resolveAuto = resolve; });
+    const { root, calls, openWorksFor } = await setup((action, params) => params.auto_select ? auto : { items: [], next: null }, { groups, selected: null, dashboard: true });
     openWorksFor(2);
     await tick();
-    resolveDashboard({ today: [{ state: 'now', end: '18:00', group_id: 1 }] });
+    resolveAuto({ selected_group_id: 1, selected_type: 'independent', items: [item(5, 3)], next: null });
     await tick();
-    assert.deepEqual(calls.filter(call => call.action === 'passed').map(call => call.params.group_id), [2]);
+    assert.deepEqual(calls.map(call => call.params.group_id), [0, 2]);
     assert.match(root.html, /КОГЭ-2/);
+    assert.doesNotMatch(root.html, /Работа 3/);
 });

@@ -95,22 +95,49 @@ class DashboardServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
+	public function test_many_groups_use_one_batch_per_dataset_and_deduplicate_topics(): void {
+		$ids = range( 1, 20 );
+		$groups = array_map( static fn( int $id ) => (object) array( 'id' => $id, 'name' => 'Г' . $id, 'subject_key' => 'inf', 'teacher_id' => 99 ), $ids );
+		$groups[] = (object) array( 'id' => 21, 'self_paced_course_id' => 100 );
+		$this->groups->method( 'findAll' )->willReturn( $groups );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroups' )->with( $ids, true )->willReturn( array( 1 => array(
+			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ),
+			$this->row( 11, '2026-05-21 09:00:00', '2026-05-21 09:45:00' ),
+		) ) );
+		$this->records->expects( self::once() )->method( 'activeRostersByGroups' )->with( $ids )->willReturn( array( 1 => array( 'count' => 2, 'names' => array() ) ) );
+		$this->substitutions->expects( self::once() )->method( 'listByGroups' )->with( $ids )->willReturn( array() );
+		$this->submissions->expects( self::once() )->method( 'queueCountsByGroups' )->with( $ids )->willReturn( array() );
+		$this->lessons->expects( self::once() )->method( 'topicsByIds' )->with( array( 10 ) )->willReturn( array( 10 => 'Тема' ) );
+		$this->groupLessons->expects( self::never() )->method( 'listByGroup' );
+		$this->records->expects( self::never() )->method( 'findActiveByGroupId' );
+		$this->substitutions->expects( self::never() )->method( 'listByGroup' );
+		$this->substitutions->expects( self::never() )->method( 'findActiveForGroup' );
+		$this->lessons->expects( self::never() )->method( 'get' );
+		$this->calendar->expects( self::never() )->method( 'generate' );
+
+		$data = $this->service->build( 99, true, false );
+		self::assertCount( 20, $data['groups'] );
+		self::assertSame( 2, $data['groups'][0]['students'] );
+		self::assertSame( 0, $data['groups'][19]['students'] );
+		self::assertSame( array( 'Тема', 'Тема' ), array_column( $data['week'], 'topic' ) );
+	}
+
 	public function test_aggregates_schedule_worklist_and_stats(): void {
 		$this->groups->method( 'findByTeacherId' )->with( 99 )
 			->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) ) );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array() );
-		$this->substitutions->method( 'findActiveForGroup' )->willReturn( null );
-		$this->records->method( 'countActiveByGroup' )->willReturn( 6 );
-		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
+
+		$this->records->method( 'activeRostersByGroups' )->willReturn( array( 1 => array( 'count' => 6, 'names' => array() ) ) );
+		$this->lessons->method( 'topicsByIds' )->willReturn( array( 10 => $this->lesson()->topic ) );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array( 1 => 1 ) ); // 1 на проверку
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array(
 			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ), // сегодня, прошло → done + to_fill
 			$this->row( 11, '2026-05-10 09:00:00', '2026-05-10 09:45:00' ), // прошлое → to_fill
 			$this->row( 12, '2026-05-25 09:00:00', '2026-05-25 09:45:00' ), // будущее (в неделе)
 			$this->row( 13, '2026-05-10 09:00:00', '2026-05-10 09:45:00', sessionHeadId: 11 ), // вторая тема незаполненного занятия
 			$this->row( 14, '2026-05-10 11:00:00', '2026-05-10 12:00:00' ),
 			$this->row( 15, '2026-05-10 11:00:00', '2026-05-10 12:15:00', true, sessionHeadId: 14 ), // отметка только на второй теме
-		) );
+		) ) );
 
 		$d = $this->service->build( 99, false );
 
@@ -130,12 +157,12 @@ class DashboardServiceTest extends TestCase {
 			(object) array( 'id' => 1, 'name' => 'Г1', 'teacher_id' => 99 ),
 			(object) array( 'id' => 2, 'name' => 'Открытая', 'teacher_id' => 99, 'access_mode' => 'open' ),
 		) );
-		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+		$this->lessons->method( 'topicsByIds' )->willReturn( array( 10 => $this->lesson()->topic ) );
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array(
 			$this->row( 10, '2026-05-20 10:15:00', '2026-05-20 10:45:00' ),
 			$this->row( 11, '2026-05-20 10:30:00', '2026-05-20 11:00:00', status: 'cancelled' ),
-		) );
-		$this->calendar->method( 'generate' )->willReturn( array_map(
+		) ) );
+		$this->calendar->method( 'generateForGroup' )->willReturn( array_map(
 			static fn( $time ) => array( 'scheduled_at' => '2026-05-20 ' . $time . ':00', 'ends_at' => '', 'room' => 0 ),
 			array( '10:00', '10:01', '10:15', '10:30', '11:00', '11:01' )
 		) );
@@ -148,17 +175,17 @@ class DashboardServiceTest extends TestCase {
 		$this->groups->method( 'findByTeacherId' )->willReturn( array(
 			(object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99, 'room_id' => 3 ),
 		) );
-		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+		$this->lessons->method( 'topicsByIds' )->willReturn( array( 10 => $this->lesson()->topic ) );
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array(
 			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ),
 			$this->row( 11, '2026-05-20 09:00:00', '2026-05-20 09:45:00', sessionHeadId: 10 ),
 			$this->row( 12, '2026-05-27 09:00:00', '2026-05-27 09:45:00', status: 'cancelled' ),
 			$this->row( 13, '2026-05-20 11:00:00', '2026-05-20 12:00:00', individual: true ),
-		) );
-		$this->substitutions->method( 'listByGroup' )->willReturn( array(
+		) ) );
+		$this->substitutions->method( 'listByGroups' )->willReturn( array( 1 => array(
 			new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 99, 55, '2026-06-01', '2026-06-30', null, 3, '2026-05-01 00:00:00' ),
-		) );
-		$this->calendar->expects( self::once() )->method( 'generate' )->with( 1 )->willReturn( array(
+		) ) );
+		$this->calendar->expects( self::once() )->method( 'generateForGroup' )->with( self::callback( static fn( $group ) => 1 === $group->id ) )->willReturn( array(
 			array( 'scheduled_at' => '2026-05-20 09:00:00', 'ends_at' => '2026-05-20 09:45:00', 'room' => 2 ),
 			array( 'scheduled_at' => '2026-05-20 11:00:00', 'ends_at' => '2026-05-20 12:00:00', 'room' => 2 ),
 			array( 'scheduled_at' => '2026-05-27 09:00:00', 'ends_at' => '2026-05-27 09:45:00', 'room' => 2 ),
@@ -186,8 +213,8 @@ class DashboardServiceTest extends TestCase {
 		);
 		$sub = new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 55, 99, '2026-05-20', '2026-05-27', null, 3, '2026-05-01 00:00:00' );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array( $sub ) );
-		$this->substitutions->method( 'listByGroup' )->willReturn( array( $sub ) );
-		$this->calendar->method( 'generate' )->willReturn( array(
+		$this->substitutions->method( 'listByGroups' )->willReturn( array( 1 => array( $sub ) ) );
+		$this->calendar->method( 'generateForGroup' )->willReturn( array(
 			array( 'scheduled_at' => '2026-05-13 09:00:00', 'ends_at' => '2026-05-13 10:00:00', 'room' => 0 ),
 			array( 'scheduled_at' => '2026-05-20 09:00:00', 'ends_at' => '2026-05-20 10:00:00', 'room' => 0 ),
 			array( 'scheduled_at' => '2026-06-03 09:00:00', 'ends_at' => '2026-06-03 10:00:00', 'room' => 0 ),
@@ -207,14 +234,14 @@ class DashboardServiceTest extends TestCase {
 		$this->groups->method( 'findByTeacherId' )
 			->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) ) );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array() );
-		$this->substitutions->method( 'listByGroup' )->willReturn( array(
+		$this->substitutions->method( 'listByGroups' )->willReturn( array( 1 => array(
 			new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 99, 55, '2026-05-25', '2026-05-31', null, 3, '2026-05-01 00:00:00' ),
-		) );
+		) ) );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array(
 			$this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ),
 			$this->row( 12, '2026-05-26 09:00:00', '2026-05-26 09:45:00' ),
-		) );
+		) ) );
 		$this->persons->method( 'findByWpUserId' )->willReturnCallback( fn( int $id ) => \Inc\DTO\Person\PersonDTO::fromArray( array(
 			'id' => $id, 'wp_user_id' => $id, 'last_name' => 99 === $id ? 'Иванова' : 'Петров',
 			'first_name' => 99 === $id ? 'Анна' : 'Олег', 'middle_name' => 99 === $id ? 'Сергеевна' : null,
@@ -231,12 +258,12 @@ class DashboardServiceTest extends TestCase {
 		$this->groups->method( 'findByTeacherId' )
 			->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) ) );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array() );
-		$this->substitutions->method( 'findActiveForGroup' )->with( 1, '2026-05-20' )->willReturn(
+		$this->substitutions->method( 'listByGroups' )->willReturn( array( 1 => array(
 			new \Inc\DTO\Course\SubstitutionDTO( 1, 1, 99, 55, '2026-05-01', '2026-05-31', null, 3, '2026-05-01 00:00:00' )
-		);
-		$this->records->method( 'countActiveByGroup' )->willReturn( 6 );
+		) ) );
+		$this->records->method( 'activeRostersByGroups' )->willReturn( array( 1 => array( 'count' => 6, 'names' => array() ) ) );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array() ) );
 
 		$d = $this->service->build( 99, false );
 
@@ -251,10 +278,10 @@ class DashboardServiceTest extends TestCase {
 		);
 		$this->groups->method( 'findById' )->with( 1 )
 			->willReturn( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) );
-		$this->substitutions->method( 'findActiveForGroup' )->willReturn( null );
-		$this->records->method( 'countActiveByGroup' )->willReturn( 6 );
+
+		$this->records->method( 'activeRostersByGroups' )->willReturn( array( 1 => array( 'count' => 6, 'names' => array() ) ) );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array() ) );
 
 		$d = $this->service->build( 55, false );
 
@@ -271,10 +298,13 @@ class DashboardServiceTest extends TestCase {
 	#[\PHPUnit\Framework\Attributes\DataProvider( 'currentJournalCases' )]
 	public function test_journal_current_group_uses_schedule_and_actual_teacher( string $start, ?string $end, string $status, int $teacher, ?int $expected, ?int $override = null ): void {
 		$this->groups->method( 'findAll' )->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => $teacher ) ) );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array( GroupLessonDTO::fromArray( array(
+		$rows = array( 1 => array( GroupLessonDTO::fromArray( array(
 			'id' => 10, 'group_id' => 1, 'position' => 0, 'scheduled_at' => $start, 'ends_at' => $end, 'status' => $status, 'teacher_user_id' => $override,
 		) ) ) );
+		$this->groupLessons->method( 'listByGroups' )->willReturn( $rows );
+		$this->groupLessons->expects( self::once() )->method( 'currentCandidatesByGroups' )->with( array( 1 ), '2026-05-20 10:00:00', '2026-05-20 09:00:00' )->willReturn( $rows );
 		self::assertSame( $expected, $this->service->build( 99, true )['current_group_id'] );
+		self::assertSame( $expected, $this->service->currentJournalGroup( 99, true, array( 1 ) ) );
 	}
 
 	public static function currentJournalCases(): array {
@@ -290,6 +320,49 @@ class DashboardServiceTest extends TestCase {
 			'lesson assigned to current user' => array( '2026-05-20 09:30:00', '2026-05-20 10:30:00', 'scheduled', 55, 1, 99 ),
 			'fallback expired' => array( '2026-05-20 08:30:00', null, 'scheduled', 99, null ),
 		);
+	}
+
+	public function test_compact_selection_preserves_distinct_priorities_without_building_dashboard(): void {
+		$this->groups->method( 'findAll' )->willReturn( array_map( static fn( int $id ) => (object) array(
+			'id' => $id, 'teacher_id' => 2 === $id ? 55 : 99, 'self_paced_course_id' => 5 === $id ? 100 : null,
+		), range( 1, 6 ) ) );
+		$row = static fn( int $gid, string $start, ?string $end, string $status = 'scheduled', string $kind = 'group' ) => GroupLessonDTO::fromArray( array(
+			'id' => $gid, 'group_id' => $gid, 'position' => 0, 'scheduled_at' => $start, 'ends_at' => $end, 'status' => $status, 'kind' => $kind,
+		) );
+		$rows = array(
+			1 => array( $row( 1, '2026-05-20 09:15:00', '2026-05-20 10:30:00' ) ),
+			2 => array( $row( 2, '2026-05-20 09:45:00', '2026-05-20 10:30:00', 'scheduled', 'individual' ) ),
+			3 => array( $row( 3, '2026-05-20 09:00:00', '2026-05-20 10:30:00', 'cancelled' ) ),
+			4 => array( $row( 4, '2026-05-20 09:30:00', null ) ),
+			6 => array( $row( 6, '2026-05-19 23:00:00', '2026-05-20 10:00:00' ) ),
+		);
+		$this->groupLessons->method( 'currentCandidatesByGroups' )->willReturnCallback( static function ( array $ids ) use ( $rows ): array {
+			self::assertNotContains( 5, $ids );
+			return array_intersect_key( $rows, array_flip( $ids ) );
+		} );
+		$this->substitutions->method( 'listByGroups' )->willReturn( array( 2 => array(
+			new \Inc\DTO\Course\SubstitutionDTO( 1, 2, 55, 99, '2026-05-01', '2026-05-31', null, 3, '2026-05-01 00:00:00' ),
+		) ) );
+		$this->groupLessons->expects( self::never() )->method( 'listByGroups' );
+		$this->records->expects( self::never() )->method( 'activeRostersByGroups' );
+		$this->submissions->expects( self::never() )->method( 'queueCountsByGroups' );
+		$this->calendar->expects( self::never() )->method( 'generateForGroup' );
+		$this->lessons->expects( self::never() )->method( 'topicsByIds' );
+
+		self::assertSame( 2, $this->service->currentJournalGroup( 99, true, range( 1, 6 ) ) );
+		self::assertNull( $this->service->currentJournalGroup( 99, true, array( 1 ) ) );
+		self::assertSame( 1, $this->service->currentWorksGroup( 99, true, range( 1, 6 ) ) );
+		self::assertSame( 2, $this->service->currentWorksGroup( 99, true, array( 2 ) ) );
+		self::assertNull( $this->service->currentWorksGroup( 99, true, array( 3, 4, 5, 6 ) ) );
+	}
+
+	public function test_works_includes_exact_end_but_journal_does_not(): void {
+		$this->groups->method( 'findAll' )->willReturn( array( (object) array( 'id' => 1, 'teacher_id' => 99 ) ) );
+		$this->groupLessons->method( 'currentCandidatesByGroups' )->willReturn( array( 1 => array(
+			$this->row( 1, '2026-05-20 09:00:00', '2026-05-20 10:00:00' ),
+		) ) );
+		self::assertSame( 1, $this->service->currentWorksGroup( 99, true, array( 1 ) ) );
+		self::assertNull( $this->service->currentJournalGroup( 99, true, array( 1 ) ) );
 	}
 
 	private function row( int $id, string $start, string $end, bool $marked = false, ?int $sessionHeadId = null, string $status = 'scheduled', bool $individual = false ): GroupLessonDTO {
@@ -380,10 +453,10 @@ class DashboardServiceTest extends TestCase {
 		$GLOBALS['_test_user_can'][99][ Capability::ManageExams->value ] = true;
 		$this->groups->method( 'findByTeacherId' )->willReturn( array( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf', 'teacher_id' => 99 ) ) );
 		$this->substitutions->method( 'findUpcomingOrActiveBySubstitute' )->willReturn( array() );
-		$this->substitutions->method( 'findActiveForGroup' )->willReturn( null );
-		$this->lessons->method( 'get' )->willReturn( $this->lesson() );
+
+		$this->lessons->method( 'topicsByIds' )->willReturn( array( 10 => $this->lesson()->topic ) );
 		$this->submissions->method( 'queueCountsByGroups' )->willReturn( array() );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ) ) );
+		$this->groupLessons->method( 'listByGroups' )->willReturn( array( 1 => array( $this->row( 10, '2026-05-20 09:00:00', '2026-05-20 09:45:00' ) ) ) );
 		$this->examSessions->method( 'listForTeacherBetween' )->willReturn( array( $this->examRow(), $this->examRow( array( 'id' => '72' ) ) ) );
 
 		$d = $this->service->build( 99, false );

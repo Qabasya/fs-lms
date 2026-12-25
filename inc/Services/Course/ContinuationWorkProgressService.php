@@ -75,12 +75,12 @@ class ContinuationWorkProgressService {
 	 * @param array<int, string> $dates Даты одной темы из lessonDates().
 	 * @return array<int, array{group_lesson_id:int, at:string, new_solved:?int, solved:?int, total:int, marks:string[]}>
 	 */
-	public function forWork( array $dates, int $personId, int $progressId, int $workId, ?SubmissionDTO $sub ): array {
+	public function forWork( array $dates, int $personId, int $progressId, int $workId, ?SubmissionDTO $sub, ?array $facts = null ): array {
 		if ( array() === $dates ) {
 			return array();
 		}
 		$work  = $this->works->get( $workId );
-		$tasks = $sub ? $this->marks->submissionTasks( $sub ) : array();
+		$tasks = $sub ? $this->marks->submissionTasks( $sub, $facts ) : array();
 		foreach ( $work?->itemIds ?? array() as $id ) {
 			$tasks[ $id ] ??= array( 'mark' => 'remaining', 'submitted_at' => null );
 		}

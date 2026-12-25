@@ -155,7 +155,7 @@ function screenActive() {
 
 /** Таймер нужен, пока есть карточка «registered», вкладка браузера на виду и никто не выбирает сеанс. */
 function syncRefreshTimer() {
-    const needed = !document.hidden && exams.some(e => e.state === 'registered');
+    const needed = screenActive() && !document.hidden && exams.some(e => e.state === 'registered');
     if (needed && !refreshTimer) {
         refreshTimer = setInterval(() => {
             if (screenActive() && !panelMode) { load(); }
@@ -164,6 +164,19 @@ function syncRefreshTimer() {
         clearInterval(refreshTimer);
         refreshTimer = null;
     }
+}
+
+export function pauseLearnerExams() {
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+    clearTimeout(phaseTimer);
+    phaseTimer = null;
+}
+
+export function resumeLearnerExams() {
+    syncRefreshTimer();
+    if (api && !panelMode && Date.now() - loadedAt >= REFRESH_MS && exams.some(e => e.state === 'registered')) load();
+    else schedulePhaseRefresh();
 }
 
 /* ── Отрисовка ────────────────────────────────────────────────────────── */
@@ -318,6 +331,7 @@ function startPhase(reg) {
 /** Перерисовка ровно на границе фазы записи: «скоро» наступает без ожидания опроса. */
 function schedulePhaseRefresh() {
     clearTimeout(phaseTimer);
+    if (!screenActive()) return;
     const reg = active()?.state === 'registered' ? active().registration : null;
     if (!reg || typeof reg.starts_in !== 'number') { return; }
     const elapsed = (Date.now() - loadedAt) / 1000;

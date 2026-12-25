@@ -6,6 +6,8 @@ namespace Inc\Callbacks\Profile;
 
 use Inc\Core\BaseController;
 use Inc\Enums\Wp\Nonce;
+use Inc\Enums\Log\TrackedPage;
+use Inc\Services\Log\StudentActivityLogger;
 use Inc\Enums\Access\UserRole;
 use Inc\Services\Profile\HomeLayoutService;
 use Inc\Services\Profile\LearnerService;
@@ -32,11 +34,21 @@ class LearnerCallbacks extends BaseController {
 		private readonly LearnerService      $service,
 		private readonly ProfileViewResolver $resolver,
 		private readonly HomeLayoutService   $layouts,
+		private readonly StudentActivityLogger $activity,
 	) {
 		parent::__construct();
 	}
 
 	public function ajaxGetLearnerProfile(): void {
+		$this->profile( false );
+	}
+
+	/** Отдельный authenticated action: чтение + запись активности явно, не скрытая мутация getProfile. */
+	public function ajaxVisitLearnerProfile(): void {
+		$this->profile( true );
+	}
+
+	private function profile( bool $visit ): void {
 		Nonce::LearnerProfile->verify();
 
 		if ( ! is_user_logged_in() ) {
@@ -53,8 +65,27 @@ class LearnerCallbacks extends BaseController {
 			return;
 		}
 
+		// Опциональная запись посещения в том же запросе: отдельный nonce активности,
+		// тот же автор и разрешённый ребёнок. Обычные фоновые чтения ничего не записывают.
+		$activity = array();
+		if ( $visit ) {
+			$activity['activity_recorded'] = false;
+			$page = TrackedPage::tryFrom( $this->sanitizeKey( 'activity_page' ) );
+			$activityNonce = $this->sanitizeText( 'activity_security' );
+			if ( null !== $page && in_array( $ctx->role, array( UserRole::FSStudent, UserRole::FSParent ), true )
+				&& '' !== $activityNonce && wp_verify_nonce( $activityNonce, Nonce::LearnerActivity->value ) ) {
+				try {
+					$this->activity->pageViewed( get_current_user_id(), $personId, $page );
+					$activity['activity_recorded'] = true;
+				} catch ( \Throwable ) {
+					// Лента активности не должна ломать загрузку профиля.
+					// Клиент может повторить старым независимым запросом.
+				}
+			}
+		}
+
 		// Раскладка главной — настройка смотрящего (родитель настраивает свою главную, а не ребёнка).
-		$this->success( $this->service->build( $personId, ! $ctx->readOnly && UserRole::FSStudent === $ctx->role && $ctx->personId === $personId )->toArray() + array( 'home_layout' => $this->layouts->get( get_current_user_id(), $ctx->role ) ) );
+		$this->success( $this->service->build( $personId, ! $ctx->readOnly && UserRole::FSStudent === $ctx->role && $ctx->personId === $personId )->toArray() + array( 'home_layout' => $this->layouts->get( get_current_user_id(), $ctx->role ) ) + $activity );
 	}
 
 	/**

@@ -201,6 +201,9 @@ if (!function_exists('add_filter')) {
     // apply_filters() выше — заглушка-passthrough, зарегистрированные колбэки
     // никогда не вызываются, поэтому add_filter() здесь тоже no-op.
     function add_filter(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): bool {
+        if (isset($GLOBALS['_fs_test_hook_registrations'])) {
+            $GLOBALS['_fs_test_hook_registrations'][] = ['type' => 'filter', 'hook' => $hook, 'callback' => $callback, 'priority' => $priority, 'args' => $acceptedArgs];
+        }
         return true;
     }
 }
@@ -219,6 +222,9 @@ if (!function_exists('add_action')) {
     // Как add_filter() выше — do_action() не хранит подписчиков, поэтому это тоже no-op;
     // достаточно, чтобы register()-методы контроллеров/подписчиков не падали в тестах.
     function add_action(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): bool {
+        if (isset($GLOBALS['_fs_test_hook_registrations'])) {
+            $GLOBALS['_fs_test_hook_registrations'][] = ['type' => 'action', 'hook' => $hook, 'callback' => $callback, 'priority' => $priority, 'args' => $acceptedArgs];
+        }
         return true;
     }
 }
@@ -987,4 +993,16 @@ if ( ! function_exists( 'wp_delete_file' ) ) {
 
 if ( ! function_exists( 'number_format_i18n' ) ) {
     function number_format_i18n( float $number, int $decimals = 0 ): string { return number_format( $number, $decimals ); }
+}
+
+// Capture explicitly dequeued resources in the profile asset policy tests.
+if (!function_exists('wp_dequeue_script')) {
+    function wp_dequeue_script(string $handle): void {
+        if (isset($GLOBALS['_fs_test_dequeued_assets'])) $GLOBALS['_fs_test_dequeued_assets']['script'][] = $handle;
+    }
+}
+if (!function_exists('wp_dequeue_style')) {
+    function wp_dequeue_style(string $handle): void {
+        if (isset($GLOBALS['_fs_test_dequeued_assets'])) $GLOBALS['_fs_test_dequeued_assets']['style'][] = $handle;
+    }
 }

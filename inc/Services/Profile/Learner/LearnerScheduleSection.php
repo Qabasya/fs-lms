@@ -59,6 +59,12 @@ class LearnerScheduleSection {
 		return $upcoming;
 	}
 
+	/** Facts shared by deadlines and recent works, scoped to a single learner and the current program. */
+	public function submissionFacts( LearnerContextDTO $ctx, int $personId ): array {
+		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $row ): int => $row->progressId(), $ctx->rawRows ) ) );
+		return array() === $ids ? array() : $this->submissions->listByGroupLessons( $ids, $personId );
+	}
+
 	/**
 	 * Дедлайны работ (T12.2, D13): per-work дедлайн, иначе legacy `homeworkDueAt` занятия.
 	 *
@@ -70,11 +76,10 @@ class LearnerScheduleSection {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function deadlines( LearnerContextDTO $ctx, int $personId ): array {
+	public function deadlines( LearnerContextDTO $ctx, int $personId, ?array $submissions = null ): array {
 		$deadlines   = array();
 		$next        = $this->homeworkDeadlines->nextLessonStarts( $ctx->rawRows );
-		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $row ): int => $row->progressId(), $ctx->rawRows ) ) );
-		$submissions = array() === $ids ? array() : $this->submissions->listByGroupLessons( $ids, $personId );
+		$submissions ??= $this->submissionFacts( $ctx, $personId );
 
 		foreach ( $ctx->rawRows as $glid => $row ) {
 			$submittedWorkIds = array();
@@ -139,7 +144,7 @@ class LearnerScheduleSection {
 	}
 
 	/** Последнее доступное ДЗ, затем долги от новых занятий к старым; дедлайн не ограничивает решение. */
-	public function workOverview( LearnerContextDTO $ctx, int $personId, int $limit = 4 ): array {
+	public function workOverview( LearnerContextDTO $ctx, int $personId, int $limit = 4, ?array $submissions = null ): array {
 		$rows = array_filter( $ctx->rawRows, static function ( GroupLessonDTO $row ) use ( $ctx ): bool {
 			$card = $ctx->lessonMap[ $row->id ] ?? array();
 			// Тот же запасной час, что в GroupLessonDTO::isOver(), но факт/запись не выдают ДЗ раньше расписания.
@@ -153,8 +158,10 @@ class LearnerScheduleSection {
 			return array( 'homework' => array( 'status' => 'empty' ), 'works' => array() );
 		}
 		usort( $rows, static fn( GroupLessonDTO $a, GroupLessonDTO $b ): int => strcmp( $b->scheduledAt, $a->scheduledAt ) ?: ( $b->id <=> $a->id ) );
-		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $row ): int => $row->progressId(), $rows ) ) );
-		$submissions = $this->submissions->listByGroupLessons( $ids, $personId );
+		if ( null === $submissions ) {
+			$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $row ): int => $row->progressId(), $rows ) ) );
+			$submissions = $this->submissions->listByGroupLessons( $ids, $personId );
+		}
 		$seen = array();
 		$result = array( 'status' => 'empty' );
 		$homeworks = array();

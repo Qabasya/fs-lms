@@ -62,6 +62,26 @@ class SubstitutionRepository {
 		return array_map( array( SubstitutionDTO::class, 'fromArray' ), $rows ?: array() );
 	}
 
+	/** @param int[] $groupIds @return array<int, SubstitutionDTO[]> */
+	public function listByGroups( array $groupIds ): array {
+		$result = array();
+		foreach ( array_chunk( array_values( array_unique( $groupIds ) ), 500 ) as $ids ) {
+			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
+				"SELECT * FROM %i WHERE group_id IN ($placeholders) ORDER BY group_id ASC, valid_from DESC",
+				array_merge( array( $this->table ), $ids )
+			), ARRAY_A );
+			if ( ! is_array( $rows ) || '' !== $this->wpdb->last_error ) {
+				throw new \RuntimeException( 'Не удалось прочитать замены групп.' );
+			}
+			foreach ( $rows as $row ) {
+				$dto = SubstitutionDTO::fromArray( $row );
+				$result[ $dto->groupId ][] = $dto;
+			}
+		}
+		return $result;
+	}
+
 	/** Активная замена группы на дату (или null). */
 	public function findActiveForGroup( int $groupId, string $date ): ?SubstitutionDTO {
 		$row = $this->wpdb->get_row(

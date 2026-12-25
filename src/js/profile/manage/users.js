@@ -65,7 +65,9 @@ export function teacherDetailsHtml(teacher) {
     return `<dl class="fs-user-details"><div><dt>ФИО</dt><dd>${esc(teacher.name)}</dd></div><div><dt>Email</dt><dd>${esc(teacher.email)}</dd></div><div><dt>Предметы</dt><dd>${subjectLines(teacher)}</dd></div><div><dt>Группы</dt><dd>${groupLines(teacher)}</dd></div></dl>`;
 }
 
-export function renderManageUsers(root, config, initialUrl = new URL(window.location.href), { confirm = null } = {}) {
+const PANEL_TABS = new Set(['tab-1', 'tab-2', 'tab-3', 'tab-5', 'tab-7']);
+
+export function renderManageUsers(root, config, initialUrl = new URL(window.location.href), { confirm = null, loadPanel = () => import(/* webpackChunkName: 'profile-user-panels' */ './user-panels.js') } = {}) {
     const api = createApi(config);
     const deleteApi = config.leads && createApi(config.leads);
     const securityApi = config.security && createApi(config.security);
@@ -109,13 +111,21 @@ export function renderManageUsers(root, config, initialUrl = new URL(window.loca
         try {
             const query = { ...params, tab: id, paged: params.paged || 1 };
             if (id === 'tab-6') for (const key of filters) query[key] = params[key] || '';
-            const data = await api('getUsers', query);
-            if (disposed || token !== seq) return;
-            if (data.html !== undefined) {
+            const getPanel = () => {
                 // The old action modules capture these objects on import; keep their identity stable.
                 window.fs_lms_vars ||= {};
                 window.fs_lms_applications_vars ||= {};
-                const { mountUserPanel } = await import(/* webpackChunkName: 'profile-user-panels' */ './user-panels.js');
+                return loadPanel();
+            };
+            // Legacy panels (applications, students, parents, archive, guests) need both data
+            // and the same large chunk. Download them concurrently, but mount only the active tab.
+            const [data, loadedPanel] = await Promise.all([
+                api('getUsers', query),
+                PANEL_TABS.has(id) ? getPanel() : null,
+            ]);
+            if (disposed || token !== seq) return;
+            if (data.html !== undefined) {
+                const { mountUserPanel } = loadedPanel || await getPanel();
                 if (disposed || token !== seq) return;
                 content.innerHTML = `<div class="prof-card"><div class="prof-card-head"><h3>${esc(tab.label)}</h3></div><div class="fs-log-body fs-user-panel wrap">${data.html}</div></div>`;
                 const surface = content.querySelector('.fs-user-panel');

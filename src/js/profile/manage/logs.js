@@ -153,6 +153,8 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
     let seq = 0;
     let disposed = false;
     let current;
+    // Only the active channel's filter dictionary, never log rows, survives pagination/sort.
+    let dictionary = null;
     const activeTab = () => params.tab || 'tab-9';
     const exportAction = () => activeTab() === 'tab-9' ? 'exportErrors' : channels[activeTab()]?.export;
     root.innerHTML = `<div class="prof-dash fs-manage fs-manage-logs"><h1 class="fs-settings-heading">Журналы</h1>${config.archive ? archiveHtml() : ''}<nav class="fs-tabs" aria-label="Каналы журналов" data-log-tabs></nav><div data-log-content></div><dialog class="fs-directory-dialog fs-log-report-dialog is-drawer" data-log-report-dialog aria-labelledby="fs-log-report-title"><div class="fs-directory-dialog-head"><h3 id="fs-log-report-title">Сообщение об ошибке</h3><button type="submit" form="fs-log-report-close-form" class="prof-icon-ghost" aria-label="Закрыть">${icoX(18)}</button></div><div data-log-report-text></div><form id="fs-log-report-close-form" method="dialog" class="fs-directory-dialog-footer"><button type="submit" class="prof-btn prof-btn-sm">Закрыть</button></form></dialog></div>`;
@@ -169,8 +171,13 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
         current = undefined;
         try {
             const tabId = activeTab();
-            const data = await api(tabId === 'tab-9' ? 'getErrors' : 'getLog', params);
+            const reused = dictionary?.tab === tabId ? dictionary : null;
+            const data = await api(tabId === 'tab-9' ? 'getErrors' : 'getLog', reused ? { ...params, skip_options: 1 } : params);
             if (disposed || request !== seq) return;
+            const field = tabId === 'tab-9' ? 'codes' : 'options';
+            // Old servers can still return the dictionary on every request.
+            if (data[field] != null) dictionary = { tab: tabId, values: data[field] };
+            else if (reused) data[field] = reused.values;
             current = data;
             nav.innerHTML = data.tabs.map(tab => {
                 if (tab.id === tabId) return `<span class="fs-tab" aria-current="page">${esc(tab.label)}</span>`;
@@ -186,7 +193,8 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
         }
     }
 
-    function navigate(options) {
+    function navigate(options, refreshOptions = false) {
+        if (refreshOptions || (options.tab || 'tab-9') !== activeTab()) dictionary = null;
         const url = zoneUrl(window.location.href, 'manage', 'manage-logs', options);
         if (url.href !== window.location.href) window.history.pushState(null, '', url);
         params = manageLogsLocation(url);
@@ -256,7 +264,7 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
             }
             return;
         }
-        if (target.hasAttribute('data-log-reset')) navigate({ tab: activeTab() });
+        if (target.hasAttribute('data-log-reset')) navigate({ tab: activeTab() }, true);
         if (target.dataset.logSort) navigate({ tab: activeTab(), ...current.filters, orderby: target.dataset.logSort, order: current.orderby === target.dataset.logSort && current.order === 'desc' ? 'asc' : 'desc' });
         if (target.dataset.logUser) navigate({ tab: activeTab(), user_id: target.dataset.logUser });
         if (target.dataset.logPage) navigate({ ...params, paged: target.dataset.logPage });
@@ -271,12 +279,14 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
         }
     }
 
-    const destroyArchive = config.archive ? mountLogArchive(root.querySelector('[data-log-archive]'), createApi(config.archive), { onPurge: load }) : null;
+    const destroyArchive = config.archive ? mountLogArchive(root.querySelector('[data-log-archive]'), createApi(config.archive), { onPurge: () => { dictionary = null; load(); } }) : null;
     root.addEventListener('submit', submit);
     root.addEventListener('click', click);
     load();
     const destroy = () => {
         disposed = true;
+        dictionary = null;
+        current = undefined;
         destroyArchive?.();
         destroyBackdrop();
         const dialog = root.querySelector('[data-log-report-dialog]');
@@ -285,6 +295,11 @@ export function renderManageLogs(root, config, initialUrl = new URL(window.locat
         root.removeEventListener('click', click);
         root.innerHTML = '';
     };
-    destroy.route = url => { params = manageLogsLocation(url); load(); };
+    destroy.route = url => {
+        const next = manageLogsLocation(url);
+        if ((next.tab || 'tab-9') !== activeTab()) dictionary = null;
+        params = next;
+        load();
+    };
     return destroy;
 }

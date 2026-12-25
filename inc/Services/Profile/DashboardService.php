@@ -53,17 +53,20 @@ class DashboardService {
 
 	/** @var array<int, string> Кэш коротких имён преподавателей: WP user id → «Фамилия И.О.». */
 	private array $teacherNames = array();
+	private array $teacherFullNames = array();
+	private array $subjectNames = array();
 
 	/** Человекочитаемое имя предмета (fallback — слаг), как в LearnerService (#12). */
 	private function subjectName( string $key ): string {
-		return $this->subjects->getByKey( $key )?->name ?? $key;
+		return $this->subjectNames[ $key ] ??= $this->subjects->getByKey( $key )?->name ?? $key;
 	}
 
 	/**
 	 * @param bool $allGroups офис видит все группы (findAll), препод — свои + замены.
 	 * @return array<string, mixed>
 	 */
-	public function build( int $userId, bool $allGroups ): array {
+	public function build( int $userId, bool $allGroups, bool $recordAttention = true ): array {
+		$this->teacherNames = $this->teacherFullNames = $this->subjectNames = array();
 		$now     = $this->clock->now( 'mysql' );      // 'Y-m-d H:i:s'
 		$today   = substr( $now, 0, 10 );
 
@@ -84,32 +87,26 @@ class DashboardService {
 		$currentGroupId = null;
 		$currentStart = null;
 
-		$queueCounts = $this->submissions->queueCountsByGroups( array_keys( $groups ) );
+		$groupIds = array_keys( $groups );
+		$queueCounts = $this->submissions->queueCountsByGroups( $groupIds );
+		$rowsByGroup = $this->groupLessons->listByGroups( $groupIds, true );
+		$rostersByGroup = $this->records->activeRostersByGroups( $groupIds );
+		$subsByGroup = $this->substitutions->listByGroups( $groupIds );
+		$topics = $this->topicsForRows( $rowsByGroup );
 		foreach ( $groups as $gid => $g ) {
 			$isCovering = isset( $covering[ $gid ] );
-
-			$coveredUntil = $this->coveredUntil( $gid, $today, $userId, $isCovering );
-			$activeRecords = $this->records->findActiveByGroupId( $gid );
-			$activeCount = count( $activeRecords );
-
-			// НБ-9: ФИО учеников группы — для подписи индивидуальных занятий в расписании.
-			$studentNames = array();
-			foreach ( $activeRecords as $rec ) {
-				$studentNames[ $rec->studentPersonId ] = trim( $rec->snapshotLastName . ' ' . $rec->snapshotFirstName );
-			}
-
-			// Замены группы — одним запросом: преподаватель нужен каждому занятию
-			// расписания, а оно отдаётся целиком (см. $weekItems ниже).
-			$groupSubs = $this->substitutions->listByGroup( $gid );
-
-			$rows = $this->groupLessons->listByGroup( $gid );
+			$groupSubs = $subsByGroup[ $gid ] ?? array();
+			$coveredUntil = $this->coveredUntil( $groupSubs, $today, $userId, $isCovering );
+			$activeCount = $rostersByGroup[ $gid ]['count'] ?? 0;
+			$studentNames = $rostersByGroup[ $gid ]['names'] ?? array();
+			$rows = $rowsByGroup[ $gid ] ?? array();
 			$markedSessions = array();
 			$themedSlots = array();
 			$usedSlots = array();
 			foreach ( $rows as $row ) {
 				if ( $row->scheduledAt && ! $row->kind->isIndividual() ) {
 					$usedSlots[ substr( $row->scheduledAt, 0, 16 ) ] = true;
-					if ( '' !== trim( $this->topicOf( $row ) ) ) {
+					if ( '' !== trim( $this->topicOf( $row, $topics ) ) ) {
 						$themedSlots[ substr( $row->scheduledAt, 0, 16 ) ] = true;
 					}
 				}
@@ -122,15 +119,13 @@ class DashboardService {
 					continue;
 				}
 				$date = substr( $row->scheduledAt, 0, 10 );
-				$item = $this->lessonItem( $row, $gid, $g, $isCovering, $roomNames, $studentNames );
+				$item = $this->lessonItem( $row, $gid, $g, $isCovering, $roomNames, $topics, $studentNames );
 				$teacherId = $this->lessonTeacher( $row, $g, $groupSubs, $date );
 				$item['teacher'] = $this->teacherShortName( $teacherId );
 				$item['teacher_id'] = $teacherId;
 				$item['no_topic'] = $item['no_topic'] && ! isset( $themedSlots[ substr( $row->scheduledAt, 0, 16 ) ] );
 				$item['cancelled'] = LessonStatus::fromValueOrDefault( $row->status )->freesSlot();
-				$end = $row->endsAt ?? ( new \DateTimeImmutable( $row->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
-				if ( $teacherId === $userId && $row->scheduledAt <= $now && $now < $end
-					&& ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot()
+				if ( $teacherId === $userId && $this->isCurrentJournalLesson( $row, $now )
 					&& ( null === $currentStart || $row->scheduledAt > $currentStart ) ) {
 					$currentGroupId = $gid;
 					$currentStart = $row->scheduledAt;
@@ -160,7 +155,7 @@ class DashboardService {
 						'group_id'        => $gid,
 						'group_name'      => $g->name,
 						'date'            => $date,
-						'topic'           => $this->topicOf( $row ),
+						'topic'           => $this->topicOf( $row, $topics ),
 						'missing'         => $activeCount,
 						'teacher_id' => $teacherId,
 						'teacher_name' => $this->teacherFullName( $teacherId ),
@@ -171,7 +166,7 @@ class DashboardService {
 			// Пустые окна календаря — только read-модель, без фиктивных строк КТП.
 			$subjectKey = (string) $g->subject_key;
 			$subject = $this->subjectName( $subjectKey );
-			foreach ( $this->calendar->generate( $gid ) as $slot ) {
+			foreach ( $this->calendar->generateForGroup( $g ) as $slot ) {
 				$start = $slot['scheduled_at'];
 				$date = substr( $start, 0, 10 );
 				$key = substr( $start, 0, 16 );
@@ -254,9 +249,9 @@ class DashboardService {
 		$worklist = array(
 			'to_fill' => $toFill,
 			'to_review' => $toReview,
-			'alerts' => $allGroups ? array_merge( $this->adminAlerts->forDashboard(), $missingTopics ) : array(),
+			'alerts' => $allGroups ? array_merge( $this->adminAlerts->forDashboard( $rowsByGroup + array_fill_keys( $groupIds, array() ) ), $missingTopics ) : array(),
 		);
-		if ( $allGroups ) {
+		if ( $allGroups && $recordAttention ) {
 			$this->attentionLog?->record( $worklist );
 		}
 		return array(
@@ -285,6 +280,63 @@ class DashboardService {
 				array_keys( $covering )
 			),
 		);
+	}
+
+	/** Same current-lesson rule as build(), without building the home dashboard. */
+	public function currentJournalGroup( int $userId, bool $allGroups, array $visibleIds ): ?int {
+		$now = $this->clock->now( 'mysql' );
+		[ $groups ] = $this->collectGroups( $userId, $allGroups, substr( $now, 0, 10 ) );
+		$rows = $this->currentCandidates( array_keys( $groups ), $now );
+		$subs = $this->substitutions->listByGroups( array_keys( $rows ) );
+		$selected = $latest = null;
+		foreach ( $groups as $gid => $group ) {
+			foreach ( $rows[ $gid ] ?? array() as $row ) {
+				if ( $this->isCurrentJournalLesson( $row, $now ) && ( null === $latest || $row->scheduledAt > $latest )
+					&& $userId === $this->lessonTeacher( $row, $group, $subs[ $gid ] ?? array(), substr( $row->scheduledAt, 0, 10 ) ) ) {
+					$selected = $gid;
+					$latest = $row->scheduledAt;
+				}
+			}
+		}
+		return in_array( $selected, $visibleIds, true ) ? $selected : null;
+	}
+
+	/** Works historically chooses the first live card today (not necessarily taught by the viewer). */
+	public function currentWorksGroup( int $userId, bool $allGroups, array $visibleIds ): ?int {
+		$now = $this->clock->now( 'mysql' );
+		$today = substr( $now, 0, 10 );
+		[ $groups ] = $this->collectGroups( $userId, $allGroups, $today );
+		$groups = array_intersect_key( $groups, array_flip( $visibleIds ) );
+		$rows = $this->currentCandidates( array_keys( $groups ), $now );
+		$selected = $earliest = null;
+		foreach ( array_keys( $groups ) as $gid ) {
+			foreach ( $rows[ $gid ] ?? array() as $row ) {
+				if ( ! $row->scheduledAt || substr( $row->scheduledAt, 0, 10 ) !== $today || ! $row->endsAt
+					|| LessonStatus::fromValueOrDefault( $row->status )->freesSlot()
+					|| 'now' !== $this->stateOf( $row->scheduledAt, $row->endsAt, $now ) ) {
+					continue;
+				}
+				$start = substr( $row->scheduledAt, 11, 5 ); // dashboard today is sorted by displayed HH:mm.
+				if ( null === $earliest || $start < $earliest ) {
+					$selected = $gid;
+					$earliest = $start;
+				}
+			}
+		}
+		return $selected;
+	}
+
+	private function currentCandidates( array $groupIds, string $now ): array {
+		$from = ( new \DateTimeImmutable( $now ) )->modify( '-60 minutes' )->format( 'Y-m-d H:i:s' );
+		return $this->groupLessons->currentCandidatesByGroups( $groupIds, $now, $from );
+	}
+
+	private function isCurrentJournalLesson( \Inc\DTO\Course\GroupLessonDTO $row, string $now ): bool {
+		if ( ! $row->scheduledAt || LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
+			return false;
+		}
+		$end = $row->endsAt ?? ( new \DateTimeImmutable( $row->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
+		return $row->scheduledAt <= $now && $now < $end;
 	}
 
 	/**
@@ -380,12 +432,16 @@ class DashboardService {
 	/**
 	 * T5.7: своя группа под замену другим — маркер «замена до [дата]».
 	 */
-	private function coveredUntil( int $gid, string $today, int $userId, bool $isCovering ): ?string {
+	private function coveredUntil( array $groupSubs, string $today, int $userId, bool $isCovering ): ?string {
 		if ( $isCovering ) {
 			return null;
 		}
-		$active = $this->substitutions->findActiveForGroup( $gid, $today );
-		return ( $active && $active->substituteTeacherId !== $userId ) ? $active->validTo : null;
+		foreach ( $groupSubs as $sub ) {
+			if ( $sub->isActiveOn( $today ) ) {
+				return $sub->substituteTeacherId !== $userId ? $sub->validTo : null;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -394,11 +450,11 @@ class DashboardService {
 	 * @param array<int,string> $roomNames
 	 * @return array<string, mixed>
 	 */
-	private function lessonItem( \Inc\DTO\Course\GroupLessonDTO $row, int $gid, object $g, bool $isCovering, array $roomNames, array $studentNames = array() ): array {
+	private function lessonItem( \Inc\DTO\Course\GroupLessonDTO $row, int $gid, object $g, bool $isCovering, array $roomNames, array $topics, array $studentNames = array() ): array {
 		// Вход в плеер курса (Этап 2, ★): урок с контентом получает ссылку в
 		// teacher-режим плеера — тот же формат, что у ученика (LearnerService::playerUrl).
 		$hasContent = null !== $row->lessonId && 0 !== $row->lessonId;
-		$topic = $this->topicOf( $row );
+		$topic = $this->topicOf( $row, $topics );
 		$roomId = $row->roomId ?? (int) ( $g->room_id ?? 0 );
 
 		return array(
@@ -452,34 +508,37 @@ class DashboardService {
 			$this->teacherNames[ $userId ] = $person
 				? $person->shortName()
 				: (string) ( get_userdata( $userId )->display_name ?? '' );
+			$this->teacherFullNames[ $userId ] = $person?->fullName() ?? $this->teacherNames[ $userId ];
 		}
 		return $this->teacherNames[ $userId ];
 	}
 
 	/** Проверка ближайшего часа без построения очередей работ, экзаменов и журнальных сигналов. */
 	public function missingTopics( int $userId, bool $allGroups ): array {
+		$this->teacherNames = $this->teacherFullNames = array();
 		$now = $this->clock->now( 'mysql' );
 		$deadline = ( new \DateTimeImmutable( $now ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
 		[ $groups ] = $this->collectGroups( $userId, $allGroups, substr( $now, 0, 10 ) );
+		$groups = array_filter( $groups, static fn( $group ) => 'open' !== ( $group->access_mode ?? '' ) );
+		$rowsByGroup = $this->groupLessons->listByGroups( array_keys( $groups ), true );
+		$subsByGroup = $this->substitutions->listByGroups( array_keys( $groups ) );
+		$topics = $this->topicsForRows( $rowsByGroup, $now, $deadline );
 		$out = array();
 		foreach ( $groups as $gid => $group ) {
-			if ( 'open' === ( $group->access_mode ?? '' ) ) {
-				continue;
-			}
 			$slots = array();
-			foreach ( $this->calendar->generate( $gid ) as $slot ) {
+			foreach ( $this->calendar->generateForGroup( $group ) as $slot ) {
 				$start = $slot['scheduled_at'];
 				if ( $start > $now && $start <= $deadline ) {
 					$slots[ substr( $start, 0, 16 ) ] = array( 'row' => null, 'themed' => false, 'cancelled' => false );
 				}
 			}
-			foreach ( $this->groupLessons->listByGroup( $gid ) as $row ) {
+			foreach ( $rowsByGroup[ $gid ] ?? array() as $row ) {
 				if ( ! $row->scheduledAt || $row->scheduledAt <= $now || $row->scheduledAt > $deadline || $row->kind->isIndividual() ) {
 					continue;
 				}
 				$key = substr( $row->scheduledAt, 0, 16 );
 				$slot = $slots[ $key ] ?? array( 'row' => null, 'themed' => false, 'cancelled' => false );
-				$slot['themed'] = $slot['themed'] || '' !== trim( $this->topicOf( $row ) );
+				$slot['themed'] = $slot['themed'] || '' !== trim( $this->topicOf( $row, $topics ) );
 				if ( ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
 					$slot['row'] = $row;
 					$slot['cancelled'] = false;
@@ -488,7 +547,7 @@ class DashboardService {
 				}
 				$slots[ $key ] = $slot;
 			}
-			$subs = $this->substitutions->listByGroup( $gid );
+			$subs = $subsByGroup[ $gid ] ?? array();
 			foreach ( $slots as $start => $slot ) {
 				if ( $slot['themed'] || $slot['cancelled'] ) {
 					continue;
@@ -518,12 +577,27 @@ class DashboardService {
 		if ( ! $userId ) {
 			return '';
 		}
-		return $this->persons->findByWpUserId( $userId )?->fullName() ?? $this->teacherShortName( $userId );
+		$this->teacherShortName( $userId );
+		return $this->teacherFullNames[ $userId ];
 	}
 
-	private function topicOf( \Inc\DTO\Course\GroupLessonDTO $row ): string {
-		$lesson = $row->lessonId ? $this->lessons->get( $row->lessonId ) : null;
-		return $lesson?->topic ?? ( $row->label ?? '' );
+	private function topicsForRows( array $rowsByGroup, ?string $after = null, ?string $through = null ): array {
+		$ids = array();
+		foreach ( $rowsByGroup as $rows ) {
+			foreach ( $rows as $row ) {
+				if ( $after !== null && ( ! $row->scheduledAt || $row->scheduledAt <= $after || $row->scheduledAt > $through || $row->kind->isIndividual() ) ) {
+					continue;
+				}
+				if ( $row->scheduledAt && $row->lessonId ) {
+					$ids[ $row->lessonId ] = $row->lessonId;
+				}
+			}
+		}
+		return $this->lessons->topicsByIds( array_values( $ids ) );
+	}
+
+	private function topicOf( \Inc\DTO\Course\GroupLessonDTO $row, array $topics ): string {
+		return ( $row->lessonId ? ( $topics[ $row->lessonId ] ?? null ) : null ) ?? ( $row->label ?? '' );
 	}
 
 	private function stateOf( string $start, ?string $end, string $now ): string {

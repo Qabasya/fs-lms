@@ -63,7 +63,7 @@ readonly class ExamLogPageProvider implements LogPageProviderInterface {
 			'exam_page'    => $query->page,
 			'exam_total'   => $this->repository->countFiltered( $filters ),
 			'exam_rows'    => $rows,
-			'exam_actions' => $this->repository->distinctActions(),
+			'exam_actions' => $query->includeOptions ? $this->repository->distinctActions() : array(),
 			'exam_names'   => $this->names( $rows ),
 		);
 	}

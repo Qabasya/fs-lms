@@ -50,8 +50,8 @@ readonly class DataChangeLogPageProvider implements LogPageProviderInterface {
 			'data_change_page'           => $query->page,
 			'data_change_total'          => $this->repository->countFiltered( $filters ),
 			'data_change_rows'           => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'data_change_actor_options'  => $this->options->actors( $this->repository->distinctActorUserIds() ),
-			'data_change_person_options' => $this->options->persons( $this->repository->distinctPersonIds() ),
+			'data_change_actor_options'  => $query->includeOptions ? $this->options->actors( $this->repository->distinctActorUserIds() ) : array(),
+			'data_change_person_options' => $query->includeOptions ? $this->options->persons( $this->repository->distinctPersonIds() ) : array(),
 		);
 	}
 }

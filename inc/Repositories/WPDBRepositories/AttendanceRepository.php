@@ -99,6 +99,18 @@ class AttendanceRepository {
 		return array_map( array( AttendanceDTO::class, 'fromArray' ), $rows ?: array() );
 	}
 
+	/** @return AttendanceDTO[] Marks of the already authorized group's selected delivery IDs. */
+	public function listByGroupLessonIds( array $lessonIds ): array {
+		$result = array();
+		foreach ( array_chunk( $lessonIds, 500 ) as $ids ) {
+			$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Generated placeholders only.
+			$rows = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE group_lesson_id IN ($placeholders)", array_merge( array( $this->table ), $ids ) ), ARRAY_A );
+			array_push( $result, ...array_map( array( AttendanceDTO::class, 'fromArray' ), $rows ?: array() ) );
+		}
+		return $result;
+	}
+
 	/** @return AttendanceDTO[] */
 	public function listByStudent( int $studentPersonId, bool $includeSelfPaced = true ): array {
 		$rows = $this->wpdb->get_results(

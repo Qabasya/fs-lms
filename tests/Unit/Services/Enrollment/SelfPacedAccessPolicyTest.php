@@ -42,6 +42,20 @@ class SelfPacedAccessPolicyTest extends TestCase {
 		self::assertSame( $record, $this->policy->eligibleBasis( 8, array( 'inf' ) ) );
 		self::assertNull( $this->policy->eligibleBasis( 8, array( 'math' ) ) );
 	}
+	public function test_catalog_audience_batches_groups_and_keeps_same_exclusions(): void {
+		$records = array();
+		$groups = array();
+		for ( $id = 1; $id <= 7; ++$id ) {
+			$records[] = StudentRecordDTO::fromArray( array( 'group_id' => $id, 'is_trial' => 1 === $id ? 1 : 0 ) );
+			$groups[ $id ] = (object) array( 'id' => $id, 'deleted_at' => 5 === $id ? '2026-01-01' : null,
+				'is_shared' => 2 === $id ? 1 : 0, 'self_paced_course_id' => 3 === $id ? 77 : null,
+				'access_mode' => 4 === $id ? 'open' : 'scheduled', 'subject_key' => $id < 6 ? 'excluded' : 'inf' );
+		}
+		$this->records->expects( self::once() )->method( 'findActiveByStudent' )->with( 8 )->willReturn( $records );
+		$this->groups->expects( self::once() )->method( 'findByIds' )->with( range( 1, 7 ) )->willReturn( $groups );
+		$this->groups->expects( self::never() )->method( 'findById' );
+		self::assertSame( array( 'inf' ), $this->policy->eligibleSubjectKeys( 8 ) );
+	}
 	public function test_service_record_without_frozen_basis_is_denied(): void {
 		$this->groups->method( 'findById' )->willReturn( (object) array( 'self_paced_course_id' => 77 ) );
 		self::assertFalse( $this->policy->canContinue( StudentRecordDTO::fromArray( array( 'group_id' => 9 ) ) ) );

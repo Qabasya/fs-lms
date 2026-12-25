@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Controllers\Group;
 
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 
 use Inc\Callbacks\Course\GroupRosterCallbacks;
 use Inc\Callbacks\Course\IndividualLessonCallbacks;
@@ -19,54 +20,48 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class ScheduleController extends AjaxController {
 
-	public function __construct(
-		private readonly ProgramCallbacks          $program,
-		private readonly LessonScheduleCallbacks   $schedule,
-		private readonly IndividualLessonCallbacks $individual,
-		private readonly GroupRosterCallbacks      $roster,
-		private readonly LessonDeliveryCallbacks   $delivery,
-	) {
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
 	protected function ajaxActions(): array {
 		return array(
 			// Состав программы и её публикация
-			array( AjaxHook::AssignCourse,            $this->program ),
-			array( AjaxHook::GetSubjectCourses,       $this->program ),
-			array( AjaxHook::ContinueProgramLesson,   $this->program ),
-			array( AjaxHook::ReplaceProgramTopic,     $this->program ),
-			array( AjaxHook::RemoveProgramContinuation, $this->program ),
-			array( AjaxHook::GetGroupProgram,         $this->program ),
-			array( AjaxHook::GetGroupActivity,        $this->program ),
-			array( AjaxHook::PublishProgram,          $this->program ),
-			array( AjaxHook::UnpublishProgram,        $this->program ),
+			$this->deferred->ajax( AjaxHook::AssignCourse, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetSubjectCourses, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ContinueProgramLesson, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ReplaceProgramTopic, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::RemoveProgramContinuation, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetGroupProgram, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetGroupActivity, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::PublishProgram, ProgramCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UnpublishProgram, ProgramCallbacks::class ),
 
 			// Ручное управление датами
-			array( AjaxHook::PinLesson,               $this->schedule ),
-			array( AjaxHook::UnpinLesson,             $this->schedule ),
-			array( AjaxHook::GetGroupCalendar,        $this->schedule ),
-			array( AjaxHook::GetFreeRooms,            $this->schedule ),
+			$this->deferred->ajax( AjaxHook::PinLesson, LessonScheduleCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UnpinLesson, LessonScheduleCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetGroupCalendar, LessonScheduleCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetFreeRooms, LessonScheduleCallbacks::class ),
 
 			// Индивидуальные занятия
-			array( AjaxHook::CreateIndividualLesson,  $this->individual ),
-			array( AjaxHook::UpdateExtraLessons,      $this->individual ),
-			array( AjaxHook::DeleteExtraLessons,      $this->individual ),
-			array( AjaxHook::GetIndividualSlots,      $this->individual ),
-			array( AjaxHook::GetLessonCandidates,     $this->individual ),
-			array( AjaxHook::AssignIndividualLesson,  $this->individual ),
-			array( AjaxHook::UpdateIndividualLesson,  $this->individual ),
+			$this->deferred->ajax( AjaxHook::CreateIndividualLesson, IndividualLessonCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UpdateExtraLessons, IndividualLessonCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteExtraLessons, IndividualLessonCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetIndividualSlots, IndividualLessonCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetLessonCandidates, IndividualLessonCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AssignIndividualLesson, IndividualLessonCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::UpdateIndividualLesson, IndividualLessonCallbacks::class ),
 
 			// Ростер группы
-			array( AjaxHook::GetGroupRoster,          $this->roster ),
-			array( AjaxHook::GetStudentSummary,       $this->roster ),
-			array( AjaxHook::GetTeacherStudents,      $this->roster ),
+			$this->deferred->ajax( AjaxHook::GetGroupRoster, GroupRosterCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetStudentSummary, GroupRosterCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetTeacherStudents, GroupRosterCallbacks::class ),
 
 			// Доставка занятия: работы, дедлайны, запись
-			array( AjaxHook::SetLessonExtraWorks,     $this->delivery ),
-			array( AjaxHook::GetWorkDeadlines,        $this->delivery ),
-			array( AjaxHook::SaveWorkDeadlines,       $this->delivery ),
-			array( AjaxHook::SetRecordingUrl,         $this->delivery ),
+			$this->deferred->ajax( AjaxHook::SetLessonExtraWorks, LessonDeliveryCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetWorkDeadlines, LessonDeliveryCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveWorkDeadlines, LessonDeliveryCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SetRecordingUrl, LessonDeliveryCallbacks::class ),
 		);
 	}
 }

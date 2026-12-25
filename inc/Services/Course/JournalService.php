@@ -51,7 +51,17 @@ class JournalService {
 	 * }
 	 */
 	public function forGroup( int $groupId ): array {
-		if ( (int) ( $this->groups->findById( $groupId )->self_paced_course_id ?? 0 ) > 0 ) {
+		return $this->build( $groupId, null );
+	}
+
+	/** Empty month selects current, then latest past, then earliest future. */
+	public function forMonth( int $groupId, string $month = '' ): array {
+		return $this->build( $groupId, $month );
+	}
+
+	private function build( int $groupId, ?string $requestedMonth ): array {
+		$group = $this->groups->findById( $groupId );
+		if ( (int) ( $group->self_paced_course_id ?? 0 ) > 0 ) {
 			throw new \InvalidArgumentException( 'Самостоятельный курс не имеет журнала посещаемости.' );
 		}
 
@@ -65,7 +75,6 @@ class JournalService {
 		}
 
 		// Эффективный кабинет (T11.2): кабинет занятия ?? основной кабинет группы.
-		$group       = $this->groups->findById( $groupId );
 		$groupRoomId = ( $group && ! empty( $group->room_id ) ) ? (int) $group->room_id : 0;
 		$roomNames   = array();
 		foreach ( $this->rooms->findAll() as $r ) {
@@ -80,6 +89,9 @@ class JournalService {
 		// посещаемости попадает в журнал всегда, даже если в КТП у него сняли дату:
 		// журнал — отчёт о реальных занятиях, а не о плане.
 		$rows    = $this->groupLessons->listByGroup( $groupId );
+		$paged = null !== $requestedMonth && ! $isOpen;
+		$topics = $paged ? $this->lessons->topicsByIds( array_values( array_unique( array_filter( array_map( static fn( GroupLessonDTO $row ): ?int => $row->lessonId, $rows ) ) ) ) ) : null;
+		$topicFor = fn( GroupLessonDTO $row ): ?string => ! $row->lessonId ? null : ( null === $topics ? $this->lessons->get( $row->lessonId )?->topic : ( $topics[ $row->lessonId ] ?? null ) );
 		$lessons = array();
 		$sessionHeads = array();
 		foreach ( $rows as $row ) {
@@ -90,11 +102,11 @@ class JournalService {
 			if ( ! $row->scheduledAt && ! $isOpen && ! $row->isFact() ) {
 				continue;
 			}
-			$lesson    = $row->lessonId ? $this->lessons->get( $row->lessonId ) : null;
+
 			$effRoomId = ! empty( $row->roomId ) ? (int) $row->roomId : $groupRoomId;
 			// Занятие без даты в КТП, но с отметками — в журнал идёт день первой отметки.
 			$heldAt    = $row->scheduledAt ?? ( $isOpen ? null : $this->attendance->firstMarkedAt( $row->id ) );
-			$topic = $lesson?->topic ?? ( $row->label ?? '' );
+			$topic = $topicFor( $row ) ?? ( $row->label ?? '' );
 			if ( ! $isOpen && null !== $row->sessionHeadId ) {
 				$sessionHeads[ $row->id ] = $row->sessionHeadId;
 				if ( '' !== $topic ) {
@@ -120,23 +132,40 @@ class JournalService {
 		// Дополнительные занятия для части группы — по столбцу на занятие (ключ — строка с наибольшим ID);
 		// «extra_students» — кто в нём участвует, остальные ячейки столбца не отмечаются.
 		if ( ! $isOpen ) {
-			$lessons = $this->withExtraColumns( $lessons, $rows, $groupRoomId, $roomNames );
+			$lessons = $this->withExtraColumns( $lessons, $rows, $groupRoomId, $roomNames, $topicFor );
 			$lessons = $this->withCalendarColumns( $lessons, $rows, $groupId, $groupRoomId, $roomNames );
 			// Журнал следует календарю, даже если строки КТП переставили или перенесли.
 			// Для одной даты сохраняем исходный порядок занятий и продолжений.
 			usort( $lessons, static fn( array $a, array $b ): int => strcmp( $a['date'], $b['date'] ) ?: strcmp( $a['scheduled_at'], $b['scheduled_at'] ) );
 		}
 
+		$months = array();
+		$month = '';
+		$columnIds = array();
+		$gradeIds = array();
+		if ( $paged ) {
+			$months = array_values( array_unique( array_map( static fn( array $lesson ): string => '' === $lesson['date'] ? 'undated' : substr( $lesson['date'], 0, 7 ), $lessons ) ) );
+			sort( $months, SORT_STRING );
+			$month = $this->chooseMonth( $months, $requestedMonth );
+			$lessons = array_values( array_filter( $lessons, static fn( array $lesson ): bool => $month === ( '' === $lesson['date'] ? 'undated' : substr( $lesson['date'], 0, 7 ) ) ) );
+			$columnIds = array_values( array_filter( array_column( $lessons, 'group_lesson_id' ) ) );
+			$gradeIds = $columnIds;
+			foreach ( $sessionHeads as $id => $head ) {
+				if ( in_array( $head, $columnIds, true ) ) { $gradeIds[] = $id; }
+			}
+		}
+
 		// Посещаемость (+/−). В открытой группе учителя нет — вручную никто не отмечает,
 		// «+» синтезируется из фактического прохождения ВСЕХ шагов урока (D-C продолжение).
 		$attendance = $isOpen
 			? $this->openCompletionMatrix( $lessons, $students, $rows )
-			: $this->attendance->matrixForGroup( $groupId );
+			: ( $paged ? $this->attendance->matrixForColumns( $groupId, $rows, $columnIds ) : $this->attendance->matrixForGroup( $groupId ) );
 
 		// Результаты работ, разложенные по занятию (T10.5): cell_works[glid][pid] = [{badge,value}].
 		$cellWorks = array();
-		$typesSet  = array();
-		foreach ( $this->gradebook->forGroup( $groupId ) as $entry ) {
+		$typesSet = $paged ? $this->gradebook->journalBadges( $groupId ) : array();
+		$entries = $paged ? $this->gradebook->forGroupLessons( $groupId, $gradeIds ) : $this->gradebook->forGroup( $groupId );
+		foreach ( $entries as $entry ) {
 			if ( null === $entry->groupLessonId || null === $entry->badge ) {
 				continue;
 			}
@@ -164,7 +193,20 @@ class JournalService {
 			'types'      => $types,
 			'open'       => $isOpen,
 			'now'        => (string) current_time( 'mysql' ),
-		);
+		) + ( null !== $requestedMonth ? array( 'paged' => $paged, 'months' => $months, 'month' => $month ) : array() );
+	}
+
+	private function chooseMonth( array $months, string $requested ): string {
+		if ( in_array( $requested, $months, true ) ) { return $requested; }
+		$dated = array_values( array_diff( $months, array( 'undated' ) ) );
+		if ( array() === $dated ) { return $months[0] ?? ''; }
+		$current = substr( (string) current_time( 'mysql' ), 0, 7 );
+		$chosen = $dated[0];
+		foreach ( $dated as $candidate ) {
+			if ( $candidate > $current ) { break; }
+			$chosen = $candidate;
+		}
+		return $chosen;
 	}
 
 	/** Свободные будущие слоты календаря — только для отображения, без записи в КТП. */
@@ -206,16 +248,16 @@ class JournalService {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	private function withExtraColumns( array $lessons, array $rows, int $groupRoomId, array $roomNames ): array {
+	private function withExtraColumns( array $lessons, array $rows, int $groupRoomId, array $roomNames, callable $topicFor ): array {
 		foreach ( ExtraLessonUnits::group( $rows ) as $unit ) {
 			$head      = $unit[0];
-			$lesson    = $head->lessonId ? $this->lessons->get( $head->lessonId ) : null;
+			$topic     = $topicFor( $head );
 			$effRoomId = ! empty( $head->roomId ) ? (int) $head->roomId : $groupRoomId;
 			$column    = array(
 				'group_lesson_id' => ExtraLessonUnits::key( $unit ),
 				'date'            => substr( (string) $head->scheduledAt, 0, 10 ),
-				'topic'           => $lesson?->topic ?? ( $head->label ?? '' ),
-				'no_topic'        => '' === trim( $lesson?->topic ?? '' ),
+				'topic'           => $topic ?? ( $head->label ?? '' ),
+				'no_topic'        => '' === trim( $topic ?? '' ),
 				'scheduled_at'    => (string) $head->scheduledAt,
 				'room'            => ( $effRoomId && isset( $roomNames[ $effRoomId ] ) ) ? $roomNames[ $effRoomId ] : '',
 				'is_continuation' => false,

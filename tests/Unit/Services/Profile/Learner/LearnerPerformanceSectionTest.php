@@ -7,6 +7,7 @@ namespace Unit\Services\Profile\Learner;
 use Inc\DTO\Assessment\AssessmentDTO;
 use Inc\DTO\Assessment\AttemptDTO;
 use Inc\DTO\Course\GradebookEntryDTO;
+use Inc\DTO\Course\SubmissionDTO;
 use Inc\DTO\Profile\LearnerContextDTO;
 use Inc\Enums\Assessment\AssessmentKind;
 use Inc\Enums\Assessment\ScoringPolicy;
@@ -31,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 class LearnerPerformanceSectionTest extends TestCase {
 
 	private GradebookService&MockObject $gradebook;
+	private SubmissionRepository&MockObject $submissions;
 	private AssessmentAttemptRepository&MockObject $attempts;
 	private AssessmentManager&MockObject $assessments;
 	private WorkMarksService&MockObject $marks;
@@ -50,7 +52,7 @@ class LearnerPerformanceSectionTest extends TestCase {
 		$this->section = new LearnerPerformanceSection(
 			$this->gradebook,
 			$this->createMock( AttendanceRepository::class ),
-			$this->createMock( SubmissionRepository::class ),
+			$this->submissions = $this->createMock( SubmissionRepository::class ),
 			$this->attempts,
 			new \Inc\Services\Course\LessonWorkLink( $this->createMock( LessonManager::class ) ),
 			$deadlines,
@@ -115,4 +117,30 @@ class LearnerPerformanceSectionTest extends TestCase {
 		self::assertSame( 'fraction', $row['display'] );
 		self::assertSame( array( 'incorrect', 'incorrect', 'correct' ), $row['marks'] );
 	}
+	public function test_grades_reuse_current_facts_and_batch_historical_rows_for_the_selected_child(): void {
+		$entry = static fn( int $person, int $gl, int $id ) => new GradebookEntryDTO(
+			studentPersonId: $person, groupId: 1, sourceType: 'submission', sourceId: $id, title: 'Работа', category: 'homework',
+			score: 1.0, maxScore: 2.0, gradedAt: '2026-10-01 09:00:00', displayType: 'fraction', groupLessonId: $gl, groupKey: 'work:5',
+		);
+		$sub = static fn( int $person, int $gl, int $id ) => SubmissionDTO::fromArray( array(
+			'id' => $id, 'student_person_id' => $person, 'group_lesson_id' => $gl, 'work_id' => 5, 'status' => 'graded',
+		) );
+		$first = $sub( 11, 10, 101 );
+		$old = $sub( 11, 20, 102 );
+		$otherChild = $sub( 12, 10, 103 );
+		$this->gradebook->method( 'forStudent' )->willReturnMap( array(
+			array( 11, array( $entry( 11, 10, 101 ), $entry( 11, 20, 102 ) ) ),
+			array( 12, array( $entry( 12, 10, 103 ) ) ),
+		) );
+		$this->submissions->expects( self::once() )->method( 'listByGroupLessons' )->with( array( 20 ), 11 )->willReturn( array( 20 => array( $old ) ) );
+		$this->submissions->expects( self::never() )->method( 'find' );
+		$this->marks->expects( self::exactly( 3 ) )->method( 'marksForSubmission' )->willReturnCallback( static function ( SubmissionDTO $sub, array $facts ): array {
+			self::assertSame( array( $sub ), $facts );
+			return 11 === $sub->studentPersonId ? array( 'correct' ) : array( 'incorrect' );
+		} );
+		$ctx = new LearnerContextDTO( array(), array(), array(), array(), array(), '2026-10-01 10:00:00' );
+		self::assertSame( array( array( 'correct' ), array( 'correct' ) ), array_column( $this->section->grades( $ctx, 11, array( 10 => array( $first ) ) ), 'marks' ) );
+		self::assertSame( array( array( 'incorrect' ) ), array_column( $this->section->grades( $ctx, 12, array( 10 => array( $otherChild ) ) ), 'marks' ) );
+	}
+
 }

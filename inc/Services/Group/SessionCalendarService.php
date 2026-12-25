@@ -38,7 +38,19 @@ class SessionCalendarService {
 			return array();
 		}
 
-		$meetings = $this->groups->getMeetings( $groupId );
+		return $this->generateSlots( $group, $this->groups->getMeetings( $groupId ) );
+	}
+
+	/** Generate directly from a full group row already selected by the caller. */
+	public function generateForGroup( object $group ): array {
+		if ( AccessMode::Individual === AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) ) ) {
+			return array();
+		}
+		$decoded = json_decode( (string) ( $group->meetings ?? '' ), true );
+		return $this->generateSlots( $group, is_array( $decoded ) ? MeetingsNormalizer::normalizeList( $decoded ) : array() );
+	}
+
+	private function generateSlots( object $group, array $meetings ): array {
 		if ( empty( $meetings ) ) {
 			return array();
 		}
@@ -67,23 +79,23 @@ class SessionCalendarService {
 				continue;
 			}
 
-			$cursor = $start;
+			// Jump directly to the first matching weekday, then advance by calendar weeks.
+			$offset = ( $weekday - (int) $start->format( 'N' ) + 7 ) % 7;
+			$cursor = $start->modify( "+{$offset} days" );
 			while ( $cursor <= $end ) {
-				if ( (int) $cursor->format( 'N' ) === $weekday ) {
-					$dateStr = $cursor->format( 'Y-m-d' );
-					if ( ! isset( $holidays[ $dateStr ] ) ) {
-						$scheduledAt = $dateStr . ' ' . $time . ':00';
-						$endsAt      = ( new \DateTimeImmutable( $scheduledAt ) )
-							->modify( "+{$durationMin} minutes" )
-							->format( 'Y-m-d H:i:s' );
-						$slots[] = array(
-							'scheduled_at' => $scheduledAt,
-							'ends_at'      => $endsAt,
-							'room'         => $roomId,
-						);
-					}
+				$dateStr = $cursor->format( 'Y-m-d' );
+				if ( ! isset( $holidays[ $dateStr ] ) ) {
+					$scheduledAt = $dateStr . ' ' . $time . ':00';
+					$endsAt      = ( new \DateTimeImmutable( $scheduledAt ) )
+						->modify( "+{$durationMin} minutes" )
+						->format( 'Y-m-d H:i:s' );
+					$slots[] = array(
+						'scheduled_at' => $scheduledAt,
+						'ends_at'      => $endsAt,
+						'room'         => $roomId,
+					);
 				}
-				$cursor = $cursor->modify( '+1 day' );
+				$cursor = $cursor->modify( '+7 days' );
 			}
 		}
 

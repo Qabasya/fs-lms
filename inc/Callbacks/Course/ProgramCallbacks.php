@@ -207,7 +207,7 @@ class ProgramCallbacks extends BaseController {
 
 		$this->requireGroupAccess( $groupId, teachingOnly: true );
 
-		$this->success( $this->program->getProgram( $groupId ) );
+		$this->success( $this->sanitizeBool( 'compact' ) ? $this->program->activityLessonChoices( $groupId ) : $this->program->getProgram( $groupId ) );
 	}
 
 	public function ajaxGetGroupActivity(): void {

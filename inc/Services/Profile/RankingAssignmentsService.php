@@ -64,7 +64,8 @@ class RankingAssignmentsService {
 		}
 		$result = array();
 		$lessonCache = array();
-		$snapshotCache = array();
+		$snapshotCache = $this->snapshots?->forLessons( array_values( array_unique( array_map( 'intval', array_column( $lessonRows, 'group_lesson_id' ) ) ) ) ) ?? array();
+		$this->lessons->prime( array_map( 'intval', array_column( $lessonRows, 'lesson_id' ) ) );
 		$assessmentCache = array();
 		$originalWorks = array();
 		$originalAssessments = array();
@@ -80,18 +81,14 @@ class RankingAssignmentsService {
 				$lessonCache[ $lessonId ] = $this->lessons->get( $lessonId );
 			}
 			$ids = array_merge( $ids, ( $lessonCache[ $lessonId ] ?? null )?->workIds() ?? array() );
-			$snapshotCache[ $originalId ] ??= $this->snapshots?->forLesson( $originalId ) ?? array();
-			$ids = array_merge( $ids, array_map( 'intval', array_keys( array_filter( $snapshotCache[ $originalId ], static fn( array $item ): bool => empty( $item['pending'] ) ) ) ) );
+			$ids = array_merge( $ids, array_map( 'intval', array_keys( array_filter( $snapshotCache[ $originalId ] ?? array(), static fn( array $item ): bool => empty( $item['pending'] ) ) ) ) );
 			$originalWorks[ (int) $original['student_person_id'] ][ $originalId ] = $ids;
 			$originalAssessments[ (int) $original['student_person_id'] ][ $originalId ] = ( $lessonCache[ $lessonId ] ?? null )?->assessmentIds() ?? array();
 		}
 		foreach ( $lessonRows as $lesson ) {
 			$groupLessonId = (int) $lesson['group_lesson_id'];
 			$progressId = (int) ( $lesson['continued_from_id'] ?? 0 ) ?: $groupLessonId;
-			if ( ! array_key_exists( $groupLessonId, $snapshotCache ) ) {
-				$snapshotCache[ $groupLessonId ] = $this->snapshots?->forLesson( $groupLessonId ) ?? array();
-			}
-			$snapshots = $snapshotCache[ $groupLessonId ];
+			$snapshots = $snapshotCache[ $groupLessonId ] ?? array();
 			$issuedSnapshots = array_filter( $snapshots, static fn( array $snapshot ): bool => empty( $snapshot['pending'] ) && isset( $snapshot['issued_at'] ) );
 			$date = $lesson['scheduled_at'] ?? $lesson['opened_at'] ?? null;
 			$opened = $lesson['opened_at'] ?? $lesson['scheduled_at'] ?? null;
@@ -209,6 +206,15 @@ class RankingAssignmentsService {
 	private function workRows( array $workAssignments, array $creditEvents, string $subject, string $from, string $until, string $now ): array {
 		$result = array();
 		$workCache = array();
+		$workIds = array();
+		foreach ( $workAssignments as $scopes ) {
+			foreach ( $scopes as $works ) {
+				foreach ( array_keys( $works ) as $id ) {
+					$workIds[ $id ] = (int) $id;
+				}
+			}
+		}
+		$this->works->prime( array_values( $workIds ) );
 		foreach ( $workAssignments as $studentId => $scopes ) {
 			foreach ( $scopes as $scope => $works ) {
 				foreach ( $works as $workId => $assignments ) {

@@ -431,6 +431,35 @@ class LearnerExamsServiceTest extends TestCase {
 		self::assertArrayNotHasKey( 'units', $card );
 	}
 
+	public function test_dashboard_result_uses_latest_revealed_historical_attempt_without_loading_sessions_or_settling_missed(): void {
+		$this->catalog = array(
+			$this->event( array( 'id' => 1, 'title' => 'Старый' ) ),
+			$this->event( array( 'id' => 2, 'title' => 'Другой предмет', 'subject_key' => 'math', 'status' => 'completed' ) ),
+			$this->event( array( 'id' => 3, 'title' => 'Скрытый' ) ),
+			$this->event( array( 'id' => 4, 'status' => 'cancelled' ) ),
+			$this->event( array( 'id' => 5, 'status' => 'draft' ) ),
+			$this->event( array( 'id' => 6 ) ),
+			$this->event( array( 'id' => 7 ) ),
+		);
+		$this->participationEventIds = range( 1, 7 );
+		foreach ( $this->participationEventIds as $id ) {
+			$this->participationsByEvent[ $id ] = $this->participation( 100 + $id, 4, array( 'id' => 70 + $id, 'event_id' => $id ) );
+		}
+		$this->attempts->method( 'find' )->willReturnCallback( fn( int $id ): AttemptDTO => $this->attempt( 107 === $id ? null : sprintf( '2026-03-%02d 10:00:00', $id - 90 ), 106 === $id ? 'in_progress' : 'graded' ) );
+		$this->sessions->expects( self::never() )->method( 'findByEvent' );
+		$this->sessions->expects( self::never() )->method( 'find' );
+		$this->registrations->expects( self::never() )->method( 'findActive' );
+		$this->noShow->expects( self::never() )->method( 'markMissed' );
+		$called = array();
+		$this->reviews->expects( self::exactly( 2 ) )->method( 'forStudent' )->willReturnCallback( function( int $person, int $event ) use ( &$called ): array {
+			self::assertSame( self::PERSON, $person );
+			$called[] = $event;
+			return 3 === $event ? array( 'revealed' => false ) : array( 'revealed' => true, 'result' => array( 'primary' => 18 ), 'approved_at' => '2026-03-12 10:00:00', 'units' => array( 'not needed' ) );
+		} );
+		self::assertSame( array( 'title' => 'Другой предмет', 'result' => array( 'primary' => 18 ), 'approved_at' => '2026-03-12 10:00:00' ), $this->service->latestApprovedResultCard( self::PERSON ) );
+		self::assertSame( array( 3, 2 ), $called );
+	}
+
 	public function test_registration_block_carries_participation_version_for_stale_tab_protection(): void {
 		$this->now = '2026-03-12 06:00:00';
 		$this->arrangeRegistered( null, 11 );

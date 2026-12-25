@@ -8,6 +8,8 @@ use Inc\Callbacks\System\AdminCallbacks;
 use Inc\Contracts\ServiceInterface;
 use Inc\Controllers\Builders\SubjectsMenuBuilder;
 use Inc\Core\BaseController;
+use Inc\Core\Container;
+use Inc\Core\DeferredCallbacks;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Menu;
 use Inc\Registrars\MenuRegistrar;
@@ -51,61 +53,28 @@ class AdminController extends BaseController implements ServiceInterface {
 
 	use TemplateRenderer;
 
-	/**
-	 * Конструктор контроллера.
-	 *
-	 * Внедряет все необходимые зависимости через конструктор.
-	 * Использует property promotion (PHP 8.4) для одновременного объявления
-	 * свойств и их инициализации.
-	 *
-	 * @param MenuRegistrar       $menu_registrar        Регистратор меню.
-	 *                                                    Отвечает за вызов функций add_menu_page() и add_submenu_page().
-	 *
-	 * @param AdminCallbacks      $callbacks             Объект с коллбеками для отрисовки страниц.
-	 *                                                    Содержит методы adminDashboard(), settingsPage(), boilerplatePage().
-	 *
-	 * @param SubjectsMenuBuilder $subjects_menu_builder Билдер меню предметов.
-	 *                                                    Строит конфигурации страниц для каждого предмета динамически.
-	 */
 	public function __construct(
-		private readonly MenuRegistrar $menu_registrar,
-		private readonly AdminCallbacks $callbacks,
-		private readonly SubjectsMenuBuilder $subjects_menu_builder
-
+		private readonly Container $container,
+		private readonly DeferredCallbacks $deferred,
 	) {
 		parent::__construct();
 	}
 
-	/**
-	 * Регистрирует все административные меню плагина.
-	 *
-	 * Основной метод, реализующий интерфейс ServiceInterface.
-	 * Вызывается при инициализации плагина для построения структуры админ-панели.
-	 *
-	 * Алгоритм работы:
-	 * 1. Сбор конфигураций главных страниц меню
-	 * 2. Сбор конфигураций всех подстраниц
-	 * 3. Передача данных в MenuRegistrar и выполнение регистрации
-	 * 4. Очистка дублирующихся пунктов меню
-	 *
-	 * @return void
-	 */
+	/** Register only hooks; the administrative menu is not needed by frontend or AJAX requests. */
 	public function register(): void {
-		// Сбор конфигураций главных страниц
-		$pages = $this->buildMainPages();
-
-		// Сбор конфигураций всех подстраниц
-		$subpages = $this->buildAllSubPages();
-
-		// Передаём данные в регистратор и выполняем регистрацию
-		$this->menu_registrar->addPages( $pages )
-							->addSubPages( $subpages )
-							->register();
-
-		// Удаляем дублирующиеся пункты меню, созданные WordPress автоматически
+		add_action( 'admin_menu', array( $this, 'registerMenus' ) );
 		$this->removeAutoSubMenuItems();
-
 		$this->registerHttpsNotice();
+	}
+
+	public function registerMenus(): void {
+		$pages = $this->buildMainPages();
+		$subpages = $this->buildAllSubPages();
+		// MenuManager registers synchronously when admin_menu is running.
+		$this->container->get( MenuRegistrar::class )
+			->addPages( $pages )
+			->addSubPages( $subpages )
+			->register();
 	}
 
 	// ============================ ФУНКЦИОНАЛ РЕГИСТРАТОРА ============================ //
@@ -130,7 +99,7 @@ class AdminController extends BaseController implements ServiceInterface {
 	 *     menu_title: string,
 	 *     capability: string,
 	 *     menu_slug: string,
-	 *     callback: array{0: AdminCallbacks, 1: string},
+	 *     callback: callable,
 	 *     icon_url: string,
 	 *     position: int
 	 * }> Конфигурация главных страниц
@@ -143,14 +112,14 @@ class AdminController extends BaseController implements ServiceInterface {
 				'menu_title' => "FS LMS", // Прописано вручную название пункта в меню
 				'capability' => Capability::ManageLmsPlatform->value,
 				'menu_slug'  => Menu::Main->value,
-				'callback'   => array( $this->callbacks, Menu::Main->callback() ),
+				'callback'   => $this->deferred->callback( AdminCallbacks::class, Menu::Main->callback() ),
 				'icon_url'   => 'dashicons-dashboard',
 				'position'   => 4,
 			),
 		);
 
 		// Добавляем страницы предметов из билдера
-		return array_merge( $pages, $this->subjects_menu_builder->buildPages() );
+		return array_merge( $pages, $this->container->get( SubjectsMenuBuilder::class )->buildPages() );
 	}
 
 	/**
@@ -168,7 +137,7 @@ class AdminController extends BaseController implements ServiceInterface {
 	 *     menu_title: string,
 	 *     capability: string,
 	 *     menu_slug: string,
-	 *     callback: array{0: AdminCallbacks, 1: string}
+	 *     callback: callable
 	 * }> Конфигурация всех подстраниц
 	 */
 	private function buildAllSubPages(): array {
@@ -182,7 +151,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title' => Menu::Main->menu_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::Main->value,
-			'callback'    => array( $this->callbacks, Menu::Main->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::Main->callback() ),
 		);
 
 		// Страница настроек плагина Settings
@@ -192,7 +161,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::Settings->menu_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::Settings->value,
-			'callback'    => array( $this->callbacks, Menu::Settings->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::Settings->callback() ),
 		);
 
 		// Скрытая страница управления типовыми условиями (не отображается в боковом меню) BoilerplateManager
@@ -206,7 +175,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::BoilerplateManager->menu_title(),
 			'capability'  => Capability::ManageSubjects->value,
 			'menu_slug'   => Menu::BoilerplateManager->value,
-			'callback'    => array( $this->callbacks, Menu::BoilerplateManager->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::BoilerplateManager->callback() ),
 		);
 
 		// Скрытая страница разового переноса заданий (легаси-импорт), недоступна из бокового меню
@@ -216,7 +185,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::LegacyTaskImport->menu_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::LegacyTaskImport->value,
-			'callback'    => array( $this->callbacks, Menu::LegacyTaskImport->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::LegacyTaskImport->callback() ),
 		);
 
 		// ===== НОВЫЕ СТРАНИЦЫ ДОБАВЛЯТЬ ЗДЕСЬ =====//
@@ -227,7 +196,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::Groups->menu_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::Groups->value,
-			'callback'    => array( $this->callbacks, Menu::Groups->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::Groups->callback() ),
 		);
 
 		// Список пользователей UserList
@@ -237,7 +206,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::UserList->menu_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::UserList->value,
-			'callback'    => array( $this->callbacks, Menu::UserList->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::UserList->callback() ),
 		);
 
 		// Журналы Logs
@@ -247,7 +216,7 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::Logs->page_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::Logs->value,
-			'callback'    => array( $this->callbacks, Menu::Logs->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::Logs->callback() ),
 		);
 
 		// Центр печати PrintCenter
@@ -257,11 +226,11 @@ class AdminController extends BaseController implements ServiceInterface {
 			'menu_title'  => Menu::PrintCenter->menu_title(),
 			'capability'  => Capability::ManageLmsPlatform->value,
 			'menu_slug'   => Menu::PrintCenter->value,
-			'callback'    => array( $this->callbacks, Menu::PrintCenter->callback() ),
+			'callback'    => $this->deferred->callback( AdminCallbacks::class, Menu::PrintCenter->callback() ),
 		);
 
 		// Добавляем подстраницы предметов (каждый предмет — отдельная подстраница)
-		return array_merge( $subpages, $this->subjects_menu_builder->buildSubPages() );
+		return array_merge( $subpages, $this->container->get( SubjectsMenuBuilder::class )->buildSubPages() );
 	}
 
 	// ====================== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ======================

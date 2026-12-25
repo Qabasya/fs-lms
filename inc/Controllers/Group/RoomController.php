@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Controllers\Group;
 
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 use Inc\Callbacks\Course\RoomCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
@@ -15,18 +16,16 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class RoomController extends AjaxController {
 
-	public function __construct(
-		private readonly RoomCallbacks $callbacks,
-	) {
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
 	protected function ajaxActions(): array {
 		return array(
-			array( AjaxHook::GetRooms,        $this->callbacks ),
-			array( AjaxHook::SaveRoom,        $this->callbacks ),
-			array( AjaxHook::DeleteRoom,      $this->callbacks ),
-			array( AjaxHook::AssignGroupRoom, $this->callbacks ),
+			$this->deferred->ajax( AjaxHook::GetRooms, RoomCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveRoom, RoomCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::DeleteRoom, RoomCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::AssignGroupRoom, RoomCallbacks::class ),
 		);
 	}
 }

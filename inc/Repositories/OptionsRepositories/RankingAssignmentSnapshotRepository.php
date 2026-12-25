@@ -13,6 +13,15 @@ class RankingAssignmentSnapshotRepository {
 		return is_array( $all ) && isset( $all[ $lessonId ] ) && is_array( $all[ $lessonId ] ) ? $all[ $lessonId ] : array();
 	}
 
+	/** Read the serialized option once per calculation, selecting only requested lessons. */
+	public function forLessons( array $lessonIds ): array {
+		if ( ! $lessonIds ) {
+			return array();
+		}
+		$all = get_option( OptionName::RankingAssignmentSnapshots->value, array() );
+		return is_array( $all ) ? array_filter( array_intersect_key( $all, array_fill_keys( $lessonIds, true ) ), 'is_array' ) : array();
+	}
+
 	/** Снимок из БД под общей блокировкой, без устаревшего object cache. */
 	public function forLessonFresh( int $lessonId ): array {
 		$wpdb = $GLOBALS['wpdb'];

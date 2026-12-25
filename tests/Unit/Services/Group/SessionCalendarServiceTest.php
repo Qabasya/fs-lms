@@ -41,6 +41,45 @@ class SessionCalendarServiceTest extends TestCase {
 		self::assertSame( array( 2, 3, 2, 3 ), array_column( $slots, 'room' ) );
 	}
 
+	public function test_generate_from_loaded_group_uses_no_group_queries(): void {
+		$this->groups->expects( self::never() )->method( 'findById' );
+		$this->groups->expects( self::never() )->method( 'getMeetings' );
+		$this->periods->method( 'getById' )->with( 'p' )->willReturn( new AcademicPeriodDTO(
+			id: 'p', name: 'Test', start_date: '2026-05-02', end_date: '2026-05-16', holidays: array( '2026-05-09' ),
+		) );
+		$group = (object) array( 'id' => 5, 'academic_period_id' => 'p', 'meetings' => '[{"day":"sat","start":"11:00","end":"11:45","room":3}]' );
+		$slots = $this->service->generateForGroup( $group );
+		self::assertSame( array( '2026-05-02 11:00:00', '2026-05-16 11:00:00' ), array_column( $slots, 'scheduled_at' ) );
+		self::assertSame( array( '2026-05-02 11:45:00', '2026-05-16 11:45:00' ), array_column( $slots, 'ends_at' ) );
+		self::assertSame( array( 3, 3 ), array_column( $slots, 'room' ) );
+	}
+
+	public function test_weekly_iteration_matches_daily_reference_for_all_weekdays_and_year_boundary(): void {
+		$start = '2026-09-02';
+		$end = '2027-05-31';
+		$holidays = array( '2026-12-31', '2027-01-01', '2027-05-31' );
+		$this->periods->method( 'getById' )->willReturn( new AcademicPeriodDTO( id: 'p', name: 'Test', start_date: $start, end_date: $end, holidays: $holidays ) );
+		$meetings = array();
+		foreach ( array( 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun' ) as $day ) {
+			$meetings[] = array( 'day' => $day, 'start' => '09:00', 'end' => '10:00', 'room' => 1 );
+		}
+		$meetings[] = array( 'day' => 'wed', 'start' => '23:30', 'end' => '23:59', 'room' => 2 );
+		$group = (object) array( 'academic_period_id' => 'p', 'meetings' => json_encode( $meetings ) );
+
+		$expected = array();
+		for ( $date = new \DateTimeImmutable( $start ); $date->format( 'Y-m-d' ) <= $end; $date = $date->modify( '+1 day' ) ) {
+			$day = $date->format( 'Y-m-d' );
+			if ( in_array( $day, $holidays, true ) ) {
+				continue;
+			}
+			$expected[] = array( 'scheduled_at' => $day . ' 09:00:00', 'ends_at' => $day . ' 10:00:00', 'room' => 1 );
+			if ( '3' === $date->format( 'N' ) ) {
+				$expected[] = array( 'scheduled_at' => $day . ' 23:30:00', 'ends_at' => $day . ' 23:59:00', 'room' => 2 );
+			}
+		}
+		self::assertSame( $expected, $this->service->generateForGroup( $group ) );
+	}
+
 	/** T12.4: periodMeta() отдаёт время занятия по дате ('16:00–17:30') из слотов. */
 	public function test_period_meta_returns_lesson_times_per_date(): void {
 		$group              = new \stdClass();

@@ -22,10 +22,21 @@ let root = null;
 let state = null;
 let api = null;
 let journalRequest = 0;
+const pendingWrites = new Set();
+
+function writeAttendance(action, params) {
+    const request = api(action, params);
+    pendingWrites.add(request);
+    request.then(() => pendingWrites.delete(request), () => pendingWrites.delete(request));
+    return request;
+}
+
+const monthParam = value => value === 'undated' ? value : /^\d{4}-(0[1-9]|1[0-2])(?:$|-)/.test(value || '') ? value.slice(0, 7) : '';
 
 /** @param {{ openSummary?: (groupId: number, personId: number) => void }} [handlers] */
 export async function renderJournal(r, handlers = {}) {
     root = r;
+    const request = ++journalRequest;
     const p = window.fsProfile || {};
     // Группа и месяц из адреса (nav-state.js): «Назад» из плеера возвращает в тот же журнал.
     const nav = readNav('journal');
@@ -34,7 +45,10 @@ export async function renderJournal(r, handlers = {}) {
         groups,
         cfg:     p.journal || null,
         groupId: (groups.find(g => String(g.id) === nav.g) || groups[0] || {}).id ?? null,
-        pendingMonth: nav.m || null,
+        pendingMonth: monthParam(nav.m),
+        loading: false,
+        error: '',
+        paged: false,
         data:    null,
         filters: null,
         months:  [],   // T11.5: список месяцев 'YYYY-MM', отсортированный
@@ -45,20 +59,9 @@ export async function renderJournal(r, handlers = {}) {
     api = createApi(state.cfg);
     if (!state.groups.length || !state.cfg) { root.innerHTML = emptyHtml('Нет групп', 'За вами не закреплены группы.'); return; }
     const initial = state;
-    if (initial.autoSelect && p.dashboard) {
-        try {
-            const dashboard = await createApi(p.dashboard)('getDashboard', {});
-            if (state !== initial) return;
-            if (initial.autoSelect) {
-                const current = groups.find(g => g.id === dashboard.current_group_id);
-                if (current) { state.groupId = current.id; state.pendingMonth = null; }
-            } else { return; }
-        } catch {
-            // Недоступность главной не мешает открыть журнал с прежним выбором.
-            if (state !== initial || !initial.autoSelect) return;
-        }
-    }
-    load();
+    // A same-tick explicit navigation (e.g. notification) wins before the first request.
+    await Promise.resolve();
+    if (state === initial && request === journalRequest) load(initial.autoSelect);
 }
 
 /** Вызывается из сайдбара (app.js) при выборе группы. */
@@ -67,25 +70,55 @@ export function setJournalGroup(gid, date = '') {
     if (!group) return;
     state.autoSelect = false;
     state.groupId = group.id;
-    state.pendingMonth = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : null;
+    state.pendingMonth = monthParam(date);
+    state.data = null;
+    state.months = [];
+    state.monthIdx = 0;
+    state.filters = null;
+    state.paged = false;
     load();
 }
 
-async function load() {
+async function load(auto = false, preserveFilters = false) {
     if (!state.groupId) { root.innerHTML = emptyHtml('Нет группы', ''); return; }
     const request = ++journalRequest;
+    const groupId = state.groupId;
+    const month = state.pendingMonth || '';
+    const previousTypes = state.data?.types || [];
+    const previousFilters = state.filters;
+    state.loading = true;
+    state.error = '';
+    if (typeof document !== 'undefined' && root.classList?.contains('active')) {
+        closeCtxMenu();
+        closeGradePop();
+    }
+    render();
+    // A month opened while a keypress/bulk write is in flight must read the committed marks.
+    if (pendingWrites.size) await Promise.allSettled([...pendingWrites]);
+    if (request !== journalRequest) return;
     try {
-        const data = await api('getJournal', { group_id: state.groupId });
+        const data = await api('getJournal', { group_id: groupId, monthly: 1, ...(month ? { month } : {}), ...(auto ? { auto_select: 1, available_group_ids: state.groups.map(g => Number(g.id)) } : {}) });
         if (request !== journalRequest) return;
+        if (auto) {
+            const selected = state.groups.find(g => Number(g.id) === Number(data.group_id));
+            if (selected && selected.id !== state.groupId) {
+                state.groupId = selected.id;
+                state.pendingMonth = '';
+            }
+        }
+        state.autoSelect = false;
         state.data = data;
+        state.paged = data.paged === true;
     } catch (e) {
         if (request !== journalRequest) return;
-        root.innerHTML = emptyHtml('Не удалось загрузить журнал', e.message);
+        state.loading = false;
+        state.error = e.message || 'Ошибка загрузки';
+        render();
         return;
     }
+    state.loading = false;
     state.data.students.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-    // По умолчанию показываем все присутствующие типы работ.
-    state.filters = new Set(state.data.types || []);
+    state.filters = new Set((state.data.types || []).filter(t => !preserveFilters || !previousTypes.includes(t) || previousFilters?.has(t)));
     computeMonths();
     render();
 }
@@ -97,9 +130,16 @@ function computeMonths() {
     if (state.data.open) {
         state.months = [];
         state.monthIdx = 0;
+        state.pendingMonth = '';
         return;
     }
-    const set = new Set((state.data.lessons || []).map(l => l.date.slice(0, 7)));
+    if (state.paged) {
+        state.months = state.data.months || [];
+        state.monthIdx = Math.max(0, state.months.indexOf(state.data.month));
+        state.pendingMonth = '';
+        return;
+    }
+    const set = new Set((state.data.lessons || []).map(l => l.date.slice(0, 7) || 'undated'));
     state.months = [...set].sort();
     // По умолчанию — текущий месяц, иначе последний прошедший, иначе первый.
     const cur = todayIso().slice(0, 7);
@@ -120,14 +160,15 @@ function computeMonths() {
 function lessonsForMonth() {
     if (!state.data) return [];
     const m = state.months[state.monthIdx];
-    if (!m) return state.data.lessons || [];
-    return (state.data.lessons || []).filter(l => l.date.slice(0, 7) === m);
+    if (!m || state.paged) return state.data.lessons || [];
+    return (state.data.lessons || []).filter(l => (l.date.slice(0, 7) || 'undated') === m);
 }
 
 /** Человекочитаемая метка активного месяца, напр. «Июль 2026». */
 function monthLabel() {
     const m = state.months[state.monthIdx];
     if (!m) return '';
+    if (m === 'undated') return 'Без даты';
     const [y, mm] = m.split('-');
     return `${MONTHS_RU[+mm - 1]} ${y}`;
 }
@@ -136,7 +177,10 @@ function changeMonth(delta) {
     const next = state.monthIdx + delta;
     if (next < 0 || next >= state.months.length) return;
     state.monthIdx = next;
-    render();
+    if (state.paged) {
+        state.pendingMonth = state.months[next];
+        load(false, true);
+    } else render();
 }
 
 function group() { return state.groups.find(g => g.id === state.groupId) || state.groups[0]; }
@@ -150,8 +194,14 @@ function openGroupMenu() {
 function render() {
     const d = state.data;
     const g = group();
-    saveNav('journal', { g: state.groupId, m: state.months[state.monthIdx] || '' });
+    saveNav('journal', { g: state.groupId, m: state.pendingMonth || state.months[state.monthIdx] || '' });
+    if (root.classList?.contains('active')) state.handlers.onGroupSelected?.(g);
 
+    if (state.loading || state.error) {
+        root.innerHTML = wrap(g, state.loading ? '<div class="j-empty" role="status">Загрузка…</div>' : `<div class="j-empty"><p role="alert">${esc(state.error)}</p><button type="button" class="prof-btn prof-btn-sm" data-j-retry>Повторить загрузку</button></div>`);
+        bindChrome();
+        return;
+    }
     if (!d.students.length) {
         root.innerHTML = wrap(g, emptyInline('В группе нет активных учеников.'));
         bindChrome();
@@ -199,6 +249,7 @@ function render() {
 
 /** Навешивает обработчики на общие элементы шапки (группа + пагинация месяцев + фильтры). */
 function bindChrome() {
+    root.querySelector('[data-j-retry]')?.addEventListener('click', () => load(state.autoSelect, state.paged));
     const gBtn = root.querySelector('#jGroupBtn');
     if (gBtn) gBtn.addEventListener('click', openGroupMenu);
     const legendBtn = root.querySelector('#jLegendBtn');
@@ -228,8 +279,7 @@ function wrap(g, inner) {
             <button type="button" class="jm-arrow" data-mnav="-1" ${atFirst ? 'disabled' : ''} aria-label="Предыдущий месяц">‹</button>
             <div class="jm-label">${esc(monthLabel())}</div>
             <button type="button" class="jm-arrow" data-mnav="1" ${atLast ? 'disabled' : ''} aria-label="Следующий месяц">›</button>` : ''}
-            <span class="jm-count">${d.students.length} уч. · ${monthLessons.length} занятий</span>
-            ${filterBar()}
+            ${state.loading || state.error ? '' : `<span class="jm-count">${d.students.length} уч. · ${monthLessons.length} занятий</span>${filterBar()}`}
             <button type="button" class="jm-info" id="jLegendBtn" aria-label="Обозначения и клавиши" data-tooltip-placement="anchor" data-tooltip="Обозначения и клавиши">${icoInfo(16)}</button>
         </div>
         <div class="prof-journal-wrap">${inner}</div>
@@ -451,7 +501,9 @@ function openAttPopover(glid, pid, td) {
  * `present === null` — снять отметку.
  */
 async function markAttendance(glid, pid, present) {
-    const row = state.data.attendance[glid] = state.data.attendance[glid] || {};
+    if (state.loading || state.error) return;
+    const data = state.data;
+    const row = data.attendance[glid] = data.attendance[glid] || {};
     const had = pid in row;
     const before = row[pid];
     if (null === present && !had) return;
@@ -459,11 +511,11 @@ async function markAttendance(glid, pid, present) {
     refreshAttCell(glid, pid);
     try {
         await (null === present
-            ? api('clearAttendance', { group_lesson_id: glid, student_person_id: pid })
-            : api('saveAttendance', { group_lesson_id: glid, student_person_id: pid, is_present: present ? '1' : '0' }));
+            ? writeAttendance('clearAttendance', { group_lesson_id: glid, student_person_id: pid })
+            : writeAttendance('saveAttendance', { group_lesson_id: glid, student_person_id: pid, is_present: present ? '1' : '0' }));
     } catch (err) {
         if (had) { row[pid] = before; } else { delete row[pid]; }
-        refreshAttCell(glid, pid);
+        if (state.data === data && !state.loading && !state.error) refreshAttCell(glid, pid);
         toast(err.message, 'error');
     }
 }
@@ -528,11 +580,15 @@ function openColumnMenu(glid, th) {
     menu.querySelectorAll('.ctx-item').forEach(it => it.addEventListener('click', async () => {
         const present = it.dataset.bulk === '1';
         closeCtxMenu();
+        if (state.loading || state.error) return;
+        const data = state.data;
         try {
-            await api('bulkAttendance', { group_lesson_id: glid, is_present: present ? '1' : '0' });
-            const row = state.data.attendance[glid] = state.data.attendance[glid] || {};
-            state.data.students.forEach(s => { row[s.person_id] = present; });
-            state.data.students.forEach(s => refreshAttCell(glid, s.person_id));
+            await writeAttendance('bulkAttendance', { group_lesson_id: glid, is_present: present ? '1' : '0' });
+            const row = data.attendance[glid] = data.attendance[glid] || {};
+            const participants = data.lessons.find(l => l.group_lesson_id === glid)?.extra_students;
+            const students = data.students.filter(s => !participants || participants.includes(s.person_id));
+            students.forEach(s => { row[s.person_id] = present; });
+            if (state.data === data && !state.loading && !state.error) students.forEach(s => refreshAttCell(glid, s.person_id));
             toast(present ? 'Все отмечены присутствующими' : 'Все отмечены отсутствующими');
         } catch (err) { toast(err.message, 'error'); }
     }));

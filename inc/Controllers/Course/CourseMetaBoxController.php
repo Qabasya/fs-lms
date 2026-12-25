@@ -6,7 +6,7 @@ namespace Inc\Controllers\Course;
 
 use Inc\Contracts\ServiceInterface;
 use Inc\Core\BaseController;
-use Inc\Repositories\OptionsRepositories\SubjectRepository;
+use Inc\Core\Container;
 use Inc\Services\Course\CourseBuilderService;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Shared\Traits\TemplateRenderer;
@@ -24,8 +24,7 @@ class CourseMetaBoxController extends BaseController implements ServiceInterface
 	use TemplateRenderer;
 
 	public function __construct(
-		private readonly SubjectRepository    $subjects,
-		private readonly CourseBuilderService $builder,
+		private readonly Container $container,
 	) {
 		parent::__construct();
 	}
@@ -82,6 +81,6 @@ class CourseMetaBoxController extends BaseController implements ServiceInterface
 		if ( ! PostTypeResolver::isCoursePostType( $post->post_type ) ) {
 			return;
 		}
-		$this->builder->publishCourseLessons( $post->ID );
+		$this->container->get( CourseBuilderService::class )->publishCourseLessons( $post->ID );
 	}
 }

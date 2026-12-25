@@ -122,6 +122,38 @@ class AdminAlertServiceTest extends TestCase {
 		self::assertSame( '2026-05-04 10:00:00', $out[0]['latest_due'] );
 	}
 
+	public function test_dashboard_streaks_reuse_one_group_record_and_lesson_snapshot(): void {
+		$groups = array( $this->group(), (object) array( 'id' => 6, 'name' => 'Shared', 'is_shared' => 1 ), (object) array( 'id' => 7, 'name' => 'Open', 'access_mode' => 'open' ) );
+		$records = array( $this->record( 10 ), $this->record( 11 ) );
+		$rows = array( $this->lesson( 101 ), $this->lesson( 102, array( 'kind' => 'individual' ) ) );
+		$this->groups->expects( self::once() )->method( 'findAll' )->willReturn( $groups );
+		$this->records->expects( self::once() )->method( 'findActiveByGroups' )->with( array( 5 ) )->willReturn( array( 5 => $records ) );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroups' )->with( array( 5 ), true )->willReturn( array( 5 => $rows ) );
+		$this->records->expects( self::never() )->method( 'findActiveByGroupId' );
+		$this->groupLessons->expects( self::never() )->method( 'listByGroup' );
+		$this->attendance->expects( self::once() )->method( 'absenceStreaks' )->with( 5, $rows )->willReturn( array( 10 => array( 102, 101 ), 99 => array( 102, 101 ) ) );
+		$this->homework->expects( self::once() )->method( 'dueHomework' )->with( array( $rows[0] ), '2026-05-20 12:00:00' )->willReturn( $this->dueHomework() );
+		$this->submissions->method( 'listForGradebookByGroup' )->willReturn( array( $this->submitted( 11, 103, 53 ) ) );
+
+		$out = $this->service->forDashboard();
+		self::assertSame( array( 'absence', 'homework' ), array_column( $out, 'kind' ) );
+		self::assertSame( array( 10, 10 ), array_column( $out, 'person_id' ) );
+		self::assertSame( array( 2, 4 ), array_column( $out, 'count' ) );
+		self::assertSame( '101:51', $out[1]['first_key'] );
+	}
+
+	public function test_dashboard_reuses_known_empty_and_nonempty_programs_and_fetches_only_missing_groups(): void {
+		$groups = array( $this->group(), (object) array( 'id' => 6, 'name' => 'Empty' ), (object) array( 'id' => 7, 'name' => 'New' ) );
+		$records = array( 5 => array( $this->record( 10 ) ) );
+		$rows = array( $this->lesson( 101 ) );
+		$this->groups->method( 'findAll' )->willReturn( $groups );
+		$this->records->method( 'findActiveByGroups' )->with( array( 5, 6, 7 ) )->willReturn( $records );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroups' )->with( array( 7 ), true )->willReturn( array() );
+		$this->groupLessons->expects( self::never() )->method( 'listByGroup' );
+		$this->homework->expects( self::once() )->method( 'dueHomework' )->with( $rows )->willReturn( array() );
+		self::assertSame( array(), $this->service->forDashboard( array( 5 => $rows, 6 => array() ) ) );
+	}
+
 	/** Ровно три несданных подряд — порог; две — ещё нет. */
 	public function test_homework_streak_threshold_is_three(): void {
 		$this->groups->method( 'findAll' )->willReturn( array( $this->group() ) );

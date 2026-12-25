@@ -106,3 +106,67 @@ test('prefetch прогревает кеш', async () => {
     await api('getThing', { id: 7 });
     assert.equal(calls.length, 1);
 });
+
+test('явно разделяемое чтение объединяет только незавершённые одинаковые запросы и возвращает независимые копии', async () => {
+    const pending = [];
+    const calls = stubTransport({ get_thing: () => new Promise(resolve => pending.push(resolve)) });
+    const api = FS_LMS_API.createApi(block, { share: ['getThing'] });
+    const first = api('getThing', { id: 1, period: 2 });
+    const second = api('getThing', { period: 2, id: 1 });
+    const distinct = api('getThing', { id: 2, period: 2 });
+    assert.equal(calls.length, 2);
+    pending[0]({ list: [1] });
+    pending[1]({ list: [2] });
+    (await first).list.push(9);
+    assert.deepEqual(await second, { list: [1] });
+    assert.deepEqual(await distinct, { list: [2] });
+    const later = api('getThing', { id: 1, period: 2 });
+    assert.equal(calls.length, 3);
+    pending[2]({ list: [3] });
+    assert.deepEqual(await later, { list: [3] });
+});
+
+test('инвалидация записи не даёт старому разделяемому чтению вернуть данные и не блокирует новый запрос', async () => {
+    const pending = [];
+    const calls = stubTransport({ get_thing: () => new Promise(resolve => pending.push(resolve)) });
+    const api = FS_LMS_API.createApi(block, { share: ['getThing', 'saveThing'] });
+    const first = api('getThing', {id: 1});
+    const rejected = assert.rejects(first, {code: 'STALE_READ'});
+    await Promise.all([api('saveThing', {}), api('saveThing', {})]);
+    const second = api('getThing', {id: 1});
+    pending[0]({v: 'old'});
+    await rejected;
+    pending[1]({v: 'new'});
+    assert.deepEqual(await second, {v: 'new'});
+    assert.equal(calls.filter(action => action === 'save_thing').length, 2);
+});
+
+test('разные nonce и дети не разделяют запрос; отказ позволяет повторить', async () => {
+    const pending = [];
+    const calls = stubTransport({ get_thing: () => new Promise((resolve, reject) => pending.push({resolve, reject})) });
+    const api = FS_LMS_API.createApi(block, { share: ['getThing'] });
+    const other = FS_LMS_API.createApi({...block, nonce: 'other'}, { share: ['getThing'] });
+    const one = api('getThing', {student_person_id: 1});
+    const two = api('getThing', {student_person_id: 2});
+    const three = other('getThing', {student_person_id: 1});
+    assert.equal(calls.length, 3);
+    const rejected = assert.rejects(one, /network/);
+    pending[0].reject(new Error('network'));
+    pending[1].resolve({v: 2});
+    pending[2].resolve({v: 3});
+    await rejected;
+    await Promise.all([two, three]);
+    const retry = api('getThing', {student_person_id: 1});
+    assert.equal(calls.length, 4);
+    pending[3].resolve({v: 4});
+    assert.deepEqual(await retry, {v: 4});
+});
+
+test('файлы и вложенные параметры не объединяются даже при явно включённом чтении', async () => {
+    const calls = stubTransport();
+    const api = FS_LMS_API.createApi(block, { share: ['getThing'] });
+    const blob = new Blob(['content']);
+    await Promise.all([api('getThing', {file: blob}), api('getThing', {file: blob})]);
+    await Promise.all([api('getThing', {list: [1]}), api('getThing', {list: [1]})]);
+    assert.equal(calls.length, 4);
+});

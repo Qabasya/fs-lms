@@ -4,7 +4,6 @@ namespace Unit\Services\Profile\Learner;
 
 use Inc\DTO\Course\CourseDTO;
 use Inc\DTO\Course\LessonDTO;
-use Inc\DTO\Enrollment\StudentRecordDTO;
 use Inc\DTO\Subject\SubjectDTO;
 use Inc\Managers\Course\CourseManager;
 use Inc\Managers\Course\LessonManager;
@@ -41,7 +40,7 @@ class SelfPacedCourseCatalogTest extends TestCase {
 	}
 
 	private function eligible(): void {
-		$this->access->method( 'eligibleBasis' )->willReturn( StudentRecordDTO::fromArray( array() ) );
+		$this->access->method( 'eligibleSubjectKeys' )->willReturn( array( 'inf' ) );
 	}
 
 	public function test_preview_whitelists_titles_and_removes_private_content_and_resource_links(): void {
@@ -71,12 +70,14 @@ class SelfPacedCourseCatalogTest extends TestCase {
 	}
 
 	public function test_existing_service_enrollment_deduplicates_offer(): void {
+		$this->eligible();
 		$this->courses->method( 'getBankBySubject' )->willReturn( array( $this->course() ) );
 		$this->access->expects( self::never() )->method( 'assertReady' );
 		self::assertSame( array(), $this->catalog->offers( 10, array( array( 'self_paced_course_id' => 8 ) ), true ) );
 	}
 
 	public function test_disabled_or_unpublished_courses_are_never_offered(): void {
+		$this->eligible();
 		$this->courses->method( 'getBankBySubject' )->willReturn( array( $this->course( array( 'self_paced_enabled' => false ) ), $this->course( array( 'status' => 'draft' ) ) ) );
 		$this->access->expects( self::never() )->method( 'assertReady' );
 		self::assertSame( array(), $this->catalog->offers( 10, array(), true ) );
@@ -84,8 +85,18 @@ class SelfPacedCourseCatalogTest extends TestCase {
 
 	public function test_no_eligible_audience_excludes_offer(): void {
 		$this->courses->method( 'getBankBySubject' )->willReturn( array( $this->course() ) );
-		$this->access->method( 'eligibleBasis' )->willReturn( null );
+		$this->access->method( 'eligibleSubjectKeys' )->willReturn( array() );
 		self::assertSame( array(), $this->catalog->offers( 10, array(), true ) );
+	}
+
+	public function test_catalog_checks_audience_once_for_multiple_offers_and_never_grants_start_to_parent(): void {
+		$this->courses->method( 'getBankBySubject' )->willReturn( array( $this->course(), $this->course( array( 'id' => 9 ) ), $this->course( array( 'id' => 10, 'audience_subject_keys' => array( 'math' ) ) ) ) );
+		$this->access->expects( self::once() )->method( 'eligibleSubjectKeys' )->with( 10 )->willReturn( array( 'inf' ) );
+		$this->access->expects( self::never() )->method( 'eligibleBasis' );
+		$this->access->expects( self::exactly( 2 ) )->method( 'assertReady' );
+		$cards = $this->catalog->offers( 10, array(), false );
+		self::assertSame( array( 8, 9 ), array_column( $cards, 'course_id' ) );
+		self::assertSame( array( false, false ), array_column( $cards, 'can_start' ) );
 	}
 
 	public function test_stale_or_invalid_program_is_not_offered(): void {

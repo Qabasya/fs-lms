@@ -17,9 +17,8 @@ import { createApi } from '../api.js';
 import {
     examConfig, examSubjects, currentSubject, setCurrentSubject, subjectPickerHtml, wireSubjectPicker, noSubjectsHtml,
     approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons,
-    newestEventId, resultStatusPillHtml,
+    newestEventId, resultStatusPillHtml, scoreText,
 } from './exam-common.js';
-import { scoreText } from './exam-conduct.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { renderRowActions, rowActionAnchor } from '../../common/components/row-actions.js';
 import { copyToClipboard } from '../../common/utils.js';

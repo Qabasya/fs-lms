@@ -59,11 +59,20 @@ class HomeworkDeadlineService {
 			if ( ! $row->scheduledAt ) {
 				continue;
 			}
-			foreach ( $starts[ $row->groupId ] ?? array() as $start ) {
-				if ( $start > $row->scheduledAt ) {
-					$next[ $row->id ] = $start;
-					break;
+			$groupStarts = $starts[ $row->groupId ] ?? array();
+			// Upper bound: only strictly later group lessons count (including duplicate dates).
+			$lo = 0;
+			$hi = count( $groupStarts );
+			while ( $lo < $hi ) {
+				$mid = intdiv( $lo + $hi, 2 );
+				if ( $groupStarts[ $mid ] <= $row->scheduledAt ) {
+					$lo = $mid + 1;
+				} else {
+					$hi = $mid;
 				}
+			}
+			if ( isset( $groupStarts[ $lo ] ) ) {
+				$next[ $row->id ] = $groupStarts[ $lo ];
 			}
 		}
 

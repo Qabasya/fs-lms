@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Profile\Learner;
 
 use Inc\DTO\Course\GradebookEntryDTO;
+use Inc\DTO\Course\SubmissionDTO;
 use Inc\DTO\Profile\LearnerContextDTO;
 use Inc\Enums\Course\GradeBadge;
 use Inc\Enums\Course\WorkSourceType;
@@ -52,15 +53,43 @@ class LearnerPerformanceSection {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function grades( LearnerContextDTO $ctx, int $personId ): array {
+	public function grades( LearnerContextDTO $ctx, int $personId, ?array $factsByLesson = null ): array {
 		$grades    = array();
 		$submitted = array();
 		$dates     = $this->continuations->lessonDates( $ctx->rawRows );
 
-		foreach ( $this->gradebook->forStudent( $personId ) as $e ) {
+		$entries = $this->gradebook->forStudent( $personId );
+		$factsByLesson ??= array();
+		$missing = array();
+		foreach ( $entries as $entry ) {
+			if ( WorkSourceType::Submission->value === $entry->sourceType && $entry->groupLessonId > 0
+				&& ! array_key_exists( $entry->groupLessonId, $factsByLesson ) ) {
+				$missing[ $entry->groupLessonId ] = $entry->groupLessonId;
+			}
+		}
+		if ( $missing ) {
+			// Historical grades may refer to a group that is no longer in the active program.
+			$factsByLesson += $this->submissions->listByGroupLessons( array_values( $missing ), $personId );
+		}
+		$aggregates = array();
+		foreach ( $factsByLesson as $rows ) {
+			foreach ( $rows as $sub ) {
+				if ( $sub->studentPersonId === $personId && null === $sub->taskId ) {
+					$aggregates[ $sub->id ] = $sub;
+				}
+			}
+		}
+
+		foreach ( $entries as $e ) {
 			// Ключ сдачи работы — `work:{id}` ({@see \Inc\Services\Course\SubmissionGradeSource}).
 			$isWork = WorkSourceType::Submission->value === $e->sourceType && null !== $e->groupLessonId;
 			$workId = $isWork ? (int) substr( (string) $e->groupKey, 5 ) : 0;
+			$isSubmission = WorkSourceType::Submission->value === $e->sourceType;
+			$sub = $isSubmission ? ( $aggregates[ $e->sourceId ] ?? $this->submissions->find( $e->sourceId ) ) : null;
+			if ( null !== $sub && $sub->studentPersonId !== $personId ) {
+				$sub = null;
+			}
+			$facts = null !== $sub && isset( $aggregates[ $sub->id ] ) ? ( $factsByLesson[ $sub->groupLessonId ] ?? null ) : null;
 			$parts  = $isWork ? ( $dates[ $e->groupLessonId ] ?? array() ) : array();
 			$grade = array(
 				'title'       => $e->title,
@@ -81,20 +110,20 @@ class LearnerPerformanceSection {
 				$submitted[ $e->groupLessonId ][ $workId ] = true;
 			}
 			if ( $parts ) {
-				$results = $this->continuations->forWork( $parts, $personId, $e->groupLessonId, $workId, $this->submissions->find( $e->sourceId ) );
+				$results = $this->continuations->forWork( $parts, $personId, $e->groupLessonId, $workId, $sub, $facts );
 				foreach ( $parts as $id => $at ) {
 					$submitted[ $id ][ $workId ] = true;
 					$grades[] = $grade + $this->lessonFields( $ctx, $id ) + array(
 						'url'           => $this->workStepUrl( $ctx, $id, $workId ),
 						'lesson_result' => $results[ $id ] ?? null,
-						'marks'         => $results[ $id ]['marks'] ?? $this->marks->marksFor( $e->sourceType, $e->sourceId ),
+						'marks'         => $results[ $id ]['marks'] ?? ( $sub ? $this->marks->marksForSubmission( $sub, $facts ) : array() ),
 						'earlier_part'  => $id !== array_key_last( $parts ),
 					);
 				}
 				continue;
 			}
-			$grade['url']   = $this->workUrl( $ctx, $e );
-			$grade['marks'] = $this->marks->marksFor( $e->sourceType, $e->sourceId );
+			$grade['url']   = $this->workUrl( $ctx, $e, $sub );
+			$grade['marks'] = $isSubmission ? ( $sub ? $this->marks->marksForSubmission( $sub, $facts ) : array() ) : $this->marks->marksFor( $e->sourceType, $e->sourceId );
 			// Экзамен станции до утверждения преподавателем: результат ученику ещё не открыт
 			// ({@see AttemptRevealPolicy}) — ни балла, ни крестиков по заданиям, только «На проверке».
 			if ( $this->isHiddenAttempt( $e ) ) {
@@ -173,10 +202,10 @@ class LearnerPerformanceSection {
 	 *  - Обычная работа (`submission`) → плеер урока + `?step=<ключ шага>`
 	 *    (тот же приём, что {@see LearnerScheduleSection::deadlines()}).
 	 */
-	private function workUrl( LearnerContextDTO $ctx, GradebookEntryDTO $e ): string {
+	private function workUrl( LearnerContextDTO $ctx, GradebookEntryDTO $e, ?SubmissionDTO $sub ): string {
 		return match ( WorkSourceType::fromValueOrNull( $e->sourceType ) ) {
 			WorkSourceType::Attempt    => $this->attemptUrl( $e ),
-			WorkSourceType::Submission => $this->submissionUrl( $ctx, $e ),
+			WorkSourceType::Submission => $this->submissionUrl( $ctx, $e, $sub ),
 			default                    => '',
 		};
 	}
@@ -207,12 +236,11 @@ class LearnerPerformanceSection {
 		return $url;
 	}
 
-	private function submissionUrl( LearnerContextDTO $ctx, GradebookEntryDTO $e ): string {
+	private function submissionUrl( LearnerContextDTO $ctx, GradebookEntryDTO $e, ?SubmissionDTO $sub ): string {
 		if ( null === $e->groupLessonId ) {
 			return '';
 		}
 
-		$sub = $this->submissions->find( $e->sourceId );
 		if ( null === $sub ) {
 			return '';
 		}

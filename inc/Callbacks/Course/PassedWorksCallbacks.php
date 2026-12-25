@@ -9,6 +9,7 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Course\WorkType;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Course\PassedWorksService;
+use Inc\Services\Profile\DashboardService;
 use Inc\Shared\Traits\AjaxResponse;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
@@ -28,6 +29,7 @@ class PassedWorksCallbacks extends BaseController {
 
 	public function __construct(
 		private readonly PassedWorksService $passed,
+		private readonly DashboardService $dashboard,
 	) {
 		parent::__construct();
 	}
@@ -51,22 +53,33 @@ class PassedWorksCallbacks extends BaseController {
 		}
 
 		$userId = get_current_user_id();
+		$allGroups = $this->isOffice( $userId );
+		$groupId = $this->sanitizeInt( 'group_id' );
+		$cursor = $this->sanitizeText( 'cursor' );
+		$auto = $this->sanitizeBool( 'auto_select' ) && 0 === $groupId && '' === $cursor;
+		if ( $auto ) {
+			try {
+				$visible = $this->sanitizeIntList( 'available_group_ids' );
+				$selected = $this->dashboard->currentWorksGroup( $userId, $allGroups, $visible );
+				$groupId = in_array( $selected, $visible, true ) ? (int) $selected : 0;
+			} catch ( \RuntimeException ) {
+				$groupId = 0;
+			}
+			if ( 0 === $groupId ) {
+				// An unresolved picker is not the legacy group_id=0 "all groups" feed.
+				$this->success( array( 'items' => array(), 'next' => null, 'pending_total' => null, 'selected_group_id' => 0, 'selected_type' => $type ) );
+				return;
+			}
+			$type = WorkType::Independent->value;
+		}
 		try {
-			$feed = $this->passed->feed(
-				$userId,
-				$this->isOffice( $userId ),
-				$this->sanitizeInt( 'group_id' ),
-				$type,
-				$status,
-				$this->sanitizeText( 'cursor' ),
-				$sort
-			);
+			$feed = $this->passed->feed( $userId, $allGroups, $groupId, $type, $status, $cursor, $sort );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;
 		}
 
-		$this->success( $feed );
+		$this->success( $auto ? $feed + array( 'selected_group_id' => $groupId, 'selected_type' => $type ) : $feed );
 	}
 
 	/** Ученики работы занятия: сдавшие и нет. Params: group_lesson_id, work_id. */

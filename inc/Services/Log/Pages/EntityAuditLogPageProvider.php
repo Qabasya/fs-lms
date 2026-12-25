@@ -54,9 +54,9 @@ readonly class EntityAuditLogPageProvider implements LogPageProviderInterface {
 			'entity_audit_page'          => $query->page,
 			'entity_audit_total'         => $this->repository->countFiltered( $filters ),
 			'entity_audit_rows'          => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'entity_audit_operations'    => $this->repository->distinctOperations(),
-			'entity_audit_types'         => $this->repository->distinctEntityTypes(),
-			'entity_audit_actor_options' => $this->options->actors( $this->repository->distinctActorUserIds() ),
+			'entity_audit_operations'    => $query->includeOptions ? $this->repository->distinctOperations() : array(),
+			'entity_audit_types'         => $query->includeOptions ? $this->repository->distinctEntityTypes() : array(),
+			'entity_audit_actor_options' => $query->includeOptions ? $this->options->actors( $this->repository->distinctActorUserIds() ) : array(),
 		);
 	}
 }

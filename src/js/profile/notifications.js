@@ -14,10 +14,7 @@
 import { esc, toast } from './utils.js';
 import { icoBell, icoCamera, icoClock, icoAlert, icoCheck, icoReplace, icoDocCheck, icoSwap, icoEye, icoMapPin, icoCalendarBoard, icoUsers, icoJournal, icoX } from '../common/icons.js';
 import { createApi } from './api.js';
-
-/** Вкладка на виду — раз в минуту; в фоне реже: системное уведомление чуть запаздывает, зато нагрузка в разы меньше. */
-const POLL_MS = 60000;
-const POLL_HIDDEN_MS = 300000;
+import { createNotificationPoller } from './notification-poller.js';
 
 /** type → фабрика иконки плитки (только существующие фабрики common/icons.js). */
 const TYPE_ICON = {
@@ -74,14 +71,14 @@ const TYPE_ICON = {
 /* Последнее уведомление, уже показанное в браузере. Общее для всех вкладок
    (localStorage): новую плитку показывает та вкладка, что опросила сервер
    первой, — без дублей по числу открытых вкладок. */
-const LAST_ID_KEY = 'fsLmsNotifLastId';
+const lastIdKey = () => `fsLmsNotifLastId:${window.fsProfile?.user?.id || 0}`;
 
 function readLastId() {
-    try { return Number(window.localStorage.getItem(LAST_ID_KEY)) || 0; } catch { return 0; }
+    try { return Number(window.localStorage.getItem(lastIdKey())) || 0; } catch { return 0; }
 }
 
 function writeLastId(id) {
-    try { window.localStorage.setItem(LAST_ID_KEY, String(id)); } catch { /* приватный режим — без памяти */ }
+    try { window.localStorage.setItem(lastIdKey(), String(id)); } catch { /* приватный режим — без памяти */ }
 }
 
 function browserNotificationsSupported() {
@@ -90,6 +87,8 @@ function browserNotificationsSupported() {
 
 let api = null;
 let isOpen = false;
+let poller = null;
+let badgeVersion = 0;
 
 /* Закреплённые плашки: очередь с сервера (свежие первыми) и закрытые в этой загрузке страницы.
    Закрытие крестиком — только до перезагрузки: действие не выполнено, плашка вернётся. */
@@ -100,16 +99,15 @@ const dismissedPinned = new Set();
 export function initNotifications() {
     const bell = document.getElementById('profBell');
     const cfg = window.fsProfile && window.fsProfile.notifications;
-    if (!bell || !cfg) { return; }
+    if (!bell || !cfg || poller) { return; }
 
     api = createApi(cfg, { passive: ['markRead', 'markAllRead'] });
 
-    refreshCount();
-    // Опрос идёт и в фоновой вкладке (иначе системное уведомление не придёт), но втрое-впятеро реже.
-    schedulePoll();
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) { refreshCount(); }
-    });
+    // В фоне опрос сохраняется для системных уведомлений, но не конкурирует
+    // с другим опросом этой же вкладки. При возврате сразу меняется интервал.
+    poller = createNotificationPoller({ refresh: refreshCount, isHidden: () => document.hidden });
+    poller.start();
+    document.addEventListener('visibilitychange', () => poller.visibilityChanged());
 
     bell.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -139,30 +137,21 @@ function setBadge(count) {
     }
 }
 
-function schedulePoll() {
-    setTimeout(async () => {
-        await refreshCount();
-        schedulePoll();
-    }, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
-}
-
 async function refreshCount() {
-    try {
-        const lastId = readLastId();
-        const data = await api('count', lastId ? { after: lastId } : {});
-        setBadge(Number(data?.unseen) || 0);
-        pinnedTypes = Array.isArray(data?.pinned_types) ? data.pinned_types : pinnedTypes;
-        setPinned(Array.isArray(data?.pinned) ? data.pinned : []);
+    const lastId = readLastId();
+    const version = badgeVersion;
+    const data = await api('count', lastId ? { after: lastId } : {});
+    // list помечает seen на сервере; опоздавший count не должен вернуть старый badge.
+    if (version === badgeVersion) setBadge(Number(data?.unseen) || 0);
+    pinnedTypes = Array.isArray(data?.pinned_types) ? data.pinned_types : pinnedTypes;
+    setPinned(Array.isArray(data?.pinned) ? data.pinned : []);
 
-        const fresh = Array.isArray(data?.fresh) ? data.fresh : [];
-        const latestId = Number(data?.latest_id) || 0;
-        // Другая вкладка могла успеть показать эти же плитки, пока шёл запрос.
-        if (readLastId() !== lastId) { return; }
-        writeLastId(Math.max(lastId, latestId));
-        if (lastId) { fresh.forEach(announce); }
-    } catch {
-        /* фоновый поллинг — тихо, тост не нужен */
-    }
+    const fresh = Array.isArray(data?.fresh) ? data.fresh : [];
+    const latestId = Number(data?.latest_id) || 0;
+    // Другая вкладка могла успеть показать эти же плитки, пока шёл запрос.
+    if (readLastId() !== lastId) { return; }
+    writeLastId(Math.max(lastId, latestId));
+    if (lastId) { fresh.forEach(announce); }
 }
 
 /** Новая плитка: вкладка на виду — тост, в фоне — системное уведомление браузера. */
@@ -274,6 +263,7 @@ async function openPop() {
         const data = await api('list');
         // Открытие само гасит seen на сервере (ajaxGetNotifications) — гасим badge
         // здесь же, не дожидаясь следующего поллинга.
+        badgeVersion++;
         setBadge(0);
         renderList(pop, Array.isArray(data?.items) ? data.items : []);
     } catch (e) {

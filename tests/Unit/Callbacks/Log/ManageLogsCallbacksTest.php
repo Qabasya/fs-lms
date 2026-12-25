@@ -34,7 +34,7 @@ final class ManageLogsCallbacksTest extends TestCase {
 	public function test_read_checks_both_permissions_and_nonce_before_accessing_repository(): void {
 		$repo = $this->createMock( ErrorLogRepository::class );
 		$repo->expects( self::never() )->method( 'countFiltered' );
-		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $this->createStub( ManageLogView::class ) );
+		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $this->createStub( ManageLogView::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ) );
 		foreach ( array( Capability::ManageLmsPlatform, Capability::Admin ) as $only ) {
 			$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => $cap === $only->value;
 			self::assertFalse( fs_test_capture_json( $callback->ajaxGetManageErrorLog( ... ) )->success );
@@ -64,7 +64,7 @@ final class ManageLogsCallbacksTest extends TestCase {
 			new ErrorLogDTO( 1, 'ABC', 'TEST', '<message>', 'client', null, 'action', 'https://example.test/profile/?token=secret', array( 'a' => array( 1 ) ), '192.0.2.1', 'agent', '2026-12-22 12:00:00' ),
 		) );
 		$repo->method( 'distinctCodes' )->willReturn( array( 'TEST' ) );
-		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $this->createStub( ManageLogView::class ) );
+		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $this->createStub( ManageLogView::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ) );
 		$response = fs_test_capture_json( $callback->ajaxGetManageErrorLog( ... ) );
 		self::assertTrue( $response->success );
 		$data = $response->payload;
@@ -73,6 +73,20 @@ final class ManageLogsCallbacksTest extends TestCase {
 		self::assertSame( '<message>', $data['rows'][0]['message'] );
 		self::assertSame( array( array( 'key' => 'a', 'value' => '[1]' ), array( 'key' => 'user_agent', 'value' => 'agent' ) ), $data['rows'][0]['details'] );
 		self::assertContains( 'attention', array_column( $data['tabs'], 'id' ) );
+	}
+
+	public function test_paging_can_skip_dictionary_without_skipping_count_or_rows(): void {
+		$GLOBALS['_fs_test_can_callback'] = static fn(): bool => true;
+		$_POST = array( 'paged' => '2', 'skip_options' => '1' );
+		$repo = $this->createMock( ErrorLogRepository::class );
+		$repo->expects( self::never() )->method( 'distinctCodes' );
+		$repo->expects( self::once() )->method( 'countFiltered' )->willReturn( 51 );
+		$repo->expects( self::once() )->method( 'list' )->with( array(), 2, 50, 'id', 'DESC' )->willReturn( array() );
+		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $this->createStub( ManageLogView::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ) );
+		$response = fs_test_capture_json( $callback->ajaxGetManageErrorLog( ... ) );
+		self::assertTrue( $response->success );
+		self::assertNull( $response->payload['codes'] );
+		self::assertSame( 51, $response->payload['total'] );
 	}
 
 	public function test_generic_endpoint_checks_channel_and_passes_query(): void {
@@ -84,7 +98,7 @@ final class ManageLogsCallbacksTest extends TestCase {
 			\Inc\Enums\Log\LogChannel::Email,
 			self::callback( static fn( $query ) => 42 === $query->personId && 2 === $query->page && 'created_at' === $query->orderby ),
 		)->willReturn( array( 'total' => 1, 'rows' => array(), 'filters' => (object) array() ) );
-		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $view );
+		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $view, $this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ) );
 		$_POST = array( 'tab' => 'unknown-extension' );
 		self::assertFalse( fs_test_capture_json( $callback->ajaxGetManageLog( ... ) )->success );
 		$_POST = array( 'tab' => 'tab-6', 'person_id' => '42', 'paged' => '2', 'orderby' => 'created_at' );
@@ -138,7 +152,7 @@ final class ManageLogsCallbacksTest extends TestCase {
 		$view = $this->createMock( ManageLogView::class );
 		$view->expects( self::never() )->method( 'data' );
 		$view->expects( self::once() )->method( 'attention' )->with( self::callback( static fn( $query ) => 2 === $query->page && '2026-12-22' === $query->dateFrom ) )->willReturn( array( 'total' => 51, 'rows' => array(), 'filters' => (object) array() ) );
-		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $view );
+		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $view, $this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ) );
 		$_POST = array( 'tab' => 'attention', 'paged' => '2', 'date_from' => '2026-12-22' );
 		$response = fs_test_capture_json( $callback->ajaxGetManageLog( ... ) );
 		self::assertTrue( $response->success );
@@ -194,7 +208,7 @@ final class ManageLogsCallbacksTest extends TestCase {
 		$repo = $this->createStub( ErrorLogRepository::class );
 		$view = $this->createMock( ManageLogView::class );
 		$view->expects( self::never() )->method( 'data' );
-		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $view );
+		$callback = new ManageLogsCallbacks( new ErrorLogPageProvider( $repo ), $view, $this->createStub( \Inc\Repositories\WPDBRepositories\Log\LogNameRepository::class ) );
 		$response = fs_test_capture_json( $callback->ajaxGetManageErrorLog( ... ) );
 		self::assertTrue( $response->success );
 		$links = array_column( $response->payload['tabs'], null, 'id' );

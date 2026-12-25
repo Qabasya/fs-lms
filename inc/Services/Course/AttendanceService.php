@@ -230,8 +230,8 @@ class AttendanceService {
 	 *
 	 * @return array<int, int[]> person id → id занятий серии, свежие первыми
 	 */
-	public function absenceStreaks( int $groupId ): array {
-		$rows = $this->groupLessons->listByGroup( $groupId );
+	public function absenceStreaks( int $groupId, ?array $rows = null ): array {
+		$rows ??= $this->groupLessons->listByGroup( $groupId );
 		$dates = array();
 		foreach ( $rows as $row ) {
 			if ( ! $row->kind->isIndividual() && null !== $row->scheduledAt && null === $row->sessionHeadId ) {
@@ -277,8 +277,14 @@ class AttendanceService {
 		return $this->attendanceMatrix( $groupId, $this->groupLessons->listByGroup( $groupId ) );
 	}
 
+	/** Select marks only for the visible columns, including merged topic/extra rows. */
+	public function matrixForColumns( int $groupId, array $rows, array $columns ): array {
+		if ( array() === $columns ) { return array(); }
+		return $this->attendanceMatrix( $groupId, $rows, $columns );
+	}
+
 	/** @param GroupLessonDTO[] $rows */
-	private function attendanceMatrix( int $groupId, array $rows ): array {
+	private function attendanceMatrix( int $groupId, array $rows, ?array $columns = null ): array {
 		// Отметки дополнительных занятий лежат под строкой ученика; журнал адресует их ключом единицы.
 		$unitKeys = ExtraLessonUnits::keyMap( $rows );
 		foreach ( $rows as $row ) {
@@ -288,7 +294,17 @@ class AttendanceService {
 		}
 
 		$matrix = array();
-		foreach ( $this->attendance->listByGroup( $groupId ) as $a ) {
+		if ( null === $columns ) {
+			$marks = $this->attendance->listByGroup( $groupId );
+		} else {
+			$selected = array_fill_keys( $columns, true );
+			$ids = array();
+			foreach ( $rows as $row ) {
+				if ( isset( $selected[ $unitKeys[ $row->id ] ?? $row->id ] ) ) { $ids[] = $row->id; }
+			}
+			$marks = $this->attendance->listByGroupLessonIds( $ids );
+		}
+		foreach ( $marks as $a ) {
 			$id = $unitKeys[ $a->groupLessonId ] ?? $a->groupLessonId;
 			if ( $id === $a->groupLessonId || ! isset( $matrix[ $id ][ $a->studentPersonId ] ) ) {
 				$matrix[ $id ][ $a->studentPersonId ] = $a->isPresent;

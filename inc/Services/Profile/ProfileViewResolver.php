@@ -130,6 +130,7 @@ class ProfileViewResolver {
 				'nonce'   => Nonce::LearnerProfile->create(),
 				'actions' => array(
 					'getProfile'     => AjaxHook::GetLearnerProfile->jsAction(),
+					'visitProfile'   => AjaxHook::VisitLearnerProfile->jsAction(),
 					'startCourse' => AjaxHook::StartSelfPacedCourse->jsAction(),
 					'saveHomeLayout' => AjaxHook::SaveHomeLayout->jsAction(),
 				),

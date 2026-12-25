@@ -231,6 +231,20 @@ class SubmissionRepository {
 		return array_map( [ SubmissionDTO::class, 'fromArray' ], $rows ?: array() );
 	}
 
+	/** Same gradebook statuses and ordering, restricted to journal delivery IDs. */
+	public function listForGradebookByGroupLessons( int $groupId, array $lessonIds ): array {
+		if ( array() === $lessonIds ) { return array(); }
+		$placeholders = implode( ', ', array_fill( 0, count( $lessonIds ), '%d' ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- Generated placeholders only.
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT s.* FROM %i s INNER JOIN %i gl ON gl.id = s.group_lesson_id WHERE gl.group_id = %d AND s.group_lesson_id IN ($placeholders) AND s.task_id IS NULL AND s.status IN ('graded','submitted','pending_review') ORDER BY COALESCE(s.graded_at,s.submitted_at) DESC", array_merge( array( $this->table, $this->glTable, $groupId ), $lessonIds ) ), ARRAY_A );
+		return array_map( array( SubmissionDTO::class, 'fromArray' ), $rows ?: array() );
+	}
+
+	/** The group-wide filter needs only distinct work types, not submissions. */
+	public function gradebookWorkTypes( int $groupId ): array {
+		return $this->wpdb->get_col( $this->wpdb->prepare( "SELECT DISTINCT s.work_type FROM %i s INNER JOIN %i gl ON gl.id = s.group_lesson_id WHERE gl.group_id = %d AND s.task_id IS NULL AND s.status IN ('graded','submitted','pending_review')", $this->table, $this->glTable, $groupId ) ) ?: array();
+	}
+
 	/**
 	 * Сданные работы ученика для журнала.
 	 *

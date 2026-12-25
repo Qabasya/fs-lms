@@ -10,7 +10,7 @@ import { homeTile, arrowsHtml, tilesHtml, editBarHtml, wireHomeEditor } from './
 import { esc, toast, fmtDayMonth, fmtDate, emptyState, chipBg, chipHtml, chipText, chipSoft, scheduleTone, shortName, todayIso, roomLabel } from './utils.js';
 import { toggleVisible, applyProgress } from '../common/utils.js';
 import { icoBook, icoCalendar, icoCheck, icoAlert, icoSearch, icoChevronRight, icoChevronDown, icoClock, icoHome, icoLock } from '../common/icons.js';
-import { createApi } from './api.js';
+import { createApi, apiReadEpoch } from './api.js';
 import { workCardHtml, workChipHtml, workStatusText } from './work-card.js';
 import { learnerLayout, learnerFlat } from './program-window.js';
 import { courseTabsShell, syncCourseTabs } from './course-tabs.js';
@@ -29,61 +29,167 @@ const RENDERERS = {};
 });
 
 let api = null;
+let apiConfig = null;
 let dataPromise = null;
+let dataScope = null;
+let dataEpoch = -1;
+let dataPending = false;
+let dataVersion = 0;
 let homeRefreshBound = false;
+const SCREEN_TITLES = { home: 'Главная', lessons: 'Мои курсы', grades: 'Мои оценки', attendance: 'Посещаемость' };
+const screenTitle = key => SCREEN_TITLES[key.split('-').at(-1)] || key;
+let lastReturnRefresh = -Infinity;
 const screenRequests = new WeakMap();
-let openExamCb = () => {}; // клик по экзамену в расписании → «Мои экзамены» (колбэк из app.js, 5.5.3)
+const renderedVersions = new WeakMap();
+let openExamCb = () => {}; // клик по экзамену в расписании → «Мои экзамены»
 
 function cfg() { return window.fsProfile?.learner || null; }
+function profileScope() {
+    const p = window.fsProfile || {};
+    return JSON.stringify([p.user?.id, p.role, p.readOnly, p.subjectPersonId, cfg()?.nonce, getChildId()]);
+}
 
-function load(force) {
-    if (!api) { const c = cfg(); if (!c) return Promise.reject(new Error('Профиль недоступен')); api = createApi(c); }
-    if (!dataPromise || force) {
-        dataPromise = api('getProfile', getChildId() ? { student_person_id: getChildId() } : {});
+function invalidateProfile() {
+    dataPromise = null;
+    dataPending = false;
+    dataVersion++;
+}
+
+function load(force = false, supersede = false, visit = null) {
+    const c = cfg();
+    if (!c) return Promise.reject(new Error('Профиль недоступен'));
+    if (apiConfig !== c) {
+        apiConfig = c;
+        api = createApi(c, { passive: ['visitProfile'] });
+        invalidateProfile();
+    }
+    const child = getChildId();
+    const epoch = apiReadEpoch();
+    const scope = profileScope();
+    if (dataScope !== scope || dataEpoch !== epoch) invalidateProfile();
+    if (!dataPromise || (force && (!dataPending || supersede))) {
+        dataScope = scope;
+        dataEpoch = epoch;
+        dataPending = true;
+        const version = ++dataVersion;
+        const params = child ? { student_person_id: child } : {};
+        // Только реальный новый запрос, а не повторное использование профиля.
+        // Визит захватывает ребёнка в момент навигации; фоновое чтение не логируется.
+        const inlineVisit = visit?.nonce && c.actions?.visitProfile ? visit : null;
+        if (inlineVisit) {
+            params.activity_page = inlineVisit.page;
+            params.activity_security = inlineVisit.nonce;
+            inlineVisit.sent = true;
+        }
+        dataPromise = api(inlineVisit ? 'visitProfile' : 'getProfile', params).then(data => {
+            if (inlineVisit && data?.activity_recorded !== true) inlineVisit.log();
+            if (version === dataVersion) dataPending = false;
+            return data;
+        }, error => {
+            // При отказе загрузки отдельная best-effort запись сохраняет прежнюю семантику.
+            // Сервер дедуплицирует события, если пакет уже успел записаться.
+            inlineVisit?.log();
+            // Отказ не остаётся закешированным и не сбрасывает более свежий запрос.
+            if (version === dataVersion) {
+                dataPending = false;
+                dataPromise = null;
+            }
+            throw error;
+        });
     }
     return dataPromise;
 }
 
-async function screen(root, renderer, title, force = false) {
+async function screen(root, renderer, title, force = false, visit = null) {
     const request = (screenRequests.get(root) || 0) + 1;
     screenRequests.set(root, request);
+    renderedVersions.delete(root);
     if (!cfg()) { root.innerHTML = emptyHtml(title, 'Данные профиля недоступны.'); return; }
-    root.innerHTML = `<div class="prof-dash"><div class="rev-loading">Загрузка…</div></div>`;
+    root.innerHTML = `<div class="prof-dash">${childBar()}<div class="rev-loading">Загрузка…</div></div>`;
+    wireChild(root);
+    const scope = profileScope();
+    const promise = load(force, false, visit);
+    const version = dataVersion;
+    const epoch = apiReadEpoch();
+    const current = () => screenRequests.get(root) === request && scope === profileScope();
     try {
-        const data = await load(force);
-        if (screenRequests.get(root) === request) renderer(root, data);
+        const data = await promise;
+        if (!current()) return;
+        if (version !== dataVersion || epoch !== apiReadEpoch()) {
+            // Пока экран ждал, профиль был обновлён или произошла запись.
+            if (dataPromise || epoch !== apiReadEpoch()) screen(root, renderer, title);
+            return;
+        }
+        renderer(root, data);
+        renderedVersions.set(root, version);
     } catch (e) {
-        if (screenRequests.get(root) === request) root.innerHTML = emptyHtml(title, e.message);
+        if (!current() || version !== dataVersion) return;
+        if (epoch !== apiReadEpoch()) { screen(root, renderer, title); return; }
+        root.innerHTML = `<div class="prof-dash">${childBar()}${emptyHtml(title, e.message)}<button type="button" class="prof-btn prof-btn-sm" data-profile-retry>Повторить</button></div>`;
+        wireChild(root);
+        root.querySelector('[data-profile-retry]')?.addEventListener('click', () => screen(root, renderer, title, true));
     }
 }
 
 function rerenderAll() {
     document.querySelectorAll('.prof-screen[data-screen^="student-"], .prof-screen[data-screen^="parent-"]').forEach(sec => {
         const r = RENDERERS[sec.dataset.screen];
-        if (r && (sec.dataset.mounted || sec.classList.contains('active'))) screen(sec, r, sec.dataset.screen);
+        if (r && (sec.dataset.mounted || sec.classList.contains('active'))) screen(sec, r, screenTitle(sec.dataset.screen));
     });
 }
 
-export function renderLearnerHome(root, { openExam } = {}) {
-    if (typeof openExam === 'function') { openExamCb = openExam; }
-    if (!homeRefreshBound) {
-        homeRefreshBound = true;
-        const refresh = () => {
-            if (document.visibilityState === 'hidden' || homeEdit) return;
-            const active = document.querySelector('.prof-screen.active[data-screen="student-home"]');
-            if (active) screen(active, renderHome, 'Главная', true);
-        };
-        window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
-        document.addEventListener('visibilitychange', refresh);
+/** Mounted siblings are refreshed on the next visit, using the same latest profile. */
+export function refreshMountedLearner(root, key, visit = null) {
+    const renderer = RENDERERS[key];
+    if (!renderer) return;
+    if (key.endsWith('-home') && !homeEdit) {
+        screen(root, renderer, 'Главная', true, visit);
+    } else if (renderedVersions.get(root) !== dataVersion || dataEpoch !== apiReadEpoch() || dataScope !== profileScope() || !dataPromise) {
+        screen(root, renderer, screenTitle(key), false, visit);
     }
-    screen(root, renderHome, 'Главная', !homeEdit);
 }
-export function renderLearnerLessons(root)    { screen(root, renderLessons, 'Мои курсы'); }
-export function renderLearnerGrades(root)     { screen(root, renderGrades, 'Мои оценки'); }
-export function renderLearnerAttendance(root) { screen(root, renderAttendance, 'Посещаемость'); }
+
+function bindReturnRefresh() {
+    if (homeRefreshBound) return;
+    homeRefreshBound = true;
+    const hidden = () => {
+        lastReturnRefresh = -Infinity;
+        invalidateProfile();
+    };
+    const refresh = () => {
+        if (document.visibilityState === 'hidden' || homeEdit) return;
+        const active = document.querySelector('.prof-screen.active[data-screen^="student-"], .prof-screen.active[data-screen^="parent-"]');
+        const renderer = RENDERERS[active?.dataset?.screen];
+        if (!renderer || performance.now() - lastReturnRefresh < 150) return;
+        lastReturnRefresh = performance.now();
+        screen(active, renderer, screenTitle(active.dataset.screen), true);
+    };
+    window.addEventListener('pagehide', hidden);
+    window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') hidden();
+        else refresh();
+    });
+}
+
+export function renderLearnerHome(root, { openExam, visit } = {}) {
+    if (typeof openExam === 'function') { openExamCb = openExam; }
+    bindReturnRefresh();
+    screen(root, renderHome, 'Главная', !homeEdit, visit);
+}
+export function renderLearnerLessons(root, visit)    { bindReturnRefresh(); screen(root, renderLessons, 'Мои курсы', false, visit); }
+export function renderLearnerGrades(root, visit)     { bindReturnRefresh(); screen(root, renderGrades, 'Мои оценки', false, visit); }
+export function renderLearnerAttendance(root, visit) { bindReturnRefresh(); screen(root, renderAttendance, 'Посещаемость', false, visit); }
 
 /* ── Child switcher (parent): общий для экранов learner-* — learner-child.js ── */
-onChildChange(() => { load(true); rerenderAll(); });
+onChildChange(() => {
+    invalidateProfile();
+    homeCourseKey = '';
+    scState = null;
+    scCourses = [];
+    scRenderEpoch++;
+    rerenderAll();
+});
 
 /* ── Home ─────────────────────────────────────────────────────────────── */
 /** Имя в приветствии: у родителя — его собственное «Имя Отчество» (в аккаунте имя хранится как «Фамилия Имя Отчество»). */
@@ -222,11 +328,22 @@ let scState = null;
 let scRoot = null;
 let scCourses = [];
 let scRenderEpoch = 0;
+async function reloadAfterMutation() {
+    let promise = load(true, true);
+    for (;;) {
+        const version = dataVersion;
+        const epoch = apiReadEpoch();
+        const data = await promise;
+        if (version === dataVersion && epoch === apiReadEpoch()) return data;
+        promise = load();
+    }
+}
+
 const scStarter = createCourseStarter({
     start: courseId => api('startCourse', { course_id: courseId }),
-    reload: () => load(true),
+    reload: reloadAfterMutation,
     select: key => { scState = { active: key, expand: {}, query: '' }; },
-    render: profile => renderLessons(scRoot, profile),
+    render: profile => { renderLessons(scRoot, profile); renderedVersions.set(scRoot, dataVersion); },
     current: () => scState?.active,
 });
 let scExamLock = null; // активная запирающая контрольная (см. examLockBanner / scRenderHero)

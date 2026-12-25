@@ -73,6 +73,34 @@ class LearnerExamsService {
 		return array( 'exams' => $cards );
 	}
 
+	/** Read-only projection for the dashboard tile, without sessions or registration actions. */
+	public function latestApprovedResultCard( int $personId ): ?array {
+		$candidates = array();
+		foreach ( $this->visibleEvents( $personId ) as $event ) {
+			if ( ExamEventStatus::Cancelled->value === $event->status ) {
+				continue;
+			}
+			$participation = $this->participations->findByEventAndPerson( $event->id, $personId );
+			$attempt = null !== $participation ? $this->currentAttempt( $participation ) : null;
+			if ( null === $attempt || AttemptStatus::InProgress === $attempt->status || ! $attempt->isApproved() ) {
+				continue;
+			}
+			$candidates[] = array( 'event' => $event, 'approved_at' => $attempt->approvedAt );
+		}
+		// PHP's stable sort preserves visibleEvents order for equal timestamps, as the tile did.
+		usort( $candidates, static fn( array $a, array $b ): int => strcmp( $b['approved_at'], $a['approved_at'] ) );
+		foreach ( $candidates as $candidate ) {
+			$event = $candidate['event'];
+			// The same review access and reveal policy as the full exam card. A hidden or
+			// unavailable newest review cannot prevent an earlier published result from appearing.
+			$review = $this->reviews->forStudent( $personId, $event->id );
+			if ( null !== $review && true === ( $review['revealed'] ?? false ) && ! empty( $review['result'] ) && is_array( $review['result'] ) ) {
+				return array( 'title' => $event->title, 'result' => $review['result'], 'approved_at' => $review['approved_at'] ?? null );
+			}
+		}
+		return null;
+	}
+
 	/**
 	 * Действующие записи ученика на идущие и будущие сеансы — для расписания.
 	 *

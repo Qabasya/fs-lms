@@ -25,15 +25,32 @@ class SelfPacedAccessPolicy {
 	public function eligibleBasis( int $personId, array $subjects ): ?StudentRecordDTO {
 		foreach ( $this->records->findActiveByStudent( $personId ) as $record ) {
 			$group = $this->groups->findById( $record->groupId );
-			if ( ! $record->isTrial && $record->isActive() && $group
-				&& null === $group->deleted_at && ! (int) ( $group->is_shared ?? 0 )
-				&& ! (int) ( $group->self_paced_course_id ?? 0 )
-				&& in_array( $group->access_mode ?? 'scheduled', array( 'scheduled', 'individual' ), true )
-				&& in_array( $group->subject_key, $subjects, true ) ) {
+			if ( $this->isEligibleRecord( $record, $group ) && in_array( $group->subject_key, $subjects, true ) ) {
 				return $record;
 			}
 		}
 		return null;
+	}
+
+	/** One eligibility read for the whole catalog. Mutation paths still use eligibleBasis(). */
+	public function eligibleSubjectKeys( int $personId ): array {
+		$records = $this->records->findActiveByStudent( $personId );
+		$groups = $this->groups->findByIds( array_map( static fn( StudentRecordDTO $record ): int => $record->groupId, $records ) );
+		$keys = array();
+		foreach ( $records as $record ) {
+			$group = $groups[ $record->groupId ] ?? null;
+			if ( $this->isEligibleRecord( $record, $group ) ) {
+				$keys[] = $group->subject_key;
+			}
+		}
+		return array_values( array_unique( $keys ) );
+	}
+
+	private function isEligibleRecord( StudentRecordDTO $record, ?object $group ): bool {
+		return ! $record->isTrial && $record->isActive() && $group
+			&& null === $group->deleted_at && ! (int) ( $group->is_shared ?? 0 )
+			&& ! (int) ( $group->self_paced_course_id ?? 0 )
+			&& in_array( $group->access_mode ?? 'scheduled', array( 'scheduled', 'individual' ), true );
 	}
 
 	/** Validate persisted program and content, including when new admission is disabled. */
@@ -45,6 +62,7 @@ class SelfPacedAccessPolicy {
 			|| (int) ( $group->self_paced_course_id ?? 0 ) !== $course->id ) {
 			throw new \DomainException( 'Самостоятельный курс недоступен.' );
 		}
+		$this->lessonBank->prime( $course->lessonIds() );
 		foreach ( $course->lessonIds() as $lessonId ) {
 			$lesson = $this->lessonBank->get( $lessonId );
 			if ( ! $lesson || 'publish' !== $lesson->status ) {

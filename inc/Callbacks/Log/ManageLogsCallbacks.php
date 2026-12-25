@@ -13,6 +13,7 @@ use Inc\Enums\Log\LogChannel;
 use Inc\Enums\Wp\Menu;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Log\LogNameResolver;
+use Inc\Repositories\WPDBRepositories\Log\LogNameRepository;
 use Inc\Services\Log\Pages\ErrorLogPageProvider;
 use Inc\Services\Log\Pages\ManageLogView;
 use Inc\Shared\Traits\Authorizer;
@@ -23,7 +24,7 @@ final class ManageLogsCallbacks extends BaseController {
 	use Authorizer;
 	use Sanitizer;
 
-	public function __construct( private readonly ErrorLogPageProvider $errors, private readonly ManageLogView $view ) {
+	public function __construct( private readonly ErrorLogPageProvider $errors, private readonly ManageLogView $view, private readonly LogNameRepository $names ) {
 		parent::__construct();
 	}
 
@@ -32,6 +33,7 @@ final class ManageLogsCallbacks extends BaseController {
 		$this->authorizeAll( Nonce::ManageLogs, array( Capability::ManageLmsPlatform, Capability::Admin ) );
 		$query = $this->query();
 		$data = $this->errors->data( $query, 'POST' );
+		$users = $this->names->users( array_column( $data['error_rows'], 'userId' ) );
 		$this->success( array(
 			'tabs' => $this->tabs(),
 			'filters' => (object) $data['error_filters'],
@@ -40,8 +42,8 @@ final class ManageLogsCallbacks extends BaseController {
 			'total' => $data['error_total'],
 			'orderby' => $query->orderby,
 			'order' => strtolower( $query->order ),
-			'codes' => array_map( fn( string $code ): array => array( 'value' => $code, 'label' => $code . ' — ' . ( ErrorCode::fromCode( $code )?->label() ?? '' ) ), $data['error_codes'] ),
-			'rows' => array_map( $this->row( ... ), $data['error_rows'] ),
+			'codes' => $query->includeOptions ? array_map( fn( string $code ): array => array( 'value' => $code, 'label' => $code . ' — ' . ( ErrorCode::fromCode( $code )?->label() ?? '' ) ), $data['error_codes'] ) : null,
+			'rows' => array_map( fn( $row ) => $this->row( $row, $users ), $data['error_rows'] ),
 		) );
 	}
 
@@ -56,6 +58,9 @@ final class ManageLogsCallbacks extends BaseController {
 		}
 		$query = $this->query();
 		$data = 'attention' === $id ? $this->view->attention( $query ) : $this->view->data( $channel, $query );
+		if ( ! $query->includeOptions ) {
+			$data['options'] = null;
+		}
 		$this->success( $data + array(
 			'tab' => $id,
 			'tabs' => $this->tabs(),
@@ -102,10 +107,11 @@ final class ManageLogsCallbacks extends BaseController {
 			dateTo: $this->sanitizeText( 'date_to' ),
 			actorId: $this->sanitizeInt( 'actor_id' ) ?: null,
 			personId: $this->sanitizeInt( 'person_id' ) ?: null,
+			includeOptions: ! $this->sanitizeBool( 'skip_options' ),
 		);
 	}
 
-	private function row( ErrorLogDTO $row ): array {
+	private function row( ErrorLogDTO $row, array $users ): array {
 		$details = $row->context;
 		if ( $row->actorUa ) {
 			$details['user_agent'] = $row->actorUa;
@@ -119,7 +125,7 @@ final class ManageLogsCallbacks extends BaseController {
 			'ref' => $row->ref,
 			'date' => LogNameResolver::date( $row->createdAt ),
 			'userId' => $row->userId,
-			'user' => $row->userId ? html_entity_decode( LogNameResolver::userName( $row->userId ), ENT_QUOTES, 'UTF-8' ) : 'Гость',
+			'user' => $row->userId ? html_entity_decode( esc_html( $users[ $row->userId ] ?? '#' . $row->userId ), ENT_QUOTES, 'UTF-8' ) : 'Гость',
 			'code' => $row->code,
 			'codeLabel' => ErrorCode::fromCode( $row->code )?->label() ?? '',
 			'source' => $row->source,

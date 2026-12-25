@@ -21,6 +21,7 @@ use Inc\Controllers\System\AdminController;
 use Inc\Controllers\System\AdminFooterModalsController;
 use Inc\Controllers\System\MediaUploadController;
 use Inc\Controllers\System\ModulesDashboardController;
+use Inc\Controllers\System\PageCacheController;
 use Inc\Controllers\Task\BoilerplateController;
 use Inc\Controllers\Task\LegacyTaskImportController;
 use Inc\Controllers\Task\TaskBulkEditController;
@@ -122,48 +123,7 @@ use Inc\Contracts\ClockInterface;
 use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\Core\Container;
 use Inc\Core\Enqueue;
-use Inc\Migrations\Migration_1_0_0;
-use Inc\Migrations\Migration_1_0_8;
-use Inc\Migrations\Migration_1_0_32;
-use Inc\Migrations\Migration_1_0_33;
-use Inc\Migrations\Migration_1_0_37;
-use Inc\Migrations\Migration_1_0_54;
-use Inc\Migrations\Migration_1_0_62;
-use Inc\Migrations\Migration_1_0_70;
-use Inc\Migrations\Migration_1_0_84;
-use Inc\Migrations\Migration_1_0_85;
-use Inc\Migrations\Migration_1_0_86;
-use Inc\Migrations\Migration_1_0_87;
-use Inc\Migrations\Migration_1_0_88;
-use Inc\Migrations\Migration_1_0_89;
-use Inc\Migrations\Migration_1_0_90;
-use Inc\Migrations\Migration_1_0_91;
-use Inc\Migrations\Migration_1_0_92;
-use Inc\Migrations\Migration_1_0_93;
-use Inc\Migrations\Migration_1_0_94;
-use Inc\Migrations\Migration_1_0_95;
-use Inc\Migrations\Migration_1_0_96;
-use Inc\Migrations\Migration_1_0_97;
-use Inc\Migrations\Migration_1_0_98;
-use Inc\Migrations\Migration_1_0_99;
-use Inc\Migrations\Migration_1_0_100;
-use Inc\Migrations\Migration_1_0_101;
-use Inc\Migrations\Migration_1_0_102;
-use Inc\Migrations\Migration_1_0_103;
-use Inc\Migrations\Migration_1_0_104;
-use Inc\Migrations\Migration_1_0_105;
-use Inc\Migrations\Migration_1_0_106;
-use Inc\Migrations\Migration_1_0_107;
-use Inc\Migrations\Migration_1_0_108;
-use Inc\Migrations\Migration_1_0_109;
-use Inc\Migrations\Migration_1_0_110;
-use Inc\Migrations\Migration_1_0_111;
-use Inc\Migrations\Migration_1_0_112;
-use Inc\Migrations\Migration_1_0_113;
-use Inc\Migrations\Migration_1_0_81;
-use Inc\Migrations\Migration_1_0_82;
-use Inc\Migrations\Migration_1_0_83;
-use Inc\Migrations\MigrationRunner;
+use Inc\Migrations\SchemaMigrationCatalog;
 use Inc\Services\Log\LogEventDispatcher;
 use Inc\Services\Shared\WpClock;
 
@@ -196,6 +156,7 @@ final class Init {
 	 */
 	public static function getServices(): array {
 		return array(
+			PageCacheController::class,
 			\Inc\Controllers\Course\SelfPacedContentGuardController::class,
 			Enqueue::class,                   // Подключение скриптов и стилей (фасад Core/Assets)
 			AdminFooterModalsController::class, // Модалки Confirm/Alert в admin_footer
@@ -319,6 +280,20 @@ final class Init {
 	}
 
 	/**
+	 * Команды из Inc\Cli не обслуживают HTTP/cron, а их register() вне WP-CLI
+	 * ничего не регистрирует. Не создаём их DI-граф заранее; порядок остальных
+	 * сервисов и полный каталог для WP-CLI сохраняем.
+	 * @return array<int, class-string<ServiceInterface>>
+	 */
+	private static function servicesForContext( bool $wpCli ): array {
+		$services = self::getServices();
+		return $wpCli ? $services : array_values( array_filter(
+			$services,
+			static fn( string $class ): bool => ! str_starts_with( $class, 'Inc\\Cli\\' )
+		) );
+	}
+
+	/**
 	 * Запускает регистрацию всех сервисов плагина.
 	 *
 	 * Процесс инициализации:
@@ -330,21 +305,34 @@ final class Init {
 	 * @return void
 	 */
 	public static function run(): void {
+		// Dev CLI only: no timers or trace hooks in normal requests.
+		$profile = PHP_SAPI === 'cli' && defined( 'FS_LMS_BOOTSTRAP_PROFILE' ) && FS_LMS_BOOTSTRAP_PROFILE;
+		$started = $profile ? hrtime( true ) : 0;
 		$container = new Container();
 		$container->bind( ClockInterface::class, WpClock::class );
 		$container->bind( LogEventDispatcherInterface::class, LogEventDispatcher::class );
 
-		foreach ( self::getServices() as $class ) {
+		if ( $profile ) {
+			self::trace( 'container', 'bindings', $started, hrtime( true ) );
+		}
+
+		foreach ( self::servicesForContext( defined( 'WP_CLI' ) && WP_CLI ) as $class ) {
+			$started = $profile ? hrtime( true ) : 0;
 			$service = $container->get( $class );
+			$resolved = $profile ? hrtime( true ) : 0;
 
 			// Проверяем, что объект реализует интерфейс ServiceInterface
 			if ( $service instanceof ServiceInterface ) {
 				$service->register();
 			}
+			if ( $profile ) {
+				self::trace( 'service', $class, $started, $resolved );
+			}
 		}
 
 		// Синхронизация capabilities администратора при несоответствии версии.
 		// Запись в БД происходит только один раз при смене FS_LMS_CAPS_VERSION.
+		$started = $profile ? hrtime( true ) : 0;
 		$capsVersion = '5.9'; // 5.9: + AssignGroupCourses
 		if ( get_option( OptionName::CapsVersion->value ) !== $capsVersion ) {
 			$roleManager = $container->get( \Inc\Managers\Person\RoleManager::class );
@@ -352,87 +340,48 @@ final class Init {
 			update_option( OptionName::CapsVersion->value, $capsVersion );
 		}
 
-		// MigrationRunner штатно регистрируется и запускается только при активации
-		// (Activate::activate()) — установки, уже получившие fs_lms_schema_version,
-		// новые версионные миграции иначе никогда не увидят. Здесь — та же регистрация,
-		// но на обычной загрузке: run() накатывает только миграции с version() выше уже
-		// применённой (get_option + version_compare, без реальных запросов, если накатывать
-		// нечего), поэтому безопасно вызывать на каждом запросе.
-		$migrationRunner = new MigrationRunner();
-		$migrationRunner->register( new Migration_1_0_0() );
-		$migrationRunner->register( new Migration_1_0_8() );
-		$migrationRunner->register( new Migration_1_0_32() );
-		$migrationRunner->register( new Migration_1_0_33() );
-		$migrationRunner->register( new Migration_1_0_37() );
-		$migrationRunner->register( new Migration_1_0_54() );
-		$migrationRunner->register( new Migration_1_0_62() );
-		$migrationRunner->register( new Migration_1_0_70() );
-		$migrationRunner->register( new Migration_1_0_84() );
-		$migrationRunner->register( new Migration_1_0_85() );
-		$migrationRunner->register( new Migration_1_0_86() );
-		$migrationRunner->register( new Migration_1_0_87() );
-		$migrationRunner->register( new Migration_1_0_88() );
-		$migrationRunner->register( new Migration_1_0_81() );
-		$migrationRunner->register( new Migration_1_0_82() );
-		$migrationRunner->register( new Migration_1_0_83() );
-		$migrationRunner->register( new Migration_1_0_89() );
-		$migrationRunner->register( new Migration_1_0_90() );
-		$migrationRunner->register( new Migration_1_0_91() );
-		$migrationRunner->register( new Migration_1_0_92() );
-		$migrationRunner->register( new Migration_1_0_93() );
-		$migrationRunner->register( new Migration_1_0_94() );
-		$migrationRunner->register( new Migration_1_0_95() );
-		$migrationRunner->register( new Migration_1_0_96() );
-		$migrationRunner->register( new Migration_1_0_97() );
-		$migrationRunner->register( new Migration_1_0_98() );
-		$migrationRunner->register( new Migration_1_0_99() );
-		$migrationRunner->register( new Migration_1_0_100() );
-		$migrationRunner->register( new Migration_1_0_101() );
-		$migrationRunner->register( new Migration_1_0_102() );
-		$migrationRunner->register( new Migration_1_0_103() );
-		$migrationRunner->register( new Migration_1_0_104() );
-		$migrationRunner->register( new Migration_1_0_105() );
-		$migrationRunner->register( new Migration_1_0_106() );
-		$migrationRunner->register( new Migration_1_0_107() );
-		$migrationRunner->register( new Migration_1_0_108() );
-		$migrationRunner->register( new Migration_1_0_109() );
-		$migrationRunner->register( new Migration_1_0_110() );
-		$migrationRunner->register( new Migration_1_0_111() );
-		$migrationRunner->register( new Migration_1_0_112() );
-		$migrationRunner->register( new Migration_1_0_113() );
-		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_114() );
-		$migrationRunner->run();
-		$container->get( \Inc\Migrations\RankingSubjectMigration::class )->run();
+		if ( $profile ) {
+			self::trace( 'migration', 'capabilities', $started, $started );
+		}
+
+		// Один каталог для обновления и активации; уже выполненные миграции не создаём.
+		$started = $profile ? hrtime( true ) : 0;
+		$resolved = $started;
+		SchemaMigrationCatalog::run();
+		if ( $profile ) {
+			self::trace( 'migration', 'schema', $started, $resolved );
+		}
+		self::runDataMigration( $container, \Inc\Migrations\RankingSubjectMigration::class, $profile );
 
 		// Data-миграция (не схема): ссылки на файлы заданий со старой схемой
 		// http:// ломают скачивание по кнопке — для браузера это чужой origin,
 		// и атрибут download игнорируется. Гейт — собственная опция, поэтому на
 		// уже мигрированной установке это одно чтение опции.
-		$container->get( \Inc\Migrations\TaskFileSchemeMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\TaskFileSchemeMigration::class, $profile );
 
 		// Data-миграции: удалённый шаблон «с общим условием» → Стандартное;
 		// баллы первой сдачи работ (без них карточки рисовали крестики).
-		$container->get( \Inc\Migrations\CommonTemplateMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\CommonTemplateMigration::class, $profile );
 
 		// Шаг «Трансляция» в уроках больше не хранится (плеер строит его сам из ссылки группы).
-		$container->get( \Inc\Migrations\BroadcastStepRemovalMigration::class )->run();
-		$container->get( \Inc\Migrations\SubmissionScoreBackfillMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\BroadcastStepRemovalMigration::class, $profile );
+		self::runDataMigration( $container, \Inc\Migrations\SubmissionScoreBackfillMigration::class, $profile );
 		// Время работы — суммой по всем попыткам, а не последней.
-		$container->get( \Inc\Migrations\SubmissionDurationTotalMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\SubmissionDurationTotalMigration::class, $profile );
 		// Адреса экзаменов — по ID вместо названия (кириллица в ссылке).
-		$container->get( \Inc\Migrations\AssessmentSlugMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\AssessmentSlugMigration::class, $profile );
 		// Лента «Активность»: события ученика писали ID персоны вместо WP-пользователя.
-		$container->get( \Inc\Migrations\LearningEventActorMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\LearningEventActorMigration::class, $profile );
 		// Имя аккаунта: ученик — «Фамилия Имя», родитель — полное ФИО (раньше было вперемешку).
-		$container->get( \Inc\Migrations\AccountDisplayNameMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\AccountDisplayNameMigration::class, $profile );
 		// Уроки-черновики больше не открываются по дате — уже открытые фиксируем в БД.
-		$container->get( \Inc\Migrations\DraftLessonOpenMigration::class )->run();
+		self::runDataMigration( $container, \Inc\Migrations\DraftLessonOpenMigration::class, $profile );
 		// Страницы создаются через wp_insert_post → get_permalink, которому нужен $wp_rewrite: на загрузке плагина его ещё нет (фатал),
 		// поэтому миграция откладывается до `init`.
 		add_action(
 			'init',
-			static function () use ( $container ): void {
-				$container->get( \Inc\Migrations\ExamPagesMigration::class )->run();
+			static function () use ( $container, $profile ): void {
+				self::runDataMigration( $container, \Inc\Migrations\ExamPagesMigration::class, $profile );
 			},
 			20
 		);
@@ -441,10 +390,28 @@ final class Init {
 		// на `plugins_loaded` номера не находятся, и пересчёт шёл бы с неполным контекстом (другие баллы, не сработал бы табличный фильтр).
 		add_action(
 			'init',
-			static function () use ( $container ): void {
-				$container->get( \Inc\Migrations\AttemptRegradeMigration::class )->run();
+			static function () use ( $container, $profile ): void {
+				self::runDataMigration( $container, \Inc\Migrations\AttemptRegradeMigration::class, $profile );
 			},
 			99
 		);
 	}
+
+	/** Normal requests keep the original lazy per-request DI and migration order. */
+	private static function runDataMigration( Container $container, string $class, bool $profile ): void {
+		$started = $profile ? hrtime( true ) : 0;
+		$migration = $container->get( $class );
+		$resolved = $profile ? hrtime( true ) : 0;
+		$migration->run();
+		if ( $profile ) {
+			self::trace( 'migration', $class, $started, $resolved );
+		}
+	}
+
+	/** @internal Enabled only by the isolated CLI profiler, never by HTTP parameters. */
+	private static function trace( string $kind, string $name, int $started, int $resolved ): void {
+		$finished = hrtime( true );
+		do_action( 'fs_lms_bootstrap_timing', $kind, $name, ( $resolved - $started ) / 1e6, ( $finished - $resolved ) / 1e6 );
+	}
+
 }

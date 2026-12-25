@@ -22,6 +22,25 @@ class GradebookService {
 	}
 
 	/** @return GradebookEntryDTO[] */
+	public function forGroupLessons( int $groupId, array $lessonIds ): array {
+		if ( array() === $lessonIds ) { return array(); }
+		$entries = array();
+		foreach ( $this->sources->all() as $source ) {
+			array_push( $entries, ...$source->entriesForGroupLessons( $groupId, $lessonIds ) );
+		}
+		return $entries;
+	}
+
+	/** Group-wide filter remains identical regardless of the visible month. */
+	public function journalBadges( int $groupId ): array {
+		$badges = array();
+		foreach ( $this->sources->all() as $source ) {
+			foreach ( $source->journalBadges( $groupId ) as $badge ) { $badges[ $badge->badge() ] = true; }
+		}
+		return $badges;
+	}
+
+	/** @return GradebookEntryDTO[] */
 	public function forStudent( int $studentPersonId ): array {
 		$entries = array();
 		foreach ( $this->sources->all() as $source ) {

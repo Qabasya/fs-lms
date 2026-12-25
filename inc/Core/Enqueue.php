@@ -9,6 +9,7 @@ use Inc\Core\Assets\AdminAssets;
 use Inc\Core\Assets\BundleLoader;
 use Inc\Core\Assets\FrontendAssets;
 use Inc\Core\Assets\MetrikaAssets;
+use Inc\Core\Assets\ProfileAssets;
 
 /**
  * Class Enqueue
@@ -33,11 +34,7 @@ use Inc\Core\Assets\MetrikaAssets;
  */
 class Enqueue implements ServiceInterface {
 
-	public function __construct(
-		private readonly AdminAssets    $admin,
-		private readonly FrontendAssets $frontend,
-		private readonly MetrikaAssets  $metrika,
-	) {}
+	public function __construct( private readonly DeferredCallbacks $deferred ) {}
 
 	/**
 	 * Регистрация всех хуков подключения ресурсов.
@@ -46,10 +43,13 @@ class Enqueue implements ServiceInterface {
 	 */
 	public function register(): void {
 		// 'admin_enqueue_scripts' — хук для подключения ресурсов в админ-панели
-		add_action( 'admin_enqueue_scripts', array( $this->admin, 'enqueue' ) );
+		add_action( 'admin_enqueue_scripts', $this->deferred->callback( AdminAssets::class, 'enqueue' ) );
 		// 'wp_enqueue_scripts' — хук для подключения ресурсов на фронтенде
-		add_action( 'wp_enqueue_scripts', array( $this->frontend, 'enqueue' ) );
-		add_action( 'wp_enqueue_scripts', array( $this->frontend, 'optimizePublicContent' ), 1000 );
-		add_action( 'template_redirect', array( $this->metrika, 'start' ), PHP_INT_MAX - 1 );
+		add_action( 'wp_enqueue_scripts', $this->deferred->callback( FrontendAssets::class, 'enqueue' ) );
+		add_action( 'wp_enqueue_scripts', $this->deferred->callback( FrontendAssets::class, 'optimizePublicContent' ), 1000 );
+		add_filter( 'RML/Scripts/Skip', $this->deferred->callback( ProfileAssets::class, 'skipMediaLibrary' ), 10, 2 );
+		// Some plugins enqueue footer styles very late. Prune again before WP prints them.
+		add_action( 'wp_print_footer_scripts', $this->deferred->callback( ProfileAssets::class, 'prune' ), 0 );
+		add_action( 'template_redirect', $this->deferred->callback( MetrikaAssets::class, 'start' ), PHP_INT_MAX - 1 );
 	}
 }

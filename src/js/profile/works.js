@@ -60,6 +60,8 @@ let studentsRequest = 0;
 /** @param {{ openWorkReview?: (sourceType: string, sourceId: number) => void }} [opts] */
 export function renderWorks(r, opts = {}) {
     root = r;
+    const request = ++listRequest;
+    ++studentsRequest;
     openWorkReviewCb = typeof opts.openWorkReview === 'function' ? opts.openWorkReview : null;
     const p = window.fsProfile || {};
     // Фильтры из адреса (nav-state.js): «Назад» из экрана проверки возвращает к тем же фильтрам.
@@ -87,17 +89,11 @@ export function renderWorks(r, opts = {}) {
     api = createApi(state.cfg);
     if (!state.cfg) { root.innerHTML = empty('Проверка недоступна', 'Экран «Работы» не настроен.'); return; }
 
-    if (state.autoSelect && p.dashboard) {
-        const current = state;
-        const dashboard = createApi(p.dashboard);
-        dashboard('getDashboard').then(data => {
-            if (state !== current || !current.autoSelect) { return; }
-            const live = (data.today || []).find(item => item.state === 'now' && item.end && current.groups.some(g => Number(g.id) === Number(item.group_id)));
-            if (live) { current.filterGroupId = Number(live.group_id); current.filterType = 'independent'; }
-        }).catch(() => {}).finally(() => { if (state === current && current.autoSelect) { current.autoSelect = false; loadFirstPage(); } });
-    } else {
-        loadFirstPage();
-    }
+    const initial = state;
+    // A direct link/notification can set the filters synchronously after mounting.
+    queueMicrotask(() => {
+        if (state === initial && request === listRequest) loadFirstPage(initial.autoSelect && initial.groups.length > 0);
+    });
 }
 
 /**
@@ -131,19 +127,20 @@ export function openWorksFor(groupId) {
 function rowKey(it) { return `${it.group_lesson_id}:${it.work_id}`; }
 
 /** Первая порция под текущие фильтры: прежний список и выбранная работа сбрасываются. */
-async function loadFirstPage() {
+async function loadFirstPage(auto = false) {
     const requestId = ++listRequest;
     ++studentsRequest;
+    state.autoSelect = auto;
     state.items = [];
     state.next = null;
     state.loaded = false;
-    state.loading = state.filterGroupId > 0;
+    state.loading = auto || state.filterGroupId > 0;
     state.error = '';
     state.selected = null;
     state.students = null;
-    if (!state.filterGroupId) { state.loaded = true; render(); return; }
+    if (!auto && !state.filterGroupId) { state.loaded = true; render(); return; }
     render();
-    await fetchPage('', requestId);
+    await fetchPage('', requestId, auto);
 }
 
 /** Следующая порция (по метке из прошлой). */
@@ -156,7 +153,7 @@ async function loadMore() {
     await fetchPage(state.next, requestId);
 }
 
-async function fetchPage(cursor, requestId) {
+async function fetchPage(cursor, requestId, auto = false) {
     try {
         const page = await api('getPassedWorks', {
             group_id: state.filterGroupId,
@@ -164,8 +161,16 @@ async function fetchPage(cursor, requestId) {
             status:   state.filterStatus,
             sort:     state.sortBy,
             cursor,
+            ...(auto ? { auto_select: 1, available_group_ids: state.groups.map(g => Number(g.id)) } : {}),
         });
         if (requestId !== listRequest) { return; }
+        if (auto) {
+            const selected = state.groups.find(g => Number(g.id) === Number(page.selected_group_id));
+            state.filterGroupId = selected ? Number(selected.id) : 0;
+            if (selected) state.filterType = page.selected_type || state.filterType;
+            state.autoSelect = false;
+            if (!selected) { page.items = []; page.next = null; }
+        }
         // Данные могли сместиться между порциями (новое занятие, зачёт): повторов в списке не держим.
         const known = new Set(state.items.map(rowKey));
         state.items.push(...(page.items || []).filter((it) => !known.has(rowKey(it))));
@@ -221,7 +226,7 @@ async function refresh() {
     state.refreshing = true;
     render(); // «Обновление…» сразу, не дожидаясь ответа сервера
     try {
-        if (state.selected) { await loadStudents(state.selected, true); } else { await loadFirstPage(); }
+        if (state.selected) { await loadStudents(state.selected, true); } else { await loadFirstPage(state.autoSelect); }
     } finally {
         state.refreshing = false;
         render();
@@ -237,7 +242,7 @@ function setScrollPosition(top) { const el = scroller(); if (el) { el.scrollTop 
 /* ── Render ───────────────────────────────────────────────────────────── */
 function render() {
     observer?.disconnect();
-    saveNav('works', { g: state.filterGroupId, t: state.filterType, s: state.filterStatus, o: state.sortBy });
+    if (!state.autoSelect) saveNav('works', { g: state.filterGroupId, t: state.filterType, s: state.filterStatus, o: state.sortBy });
     root.innerHTML = `
     <div class="prof-works">
         <div class="prof-swap">${state.selected ? stepTwoHtml() : stepOneHtml()}</div>
@@ -288,10 +293,10 @@ function visibleItems() {
 }
 
 function listAreaHtml() {
-    if (!state.filterGroupId) { return emptyState('wk-empty-wrap', icoInbox(34), 'Выберите группу', 'После выбора группы здесь появятся её работы.'); }
     if (!state.loaded && state.loading) {
         return '<div class="wk-loading">Загрузка…</div>';
     }
+    if (!state.filterGroupId && !state.error) { return emptyState('wk-empty-wrap', icoInbox(34), 'Выберите группу', 'После выбора группы здесь появятся её работы.'); }
 
     const items = visibleItems();
     if (!items.length && !state.next) {
@@ -485,7 +490,7 @@ function wireListArea() {
     const more = root.querySelector('[data-more]');
     if (!more) { return; }
     more.addEventListener('click', () => {
-        if (state.error && !state.items.length) { loadFirstPage(); return; }
+        if (state.error && !state.items.length) { loadFirstPage(state.autoSelect); return; }
         state.error = '';
         loadMore();
     });

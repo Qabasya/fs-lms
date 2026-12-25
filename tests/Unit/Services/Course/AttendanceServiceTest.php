@@ -157,11 +157,12 @@ class AttendanceServiceTest extends TestCase {
 
 	/** Серии считаются по всей группе: у каждого ученика — от свежего занятия до первого «был». */
 	public function test_absence_streaks_per_student(): void {
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+		$rows = array(
 			$this->lesson( array( 'id' => 101, 'scheduled_at' => '2026-05-08 10:00:00' ) ),
 			$this->lesson( array( 'id' => 102, 'scheduled_at' => '2026-05-15 10:00:00' ) ),
 			$this->lesson( array( 'id' => 103, 'kind' => 'individual', 'scheduled_at' => '2026-05-16 10:00:00' ) ),
-		) );
+		);
+		$this->groupLessons->expects( self::once() )->method( 'listByGroup' )->willReturn( $rows );
 		$this->attendance->method( 'listByGroup' )->willReturn( array(
 			$this->mark( 101, false ),
 			$this->mark( 102, false ),
@@ -171,6 +172,7 @@ class AttendanceServiceTest extends TestCase {
 		) );
 
 		self::assertSame( array( 10 => array( 102, 101 ) ), $this->service->absenceStreaks( 5 ) );
+		self::assertSame( array( 10 => array( 102, 101 ) ), $this->service->absenceStreaks( 5, $rows ) );
 	}
 
 	private function mark( int $groupLessonId, bool $present ): \Inc\DTO\Course\AttendanceDTO {
@@ -368,4 +370,22 @@ class AttendanceServiceTest extends TestCase {
 			$this->service->matrixForGroup( 5 )
 		);
 	}
+
+	public function test_selected_columns_read_all_related_marks_but_not_other_months(): void {
+		$rows = array_merge( array(
+			$this->lesson( array( 'id' => 100 ) ),
+			$this->lesson( array( 'id' => 101, 'session_head_id' => 100 ) ),
+			$this->lesson( array( 'id' => 102 ) ),
+		), $this->extraUnit() );
+		$this->attendance->expects( self::never() )->method( 'listByGroup' );
+		$this->groupLessons->expects( self::never() )->method( 'listByGroup' );
+		$this->attendance->expects( self::once() )->method( 'listByGroupLessonIds' )
+			->with( self::callback( static fn( array $ids ): bool => array() === array_diff( $ids, array( 100, 101, 59, 60 ) ) && 4 === count( $ids ) ) )
+			->willReturn( array(
+				$this->mark( 101, true ), $this->mark( 100, false ),
+				AttendanceDTO::fromArray( array( 'group_lesson_id' => 59, 'student_person_id' => 9008, 'is_present' => 1 ) ),
+			) );
+		self::assertSame( array( 100 => array( 10 => false ), 60 => array( 9008 => true ) ), $this->service->matrixForColumns( 5, $rows, array( 100, 60 ) ) );
+	}
+
 }

@@ -53,7 +53,7 @@ readonly class AuthLogPageProvider implements LogPageProviderInterface {
 			'auth_page'    => $query->page,
 			'auth_total'   => $this->repository->countFiltered( $filters ),
 			'auth_rows'    => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'auth_actions' => $this->repository->distinctActions(),
+			'auth_actions' => $query->includeOptions ? $this->repository->distinctActions() : array(),
 		);
 	}
 }

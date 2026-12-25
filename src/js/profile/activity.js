@@ -15,9 +15,9 @@ import { fieldPickerHtml } from './picker.js';
    Источник: window.fsProfile.activity:{events,program,attempts} + groups.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, emptyState, fmtDateTime, fmtDate, fmtNum, plural } from './utils.js';
+import { esc, emptyState, fmtDateTime, fmtDate, fmtNum, plural, toast } from './utils.js';
 import { icoCheck, icoCross, icoJournal } from '../common/icons.js';
-import { createApi } from './api.js';
+import { createApi, apiReadEpoch } from './api.js';
 import { openGroupPicker, groupPickerBtnHtml } from './picker.js';
 
 /** Статус попытки контрольной, когда балла ещё нет. */
@@ -106,6 +106,9 @@ export function renderActivity(r, opts = {}) {
         lessonId: null,
         attempts: null,  // { steps }
         loading: false,
+        version: 0,
+        readEpoch: apiReadEpoch(),
+        attemptsLoaded: false,
     };
 
     if (!state.groups.length || !cfg) {
@@ -113,93 +116,129 @@ export function renderActivity(r, opts = {}) {
         return;
     }
 
-    apiEvents   = createApi(cfg.events);
-    apiProgram  = createApi(cfg.program);
-    apiAttempts = createApi(cfg.attempts);
+    apiEvents   = createApi(cfg.events, { share: ['getEvents'] });
+    apiProgram  = createApi(cfg.program, { share: ['getProgram'] });
+    apiAttempts = createApi(cfg.attempts, { share: ['getAttempts'] });
 
     loadTab();
 }
 
 /* ── Загрузка ─────────────────────────────────────────────────────────── */
 
-async function loadTab() {
-    render(`<div class="rev-loading">Загрузка…</div>`);
+/** Each group/tab/filter/lesson change invalidates both success and failure of older requests. */
+function invalidateView() {
+    state.version++;
+    state.loading = false;
+}
 
+/** Revisit after a mutation: do not show feed/attempt data from the previous epoch. */
+function resetAfterMutation() {
+    if (!state || state.readEpoch === apiReadEpoch()) return false;
+    invalidateView();
+    state.readEpoch = apiReadEpoch();
+    state.feeds = {};
+    state.lessons = null;
+    state.lessonId = null;
+    state.attempts = null;
+    state.attemptsLoaded = false;
+    return true;
+}
+
+export function refreshActivityIfChanged() {
+    if (state?.cfg && state.groups.length && resetAfterMutation()) loadTab();
+}
+
+function viewRequest() {
+    const owner = state;
+    const version = ++state.version;
+    return () => state === owner && state.version === version;
+}
+
+async function loadTab() {
+    resetAfterMutation();
+    const current = viewRequest();
+    const gid = state.groupId;
+    const feed = feedKey();
+    state.loading = false;
+    render('<div class="rev-loading">Загрузка…</div>');
     try {
         if (FEEDS[state.tab]) {
-            state.feeds[feedKey()] = await apiEvents('getEvents', { group_id: state.groupId, feed: feedKey(), page: 1 });
+            const data = await apiEvents('getEvents', { group_id: gid, feed, page: 1 });
+            if (!current()) return;
+            state.feeds[feed] = data;
         } else {
-            await loadLessons();
+            const program = await apiProgram('getProgram', { group_id: gid, compact: 1 });
+            if (!current()) return;
+            state.lessons = (program || []).map(entry => ({
+                id: entry.row?.id,
+                date: entry.row?.scheduledAt || '',
+                topic: entry.topic || 'Без темы',
+            })).filter(l => l.id);
+            state.lessonId = pickDefaultLesson();
+            state.attempts = null;
+            state.attemptsLoaded = false;
+            if (state.lessonId) {
+                // Keep the lesson picker usable while its report is loading.
+                await loadAttempts(state.lessonId);
+                return;
+            }
+            state.attemptsLoaded = true;
         }
     } catch (e) {
-        render(`<div class="rev-empty">${esc(e.message)}</div>`);
+        if (current()) render(`<div class="rev-empty">${esc(e.message)}</div><button type="button" class="prof-btn prof-btn-sm" data-retry-tab>Повторить</button>`);
         return;
     }
-
-    render();
+    if (current()) render();
 }
 
-/** Список занятий группы для селекта; выбранным становится последнее прошедшее. */
-async function loadLessons() {
-    const program = await apiProgram('getProgram', { group_id: state.groupId });
-
-    state.lessons = (program || []).map(entry => ({
-        id:    entry.row?.id,
-        date:  entry.row?.scheduledAt || '',
-        topic: entry.topic || 'Без темы',
-    })).filter(l => l.id);
-
-    state.lessonId = pickDefaultLesson();
-    state.attempts = state.lessonId ? await apiAttempts('getAttempts', { group_lesson_id: state.lessonId }) : null;
-}
-
-/**
- * По умолчанию открываем последнее занятие с датой в прошлом — по нему
- * решения уже есть; если таких нет, берём первое из программы.
- */
+/** Последнее занятие с датой в прошлом, иначе первое. */
 function pickDefaultLesson() {
-    if (!state.lessons.length) { return null; }
-
-    const now  = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    if (!state.lessons.length) return null;
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const past = state.lessons.filter(l => l.date && l.date <= now);
-
     return past.length ? past[past.length - 1].id : state.lessons[0].id;
 }
 
-/** Какая лента сейчас на экране: у «Ленты событий» — выбранный фильтр, у «Действий с курсом» — она сама. */
 function feedKey() { return 'events' === state.tab ? state.eventsFilter : state.tab; }
 
 async function loadMoreEvents() {
-    const feed = state.feeds[feedKey()];
-    if (state.loading || !feed) { return; }
+    if (resetAfterMutation()) { loadTab(); return; }
+    const key = feedKey();
+    const feed = state.feeds[key];
+    if (state.loading || !feed) return;
+    const current = viewRequest();
+    const gid = state.groupId;
     state.loading = true;
-
     try {
-        const next = await apiEvents('getEvents', { group_id: state.groupId, feed: feedKey(), page: feed.page + 1 });
-        state.feeds[feedKey()] = {
-            events: feed.events.concat(next.events || []),
-            total:  next.total,
-            page:   next.page,
-        };
+        const next = await apiEvents('getEvents', { group_id: gid, feed: key, page: feed.page + 1 });
+        if (!current()) return;
+        state.feeds[key] = { events: feed.events.concat(next.events || []), total: next.total, page: next.page };
+    } catch (e) {
+        if (current()) toast(e.message, 'error');
     } finally {
-        state.loading = false;
+        if (current()) {
+            state.loading = false;
+            render();
+        }
     }
-
-    render();
 }
 
 async function loadAttempts(lessonId) {
+    if (resetAfterMutation()) { loadTab(); return; }
+    const current = viewRequest();
     state.lessonId = lessonId;
-    render(`<div class="rev-loading">Загрузка…</div>`);
-
+    state.attempts = null;
+    state.attemptsLoaded = false;
+    render(attemptsBody('<div class="rev-loading">Загрузка…</div>'));
     try {
-        state.attempts = await apiAttempts('getAttempts', { group_lesson_id: lessonId });
+        const data = await apiAttempts('getAttempts', { group_lesson_id: lessonId });
+        if (!current()) return;
+        state.attempts = data;
+        state.attemptsLoaded = true;
+        render();
     } catch (e) {
-        render(`<div class="rev-empty">${esc(e.message)}</div>`);
-        return;
+        if (current()) render(attemptsBody(`<div class="rev-empty">${esc(e.message)}</div><button type="button" class="prof-btn prof-btn-sm" data-retry-attempts>Повторить</button>`));
     }
-
-    render();
 }
 
 /* ── Render ───────────────────────────────────────────────────────────── */
@@ -277,7 +316,7 @@ function eventRow(e) {
 
 const FEED_HEAD = '<div class="act-event act-event--head"><span>Действие</span><span>Кто</span><span class="act-event-time">Когда</span></div>';
 
-function attemptsBody() {
+function attemptsBody(override = null) {
     if (!state.lessons || !state.lessons.length) {
         return `<div class="prof-card"><div class="rev-empty">В программе группы нет занятий.</div></div>`;
     }
@@ -297,7 +336,7 @@ function attemptsBody() {
             <h3>Решения задач</h3>
             ${fieldPickerHtml(options, state.lessonId, 'id="actLesson" aria-label="Занятие"', 'act-lesson-select')}
         </div>
-        <div class="act-steps">${blocks || '<div class="rev-empty">По этому занятию решений пока нет.</div>'}</div>
+        <div class="act-steps">${override ?? (blocks || '<div class="rev-empty">По этому занятию решений пока нет.</div>')}</div>
     </div>`;
 }
 
@@ -410,23 +449,32 @@ function wire() {
     const btn = root.querySelector('#actGroupBtn');
     if (btn) {
         btn.addEventListener('click', () => openGroupPicker(btn, state.groups, state.groupId, id => {
+            if (state.groupId === id) return;
+            invalidateView();
             state.groupId = id;
             state.feeds   = {};
             state.lessons = null;
+            state.lessonId = null;
+            state.attempts = null;
+            state.attemptsLoaded = false;
             loadTab();
         }));
     }
 
     root.querySelectorAll('[data-tab]').forEach(tab => tab.addEventListener('click', () => {
-        if (tab.dataset.tab === state.tab) { return; }
+        if (tab.dataset.tab === state.tab) { refreshActivityIfChanged(); return; }
+        resetAfterMutation();
+        invalidateView();
         state.tab = tab.dataset.tab;
         // Данные вкладки могли не грузиться ни разу — тогда тянем, иначе рисуем из состояния.
-        const loaded = FEEDS[state.tab] ? state.feeds[feedKey()] : state.lessons;
-        if (loaded) { render(); } else { loadTab(); }
+        const loaded = FEEDS[state.tab] ? state.feeds[feedKey()] : state.attemptsLoaded;
+        if (loaded) { render(); } else if (!FEEDS[state.tab] && state.lessons && state.lessonId) { loadAttempts(state.lessonId); } else { loadTab(); }
     }));
 
     root.querySelectorAll('[data-filter]').forEach(btn => btn.addEventListener('click', () => {
-        if (btn.dataset.filter === state.eventsFilter) { return; }
+        if (btn.dataset.filter === state.eventsFilter) { refreshActivityIfChanged(); return; }
+        resetAfterMutation();
+        invalidateView();
         state.eventsFilter = btn.dataset.filter;
         if (state.feeds[feedKey()]) { render(); } else { loadTab(); }
     }));
@@ -440,4 +488,6 @@ function wire() {
 
     const select = root.querySelector('#actLesson');
     if (select) { select.addEventListener('change', () => loadAttempts(+select.value)); }
+    root.querySelector('[data-retry-tab]')?.addEventListener('click', loadTab);
+    root.querySelector('[data-retry-attempts]')?.addEventListener('click', () => loadAttempts(state.lessonId));
 }

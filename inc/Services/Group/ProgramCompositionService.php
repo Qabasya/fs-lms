@@ -358,6 +358,17 @@ readonly class ProgramCompositionService {
 		return $result;
 	}
 
+	/** Compact activity picker: same non-individual rows and order, only ID/date/topic. */
+	public function activityLessonChoices( int $groupId ): array {
+		$rows = array_filter( $this->groupLessons->listByGroup( $groupId ), static fn( GroupLessonDTO $row ): bool => ! $row->kind->isIndividual() );
+		$topics = $this->lessonManager->topicsByIds( array_map( static fn( GroupLessonDTO $row ): int => (int) $row->lessonId, array_values( $rows ) ) );
+		$result = array();
+		foreach ( $rows as $row ) {
+			$result[] = array( 'row' => array( 'id' => $row->id, 'scheduledAt' => $row->scheduledAt ), 'topic' => $topics[ $row->lessonId ] ?? '' );
+		}
+		return $result;
+	}
+
 	/**
 	 * Аннотирует темы номером/частью с учётом продолжений (T12.6, D14): пара
 	 * origin+continuation получает ОБЩИЙ `n` и части «1/2 · 2/2» — КТП считает

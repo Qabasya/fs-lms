@@ -119,4 +119,22 @@ class WorkMarksServiceTest extends TestCase {
 
 		self::assertSame( array( 'incorrect' ), $this->service->marksFor( 'submission', 1 ) );
 	}
+	public function test_complete_fact_batch_keeps_manual_grading_authoritative_without_requery(): void {
+		$snapshot = wp_json_encode( array( 10 => array( 'verdict' => 'incorrect' ), 11 => array( 'verdict' => 'correct' ) ) );
+		$sub = $this->row( 1, null, 'graded', $snapshot );
+		$manual = $this->row( 2, 10, 'graded', '', 1.0, 1.0 );
+		$other = SubmissionDTO::fromArray( array( 'id' => 3, 'student_person_id' => 999, 'group_lesson_id' => 2, 'work_id' => 3, 'task_id' => 10, 'status' => 'graded', 'score' => 0, 'max_score' => 1 ) );
+		$this->submissions->expects( self::never() )->method( 'find' );
+		$this->submissions->expects( self::never() )->method( 'listPerTaskByStudentWorkLesson' );
+		self::assertSame( array( 'correct', 'correct' ), $this->service->marksForSubmission( $sub, array( $sub, $manual, $other ) ) );
+	}
+
+	public function test_ambiguous_legacy_duplicate_tasks_keep_the_existing_lookup(): void {
+		$sub = $this->row( 1, null, 'graded', wp_json_encode( array( 10 => array( 'verdict' => 'incorrect' ) ) ) );
+		$a = $this->row( 2, 10, 'graded', '', 1.0, 1.0 );
+		$b = $this->row( 3, 10, 'graded', 'wrong', 0.0, 1.0 );
+		$this->submissions->expects( self::once() )->method( 'listPerTaskByStudentWorkLesson' )->with( 1, 2, 3 )->willReturn( array( $b, $a ) );
+		self::assertSame( array( 'correct' ), $this->service->marksForSubmission( $sub, array( $a, $b ) ) );
+	}
+
 }

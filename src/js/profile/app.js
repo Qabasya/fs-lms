@@ -8,25 +8,15 @@ import { createApi } from './api.js';
 import { getChildId } from './learner-child.js';
 import { esc, shortName, chipBg, chipHtml, subjectColorClass, closeGradePop, requestGradePopClose, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
 import { icoHome, icoUsers, icoJournal, icoDocCheck, icoInbox, icoSwap, icoCalendarBoard, icoBook, icoStar, icoClock, icoCaret, icoGear, icoLogout, icoPencil } from '../common/icons.js';
-import { renderRanking } from './ranking.js';
 import { renderDashboard, enterDashboardCustomize } from './dashboard.js';
 import { renderJournal, setJournalGroup } from './journal.js';
-import { renderGroups, setGroupsGroup } from './groups.js';
+import { renderGroups, setGroupsGroup, refreshGroupsIfChanged } from './groups.js';
 import { renderSummary, openSummaryFor } from './summary.js';
 import { renderWorks, openWorksFor } from './works.js';
-import { renderWorkReview, openWorkReview, getReturnTo } from './work-review.js';
-import { renderSubstitutions } from './substitutions.js';
-import { renderKTP, selectKtpGroup } from './ktp.js';
-import { renderActivity } from './activity.js';
-import { renderLearnerHome, enterHomeCustomize, renderLearnerLessons, renderLearnerGrades, renderLearnerAttendance } from './learner.js';
-import { renderLearnerExams, openLearnerExam } from './exams/learner-exams.js';
+import { renderActivity, refreshActivityIfChanged } from './activity.js';
+import { renderLearnerHome, enterHomeCustomize, renderLearnerLessons, renderLearnerGrades, renderLearnerAttendance, refreshMountedLearner } from './learner.js';
 import { showExamSignupNotice } from './exams/exam-signup-notice.js';
-import { renderExamPlan } from './exams/exam-plan.js';
-import { renderExamConduct, openExamConductFor } from './exams/exam-conduct.js';
-import { renderExamResults } from './exams/exam-results.js';
-import { renderExamStats } from './exams/exam-stats.js';
-import { renderExamPayments } from './exams/exam-payments.js';
-import { renderExamReview, openExamReview } from './exams/exam-review.js';
+import { createLazyScreen } from './lazy-screen.js';
 import { initNotifications, syncPinned } from './notifications.js';
 import { initSegmented } from './segmented.js';
 import { initNewTabLinks } from './new-tab.js';
@@ -34,7 +24,6 @@ import { initScrollChrome, resetScrollChrome } from './scroll-chrome.js';
 import { initLiveBanner } from './live-banner.js';
 import { navParamsExcept } from './nav-state.js';
 import { initTrialBanner } from './trial-banner.js';
-import { renderTeacherCourses, openTeacherCourse } from './teacher-courses.js';
 import { profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation, manageLogsLocation, manageUsersLocation } from './zone-navigation.js';
 import { renderManageHome } from './manage/home.js';
 import { manageSidebarHtml } from './sidebar-menu.js';
@@ -86,8 +75,7 @@ const SCREENS = {
         openJournalFor,
         openKtp: (gid, date) => {
             if (!cfg.screens.includes('ktp')) return;
-            go('ktp');
-            selectKtpGroup(gid, date);
+            go('ktp', { gid, date });
         },
         openWorks: (gid) => {
             if (!cfg.screens.includes('works')) return;
@@ -95,33 +83,87 @@ const SCREENS = {
             openWorksFor(gid);
         },
         // Сеанс экзамена с «Главной» ведёт в «Проведение экзамена» этого сеанса (4.7); без права экранов экзаменов нет.
-        ...(cfg.screens.includes('exam-conduct') ? { openExamConduct: (sid) => { openExamConductFor(sid); go('exam-conduct'); } } : {}),
+        ...(cfg.screens.includes('exam-conduct') ? { openExamConduct: (sid) => { go('exam-conduct', { sessionId: sid }); } } : {}),
         ...summaryLink(),
     }),
     groups:               (root) => renderGroups(root, { openJournal: openJournalFor, ...summaryLink() }),
-    journal:              (root) => renderJournal(root, summaryLink()),
+    journal:              (root) => renderJournal(root, { ...summaryLink(), onGroupSelected: (g) => {
+        document.querySelectorAll('.prof-group-item').forEach(el => el.classList.toggle('active', Number(el.dataset.grp) === Number(g.id)));
+        setTopbar('journal', { title: `${g.name} · ${g.subject}` });
+    } }),
     works:                (root) => renderWorks(root, { openWorkReview: openWorkReviewFrom('works') }),
     summary:              (root) => renderSummary(root, { openWorkReview: openWorkReviewFrom('summary') }),
-    substitutions:        (root) => renderSubstitutions(root),
-    ktp:                  (root) => renderKTP(root),
     activity:             (root) => renderActivity(root, { openWorkReview: openWorkReviewFrom('activity') }),
-    'teacher-courses':    renderTeacherCourses,
-    ranking:              (root) => renderRanking(root, summaryLink()),
-    // «Рейтинг» ученика (родителю экран не выдаётся, LearnerScreen::Ranking): тот же рендер,
-    // но своё состояние в адресе (student-ranking_*) и без «Сводки» (summaryLink пуст у ученика).
-    'student-ranking':    (root) => renderRanking(root, summaryLink(), 'student-ranking'),
     ...forLearnerRoles({
-        home:       (root) => renderLearnerHome(root, { openExam: openLearnerExamFrom }),
+        home:       (root, visit) => renderLearnerHome(root, { openExam: openLearnerExamFrom, visit }),
         lessons:    renderLearnerLessons,
-        exams:      (root) => renderLearnerExams(root, { openReview: openExamReviewFrom }),
         grades:     renderLearnerGrades,
         attendance: renderLearnerAttendance,
     }),
-    'exam-conduct':       (root) => renderExamConduct(root, { openWorkReview: openWorkReviewFrom('exam-conduct') }),
-    'exam-stats':         (root) => renderExamStats(root, { openWorkReview: openWorkReviewFrom('exam-stats') }),
-    'exam-plan':          renderExamPlan,
-    'exam-results':       (root) => renderExamResults(root, { openWorkReview: openWorkReviewFrom('exam-results') }),
-    'exam-payments':      renderExamPayments,
+};
+
+/* Heavy screens use the same persistent DOM as the eager screens. Route intents are
+   delivered only after the winning navigation and module download. */
+const LAZY_SCREENS = {
+    ranking: createLazyScreen(() => import(/* webpackChunkName: "profile-ranking" */ './ranking.js'),
+        (mod, root) => mod.renderRanking(root, summaryLink())),
+    'student-ranking': createLazyScreen(() => import(/* webpackChunkName: "profile-ranking" */ './ranking.js'),
+        (mod, root) => mod.renderRanking(root, summaryLink(), 'student-ranking')),
+    substitutions: createLazyScreen(() => import(/* webpackChunkName: "profile-substitutions" */ './substitutions.js'),
+        (mod, root) => mod.renderSubstitutions(root)),
+    'teacher-courses': createLazyScreen(() => import(/* webpackChunkName: "profile-teacher-courses" */ './teacher-courses.js'),
+        (mod, root, intent) => mod.renderTeacherCourses(root, intent?.courseId),
+        (mod, root, intent) => { if (intent) mod.openTeacherCourse(intent.courseId); }),
+    ktp: createLazyScreen(() => import(/* webpackChunkName: "profile-ktp" */ './ktp.js'),
+        (mod, root, intent) => mod.renderKTP(root, intent),
+        (mod, root, intent) => { if (intent) mod.selectKtpGroup(intent.gid, intent.date); }),
+    'work-review': createLazyScreen(() => import(/* webpackChunkName: "profile-work-review" */ './work-review.js'),
+        (mod, root, intent) => {
+            mod.renderWorkReview(root, {
+                onBack: () => go(mod.getReturnTo()),
+                onLoaded: d => {
+                    if (d.student_name && root.classList.contains('active')) setTopbar('work-review', { title: d.student_name });
+                },
+            });
+            if (intent) mod.openWorkReview(intent.sourceType, intent.sourceId, intent.from);
+        },
+        (mod, root, intent) => { if (intent) mod.openWorkReview(intent.sourceType, intent.sourceId, intent.from); }),
+    'exam-review': createLazyScreen(() => import(/* webpackChunkName: "profile-exam-review" */ './exams/exam-review.js'),
+        (mod, root, intent) => {
+            mod.renderExamReview(root, { onBack: () => go(learnerScreen('exams')) });
+            if (intent) mod.openExamReview(intent.eventId, intent.anchor);
+        },
+        (mod, root, intent) => { if (intent) mod.openExamReview(intent.eventId, intent.anchor); }),
+    ...forLearnerRoles({
+        exams: createLazyScreen(() => import(/* webpackChunkName: "profile-learner-exams" */ './exams/learner-exams.js'),
+            (mod, root, intent) => {
+                if (intent) mod.openLearnerExam(intent.eventId);
+                mod.renderLearnerExams(root, { openReview: openExamReviewFrom });
+            },
+            (mod, root, intent) => {
+                if (intent) mod.openLearnerExam(intent.eventId);
+                mod.resumeLearnerExams();
+            }, mod => mod.pauseLearnerExams()),
+    }),
+    'exam-conduct': createLazyScreen(() => import(/* webpackChunkName: "profile-exam-conduct" */ './exams/exam-conduct.js'),
+        (mod, root, intent) => {
+            if (intent) mod.openExamConductFor(intent.sessionId);
+            mod.renderExamConduct(root, { openWorkReview: openWorkReviewFrom('exam-conduct') });
+        },
+        (mod, root, intent) => {
+            if (intent) {
+                mod.openExamConductFor(intent.sessionId);
+                mod.renderExamConduct(root, { openWorkReview: openWorkReviewFrom('exam-conduct') });
+            } else mod.resumeExamConduct();
+        }, mod => mod.pauseExamConduct()),
+    'exam-plan': createLazyScreen(() => import(/* webpackChunkName: "profile-exam-plan" */ './exams/exam-plan.js'),
+        (mod, root) => mod.renderExamPlan(root)),
+    'exam-results': createLazyScreen(() => import(/* webpackChunkName: "profile-exam-results" */ './exams/exam-results.js'),
+        (mod, root) => mod.renderExamResults(root, { openWorkReview: openWorkReviewFrom('exam-results') })),
+    'exam-stats': createLazyScreen(() => import(/* webpackChunkName: "profile-exam-stats" */ './exams/exam-stats.js'),
+        (mod, root) => mod.renderExamStats(root, { openWorkReview: openWorkReviewFrom('exam-stats') })),
+    'exam-payments': createLazyScreen(() => import(/* webpackChunkName: "profile-exam-payments" */ './exams/exam-payments.js'),
+        (mod, root) => mod.renderExamPayments(root)),
 };
 
 const TOPBAR = {
@@ -200,6 +242,7 @@ let cleanupManageHome;
 let cleanupManagePrint;
 const canLeaveManage = () => cleanupManageSettings?.canLeave?.() !== false && cleanupManageHome?.canLeave?.() !== false && cleanupManageUsers?.canLeave?.() !== false && cleanupManagePrint?.canLeave?.() !== false;
 let lastProfileAddress;
+let currentIntent;
 let restoringRoute = false;
 const zoneLocations = new Map();
 const zonePositions = new Map();
@@ -284,23 +327,30 @@ function syncUrl(screen, extra) {
 
 /* Открытие экрана учеником/родителем — в ленту «Активность» преподавателя. Без ожидания и без ошибок:
    сбой записи не должен мешать навигации. */
-function trackScreen(screen) {
+function learnerVisit(screen) {
     const block = cfg.learner?.activity;
     const m = LEARNER_SCREEN_RE.exec(screen);
-    if (!block || !m) { return; }
+    if (!block || !m) { return null; }
 
     const childId = getChildId();
-    createApi(block, { passive: ['log'] })('log', Object.assign({ type: 'page', page: m[1] }, childId ? { student_person_id: childId } : {}))
-        .catch(() => {});
+    const params = Object.assign({ type: 'page', page: m[1] }, childId ? { student_person_id: childId } : {});
+    return {
+        page: m[1], nonce: cfg.learner?.actions?.visitProfile ? block.nonce : null, sent: false,
+        log: () => createApi(block, { passive: ['log'] })('log', params).catch(() => {}),
+    };
 }
 
-function go(screen) {
+function go(screen, intent) {
+    if (!cfg.screens.includes(screen) && !manageScreens().includes(screen)
+        && !(screen === 'work-review' && (intent ? cfg.screens.includes(intent.from) : Boolean(cfg.review)))
+        && !(screen === 'exam-review' && cfg.screens.includes(learnerScreen('exams')))) return;
     const zone = manageScreens().includes(screen) ? 'manage' : 'learn';
     if (!zones[zone]) return;
     const changingZone = Boolean(activeZone && zone !== activeZone);
     const previous = document.querySelector('.prof-screen.active');
+    if (previous && previous.dataset.screen !== screen) LAZY_SCREENS[previous.dataset.screen]?.leave(previous);
     if (changingZone) {
-        if (previous) zonePositions.set(activeZone, { node: previous, scrollTop: previous.scrollTop, focus: document.activeElement });
+        if (previous) zonePositions.set(activeZone, { node: previous, scrollTop: previous.scrollTop, focus: document.activeElement, intent: currentIntent });
         if (!restoringRoute) {
             zoneLocations.set(activeZone, window.location.href);
             window.history.pushState(null, '', zoneUrl(cfg.profileUrl || window.location.href, zone, screen));
@@ -340,11 +390,12 @@ function go(screen) {
         rebuildSidebar();
         restoreCollapse();
     }
-    const home = screen === 'student-home' ? document.querySelector('.prof-screen[data-screen="student-home"]') : null;
-    if (home?.dataset.mounted && !home.classList.contains('active')) renderLearnerHome(home);
-    mountScreen(screen);
-    trackScreen(screen);
-    if (!restoringRoute) syncUrl(screen);
+    currentIntent = intent;
+    const visit = learnerVisit(screen);
+    if (!LAZY_SCREENS[screen]) mountScreen(screen, visit);
+    if (visit && !visit.sent) visit.log();
+    if (!restoringRoute) syncUrl(screen, screen === 'ktp' && intent ? { ktp_g: intent.gid, ktp_m: (intent.date || '').slice(0, 7) }
+        : screen === 'teacher-courses' && intent ? { course: intent.courseId } : undefined);
     document.querySelectorAll('.prof-screen').forEach(s =>
         s.classList.toggle('active', s.dataset.screen === screen));
     document.querySelectorAll('.prof-nav-item[data-go]').forEach(n =>
@@ -366,6 +417,7 @@ function go(screen) {
     if (position?.node === act && act?.contains(position.focus)) position.focus.focus({ preventScroll: true });
     resetScrollChrome();
     syncPinned();
+    if (act) LAZY_SCREENS[screen]?.activate(act, intent);
 }
 
 function setTopbar(screen, override) {
@@ -378,23 +430,21 @@ function setTopbar(screen, override) {
    из Сводки и из «Работ» (D3). `from` — экран, на который вернёт «‹ Назад». */
 function openWorkReviewFrom(from) {
     return (sourceType, sourceId) => {
+        if (!cfg.screens.includes(from)) return;
         syncUrl(from, 'submission' === sourceType ? { submission: sourceId } : ('attempt' === sourceType ? { attempt: sourceId } : {}));
-        openWorkReview(sourceType, sourceId, from);
-        go('work-review');
+        go('work-review', { sourceType, sourceId, from });
     };
 }
 
 /* 5.5: клик по экзамену в расписании «Главной» — карточка этого проведения в «Моих экзаменах». */
 function openLearnerExamFrom(eventId) {
-    go(learnerScreen('exams'));
-    openLearnerExam(eventId);
+    go(learnerScreen('exams'), { eventId });
 }
 
 /* 7.4: разбор экзамена — тоже программный экран (не в cfg.screens): из карточки «Мои экзамены»,
    кнопкой «Результаты» или по заданию в перечне (anchor — прокрутка к нему). */
 function openExamReviewFrom(eventId, anchor) {
-    openExamReview(eventId, anchor);
-    go('exam-review');
+    go('exam-review', { eventId, anchor });
 }
 
 /** Положительное целое из параметра адреса; всё прочее («1e2», «0x10», «1.5», пусто) — null. */
@@ -452,10 +502,10 @@ function openGroupsFor(gid) {
     const g = groups.find(x => String(x.id) === String(gid)) || groups[0];
     document.querySelectorAll('.prof-group-item').forEach(el =>
         el.classList.toggle('active', String(el.dataset.grp) === String(gid)));
+    if (g) setGroupsGroup(g.id);
     go('groups');
     if (g) syncUrl('groups', { gid: g.id });
     setTopbar('groups', { title: g ? `${g.name} · ${g.subject}` : 'Группы' });
-    if (g) setGroupsGroup(g.id);
 }
 
 function wireGroupItems() {
@@ -487,8 +537,7 @@ function wireCourseItems() {
 function openCoursePage(courseId) {
     document.querySelectorAll('.prof-course-item').forEach(el =>
         el.classList.toggle('active', String(el.dataset.course) === String(courseId)));
-    go('teacher-courses');
-    openTeacherCourse(courseId);
+    go('teacher-courses', { courseId });
 }
 
 /* #15-C: заголовок секции сайдбара со стрелкой сворачивания. */
@@ -602,35 +651,23 @@ function buildStage() {
         + '<section class="prof-screen" data-screen="exam-review"></section>';
 }
 
-function mountScreen(key) {
+function mountScreen(key, visit) {
     if (!cfg.screens.includes(key) && !manageScreens().includes(key)) return;
     const root = document.querySelector(`.prof-screen[data-screen="${key}"]`);
     if (!root || !SCREENS[key]) return;
     if (root.dataset.mounted) {
+        if (!root.classList.contains('active')) {
+            refreshMountedLearner(root, key, visit);
+            if (key === 'activity') refreshActivityIfChanged();
+            if (key === 'groups') refreshGroupsIfChanged();
+        }
         if (key === 'manage-settings') cleanupManageSettings?.route?.(new URL(window.location.href));
         if (key === 'manage-users') cleanupManageUsers?.route?.(new URL(window.location.href));
         if (key === 'manage-logs') cleanupManageLogs?.route?.(new URL(window.location.href));
         return;
     }
     root.dataset.mounted = 'true';
-    SCREENS[key](root);
-}
-
-function mountScreens() {
-    const examReviewRoot = document.querySelector('.prof-screen[data-screen="exam-review"]');
-    if (examReviewRoot) { renderExamReview(examReviewRoot, { onBack: () => go(learnerScreen('exams')) }); }
-
-    const wrRoot = document.querySelector('.prof-screen[data-screen="work-review"]');
-    if (wrRoot) {
-        renderWorkReview(wrRoot, {
-            onBack: () => go(getReturnTo()),
-            // ФИО сдавшего — в шапку; деталь грузится асинхронно, ученик мог уже уйти с экрана.
-            onLoaded: (d) => {
-                if (!d.student_name || !wrRoot.classList.contains('active')) return;
-                setTopbar('work-review', { title: d.student_name });
-            },
-        });
-    }
+    SCREENS[key](root, visit);
 }
 
 /* ── Меню пользователя (шестерёнка) — dropdown вверх с «Выход» ────────── */
@@ -854,7 +891,6 @@ export function initProfile() {
     buildSidebar();
     buildStage();
     initScrollChrome();
-    mountScreens();
     wire();
     initNotifications();
     initLiveBanner();
@@ -891,7 +927,10 @@ function restoreProfileRoute() {
     restoringRoute = true;
     try {
         if (route.zone === 'manage') go(route.screen);
-        else if (remembered) go(zonePositions.get(route.zone)?.node.dataset.screen || route.screen);
+        else if (remembered) {
+            const position = zonePositions.get(route.zone);
+            go(position?.node.dataset.screen || route.screen, position?.node.dataset.mounted ? undefined : position?.intent);
+        }
         else openLearnRoute(params, route.screen);
     } finally {
         restoringRoute = false;
@@ -912,8 +951,7 @@ function openLearnRoute(params, fallbackScreen) {
         openSummaryFor(gid, pid);
     } else if ('ktp' === wanted && gid && cfg.screens.includes('ktp')) {
         // Уведомление преподавателю («не прикреплена запись»): КТП этой группы.
-        go('ktp');
-        selectKtpGroup(gid, params.get('date') || '');
+        go('ktp', { gid, date: params.get('date') || '' });
     } else if ('journal' === wanted && (gid || params.get('journal_g')) && cfg.screens.includes('journal')) {
         openJournalFor(gid || params.get('journal_g'), params.get('date') || params.get('journal_m') || '');
     } else if ('works' === wanted && gid && !submissionLink && cfg.screens.includes('works')) {
@@ -930,12 +968,10 @@ function openLearnRoute(params, fallbackScreen) {
         openCoursePage(course);
     } else if (learnerScreen('exams') === wanted && params.get('event') && cfg.screens.includes(wanted)) {
         // Уведомление об экзамене: карточка этого проведения (9.1.4).
-        go(wanted);
-        openLearnerExam(params.get('event'));
+        go(wanted, { eventId: params.get('event') });
     } else if ('exam-conduct' === wanted && params.get('session') && cfg.screens.includes(wanted)) {
         // Уведомление сотруднику: доска этого сеанса (9.1.4).
-        go(wanted);
-        openExamConductFor(params.get('session'));
+        go(wanted, { sessionId: params.get('session') });
     } else {
         go(fallbackScreen);
     }

@@ -53,8 +53,8 @@ readonly class EnrollmentAuditLogPageProvider implements LogPageProviderInterfac
 			'audit_page'          => $query->page,
 			'audit_total'         => $this->repository->countFiltered( $filters ),
 			'audit_rows'          => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'audit_actions'       => $this->repository->distinctActions(),
-			'audit_actor_options' => $this->options->actors( $this->repository->distinctActorUserIds() ),
+			'audit_actions'       => $query->includeOptions ? $this->repository->distinctActions() : array(),
+			'audit_actor_options' => $query->includeOptions ? $this->options->actors( $this->repository->distinctActorUserIds() ) : array(),
 		);
 	}
 }

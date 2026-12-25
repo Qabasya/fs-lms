@@ -6,7 +6,7 @@ import { renderKTP, selectKtpGroup } from '../../src/js/profile/ktp.js';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 /** Каждый рендер создаёт новые DOM-элементы, как браузер. */
-function mount(firstCalendar) {
+function mount(firstCalendar, intent) {
     const elements = new Map();
     const calls = [];
     let resolveSecond;
@@ -43,7 +43,7 @@ function mount(firstCalendar) {
         if (action === 'courses') return { courses: [{ id: 4, title: 'Курс' }] };
         throw new Error('Устаревший обработчик не должен отправлять мутацию');
     };
-    renderKTP(root);
+    renderKTP(root, intent);
     return { root, calls, elements, resolveSecond: data => resolveSecond(data) };
 }
 
@@ -76,6 +76,16 @@ test('при переключении группы старую кнопку п�
     assert.equal(ctx.elements.has('ktpPublication'), false);
     await button.onclick();
     assert.equal(ctx.calls.some(call => call.action === 'publish'), false);
+    ctx.resolveSecond({ assigned: false, themes: [], period: null });
+    await tick();
+});
+
+
+test('прямая ссылка КТП запрашивает сразу указанную группу, без первой группы', async () => {
+    const ctx = mount({ assigned: false }, { gid: '2', date: '2026-12-24' });
+    await tick();
+    assert.deepEqual(ctx.calls.filter(call => call.action === 'calendar').map(call => call.params.group_id), [2]);
+    assert.match(ctx.root.innerHTML, /Группа 2/);
     ctx.resolveSecond({ assigned: false, themes: [], period: null });
     await tick();
 });

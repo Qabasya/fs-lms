@@ -30,6 +30,14 @@ class LearnerRankingSectionTest extends TestCase {
 		self::assertNull( $items[0]['rank'] );
 	}
 
+	public function test_excluded_student_does_not_recalculate_ranking_for_each_group_of_same_subject(): void {
+		$ranking = $this->createMock( \Inc\Services\Profile\RankingCalculationService::class );
+		$ranking->method( 'period' )->willReturn( array( 'label' => 'Осень', 'from' => '2026-09-01 00:00:00', 'until' => '2026-12-01 00:00:00' ) );
+		$ranking->expects( self::once() )->method( 'visibleToLearners' )->with( 'math' )->willReturn( true );
+		$ranking->expects( self::once() )->method( 'scoresForSubject' )->willReturn( array() );
+		self::assertSame( array(), ( new LearnerRankingSection( $ranking ) )->forGroups( 1, array_fill( 0, 3, array( 'subject_key' => 'math' ) ), '2026-11-01 12:00:00' ) );
+	}
+
 	public static function periods(): array {
 		return [
 			['2026-09-01', '2026-09-01 00:00:00', '2026-12-01 00:00:00'],

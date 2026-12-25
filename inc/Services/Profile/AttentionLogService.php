@@ -4,7 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Profile;
 
-use Inc\Enums\Settings\TableName;
+use Inc\Repositories\WPDBRepositories\Log\AttentionLogRepository;
 
 /** История появления строк административного блока, независимо от доставки уведомлений. */
 class AttentionLogService {
@@ -17,6 +17,8 @@ class AttentionLogService {
 		'fill' => 'Заполнить посещаемость',
 		'queue' => 'Проверить работы',
 	);
+
+	public function __construct( private readonly AttentionLogRepository $repository ) {}
 
 	/** Описание события с контекстом группы. ФИО участника уже находится в отдельной колонке. */
 	public static function describe( array $row ): string {
@@ -59,46 +61,39 @@ class AttentionLogService {
 	}
 
 	public function record( array $worklist, bool $missingOnly = false ): void {
-		global $wpdb;
-		$table = TableName::AttentionLog->prefixed();
-		$lock = 'fs_attention_' . md5( $table );
-		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock ) ) ) {
-			return;
+		// Incomplete snapshots must not close events missing from the response.
+		foreach ( array( 'alerts', 'to_fill', 'to_review' ) as $field ) {
+			if ( ! isset( $worklist[ $field ] ) || ! is_array( $worklist[ $field ] ) ) {
+				return;
+			}
 		}
-		try {
-			$rows = $worklist['alerts'];
-			foreach ( $worklist['to_fill'] as $row ) {
-				$rows[] = array( 'kind' => 'fill' ) + $row;
-			}
-			foreach ( $worklist['to_review'] as $row ) {
-				$rows[] = array( 'kind' => 'queue' ) + $row;
-			}
-			$keys = array();
-			foreach ( $rows as $row ) {
-				$kind = $row['kind'];
-				$student = in_array( $kind, array( 'absence', 'homework' ), true );
-				$name = (string) ( $row[ $student ? 'student_name' : 'teacher_name' ] ?? '' );
-				$id = (int) ( $row[ $student ? 'person_id' : 'teacher_id' ] ?? 0 );
-				$description = self::describe( $row );
-				$identity = $row['key'] ?? $row['group_lesson_id'] ?? $row['submission_id'] ?? $row['first_key'] ?? $row['first_lesson_id'] ?? '';
-				$key = hash( 'sha256', implode( '|', array( $kind, $row['group_id'], $student ? $id : 0, $identity ) ) );
-				$keys[] = $key;
-				if ( false === $wpdb->query( $wpdb->prepare(
-					"INSERT INTO %i (created_at, active_key, actor_role, actor_id, actor_name, event_type, description)
-					VALUES (%s,%s,%s,%d,%s,%s,%s) ON DUPLICATE KEY UPDATE description = IF( description LIKE %s, description, VALUES(description) )",
-					$table, gmdate( 'Y-m-d H:i:s' ), $key, $student ? 'student' : 'staff', $id, $name ?: 'Не назначен', $kind, $description, 'Группа: %'
-				) ) ) {
-					return;
-				}
-			}
-			$active = $missingOnly
-				? $wpdb->get_col( $wpdb->prepare( 'SELECT active_key FROM %i WHERE active_key IS NOT NULL AND event_type = %s', $table, 'missing_topic' ) )
-				: $wpdb->get_col( $wpdb->prepare( 'SELECT active_key FROM %i WHERE active_key IS NOT NULL', $table ) );
-			foreach ( array_diff( $active, $keys ) as $key ) {
-				$wpdb->query( $wpdb->prepare( 'UPDATE %i SET active_key = NULL WHERE active_key = %s', $table, $key ) );
-			}
-		} finally {
-			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+
+		$rows = $worklist['alerts'];
+		foreach ( $worklist['to_fill'] as $row ) {
+			$rows[] = array( 'kind' => 'fill' ) + $row;
 		}
+		foreach ( $worklist['to_review'] as $row ) {
+			$rows[] = array( 'kind' => 'queue' ) + $row;
+		}
+
+		$events = array();
+		foreach ( $rows as $row ) {
+			$kind = $row['kind'];
+			$student = in_array( $kind, array( 'absence', 'homework' ), true );
+			$id = (int) ( $row[ $student ? 'person_id' : 'teacher_id' ] ?? 0 );
+			$identity = $row['key'] ?? $row['group_lesson_id'] ?? $row['submission_id'] ?? $row['first_key'] ?? $row['first_lesson_id'] ?? '';
+			$key = hash( 'sha256', implode( '|', array( $kind, $row['group_id'], $student ? $id : 0, $identity ) ) );
+			if ( isset( $events[ $key ] ) ) {
+				continue;
+			}
+			$events[ $key ] = array(
+				'actor_role' => $student ? 'student' : 'staff',
+				'actor_id' => $id,
+				'actor_name' => ( (string) ( $row[ $student ? 'student_name' : 'teacher_name' ] ?? '' ) ) ?: 'Не назначен',
+				'event_type' => $kind,
+				'description' => self::describe( $row ),
+			);
+		}
+		$this->repository->synchronize( $events, $missingOnly );
 	}
 }

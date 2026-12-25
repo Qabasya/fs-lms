@@ -6,6 +6,7 @@ namespace Inc\Controllers\Profile;
 
 use Inc\Callbacks\Profile\NotificationCallbacks;
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
 /**
@@ -20,9 +21,7 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class NotificationController extends AjaxController {
 
-	public function __construct(
-		private readonly NotificationCallbacks $callbacks,
-	) {
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
@@ -31,10 +30,10 @@ class NotificationController extends AjaxController {
 	 */
 	protected function ajaxActions(): array {
 		return array(
-			array( AjaxHook::GetNotifications, $this->callbacks ),
-			array( AjaxHook::GetNotificationsCount, $this->callbacks ),
-			array( AjaxHook::MarkNotificationRead, $this->callbacks ),
-			array( AjaxHook::MarkAllNotificationsRead, $this->callbacks ),
+			$this->deferred->ajax( AjaxHook::GetNotifications, NotificationCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::GetNotificationsCount, NotificationCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::MarkNotificationRead, NotificationCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::MarkAllNotificationsRead, NotificationCallbacks::class ),
 		);
 	}
 }

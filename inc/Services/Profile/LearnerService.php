@@ -62,7 +62,8 @@ class LearnerService {
 		);
 
 		$mainGroups = array_filter( $ctx->groups, static fn( $g ) => empty( $g['is_shared'] ) && empty( $g['self_paced_course_id'] ) );
-		$grades = $this->performance->grades( $ctx, $personId );
+		$submissionFacts = $this->schedule->submissionFacts( $ctx, $personId );
+		$grades = $this->performance->grades( $ctx, $personId, $submissionFacts );
 
 		// События экзаменов сливаются с занятиями и сортируются по дате и времени до обрезки до 6.
 		$upcomingEvents = array_merge( $this->schedule->upcoming( $ctx ), $this->examsService->upcomingEvents( $personId ) );
@@ -80,8 +81,8 @@ class LearnerService {
 		$today = substr( $ctx->now, 0, 10 );
 		$todayCount = count( array_filter( $scheduleItems, static fn( array $item ): bool => ( $item['date'] ?? '' ) === $today ) );
 
-		$deadlines  = $this->schedule->deadlines( $ctx, $personId );
-		$workOverview = $this->schedule->workOverview( $ctx, $personId, max( 4, 3 + $todayCount ) );
+		$deadlines  = $this->schedule->deadlines( $ctx, $personId, $submissionFacts );
+		$workOverview = $this->schedule->workOverview( $ctx, $personId, max( 4, 3 + $todayCount ), $submissionFacts );
 		$attendance = $this->performance->attendance( $ctx, $personId, $grades );
 
 		return new LearnerDashboardDTO(
@@ -138,10 +139,11 @@ class LearnerService {
 			return null;
 		}
 
+		$lastExam = $this->examsService->latestApprovedResultCard( $personId );
 		return array(
 			'streak'      => $this->highlights->streak( $attendance['rows'] ),
 			'to_fix'      => $this->highlights->toFix( $deadlines ),
-			'last_result' => $this->highlights->lastResult( $this->examsService->build( $personId )['exams'] ),
+			'last_result' => $this->highlights->lastResult( null === $lastExam ? array() : array( $lastExam ) ),
 		);
 	}
 }

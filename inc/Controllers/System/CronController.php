@@ -7,6 +7,7 @@ namespace Inc\Controllers\System;
 use Inc\Contracts\ClockInterface;
 use Inc\Contracts\ServiceInterface;
 use Inc\Core\BaseController;
+use Inc\Core\Container;
 use Inc\Enums\Wp\CronHook;
 use Inc\Managers\Wp\CronManager;
 use Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository;
@@ -33,8 +34,8 @@ use Inc\Services\Profile\RankingSnapshotService;
  * ### Архитектурная роль:
  *
  * Единственное место регистрации add_filter/add_action для cron.
- * Делегирует данные об интервалах в CronManager. Callback-методы
- * будут добавлены по мере реализации соответствующих сервисов.
+ * Делегирует данные об интервалах в CronManager. DI разрешается только на
+ * вызове конкретного cron-хука; обычная регистрация сохраняет расписание.
  */
 class CronController extends BaseController implements ServiceInterface {
 
@@ -48,15 +49,8 @@ class CronController extends BaseController implements ServiceInterface {
 	public const EXAM_OUTBOX_LOCK = 'exam_outbox';
 
 	public function __construct(
-		private readonly CronManager                 $cron_manager,
-		private readonly AssessmentAttemptRepository $attemptRepo,
-		private readonly NotificationCronService     $notificationCron,
-		private readonly AdminAlertCronService       $adminAlertCron,
-		private readonly ExamTickLock                $examTickLock,
-		private readonly ExamTickService             $examTicks,
-		private readonly AttendanceService           $attendance,
-		private readonly ClockInterface              $clock,
-		private readonly RankingSnapshotService     $rankingSnapshot,
+		private readonly CronManager $cron_manager,
+		private readonly Container   $container,
 	) {
 		parent::__construct();
 	}
@@ -72,7 +66,7 @@ class CronController extends BaseController implements ServiceInterface {
 			wp_schedule_event( time(), 'hourly', CronHook::ExpireAttempts->value );
 		}
 
-		add_action( CronHook::MissingTopicTick->value, array( $this->adminAlertCron, 'missingTopicTick' ) );
+		add_action( CronHook::MissingTopicTick->value, array( $this, 'handleMissingTopicTick' ) );
 		$this->cron_manager->schedule( CronHook::MissingTopicTick->value, 'every_minute' );
 		add_action( CronHook::NotificationsTick->value, array( $this, 'handleNotificationsTick' ) );
 		$this->cron_manager->schedule( CronHook::NotificationsTick->value, 'every_15_minutes' );
@@ -92,32 +86,36 @@ class CronController extends BaseController implements ServiceInterface {
 	}
 
 	public function handleExpireAttempts(): void {
-		$this->attemptRepo->expireOverdue();
+		$this->container->get( AssessmentAttemptRepository::class )->expireOverdue();
 	}
 
 	public function handleRankingSnapshotTick(): void {
-		$this->examTickLock->run( 'ranking_snapshot', fn() => $this->rankingSnapshot->capture() );
+		$this->container->get( ExamTickLock::class )->run( 'ranking_snapshot', fn() => $this->container->get( RankingSnapshotService::class )->capture() );
 	}
 
 	/** Только делегирование: тело — {@see ExamTickService}, защита от параллельного запуска — {@see ExamTickLock}. */
 	public function handleExamAutoExpireTick(): void {
-		$this->examTickLock->run( self::EXAM_AUTO_EXPIRE_LOCK, fn() => $this->examTicks->autoExpireTick() );
+		$this->container->get( ExamTickLock::class )->run( self::EXAM_AUTO_EXPIRE_LOCK, fn() => $this->container->get( ExamTickService::class )->autoExpireTick() );
 	}
 
 	/** Освобождение истёкших броней гостей — тоже только делегирование под своей блокировкой. */
 	public function handleExamHoldReleaseTick(): void {
-		$this->examTickLock->run( self::EXAM_HOLD_RELEASE_LOCK, fn() => $this->examTicks->releaseHolds() );
+		$this->container->get( ExamTickLock::class )->run( self::EXAM_HOLD_RELEASE_LOCK, fn() => $this->container->get( ExamTickService::class )->releaseHolds() );
 	}
 
 	/** Доставка событий outbox в ленту уведомлений — делегирование под своей блокировкой. */
 	public function handleExamOutboxTick(): void {
-		$this->examTickLock->run( self::EXAM_OUTBOX_LOCK, fn() => $this->examTicks->deliverEvents() );
+		$this->container->get( ExamTickLock::class )->run( self::EXAM_OUTBOX_LOCK, fn() => $this->container->get( ExamTickService::class )->deliverEvents() );
+	}
+
+	public function handleMissingTopicTick(): void {
+		$this->container->get( AdminAlertCronService::class )->missingTopicTick();
 	}
 
 	public function handleNotificationsTick(): void {
 		// Раньше уведомлений: «журнал не заполнен» по индивидуальной группе после автоотметки уже не нужен.
-		$this->attendance->autoMarkIndividualGroups( $this->clock->now() );
-		$this->notificationCron->tick();
-		$this->adminAlertCron->tick();
+		$this->container->get( AttendanceService::class )->autoMarkIndividualGroups( $this->container->get( ClockInterface::class )->now() );
+		$this->container->get( NotificationCronService::class )->tick();
+		$this->container->get( AdminAlertCronService::class )->tick();
 	}
 }

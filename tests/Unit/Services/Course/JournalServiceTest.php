@@ -217,6 +217,61 @@ class JournalServiceTest extends TestCase {
 		self::assertSame( array( 10, 11 ), array_column( $this->service->forGroup( 5 )['lessons'], 'group_lesson_id' ) );
 	}
 
+	public function test_monthly_projection_reads_only_visible_columns_and_keeps_group_wide_types(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'scheduled' ) );
+		$this->records->method( 'findActiveByGroupId' )->willReturn( array( $this->studentRecord( 1 ) ) );
+		$rows = array(
+			$this->glRow( 10, 20, '2026-10-04 10:00:00' ),
+			GroupLessonDTO::fromArray( array( 'group_id' => 5, 'id' => 11, 'position' => 2, 'label' => 'Вторая тема', 'session_head_id' => 10, 'scheduled_at' => '2026-10-04 10:00:00' ) ),
+			$this->glRow( 12, 21, '2026-11-05 10:00:00' ),
+			$this->extraRow( 59, 1 ), $this->extraRow( 60, 2 ),
+		);
+		$this->groupLessons->method( 'listByGroup' )->willReturn( $rows );
+		$this->calendar->method( 'generate' )->willReturn( array( array( 'scheduled_at' => '2099-01-01 10:00:00', 'room' => 0 ) ) );
+		$this->lessons->expects( self::never() )->method( 'get' );
+		$this->lessons->method( 'topicsByIds' )->willReturn( array( 20 => 'Первая тема', 21 => 'Другой месяц' ) );
+		$this->attendance->expects( self::never() )->method( 'matrixForGroup' );
+		$this->attendance->expects( self::once() )->method( 'matrixForColumns' )->with( 5, $rows, array( 10, 60 ) )->willReturn( array( 10 => array( 1 => true ), 60 => array( 1 => false ) ) );
+		$this->gradebook->expects( self::never() )->method( 'forGroup' );
+		$this->gradebook->method( 'journalBadges' )->with( 5 )->willReturn( array( 'ПР' => true, 'КР' => true ) );
+		$this->gradebook->expects( self::once() )->method( 'forGroupLessons' )->with( 5, array( 10, 60, 11 ) )->willReturn( array(
+			new GradebookEntryDTO( 1, 5, 'work', 22, 'Работа второй темы', '', 4, 5, null, groupLessonId: 11, badge: GradeBadge::Practice ),
+		) );
+		$result = $this->service->forMonth( 5, '2026-10' );
+		self::assertTrue( $result['paged'] );
+		self::assertSame( array( '2026-10', '2026-11', '2099-01' ), $result['months'] );
+		self::assertSame( '2026-10', $result['month'] );
+		self::assertSame( array( 10, 60 ), array_column( $result['lessons'], 'group_lesson_id' ) );
+		self::assertSame( 'Первая тема / Вторая тема', $result['lessons'][0]['topic'] );
+		self::assertSame( array( 'ПР', 'КР' ), $result['types'] );
+		self::assertSame( 'Работа второй темы', ((array) $result['cell_works'])[10][1][0]['title'] );
+		self::assertSame( array( 10 => array( 1 => true ), 60 => array( 1 => false ) ), $result['attendance'] );
+	}
+
+	public function test_monthly_selects_last_past_month_and_keeps_undated_fact_separately(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'scheduled' ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->glRow( 10, 20, '2000-10-01 10:00:00' ),
+			$this->glRow( 11, 21, '2099-11-01 10:00:00' ),
+			$this->glRow( 12, 22, hasAttendance: true ),
+		) );
+		$this->attendance->method( 'firstMarkedAt' )->with( 12 )->willReturn( null );
+		self::assertSame( '2000-10', $this->service->forMonth( 5 )['month'] );
+		$result = $this->service->forMonth( 5, 'undated' );
+		self::assertSame( array( '2000-10', '2099-11', 'undated' ), $result['months'] );
+		self::assertSame( array( 12 ), array_column( $result['lessons'], 'group_lesson_id' ) );
+	}
+
+	public function test_monthly_flag_does_not_paginate_open_group(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'open' ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->glRow( 10, 20 ), $this->glRow( 11, 21 ) ) );
+		$this->gradebook->expects( self::once() )->method( 'forGroup' )->with( 5 );
+		$this->gradebook->expects( self::never() )->method( 'forGroupLessons' );
+		$result = $this->service->forMonth( 5, '2026-10' );
+		self::assertFalse( $result['paged'] );
+		self::assertSame( array( 10, 11 ), array_column( $result['lessons'], 'group_lesson_id' ) );
+	}
+
 	private function extraRow( int $id, int $personId, string $at = '2026-10-22 15:00:00' ): GroupLessonDTO {
 		return GroupLessonDTO::fromArray( array(
 			'id' => $id, 'group_id' => 5, 'lesson_id' => null, 'position' => 0, 'kind' => 'individual', 'status' => 'scheduled',

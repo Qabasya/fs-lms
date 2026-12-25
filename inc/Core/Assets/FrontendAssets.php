@@ -5,7 +5,6 @@ declare( strict_types=1 );
 namespace Inc\Core\Assets;
 
 use Inc\Core\BaseController;
-use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Wp\Nonce;
 use Inc\Enums\Wp\PageRoutes;
@@ -34,6 +33,7 @@ class FrontendAssets extends BaseController {
 		private readonly BundleLoader     $bundles,
 		private readonly FormGuardService $formGuard,
 		private readonly PublicContentAssets $contentAssets,
+		private readonly ProfileAssets $profileAssets,
 	) {
 		parent::__construct();
 	}
@@ -62,8 +62,8 @@ class FrontendAssets extends BaseController {
 		}
 
 		// Личный кабинет — тоже изолированный полноэкранный SPA.
-		if ( is_user_logged_in() && PageRoutes::UserProfile->isCurrent() ) {
-			if ( $this->needsManageMedia() ) {
+		if ( $this->profileAssets->isProfile() ) {
+			if ( $this->profileAssets->needsManageMedia() ) {
 				wp_enqueue_media();
 			}
 			$this->bundles->enqueueProfile();
@@ -88,17 +88,11 @@ class FrontendAssets extends BaseController {
 		}
 	}
 
-	private function needsManageMedia(): bool {
-		$tab = $this->sanitizeKey( 'tab', 'GET' );
-		$avatar = $this->sanitizeKey( 'avatar', 'GET' );
-		return 'manage' === $this->sanitizeKey( 'zone', 'GET' )
-			&& 'manage-settings' === $this->sanitizeKey( 'screen', 'GET' )
-			&& ( ( in_array( $tab, array( 'directories', 'learning' ), true ) && '' !== $avatar ) || ( in_array( $tab, array( 'avatars', 'appearance' ), true ) && ( 'brand' === $avatar || ctype_digit( $avatar ) || str_starts_with( $avatar, 'subject-' ) ) ) )
-			&& current_user_can( Capability::ManageLmsPlatform->value )
-			&& current_user_can( Capability::UploadFiles->value );
-	}
-
 	public function optimizePublicContent(): void {
+		if ( $this->profileAssets->isProfile() ) {
+			$this->profileAssets->prune();
+			return;
+		}
 		$this->contentAssets->optimize();
 	}
 

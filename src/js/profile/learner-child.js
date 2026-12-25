@@ -6,6 +6,7 @@ import { fieldPickerHtml } from './picker.js';
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc } from './utils.js';
+import { clearApiCache } from './api.js';
 
 let childId = null;
 const listeners = [];
@@ -54,7 +55,9 @@ export function wireChild(root) {
     const sel = root.querySelector('#learnerChild');
     if (!sel) return;
     sel.addEventListener('change', () => {
+        if (String(childId ?? window.fsProfile?.children?.[0]?.personId) === String(sel.value)) return;
         childId = sel.value;
+        clearApiCache();
         listeners.forEach(cb => cb(childId));
     });
 }

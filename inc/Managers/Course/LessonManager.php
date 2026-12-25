@@ -56,6 +56,15 @@ class LessonManager {
 		return true;
 	}
 
+	/** Warm definitions used by progress and effective work resolution in one bounded batch. */
+	public function prime( array $lessonIds ): void {
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $lessonIds ), static fn( int $id ): bool => $id > 0 ) ) );
+		foreach ( array_chunk( $ids, 500 ) as $batch ) {
+			$this->posts->primePostCache( $batch );
+			$this->posts->primeMetaCache( $batch );
+		}
+	}
+
 	public function get( int $lessonId ): ?LessonDTO {
 		$post = $this->posts->get( $lessonId );
 		if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) ) {
@@ -64,6 +73,26 @@ class LessonManager {
 
 		$meta = $this->posts->getMeta( $post->ID, PostMetaName::Meta->value );
 		return LessonDTO::fromPost( $post, is_array( $meta ) ? $meta : array() );
+	}
+
+	/**
+	 * Названия уроков для расписания без чтения и десериализации шагов.
+	 * @param int[] $lessonIds
+	 * @return array<int,string>
+	 */
+	public function topicsByIds( array $lessonIds ): array {
+		$result = array();
+		$ids = array_values( array_unique( array_filter( $lessonIds ) ) );
+		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+			$this->posts->primePostCache( $chunk );
+			foreach ( $chunk as $id ) {
+				$post = $this->posts->get( $id );
+				if ( null !== $post && PostTypeResolver::isLessonPostType( $post->post_type ) ) {
+					$result[ $id ] = $post->post_title;
+				}
+			}
+		}
+		return $result;
 	}
 
 	/**

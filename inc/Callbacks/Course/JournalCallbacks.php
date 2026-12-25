@@ -13,6 +13,7 @@ use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Course\AttendanceService;
 use Inc\Services\Course\GroupAccessGuard;
 use Inc\Services\Course\JournalService;
+use Inc\Services\Profile\DashboardService;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
 
@@ -37,6 +38,7 @@ class JournalCallbacks extends BaseController {
 		private readonly GroupLessonRepository $groupLessons,
 		private readonly GroupAccessGuard      $guard,
 		private readonly GroupsRepository      $groups,
+		private readonly DashboardService       $dashboard,
 	) {
 		parent::__construct();
 	}
@@ -48,12 +50,34 @@ class JournalCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupId = $this->requireInt( 'group_id' );
 		$userId  = get_current_user_id();
+		$fallbackGroupId = $groupId;
+		if ( $this->sanitizeBool( 'auto_select' ) ) {
+			// group_id is the explicit fallback only in this mode; the UI's IDs can only restrict selection.
+			$visible = $this->sanitizeIntList( 'available_group_ids' );
+			try {
+				$current = $this->dashboard->currentJournalGroup( $userId, user_can( $userId, Capability::ManageLmsPlatform->value ), $visible );
+				if ( null !== $current && in_array( $current, $visible, true ) && ! $this->guard->isSelfPacedGroup( $current ) && $this->guard->canManage( $current, $userId ) ) {
+					$groupId = $current;
+				}
+			} catch ( \RuntimeException ) {
+				// As before, an unavailable current-lesson lookup does not prevent the fallback journal opening.
+			}
+		}
 
 		if ( $this->guard->isSelfPacedGroup( $groupId ) || ! $this->guard->canManage( $groupId, $userId ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 
-		$this->success( $this->journal->forGroup( $groupId ) );
+		if ( $this->sanitizeBool( 'monthly' ) ) {
+			$month = $this->sanitizeText( 'month' );
+			if ( '' !== $month && 'undated' !== $month && ! preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/D', $month ) ) {
+				$this->error( 'Некорректный месяц.' );
+				return;
+			}
+			$this->success( $this->journal->forMonth( $groupId, $fallbackGroupId === $groupId ? $month : '' ) + array( 'group_id' => $groupId ) );
+			return;
+		}
+		$this->success( $this->journal->forGroup( $groupId ) + array( 'group_id' => $groupId ) );
 	}
 
 	/**

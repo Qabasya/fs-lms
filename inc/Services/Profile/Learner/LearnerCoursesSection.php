@@ -93,9 +93,25 @@ class LearnerCoursesSection {
 			$byLesson[ $row->groupId ][ (int) $row->lessonId ] = $lessonMap[ $glid ] ?? null;
 		}
 
+		$courseMap = array();
+		$titleIds = array();
+		foreach ( $groups as $gid => $g ) {
+			$courseId = (int) $g['course_id'];
+			if ( $courseId > 0 && ! array_key_exists( $courseId, $courseMap ) ) {
+				$courseMap[ $courseId ] = $this->courses->get( $courseId );
+			}
+			foreach ( ( $courseMap[ $courseId ] ?? null )?->modules ?? array() as $module ) {
+				foreach ( $module->lessonIds as $lessonId ) {
+					if ( '' === (string) ( $byLesson[ $gid ][ $lessonId ]['topic'] ?? '' ) ) {
+						$titleIds[ $lessonId ] = (int) $lessonId;
+					}
+				}
+			}
+		}
+		$topics = $this->lessons->topicsByIds( array_values( $titleIds ) );
 		$result = array();
 		foreach ( $groups as $gid => $g ) {
-			$course   = $g['course_id'] > 0 ? $this->courses->get( $g['course_id'] ) : null;
+			$course   = $courseMap[ $g['course_id'] ] ?? null;
 			$roomName = $g['room_id'] > 0 ? ( $roomNames[ $g['room_id'] ] ?? '' ) : '';
 			$teacher  = $g['teacher_id'] > 0 ? ( get_userdata( $g['teacher_id'] )->display_name ?? '' ) : '';
 			$map      = $byLesson[ $gid ] ?? array();
@@ -107,7 +123,7 @@ class LearnerCoursesSection {
 					$modLessons = array();
 					foreach ( $module->lessonIds as $lessonId ) {
 						++$num;
-						$modLessons[] = $this->courseLessonItem( $num, (int) $lessonId, $map[ (int) $lessonId ] ?? null, $roomName, (int) $mi );
+						$modLessons[] = $this->courseLessonItem( $num, $topics[ $lessonId ] ?? null, $map[ (int) $lessonId ] ?? null, $roomName, (int) $mi );
 					}
 					$modules[] = array( 'name' => $module->title, 'lessons' => $modLessons );
 				}
@@ -160,7 +176,7 @@ class LearnerCoursesSection {
 				'description' => $course && 'publish' === $course->status ? $this->catalog->description( $course ) : '',
 				'code'         => $g['name'],
 				'open'         => 'open' === ( $g['access_mode'] ?? 'scheduled' ), // Эпик 15: бейдж «свободное прохождение»
-				'title'        => $this->contextBuilder->courseTitleForGroup( $g ),
+				'title'        => $g['course_title'] ?? $this->contextBuilder->courseTitleForGroup( $g ),
 				'subject'      => $g['subject'],
 				'subject_key'  => $g['subject_key'], // ключ настроенного цвета предмета
 				'avatar'       => $this->courses->avatarUrl( (int) ( $g['course_id'] ?? 0 ) ), // аватар курса группы
@@ -218,11 +234,11 @@ class LearnerCoursesSection {
 	 * @param array<string,mixed>|null $item
 	 * @return array<string, mixed>
 	 */
-	private function courseLessonItem( int $num, int $lessonId, ?array $item, string $roomName, int $modIdx ): array {
+	private function courseLessonItem( int $num, ?string $topic, ?array $item, string $roomName, int $modIdx ): array {
 		if ( null !== $item ) {
 			return array(
 				'num'        => $num,
-				'title'      => '' !== (string) $item['topic'] ? $item['topic'] : ( $this->lessons->get( $lessonId )?->topic ?? 'Урок ' . $num ),
+				'title'      => '' !== (string) $item['topic'] ? $item['topic'] : ( $topic ?? 'Урок ' . $num ),
 				'date'       => $item['date'],
 				'room'       => '' !== (string) $item['room'] ? $item['room'] : $roomName,
 				'status'     => '' !== (string) $item['status'] ? $item['status'] : 'locked',
@@ -233,7 +249,7 @@ class LearnerCoursesSection {
 
 		return array(
 			'num'        => $num,
-			'title'      => $this->lessons->get( $lessonId )?->topic ?? 'Урок ' . $num,
+			'title'      => $topic ?? 'Урок ' . $num,
 			'date'       => '',
 			'room'       => $roomName,
 			'status'     => 'locked',

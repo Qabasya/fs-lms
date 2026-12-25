@@ -32,6 +32,7 @@ readonly class LogPageQueryDTO {
 		public string  $dateTo,
 		public ?int    $actorId = null,
 		public ?int    $personId = null,
+		public bool    $includeOptions = true,
 	) {}
 
 	/**

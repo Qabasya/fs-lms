@@ -38,6 +38,7 @@ let batchGradeApi = null;
 let examApi = null;
 let correcting = false;
 let returnTo = 'summary';
+let detailGeneration = 0;
 let current  = null; // { sourceType, sourceId }
 
 /** Вызывается один раз при монтаже SPA (см. app.js) — только сохраняет root/колбэк. */
@@ -62,6 +63,7 @@ export function getReturnTo() {
 
 /** Открывает деталь работы/экзамена — вызывается из Сводки (D2) и «Работ» (D3). */
 export async function openWorkReview(sourceType, sourceId, from, { keepScroll = false } = {}) {
+    const mine = ++detailGeneration;
     returnTo = from || 'summary';
     correcting = false;
     current  = { sourceType, sourceId };
@@ -76,9 +78,12 @@ export async function openWorkReview(sourceType, sourceId, from, { keepScroll = 
     try {
         d = await reviewApi('getDetail', { source_type: sourceType, source_id: sourceId });
     } catch (e) {
+        if (mine !== detailGeneration) return;
         wrRoot.innerHTML = `<div class="wr-loading">${esc(e.message)}</div>`;
         return;
     }
+
+    if (mine !== detailGeneration) return;
 
     // «Пройти заново» (.docs/Tasks.md): история прошлых раундов сдачи — только
     // для работ (submission), у экзаменов каждая попытка и так отдельная запись.
@@ -91,6 +96,7 @@ export async function openWorkReview(sourceType, sourceId, from, { keepScroll = 
         } catch { /* пилюли просто не покажутся */ }
     }
 
+    if (mine !== detailGeneration) return;
     render(d, history);
     if (scroll) { restoreScroll(scroll); }
     onLoadedCb(d);

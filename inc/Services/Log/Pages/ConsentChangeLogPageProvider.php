@@ -48,7 +48,7 @@ readonly class ConsentChangeLogPageProvider implements LogPageProviderInterface 
 			'consent_page'         => $query->page,
 			'consent_total'        => $this->repository->countFiltered( $filters ),
 			'consent_rows'         => $this->repository->list( $filters, $query->page, $query->perPage, $query->orderby, $query->order ),
-			'consent_type_options' => $this->repository->distinctConsentTypes(),
+			'consent_type_options' => $query->includeOptions ? $this->repository->distinctConsentTypes() : array(),
 		);
 	}
 }

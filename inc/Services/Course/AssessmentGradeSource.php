@@ -24,14 +24,29 @@ class AssessmentGradeSource implements GradeSourceInterface {
 		return $this->toEntries( $this->attempts->listByGroupForGradebook( $groupId ) );
 	}
 
+	public function entriesForGroupLessons( int $groupId, array $lessonIds ): array {
+		return $this->toEntries( $this->attempts->listByGroupLessonsForGradebook( $groupId, $lessonIds ) );
+	}
+
+	public function journalBadges( int $groupId ): array {
+		$badges = array();
+		foreach ( $this->attempts->journalAssessmentIds( $groupId ) as $id ) {
+			$assessment = $this->assessments->get( $id );
+			if ( $assessment ) { $badges[] = GradeBadge::fromAssessmentKind( $assessment->kind ); }
+		}
+		return $badges;
+	}
+
 	public function entriesForStudent( int $studentPersonId ): array {
 		return $this->toEntries( $this->attempts->listByStudentForGradebook( $studentPersonId ) );
 	}
 
 	private function toEntries( array $attempts ): array {
 		$entries = [];
+		$definitions = array();
 		foreach ( $attempts as $attempt ) {
-			$assessment = $this->assessments->get( $attempt->assessmentId );
+			if ( ! array_key_exists( $attempt->assessmentId, $definitions ) ) { $definitions[ $attempt->assessmentId ] = $this->assessments->get( $attempt->assessmentId ); }
+			$assessment = $definitions[ $attempt->assessmentId ];
 			$title      = $assessment ? $assessment->title : "Экзамен #{$attempt->assessmentId}";
 
 			$isPending   = $attempt->status === AttemptStatus::Submitted;

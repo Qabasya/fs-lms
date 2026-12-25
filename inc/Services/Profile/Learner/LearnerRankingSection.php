@@ -19,9 +19,14 @@ class LearnerRankingSection {
 		$period = $this->ranking->period( $nowLocal );
 
 		$items = array();
+		$seen = array();
 		foreach ( $groups as $group ) {
 			$key = (string) ( $group['subject_key'] ?? '' );
-			if ( '' === $key || isset( $items[ $key ] ) || ! $this->ranking->visibleToLearners( $key ) ) {
+			if ( '' === $key || isset( $seen[ $key ] ) ) {
+				continue;
+			}
+			$seen[ $key ] = true;
+			if ( ! $this->ranking->visibleToLearners( $key ) ) {
 				continue;
 			}
 			$scores = $this->ranking->scoresForSubject( $key, $nowLocal );

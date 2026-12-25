@@ -19,7 +19,7 @@ import { renderRowActions, rowActionAnchor } from '../../common/components/row-a
 import { createApi } from '../api.js';
 import { DOW_JS } from '../constants.js';
 import { bindPhoneMask } from '../../common/input-masks.js';
-import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions } from './exam-common.js';
+import { examConfig, examSubjects, subjectPickerHtml, wireSubjectPicker, approvalBlockReason, approvableRows, approvalItems, approvalSummaryText, skippedListHtml, exportButtonsHtml, wireExportButtons, resultStatusPillHtml, seatOptions, scoreText } from './exam-common.js';
 import { openMoveSessionForm, openCancelSessionForm } from './exam-session-actions.js';
 import { disabledReasonHtml, audienceSegHtml, searchHtml, groupSelectHtml, schoolSelectHtml, rowMatches, pruneView, UNREGISTERED } from './exam-row-filters.js';
 
@@ -85,6 +85,9 @@ let selecting = false;
 let selected = new Set();
 let approving = false;
 let lastSkipped = [];
+export { scoreText } from './exam-common.js';
+
+let loadGeneration = 0;
 let refreshTimer = 0;
 let tickTimer = 0;
 
@@ -107,6 +110,7 @@ export function renderExamConduct(r, h = {}) {
         return;
     }
     api = createApi(cfg);
+    board = null;
     sessionId = requestedSessionId;
     requestedSessionId = 0;
     // По умолчанию — «Все сеансы»; ссылка на конкретный сеанс (уведомление) открывает именно его.
@@ -121,13 +125,16 @@ export function renderExamConduct(r, h = {}) {
 
 /* ── Данные ───────────────────────────────────────────────────────────── */
 async function load() {
+    const mine = ++loadGeneration;
     try {
         const all = allSessions ? 1 : 0;
         const params = sessionId ? { session_id: sessionId, all } : (chosenSubject ? { subject_key: chosenSubject, all, ...(pendingDate ? { date: pendingDate } : {}) } : { all });
         pendingDate = '';
         const data = await api('getConduct', params);
+        if (mine !== loadGeneration) return;
         board = data.board || null;
     } catch (err) {
+        if (mine !== loadGeneration) return;
         board = null;
         root.innerHTML = emptyState('prof-ktp', icoAlert(30), 'Не удалось загрузить сеанс', ajaxErrorText(err, 'Ошибка загрузки'), true);
         return;
@@ -139,7 +146,7 @@ async function load() {
     }
     fetchedAt = Date.now();
     await loadUnregistered();
-    render();
+    if (mine === loadGeneration) render();
 }
 
 /** Режим «Незаписавшиеся»: в фильтре групп выбран соответствующий пункт. */
@@ -150,9 +157,14 @@ function unregisteredMode() {
 /** Список незаписавшихся учеников направления; вне режима не запрашивается. */
 async function loadUnregistered() {
     if (!unregisteredMode() || !board) { return; }
+    const mine = loadGeneration;
+    const id = board.session.id;
+    const isCurrent = () => mine === loadGeneration && board?.session.id === id && unregisteredMode();
     try {
-        unregistered = (await api('getUnregistered', { session_id: board.session.id })).rows || [];
+        const data = await api('getUnregistered', { session_id: id });
+        if (isCurrent()) unregistered = data.rows || [];
     } catch (err) {
+        if (!isCurrent()) return;
         unregistered = [];
         view.group = '';
         toast(ajaxErrorText(err, 'Не удалось загрузить незаписавшихся'), 'error');
@@ -228,6 +240,14 @@ function screenActive() {
     return !!root?.closest('.prof-screen')?.classList.contains('active');
 }
 
+export function pauseExamConduct() { stopTimers(); }
+
+export function resumeExamConduct() {
+    if (!api || !root) return;
+    if (!refreshTimer) startTimers();
+    if (board) tick();
+}
+
 function startTimers() {
     refreshTimer = window.setInterval(() => {
         if (!root || !root.isConnected) { stopTimers(); return; }
@@ -236,7 +256,7 @@ function startTimers() {
     }, REFRESH_MS);
     tickTimer = window.setInterval(() => {
         if (!root || !root.isConnected) { stopTimers(); return; }
-        tick();
+        if (screenActive() && !document.hidden) tick();
     }, TICK_MS);
 }
 
@@ -504,15 +524,6 @@ function checkboxHtml(r) {
     const input = `<input type="checkbox" class="exam-conduct-check" data-attempt="${r.attempt_id || ''}" aria-label="Выбрать работу"
         ${reason ? 'disabled' : (selected.has(r.attempt_id) ? 'checked' : '')}>`;
     return disabledReasonHtml(input, reason);
-}
-
-/** «37 / 56 · 84» для ЕГЭ, «15 / 19 · оценка 4» для ОГЭ; при незавершённой проверке вторичного балла нет. */
-export function scoreText(sc) {
-    const base = `${sc.primary} / ${sc.primary_max}`;
-    if (sc.pending) { return `${esc(base)} · проверка не завершена`; }
-    if (null !== sc.secondary) { return `${esc(base)} · ${sc.secondary}`; }
-    if (null !== sc.grade) { return `${esc(base)} · оценка ${sc.grade}`; }
-    return esc(base);
 }
 
 /** Массовое утверждение: отправляет выбранные (или все готовые), показывает итог и закрывает режим выбора. */

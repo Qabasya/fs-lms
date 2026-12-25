@@ -29,7 +29,7 @@ function plural(n, forms) {
     return forms[2];
 }
 
-export function renderTeacherCourses(screenRoot) {
+export function renderTeacherCourses(screenRoot, courseId) {
     root = screenRoot;
     const list = courses();
     if (!list.length) {
@@ -37,7 +37,7 @@ export function renderTeacherCourses(screenRoot) {
         return;
     }
 
-    const wanted = Number(new URLSearchParams(window.location.search).get('course'));
+    const wanted = Number(courseId ?? new URLSearchParams(window.location.search).get('course'));
     state.active = list.some(c => c.id === wanted) ? wanted : list[0].id;
 
     root.innerHTML = `
@@ -66,15 +66,15 @@ export function renderTeacherCourses(screenRoot) {
     });
     root.querySelector('#tcExpand').addEventListener('click', toggleAll);
 
-    // Программа грузится, только когда страницу открыли (openTeacherCourse):
-    // экран монтируется вместе с кабинетом, а запрос на каждую загрузку не нужен.
-    renderTabs();
+    // Экран монтируется при первом посещении: запрашиваем сразу выбранный курс.
+    openTeacherCourse(state.active);
 }
 
 /** Открыть страницу на конкретном курсе (клик по курсу в сайдбаре). */
 export function openTeacherCourse(courseId) {
-    if (!root) { return; }
+    if (!root || !courses().some(c => c.id === Number(courseId))) { return; }
     state.active = Number(courseId);
+    root.querySelector('#tcBody').innerHTML = '<div class="rev-loading">Загрузка…</div>';
     // Адрес помнит открытый курс: после перезагрузки страница откроется на нём же.
     const url = new URL(window.location.href);
     url.searchParams.set('course', String(state.active));
@@ -118,6 +118,7 @@ async function renderProgram() {
     try {
         ({ modules, canPreview } = await loadProgram(courseId));
     } catch (e) {
+        if (courseId !== state.active) return;
         body.innerHTML = `<div class="sc-empty">${esc(e.message)}</div>`;
         return;
     }

@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Controllers\Group;
 
 use Inc\Controllers\System\AjaxController;
+use Inc\Core\DeferredCallbacks;
 use Inc\Callbacks\Course\JournalCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
@@ -17,18 +18,16 @@ use Inc\Enums\Wp\AjaxHook;
  */
 class JournalController extends AjaxController {
 
-	public function __construct(
-		private readonly JournalCallbacks $callbacks,
-	) {
+	public function __construct( private readonly DeferredCallbacks $deferred ) {
 		parent::__construct();
 	}
 
 	protected function ajaxActions(): array {
 		return array(
-			array( AjaxHook::GetGroupJournal, $this->callbacks ),
-			array( AjaxHook::SaveAttendance,  $this->callbacks ),
-			array( AjaxHook::BulkAttendance,  $this->callbacks ),
-			array( AjaxHook::ClearAttendance, $this->callbacks ),
+			$this->deferred->ajax( AjaxHook::GetGroupJournal, JournalCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::SaveAttendance, JournalCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::BulkAttendance, JournalCallbacks::class ),
+			$this->deferred->ajax( AjaxHook::ClearAttendance, JournalCallbacks::class ),
 		);
 	}
 }

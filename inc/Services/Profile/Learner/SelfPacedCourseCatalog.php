@@ -20,11 +20,15 @@ class SelfPacedCourseCatalog {
 	/** Published eligible offers, excluding only an existing service enrollment. */
 	public function offers( int $personId, array $groups, bool $canStart ): array {
 		$started = array_column( $groups, 'self_paced_course_id' );
+		$eligibleSubjects = $this->access->eligibleSubjectKeys( $personId );
+		if ( ! $eligibleSubjects ) {
+			return array();
+		}
 		$result = array();
 		foreach ( $this->subjects->readAll() as $subject ) {
 			foreach ( $this->courses->getBankBySubject( $subject->key, array( 'status' => 'publish', 'limit' => -1 ) ) as $course ) {
 				if ( 'publish' !== $course->status || ! $course->selfPacedEnabled || in_array( $course->id, $started, true )
-					|| ! $this->access->eligibleBasis( $personId, $course->audienceSubjectKeys ) ) {
+					|| ! array_filter( $course->audienceSubjectKeys, static fn( string $key ): bool => in_array( $key, $eligibleSubjects, true ) ) ) {
 					continue;
 				}
 				try {

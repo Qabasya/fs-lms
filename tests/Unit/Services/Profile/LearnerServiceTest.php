@@ -103,7 +103,7 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 
 		$this->examsService = $this->createStub( \Inc\Services\Exam\LearnerExamsService::class );
 		$this->examsService->method( 'upcomingEvents' )->willReturnCallback( fn (): array => $this->examEvents );
-		$this->examsService->method( 'build' )->willReturnCallback( fn (): array => array( 'exams' => $this->examCards ) );
+		$this->examsService->method( 'latestApprovedResultCard' )->willReturnCallback( fn (): ?array => $this->examCards[0] ?? null );
 		$this->examConfig = $this->createStub( \Inc\Services\Shared\PluginConfig::class );
 		$this->examConfig->method( 'examDates' )->willReturnCallback( fn (): array => $this->examDates );
 		$this->service = new LearnerService(
@@ -620,6 +620,26 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 		$this->effectiveTeacher->expects( $this->once() )->method( 'forLessons' )->with( array( $row ) )->willReturn( array( 10 => null ) );
 		$this->effectiveTeacher->expects( $this->never() )->method( 'forLesson' );
 		self::assertIsArray( $this->service->build( 9001 )->toArray() );
+	}
+
+	public function test_multiple_groups_share_one_progress_gate_and_submission_batch_without_other_students_individual_rows(): void {
+		$first = $this->row( 10, '2026-05-10 09:00:00', null, 7 );
+		$second = GroupLessonDTO::fromArray( array( 'id' => 20, 'group_id' => 2, 'lesson_id' => 8, 'position' => 0, 'scheduled_at' => '2026-05-11 09:00:00', 'visibility' => 'open' ) );
+		$own = GroupLessonDTO::fromArray( array( 'id' => 21, 'group_id' => 2, 'lesson_id' => 8, 'position' => 1, 'kind' => 'individual', 'student_person_id' => 9001, 'scheduled_at' => '2026-05-12 09:00:00', 'visibility' => 'open' ) );
+		$other = GroupLessonDTO::fromArray( array( 'id' => 22, 'group_id' => 2, 'lesson_id' => 8, 'position' => 2, 'kind' => 'individual', 'student_person_id' => 9002, 'scheduled_at' => '2026-05-12 09:00:00', 'visibility' => 'open' ) );
+		$this->records->method( 'findActiveByStudent' )->willReturn( array( (object) array( 'groupId' => 1 ), (object) array( 'groupId' => 2 ) ) );
+		$this->groups->method( 'findById' )->willReturnCallback( static fn( int $id ): object => (object) array( 'id' => $id, 'name' => 'Группа ' . $id, 'subject_key' => 'inf' ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturnMap( array( array( 1, false, array( $first ) ), array( 2, false, array( $second, $own, $other ) ) ) );
+		$visible = array( $first, $second, $own );
+		$this->progress->expects( self::once() )->method( 'completedLessons' )->with( 9001, $visible )->willReturn( array( 10 => true, 20 => false, 21 => false ) );
+		$this->gate->expects( self::once() )->method( 'resolveLessons' )->with( 9001, $visible )->willReturn( array_fill_keys( array( 10, 20, 21 ), \Inc\Enums\Course\GateState::Available ) );
+		$this->effectiveTeacher->expects( self::once() )->method( 'forLessons' )->with( $visible )->willReturn( array_fill_keys( array( 10, 20, 21 ), null ) );
+		$this->progress->expects( self::never() )->method( 'isLessonCompleted' );
+		$this->gate->expects( self::never() )->method( 'resolveLesson' );
+		$this->submissions->expects( self::once() )->method( 'listByGroupLessons' )->with( array( 10, 20, 21 ), 9001 )->willReturn( array() );
+		$data = $this->service->build( 9001 )->toArray();
+		self::assertSame( array( 21, 20, 10 ), array_column( $data['lessons'], 'group_lesson_id' ) );
+		self::assertSame( array( 'available', 'available', 'done' ), array_column( $data['lessons'], 'status' ) );
 	}
 
 	public function test_service_membership_keeps_course_context_but_never_replaces_primary_widgets_or_schedule(): void {
