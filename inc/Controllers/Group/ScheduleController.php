@@ -34,7 +34,6 @@ class ScheduleController extends AjaxController {
 			// Состав программы и её публикация
 			array( AjaxHook::AssignCourse,            $this->program ),
 			array( AjaxHook::GetSubjectCourses,       $this->program ),
-			array( AjaxHook::ContinueProgramLesson,   $this->program ),
 			array( AjaxHook::ReplaceProgramTopic,     $this->program ),
 			array( AjaxHook::RemoveProgramContinuation, $this->program ),
 			array( AjaxHook::GetGroupProgram,         $this->program ),

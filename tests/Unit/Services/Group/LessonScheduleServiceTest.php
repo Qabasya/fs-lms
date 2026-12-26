@@ -86,6 +86,14 @@ class LessonScheduleServiceTest extends TestCase {
 		self::assertSame( array( 'capture', 'schedule' ), $events );
 	}
 
+	public function test_direct_schedule_cannot_combine_two_group_topics(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->rowWithDate( 2, '2026-09-03 10:00:00' ) ) );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->schedule( 5, '2026-09-03 10:00:00', null, 1 );
+	}
+
 	public function test_schedule_throws_when_row_not_found(): void {
 		$this->groupLessons->method( 'find' )->willReturn( null );
 
@@ -139,41 +147,49 @@ class LessonScheduleServiceTest extends TestCase {
 		);
 	}
 
-	/**
-	 * Регресс-тест на зонд из разбора (Tasks.md): перетаскивание урока на дату
-	 * 2-го слота больше не даёт двух уроков на одну дату — и не сдвигает
-	 * остальные строки.
-	 */
-	public function test_pin_to_date_evicts_row_on_same_day_without_cascading_others(): void {
-		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5, 'group' ) ); // groupId: 5
-		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
-
-		$occupant = $this->rowWithDate( 2, '2026-09-03 10:00:00' );
-		$this->groupLessons->method( 'listByGroupAndDay' )->with( 5, '2026-09-03' )->willReturn( array( $occupant ) );
-
-		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' )->with( 5, '2026-09-03 10:00:00', null, self::anything() );
+	public function test_pin_replaces_only_the_confirmed_lesson_and_preserves_other_times(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$this->groupLessons->method( 'listByGroup' )->with( 5 )->willReturn( array(
+			$this->rowWithDate( 1, '2026-09-03 09:00:00', 'held' ),
+			$this->rowWithDate( 2, '2026-09-03 10:00:00' ),
+			$this->rowWithDate( 3, '2026-09-03 11:00:00' ),
+		) );
+		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' )->with( 5, '2026-09-03 10:00:00', null, '2026-09-03 11:00:00' );
 		$this->groupLessons->expects( self::once() )->method( 'clearSchedule' )->with( 2 );
 
-		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1 );
+		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1, replaceId: 2 );
 	}
 
-	/** «Поставить вместе»: занятие, стоявшее на дате, остаётся — clearSchedule() не зовётся, новое закрепляется. */
-	public function test_pin_to_date_together_keeps_existing_lesson_on_the_day(): void {
-		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5, 'group' ) );
-		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array( $this->rowWithDate( 2, '2026-09-03 10:00:00' ) ) );
-
-		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' )->with( 5, '2026-09-03 10:00:00', null, self::anything() );
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'conflictingTimes' )]
+	public function test_pin_refuses_conflicts_without_changing_the_schedule( string $start, int $replaceId, bool $oldPair ): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$rows = array( $this->rowWithDate( 2, '2026-09-03 10:00:00' ) );
+		if ( $oldPair ) {
+			$rows[] = $this->rowWithDate( 3, '2026-09-03 10:00:00' );
+		}
+		$this->groupLessons->method( 'listByGroup' )->willReturn( $rows );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
 		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
 
-		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1, null, true );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->pinToDate( 5, '2026-09-03 ' . $start, 1, replaceId: $replaceId );
+	}
+
+	public static function conflictingTimes(): array {
+		return array(
+			'no confirmation' => array( '10:00:00', 0, false ),
+			'partial overlap' => array( '10:30:00', 2, false ),
+			'changed topic'   => array( '10:00:00', 4, false ),
+			'moved topic'     => array( '12:00:00', 2, false ),
+			'old pair'        => array( '10:00:00', 2, true ),
+		);
 	}
 
 	/** Дата свободна — никого вытеснять не нужно, clearSchedule() не зовётся. */
 	public function test_pin_to_date_does_not_evict_when_day_is_free(): void {
 		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group' ) );
 		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
 
 		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
 
@@ -186,13 +202,13 @@ class LessonScheduleServiceTest extends TestCase {
 		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
 
 		$held = $this->rowWithDate( 2, '2026-09-03 10:00:00', 'held' );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array( $held ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $held ) );
 
 		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
 		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
 
 		$this->expectException( \InvalidArgumentException::class );
-		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1 );
+		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1, replaceId: 2 );
 	}
 
 	/** Индивидуальные занятия на этой дате — не вытесняются, отдельный трек. */
@@ -201,39 +217,30 @@ class LessonScheduleServiceTest extends TestCase {
 		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
 
 		$individual = $this->makeRow( 2, 'individual' );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array( $individual ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $individual ) );
 
 		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
 
 		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1 );
 	}
 
-	/** T12.6: вытеснение исходной части темы уводит в пул и её продолжение — обе части вместе. */
-	public function test_pin_to_date_evicts_continuation_together_with_origin(): void {
-		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5, 'group' ) );
-		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
-
-		$origin       = $this->rowWithDate( 2, '2026-09-03 10:00:00' );
-		$continuation = $this->rowWithDate( 3, '2026-09-10 10:00:00', 'scheduled', 2 ); // continuedFromId: 2
-		$this->groupLessons->method( 'listByGroupAndDay' )->with( 5, '2026-09-03' )->willReturn( array( $origin ) );
-		$this->groupLessons->method( 'listByGroup' )->with( 5 )->willReturn( array( $origin, $continuation ) );
-
-		$cleared = array();
-		$this->groupLessons->method( 'clearSchedule' )->willReturnCallback( function ( int $id ) use ( &$cleared ) {
-			$cleared[] = $id;
-			return true;
-		} );
-
-		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1 );
-
-		self::assertSame( array( 2, 3 ), $cleared );
+	public function test_pin_does_not_silently_clear_a_legacy_continuation(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->rowWithDate( 2, '2026-09-03 10:00:00' ),
+			$this->rowWithDate( 3, '2026-09-10 10:00:00', 'scheduled', 2 ),
+		) );
+		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->pinToDate( 5, '2026-09-03 10:00:00', 1, replaceId: 2 );
 	}
 
 	/** ends_at после pinToDate() — из слота периода, а не NULL (побочный баг разбора). */
 	public function test_pin_to_date_resolves_ends_at_from_generated_slot(): void {
 		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group' ) );
 		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
 		$this->calendar->method( 'generate' )->with( 5 )->willReturn( array(
 			array( 'scheduled_at' => '2026-05-20 15:00:00', 'ends_at' => '2026-05-20 16:30:00', 'room' => 0 ),
 		) );
@@ -250,7 +257,7 @@ class LessonScheduleServiceTest extends TestCase {
 	public function test_pin_to_date_uses_explicit_ends_at_when_given(): void {
 		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group' ) );
 		$this->groups->method( 'findById' )->willReturn( new \stdClass() );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
 		$this->calendar->expects( self::never() )->method( 'generate' ); // авто-расчёт не нужен
 
 		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' )
@@ -325,7 +332,7 @@ class LessonScheduleServiceTest extends TestCase {
 			visibility: 'hidden', openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
 			createdByUserId: null, updatedByUserId: null, kind: \Inc\Enums\Course\LessonKind::Individual,
 		);
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array( $individual ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $individual ) );
 		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' );
 
 		// 11:00–12:00 пересекается с 11:30–12:30.
@@ -344,7 +351,7 @@ class LessonScheduleServiceTest extends TestCase {
 			visibility: 'hidden', openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
 			createdByUserId: null, updatedByUserId: null, kind: \Inc\Enums\Course\LessonKind::Individual,
 		);
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array( $individual ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $individual ) );
 		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' );
 
 		$this->service->pinToDate( 5, '2026-09-03 11:00:00', 1, '2026-09-03 12:00:00' );
@@ -357,7 +364,7 @@ class LessonScheduleServiceTest extends TestCase {
 		$this->groups->method( 'getMeetings' )->willReturn( array(
 			array( 'weekday' => 3, 'time' => '16:00', 'duration_min' => 90 ), // среда
 		) );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
 		$this->calendar->method( 'generate' )->willReturn( array() );
 
 		// 2026-05-20 — среда (N=3), совпадает с meeting выше → 90 минут.
@@ -472,6 +479,16 @@ class LessonScheduleServiceTest extends TestCase {
 	}
 
 	/** Проведённое занятие в пул не возвращается — это факт, а не план. */
+	public function test_return_to_pool_preserves_legacy_pair_with_attendance_on_other_topic(): void {
+		$first = $this->rowWithDate( 1, '2026-09-03 10:00:00' );
+		$other = $this->attendedRow( 2, '2026-09-03 10:00:00', 1 );
+		$this->groupLessons->method( 'find' )->willReturn( $first );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $first, $other ) );
+		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->returnToPool( 1, 1 );
+	}
+
 	public function test_return_to_pool_rejects_held_row(): void {
 		$this->groupLessons->method( 'find' )->willReturn( $this->placedRow( 1, '2026-09-03 10:00:00', 'held' ) );
 		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
@@ -527,7 +544,7 @@ class LessonScheduleServiceTest extends TestCase {
 		);
 		$this->individualGroup();
 		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group' ) );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
 
 		$this->groupLessons->expects( self::exactly( 2 ) )->method( 'updateSchedule' );
 
@@ -551,7 +568,7 @@ class LessonScheduleServiceTest extends TestCase {
 		$moved    = $this->makeRow( 42, 'group' );
 		$existing = $this->placedRow( 7, '2026-09-10 10:00:00' );
 		$this->groupLessons->method( 'find' )->willReturn( $moved );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array( $existing ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $existing ) );
 
 		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
 		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' );
@@ -564,7 +581,7 @@ class LessonScheduleServiceTest extends TestCase {
 		$this->individualGroup();
 		$held = $this->attendedRow( 42, '2026-09-10 10:00:00', 0 );
 		$this->groupLessons->method( 'find' )->willReturn( $held );
-		$this->groupLessons->method( 'listByGroupAndDay' )->willReturn( array() );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
 
 		$this->groupLessons->expects( self::once() )->method( 'updateSchedule' )
 			->with( 42, '2026-09-12 12:00:00', null, '2026-09-12 13:00:00' );

@@ -60,27 +60,29 @@ class LessonScheduleCallbacks extends BaseController {
 	 * опционален (Этап 4: модалка урока вне расписания сама считает конец занятия
 	 * по выбранным времени/длительности) — без него сервис вычисляет его сам
 	 * из слота периода или встречи того же дня недели.
-	 * Если на дате уже стоит другое занятие группы, `on_conflict` выбирает: `replace`
-	 * (по умолчанию) — заменить его, оно вернётся в пул; `together` — поставить вместе.
-	 * Params: group_lesson_id, scheduled_at, ends_at?, on_conflict?
+	 * Для подтверждённой замены передаётся ID занятия на этом интервале.
+	 * Params: group_lesson_id, scheduled_at, ends_at?, replace_group_lesson_id?
 	 */
 	public function ajaxPinLesson(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$scheduledAt   = $this->sanitizeText( 'scheduled_at' );
 		$endsAt        = $this->sanitizeText( 'ends_at' );
-		$together      = 'together' === $this->sanitizeKey( 'on_conflict' );
+		$replaceId     = $this->sanitizeInt( 'replace_group_lesson_id' );
 		$userId        = get_current_user_id();
 
 		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
+		if ( 'together' === $this->sanitizeKey( 'on_conflict' ) ) {
+			$this->error( __( 'На одно занятие можно назначить только одну тему.', 'fs-lms' ) );
+		}
 		if ( '' === $scheduledAt ) {
 			$this->error( __( 'Не указана дата.', 'fs-lms' ) );
 		}
 
 		try {
-			$warnings = $this->schedule->pinToDate( $groupLessonId, $scheduledAt, $userId, '' !== $endsAt ? $endsAt : null, $together );
+			$warnings = $this->schedule->pinToDate( $groupLessonId, $scheduledAt, $userId, '' !== $endsAt ? $endsAt : null, $replaceId );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;

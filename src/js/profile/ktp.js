@@ -10,7 +10,7 @@ import { beginFieldPickerLoad } from './picker.js';
    ktp-popovers (поповеры темы), ktp-individual (инд. занятия).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, fmtDayMonth, openCtxMenuRaw } from './utils.js';
+import { esc, toast, fmtDayMonth, openCtxMenu, openCtxMenuRaw } from './utils.js';
 import { icoChevronLeft, icoChevronRight, icoInfo } from '../common/icons.js';
 import { confirmDialog } from '../common/components/confirm-dialog.js';
 import { confirmPopover } from '../common/components/popconfirm.js';
@@ -18,7 +18,7 @@ import { createApi } from './api.js';
 import { DOW_RU, MONTHS_RU } from './constants.js';
 import { groupPickerBtnHtml, openGroupPicker } from './picker.js';
 import { computeMonths, individualMonths, initialCursor, shiftMonth, monthCells, durationMinutes, endAfter, hasStarted, suggestLessonTime } from './ktp/ktp-calendar-model.js';
-import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, themeCardHtml, placedThemeHtml, extraCardHtml, ktpHelpHtml, openProgramHtml, emptyStateHtml, changeCourseHtml, noGroupsHtml } from './ktp/ktp-templates.js';
+import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, themeCardHtml, lessonTimesHtml, placedThemeHtml, extraCardHtml, ktpHelpHtml, openProgramHtml, emptyStateHtml, changeCourseHtml, noGroupsHtml } from './ktp/ktp-templates.js';
 import { attachDeadlinesClick, attachPlacedThemeClick, attachRecordingClick, attachThemeActionsClick } from './ktp/ktp-popovers.js';
 import { INDI_ID, loadIndividual } from './ktp/ktp-individual.js';
 import { openIndiModal } from './indi-modal.js';
@@ -301,6 +301,10 @@ function renderBank() {
     }
 }
 
+function availableTopics() {
+    return state.data.themes.filter(t => t.lesson_id && !t.scheduled_at && (t.total_parts || 1) === 1 && (t.part || 1) === 1);
+}
+
 function renderCalendar() {
     if (!state.months.length) return;
     const { y, m } = state.months[state.cursor];
@@ -314,6 +318,7 @@ function renderCalendar() {
     const holidays = new Set(individual ? [] : (state.data.holidays || []));
     const lessonDays = new Set(state.data.lessonDays || []);
     const lessonTimes = state.data.lessonTimes || {};
+    const editable = canTeachCalendar() && !isLocked() && !individual;
     // T12.5: на один день может быть две (и более) темы одной группы — стек, не перезапись.
     const byDate = {};
     state.data.themes.forEach(t => {
@@ -336,6 +341,7 @@ function renderCalendar() {
         const isHol = holidays.has(ds);
         const isLesson = lessonDays.has(ds);
         const dayThemes = byDate[ds] || [];
+        const times = state.data.lessonSlots?.[ds] || (lessonTimes[ds] ? [lessonTimes[ds]] : []);
 
         let cls = 'kal-cell';
         if (isHol) cls += ' holiday';
@@ -347,7 +353,7 @@ function renderCalendar() {
             <div class="kal-date">
                 <span class="kd-num">${d}</span>
                 ${isHol ? `<span class="kd-tag hol">вых</span>` : ''}
-                ${isLesson && !isHol ? `<span class="kd-lesson">${lessonTimes[ds] ? esc(lessonTimes[ds]) : 'урок'}</span>` : ''}
+                ${isLesson && !isHol ? lessonTimesHtml(ds, times, dayThemes, editable) : ''}
             </div>
             ${dayThemes.map(t => placedThemeHtml(t, state.data.video_enabled, individual, canTeachCalendar(), isLocked())).join('')}
             ${(extraByDate[ds] || []).map(x => extraCardHtml(x, canTeachCalendar())).join('')}
@@ -365,11 +371,20 @@ function renderCalendar() {
     grid.querySelectorAll('.pt-deadlines').forEach(el => attachDeadlinesClick(el, api));
     // Индикатор записи занятия — тоже ведёт в плеер (Этап 2, ★); тоже delivery, доступен даже при lock КТП.
     grid.querySelectorAll('.pt-recording').forEach(el => attachRecordingClick(el, api, reloadCalendar));
-    // T12.6: «Продолжить на другую дату» доступно и при lock КТП — теме не хватило
-    // урока; продолжение создаётся в банке тем без даты.
-    grid.querySelectorAll('.pt-more:not(.pt-extra-more)').forEach(el => attachThemeActionsClick(el, api, reloadCalendar, individual ? editLessonTime : null,
-        // Темы пула без даты (не продолжения): кандидаты на замену темы проведённого занятия.
-        () => (state.data.themes || []).filter(t => !t.scheduled_at && 1 === (t.part || 1) && 1 === (t.total_parts || 1) && t.lesson_id)));
+    grid.querySelectorAll('.pt-more:not(.pt-extra-more)').forEach(el =>
+        attachThemeActionsClick(el, api, reloadCalendar, individual ? editLessonTime : null, availableTopics));
+    grid.querySelectorAll('.kd-lesson[data-start]').forEach(btn => btn.addEventListener('click', event => {
+        event.stopPropagation();
+        const topics = availableTopics().map(t => ({
+            v: t.group_lesson_id,
+            label: `${t.n} ${t.topic || 'Без названия'}${t.lesson_draft ? ' (черновик)' : ''}`,
+        }));
+        if (!topics.length) { toast('Нет свободных тем'); return; }
+        const start = btn.dataset.start;
+        openCtxMenu(btn, topics, glid => {
+            if (btn.isConnected) doPin(glid, start.slice(0, 10), start);
+        });
+    }));
     // Доп. занятие вне расписания для части группы: не трогает программу и расписание, доступно и при lock КТП.
     if (canTeachCalendar() && !individual && !state.data.open) {
         grid.querySelectorAll('.kal-cell--extra[data-day]').forEach(cell => cell.addEventListener('click', e => {
@@ -511,38 +526,41 @@ async function editLessonTime(glid, anchor) {
     });
 }
 
-/**
- * Drop закрепляет тему на дату. Если там уже стоит другая тема, спрашиваем: заменить её
- * (она вернётся в пул) или поставить вместе (обе остаются на этой дате и времени).
- * Имя темы для тоста берём из уже загруженного календаря (state.data).
- */
+/* Замена только по явно подтверждённому занятию. Остальные пересечения отклоняет сервер. */
 async function doPin(glid, day, scheduledAt, endsAt) {
-    const dragged = (state.data.themes || []).find(t => String(t.group_lesson_id) === String(glid));
-    // Индивидуальная группа: занятия одного дня уживаются, вытеснять нечего.
-    const displaced = state.data.individual ? null : (state.data.themes || [])
-        .find(t => t.group_lesson_id !== dragged?.group_lesson_id && (t.scheduled_at || '').slice(0, 10) === day);
+    const data = state.data;
+    const dragged = themeById(glid);
+    if (!dragged) return false;
+    const occupied = (data.themes || []).filter(t => t.group_lesson_id !== dragged.group_lesson_id
+        && t.scheduled_at === scheduledAt && !['cancelled', 'moved'].includes(t.status));
+    if (occupied.length > 1) {
+        toast('У занятия несколько тем. Сначала снимите лишнюю тему с расписания.', 'error');
+        return false;
+    }
 
-    let together = false;
+    const [displaced] = occupied;
     if (displaced) {
-        const choice = await confirmDialog(
-            `На ${fmtDayMonth(day)} уже стоит тема ${displaced.n}. Заменить её или поставить вместе?`,
-            'Заменить',
-            'Отмена',
-            'Поставить вместе'
+        if (data.individual || displaced.status === 'held') {
+            toast('Это время уже занято. Выберите другое время.', 'error');
+            return false;
+        }
+        const confirmed = await confirmDialog(
+            `На ${fmtDayMonth(day)} в ${scheduledAt.slice(11, 16)} назначена тема «${displaced.topic || displaced.n}». Заменить её на «${dragged.topic || dragged.n}»?`,
+            'Заменить'
         );
-        if (!choice) { return false; }
-        together = 'extra' === choice;
+        if (!confirmed || data !== state.data) return false;
     }
 
     try {
-        const res = await api('pin', { group_lesson_id: glid, scheduled_at: scheduledAt, ends_at: endsAt || '', on_conflict: together ? 'together' : 'replace' });
-        const draggedLabel = state.data.individual ? 'Занятие' : (dragged ? `Тема ${dragged.n}` : 'Тема');
-        let note = '';
-        if (displaced) {
-            note = together
-                ? ` · вместе с темой ${displaced.n}`
-                : ` · тема ${displaced.n} возвращена в пул`;
-        }
+        const res = await api('pin', {
+            group_lesson_id: glid,
+            scheduled_at: scheduledAt,
+            ends_at: endsAt || '',
+            replace_group_lesson_id: displaced?.group_lesson_id || 0,
+        });
+        if (data !== state.data) return true;
+        const draggedLabel = data.individual ? 'Занятие' : `Тема ${dragged.n}`;
+        const note = displaced ? ` · тема ${displaced.n} возвращена в список` : '';
         const warnings = (res && res.warnings) || [];
         const text = `${draggedLabel} ${state.data.individual ? 'поставлено' : 'закреплена'} на ${fmtDayMonth(day)}${note}`;
         toast(warnings.length ? `${text}. Внимание: ${warnings.join('; ')}` : text, warnings.length ? 'error' : 'ok');
@@ -592,6 +610,18 @@ function attachDrop(cell) {
         const glid = state.dragGlid;
         const day = cell.dataset.day;
         if (state.data.individual) { dropIndividual(cell, glid, day); return; }
+        const target = e.target.closest('.kd-lesson[data-start]');
+        if (target) {
+            doPin(glid, day, target.dataset.start);
+            return;
+        }
+        const slots = state.data.lessonSlots?.[day];
+        if (slots?.length) {
+            openCtxMenu(cell, slots.map(label => ({ v: label.slice(0, 5), label })), time => {
+                if (cell.isConnected) doPin(glid, day, `${day} ${time}:00`);
+            });
+            return;
+        }
         // Время слота — из расписания группы (lessonTimes: 'HH:MM–HH:MM').
         const start = (((state.data.lessonTimes || {})[day] || '').match(/\d{1,2}:\d{2}/) || [])[0];
         if (start) {

@@ -72,7 +72,7 @@ class SessionCalendarService {
 				if ( (int) $cursor->format( 'N' ) === $weekday ) {
 					$dateStr = $cursor->format( 'Y-m-d' );
 					if ( ! isset( $holidays[ $dateStr ] ) ) {
-						$scheduledAt = $dateStr . ' ' . $time . ':00';
+						$scheduledAt = $dateStr . ' ' . str_pad( $time, 5, '0', STR_PAD_LEFT ) . ':00';
 						$endsAt      = ( new \DateTimeImmutable( $scheduledAt ) )
 							->modify( "+{$durationMin} minutes" )
 							->format( 'Y-m-d H:i:s' );
@@ -96,26 +96,30 @@ class SessionCalendarService {
 	 * Метаданные периода для рендера календаря КТП: границы периода, выходные
 	 * и уникальные даты занятий (из сгенерированных слотов).
 	 *
-	 * @return array{period:?array{start_date:string,end_date:string}, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>}
+	 * @return array{period:?array{start_date:string,end_date:string}, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, lessonSlots:array<string,string[]>}
 	 */
 	public function periodMeta( int $groupId ): array {
 		$group = $this->groups->findById( $groupId );
 		if ( ! $group ) {
-			return array( 'period' => null, 'holidays' => array(), 'lessonDays' => array(), 'lessonTimes' => array() );
+			return array( 'period' => null, 'holidays' => array(), 'lessonDays' => array(), 'lessonTimes' => array(), 'lessonSlots' => array() );
 		}
 
 		$period = $this->periods->getById( (string) $group->academic_period_id );
 		$slots  = $this->generate( $groupId );
 
 		$lessonDays = array();
-		// T12.4: время занятия по дате ('16:00–17:30') для ячейки календаря КТП.
-		// Если у группы 2 слота в один день — берём время первого (редкий случай).
 		$lessonTimes = array();
+		$lessonSlots = array();
 		foreach ( $slots as $slot ) {
-			$date               = substr( $slot['scheduled_at'], 0, 10 );
+			$date = substr( $slot['scheduled_at'], 0, 10 );
+			$time = substr( $slot['scheduled_at'], 11, 5 ) . '–' . substr( $slot['ends_at'], 11, 5 );
 			$lessonDays[ $date ] = true;
-			if ( ! isset( $lessonTimes[ $date ] ) ) {
-				$lessonTimes[ $date ] = substr( $slot['scheduled_at'], 11, 5 ) . '–' . substr( $slot['ends_at'], 11, 5 );
+			// Прежний формат сохраняется для дней с одним занятием и старого клиента.
+			if ( isset( $lessonTimes[ $date ] ) ) {
+				$lessonSlots[ $date ] ??= array( $lessonTimes[ $date ] );
+				$lessonSlots[ $date ][] = $time;
+			} else {
+				$lessonTimes[ $date ] = $time;
 			}
 		}
 
@@ -126,6 +130,7 @@ class SessionCalendarService {
 			'holidays'    => $period ? array_values( $period->holidays ) : array(),
 			'lessonDays'  => array_keys( $lessonDays ),
 			'lessonTimes' => $lessonTimes,
+			'lessonSlots' => $lessonSlots,
 		);
 	}
 }

@@ -167,38 +167,18 @@ class ProgramCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxUnpublishProgram() )->success );
 	}
 
-	/* ── Продолжение темы (T12.6, D14) ───────────────────────────────────── */
-
-	public function test_continue_program_lesson_delegates(): void {
-		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
-		$this->guard->method( 'canTeachGroup' )->with( 5, $this->anything() )->willReturn( true );
-		$this->program->expects( $this->once() )->method( 'continueLesson' )->with( 42, $this->anything() )->willReturn( 43 );
-		$_POST = array( 'group_lesson_id' => '42' );
-
-		$r = fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() );
-
-		self::assertTrue( $r->success );
-		self::assertSame( 43, $r->payload['group_lesson_id'] );
-	}
-
-	public function test_continue_program_lesson_denied_when_not_manager(): void {
-		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canTeachGroup' )->willReturn( false );
-		$this->program->expects( $this->never() )->method( 'continueLesson' );
-		$_POST = array( 'group_lesson_id' => '42' );
-
-		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() )->success );
+	public function test_creating_continuations_is_no_longer_available(): void {
+		self::assertFalse( method_exists( $this->cb, 'ajaxContinueProgramLesson' ) );
 	}
 
 	public function test_published_program_rejects_all_topic_edits(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
 		$this->guard->method( 'canTeachGroup' )->willReturn( true );
-		$this->program->expects( $this->exactly( 3 ) )->method( 'isProgramLocked' )->with( 5 )->willReturn( true );
-		foreach ( array( 'continueLesson', 'removeContinuation', 'swapTopic' ) as $method ) {
+		$this->program->expects( $this->exactly( 2 ) )->method( 'isProgramLocked' )->with( 5 )->willReturn( true );
+		foreach ( array( 'removeContinuation', 'swapTopic' ) as $method ) {
 			$this->program->expects( $this->never() )->method( $method );
 		}
 		$_POST = array( 'group_lesson_id' => '42', 'pool_group_lesson_id' => '44' );
-		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() )->success );
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxRemoveProgramContinuation() )->success );
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxReplaceProgramTopic() )->success );
 	}
@@ -231,14 +211,5 @@ class ProgramCallbacksTest extends TestCase {
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxRemoveProgramContinuation() );
 
 		self::assertFalse( $r->success );
-	}
-
-	public function test_continue_program_lesson_errors_when_service_returns_zero(): void {
-		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canTeachGroup' )->willReturn( true );
-		$this->program->method( 'continueLesson' )->willReturn( 0 );
-		$_POST = array( 'group_lesson_id' => '42' );
-
-		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxContinueProgramLesson() )->success );
 	}
 }

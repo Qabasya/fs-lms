@@ -74,63 +74,6 @@ class ProgramCompositionServiceTest extends TestCase {
 		self::assertSame( $row, $program[0]['row'] );
 	}
 
-	public function test_continue_lesson_inserts_unpinned_row_right_after_origin(): void {
-		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group', null, null, 10 ) ); // position 0
-		$this->lessonManager->method( 'get' )->willReturn( $this->makeLesson( 'inf' ) );
-
-		$this->groupLessons->expects( self::once() )->method( 'shiftPositions' )->with( 5, 1 );
-		$this->groupLessons->expects( self::once() )->method( 'add' )
-			->with( self::callback(
-				static fn( $dto ) => false === $dto->isPinned && 42 === $dto->continuedFromId
-					&& 1 === $dto->position && null === $dto->scheduledAt
-			) )
-			->willReturn( 43 );
-		// Исходная тема без даты — продолжение ждёт в пуле вместе с ней.
-
-		self::assertSame( 43, $this->service->continueLesson( 42, 99 ) );
-	}
-
-	public function test_continue_scheduled_lesson_waits_for_manual_date(): void {
-		$origin = new \Inc\DTO\Course\GroupLessonDTO(
-			id: 42, groupId: 5, lessonId: 10, position: 6, workIdsSnapshot: null, extraWorkIds: array(),
-			scheduledAt: '2026-10-08 10:00:00', endsAt: null, isPinned: false, teacherUserId: null,
-			visibility: 'hidden', openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
-			createdByUserId: null, updatedByUserId: null,
-		);
-		$this->groupLessons->method( 'find' )->willReturn( $origin );
-		$this->groupLessons->expects( self::once() )->method( 'add' )->with( self::callback( static fn( $dto ) => null === $dto->scheduledAt ) )->willReturn( 43 );
-		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
-
-		self::assertSame( 43, $this->service->continueLesson( 42, 99 ) );
-	}
-
-	public function test_continue_lesson_rejects_continuing_a_continuation(): void {
-		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 11, 'group', null, 10 ) );
-		$this->groupLessons->expects( self::never() )->method( 'add' );
-
-		self::assertSame( 0, $this->service->continueLesson( 11, 99 ) );
-	}
-
-	/** Повторный клик не плодит вторую копию: у темы уже есть продолжение. */
-	public function test_continue_lesson_rejects_second_continuation_of_same_origin(): void {
-		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 42, 'group' ) );
-		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
-			$this->makeRow( 42, 'group' ),
-			$this->makeRow( 43, 'group', null, 42 ),
-		) );
-		$this->groupLessons->expects( self::never() )->method( 'add' );
-		$this->groupLessons->expects( self::never() )->method( 'shiftPositions' );
-
-		self::assertSame( 0, $this->service->continueLesson( 42, 99 ) );
-	}
-
-	public function test_continue_lesson_returns_zero_when_not_found(): void {
-		$this->groupLessons->method( 'find' )->willReturn( null );
-		$this->groupLessons->expects( self::never() )->method( 'add' );
-
-		self::assertSame( 0, $this->service->continueLesson( 999, 1 ) );
-	}
-
 	public function test_number_themes_pairs_continuation_with_origin(): void {
 		$entries = array(
 			array( 'row' => $this->makeRow( 10, 'group', null, null ), 'topic' => '', 'subject' => '' ),

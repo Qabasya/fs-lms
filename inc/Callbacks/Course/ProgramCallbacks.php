@@ -21,7 +21,7 @@ use Inc\Shared\Traits\Sanitizer;
 /**
  * Class ProgramCallbacks
  *
- * AJAX состава КТП: назначение курса, дублирование и продолжение темы, порядок,
+ * AJAX состава КТП: назначение курса, замена темы, порядок,
  * публикация КТП и лента событий группы.
  *
  * @package Inc\Callbacks\Course
@@ -132,31 +132,8 @@ class ProgramCallbacks extends BaseController {
 	}
 
 	/**
-	 * Продолжает тему на вторую дату (T12.6, D14): связанная строка встаёт сразу
-	 * за исходной и остаётся без даты для ручного размещения.
-	 * Требуется снять публикацию. Params: group_lesson_id.
-	 */
-	public function ajaxContinueProgramLesson(): void {
-		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
-		$groupLessonId = $this->requireInt( 'group_lesson_id' );
-		$userId        = get_current_user_id();
-
-		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
-		$this->denyIfProgramLocked( $row->groupId );
-
-		$id = $this->program->continueLesson( $groupLessonId, $userId );
-		if ( 0 === $id ) {
-			$this->error( __( 'Нельзя продолжить: тема не найдена, уже является продолжением или уже продолжена.', 'fs-lms' ) );
-			return;
-		}
-
-		$this->success( array( 'group_lesson_id' => $id ) );
-	}
-
-	/**
 	 * Меняет тему проведённого занятия на тему из пула («провели не ту тему»): дата, посещаемость
-	 * и запись занятия остаются, прежняя тема возвращается в пул. Как и «Продолжить», разрешено в
-	 * опубликованной КТП (T1.8) — это ход учебного года. Доступно всем, кто правит КТП группы.
+	 * и запись занятия остаются, прежняя тема возвращается в пул. Требует снятия публикации. Доступно всем, кто правит КТП группы.
 	 * Решения и оценки учеников едут вместе с темой, посещаемость остаётся на занятии; в ответе `warnings`.
 	 * Params: group_lesson_id (занятие на дате), pool_group_lesson_id (тема из пула).
 	 */
@@ -179,9 +156,8 @@ class ProgramCallbacks extends BaseController {
 	}
 
 	/**
-	 * Убирает продолжение темы — вторую дату, созданную «Продолжить на другую дату»:
-	 * окно освобождается, даты остальных тем сохраняются. Как и само продолжение,
-	 * требует снятия публикации. Нельзя, если занятие уже состоялось или
+	 * Убирает продолжение темы из старой КТП после снятия публикации.
+	 * Нельзя, если занятие уже состоялось или
 	 * по нему есть данные учеников. Params: group_lesson_id.
 	 */
 	public function ajaxRemoveProgramContinuation(): void {

@@ -426,7 +426,6 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'getDeadlines'  => AjaxHook::GetWorkDeadlines->jsAction(),
 				'saveDeadlines' => AjaxHook::SaveWorkDeadlines->jsAction(),
 				'setRecordingUrl' => AjaxHook::SetRecordingUrl->jsAction(),
-				'continue'      => AjaxHook::ContinueProgramLesson->jsAction(),
 				'replaceTopic'  => AjaxHook::ReplaceProgramTopic->jsAction(),
 				'removeContinuation' => AjaxHook::RemoveProgramContinuation->jsAction(),
 				'getIndividual'    => AjaxHook::GetIndividualSlots->jsAction(),

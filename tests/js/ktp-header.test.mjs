@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, emptyStateHtml, openProgramHtml, ktpHelpHtml, themeCardHtml, placedThemeHtml, extraCardHtml } from '../../src/js/profile/ktp/ktp-templates.js';
+import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, emptyStateHtml, openProgramHtml, ktpHelpHtml, themeCardHtml, placedThemeHtml, extraCardHtml, lessonTimesHtml } from '../../src/js/profile/ktp/ktp-templates.js';
+
+test('выбор темы доступен только на свободное время в редактируемой КТП', () => {
+    const times = ['09:00–10:00', '16:00–17:30'];
+    const themes = [{ scheduled_at: '2026-07-02 09:00:00', status: 'held' }];
+    const html = lessonTimesHtml('2026-07-02', times, themes, true);
+    assert.match(html, /data-start="2026-07-02 16:00:00"/);
+    assert.doesNotMatch(html, /data-start="2026-07-02 09:00:00"/);
+    assert.doesNotMatch(lessonTimesHtml('2026-07-02', times, themes, false), /<button/);
+});
 
 test('публикация КТП переключается одной кнопкой с общей шириной', () => {
     const draft = publicationButtonHtml({ assigned: true, locked: false });
@@ -23,7 +32,8 @@ test('справка описывает только ручное размеще
     const help = ktpHelpHtml();
     assert.doesNotMatch(help, /Отменить распределение|Распределить|хвост сдвинется/);
     assert.match(help, /даты остальных тем не изменятся/);
-    assert.match(help, /поставьте его на нужную дату вручную/);
+    assert.doesNotMatch(help, /продолжить тему|поставить вместе/i);
+    assert.match(help, /одно занятие можно поставить одну тему/);
 });
 
 test('назначение и смена курса доступны только при соответствующем праве', () => {
@@ -53,7 +63,9 @@ test('публикация КТП блокирует перетаскивани�
     assert.match(lockedCalendar, /pt-deadlines/);
     assert.doesNotMatch(lockedCalendar, /pt-more/);
     assert.doesNotMatch(ktpHelpHtml({ locked: true }), /Продолжить тему|Заменить тему/);
-    assert.match(placedThemeHtml(theme, false), /pt-more/);
+    assert.doesNotMatch(placedThemeHtml(theme, false), /pt-more|data-kind="continue"/);
+    assert.match(placedThemeHtml({ ...theme, lesson_id: 3 }, false), /data-replace="1"/);
+    assert.match(placedThemeHtml({ ...theme, part: 2, total_parts: 2 }, false), /data-kind="remove"/);
     assert.doesNotMatch(placedThemeHtml({ ...theme, status: 'held', is_over: false }, false), /pt-recording--err/);
     assert.match(placedThemeHtml({ ...theme, status: 'held', is_over: true }, false), /pt-recording--err/);
     assert.match(themeCardHtml(theme, true, false), /draggable="true"/);

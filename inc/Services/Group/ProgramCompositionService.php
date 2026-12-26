@@ -5,7 +5,6 @@ declare( strict_types=1 );
 namespace Inc\Services\Group;
 
 use Inc\DTO\Course\GroupLessonDTO;
-use Inc\DTO\Course\GroupLessonInputDTO;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -22,7 +21,7 @@ use Inc\Shared\Traits\TransactionRunner;
  *
  * ### Границы ответственности
  *
- * - **Здесь** — добавление/дублирование/продолжение/удаление тем, порядок,
+ * - **Здесь** — состав и порядок тем,
  *   нумерация тем с учётом продолжений и публикация (lock) КТП.
  * - Ручное расписание — {@see LessonScheduleService}.
  * - Индивидуальные занятия — {@see IndividualLessonService} (в программу группы
@@ -53,50 +52,7 @@ readonly class ProgramCompositionService {
 	) {}
 
 	/**
-	 * Продолжает тему на вторую дату (T12.6, D14): новая строка со связью
-	 * `continuedFromId` → исходная. Связь сохраняется: КТП считает обе строки ОДНОЙ
-	 * темой (общий номер, части «1/2 · 2/2»), журнал получает второй столбец с меткой.
-	 * Разрешено только для «родных» строк без продолжения — цепочки из 3+ дат не
-	 * поддерживаются, а повторный клик не должен плодить вторую копию.
-	 * Лишнее продолжение убирается через {@see removeContinuation()}.
-	 *
-	 * Продолжение встаёт в программу сразу за исходной строкой, а не в конец,
-	 * и ждёт ручного назначения даты в банке тем.
-	 *
-	 * @param int $groupLessonId ID исходной строки
-	 * @param int $actorUserId   Автор изменения
-	 *
-	 * @return int ID новой строки или 0, если исходная не найдена / сама продолжение / уже продолжена
-	 */
-	public function continueLesson( int $groupLessonId, int $actorUserId ): int {
-		$row = $this->groupLessons->find( $groupLessonId );
-		if ( ! $row || null !== $row->continuedFromId || $this->hasContinuation( $row ) ) {
-			return 0;
-		}
-
-		$this->assertOrdinaryGroup( $row->groupId );
-		$position = $row->position + 1;
-		$this->groupLessons->shiftPositions( $row->groupId, $position );
-
-		$newId = $this->groupLessons->add( new GroupLessonInputDTO(
-			groupId         : $row->groupId,
-			lessonId        : $row->lessonId,
-			position        : $position,
-			extraWorkIds    : $row->extraWorkIds,
-			teacherUserId   : $row->teacherUserId,
-			createdByUserId : $actorUserId,
-			label           : $row->label,
-			continuedFromId : $row->id,
-		) );
-
-		$this->events->lessonAdded( $row->groupId, $row->lessonId, $this->subjectOf( $row->lessonId ), $actorUserId );
-
-
-		return $newId;
-	}
-
-	/**
-	 * Убирает продолжение темы (обратная операция к {@see continueLesson()}): строка
+	 * Убирает неиспользованное продолжение из старой КТП. Строка
 	 * исчезает из программы, окно, которое она занимала, освобождается без изменения дат остальных занятий.
 	 *
 	 * Нельзя, если занятие уже состоялось (проведено или отмечена посещаемость) или по нему

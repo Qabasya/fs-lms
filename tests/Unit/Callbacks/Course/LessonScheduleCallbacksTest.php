@@ -41,21 +41,29 @@ class LessonScheduleCallbacksTest extends TestCase {
 		self::assertFalse( method_exists( $this->cb, 'ajaxUnscheduleGroup' ) );
 	}
 
-	public function test_pin_lesson_passes_together_choice_to_service(): void {
+	public function test_pin_lesson_rejects_legacy_together_without_modifying_schedule(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
 		$this->guard->method( 'canTeachGroup' )->willReturn( true );
-		$this->schedule->expects( $this->once() )->method( 'pinToDate' )->with( 42, '2026-05-20', $this->anything(), null, true );
+		$this->schedule->expects( $this->never() )->method( 'pinToDate' );
 		$_POST = array( 'group_lesson_id' => '42', 'scheduled_at' => '2026-05-20', 'on_conflict' => 'together' );
 
-		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxPinLesson() )->success );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxPinLesson() )->success );
 	}
 
 	public function test_pin_lesson_delegates_to_pin_to_date(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
 		$this->guard->method( 'canTeachGroup' )->willReturn( true );
-		$this->schedule->expects( $this->once() )->method( 'pinToDate' )->with( 42, '2026-05-20', $this->anything(), null, false );
+		$this->schedule->expects( $this->once() )->method( 'pinToDate' )->with( 42, '2026-05-20', $this->anything(), null, 0 );
 		$_POST = array( 'group_lesson_id' => '42', 'scheduled_at' => '2026-05-20' );
 
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxPinLesson() )->success );
+	}
+
+	public function test_pin_lesson_passes_confirmed_replacement_id(): void {
+		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
+		$this->schedule->expects( self::once() )->method( 'pinToDate' )->with( 42, '2026-05-20 10:00:00', self::anything(), null, 7 );
+		$_POST = array( 'group_lesson_id' => '42', 'scheduled_at' => '2026-05-20 10:00:00', 'replace_group_lesson_id' => '7' );
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxPinLesson() )->success );
 	}
 

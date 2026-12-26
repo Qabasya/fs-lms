@@ -3,6 +3,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 @use 'rows' as rows;
 @use '../variables' as *;
+@use '../../shared/tokens' as t;
 
 .prof-ktp { padding: rem(20) rem(24); height: 100%; display: flex; flex-direction: column; min-height: 0; }
 
@@ -172,10 +173,24 @@
 .kd-tag.hol { background: var(--holiday-tag-bg); color: var(--err); }
 .kal-cell.holiday .kd-num { color: var(--err); }
 
+.kal-date .kd-times { display: grid; min-width: 0; gap: t.$spacing-xs; margin-left: auto; }
+
 .kal-date .kd-lesson {
   font-size: rem(9.5); color: var(--muted-2); margin-left: auto; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
+
+.kal-date button.kd-lesson {
+  max-width: 100%;
+  padding: t.$spacing-xs;
+  border: 0;
+  border-radius: t.$border-radius-sm;
+  background: var(--accent-soft);
+  color: var(--accent-700);
+  cursor: pointer;
+}
+
+.kal-date button.kd-lesson:hover { text-decoration: underline; }
 
 // Базовая карточка календаря; в КТП все темы имеют один цвет независимо от способа назначения.
 .placed-theme {

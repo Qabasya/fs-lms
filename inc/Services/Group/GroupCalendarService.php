@@ -84,7 +84,7 @@ readonly class GroupCalendarService {
 	 *
 	 * @param int $groupId ID группы
 	 *
-	 * @return array{assigned:bool, course_id:int, period:?array, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, themes:array<int,array<string,mixed>>}
+	 * @return array{assigned:bool, course_id:int, period:?array, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, lessonSlots:array<string,string[]>, themes:array<int,array<string,mixed>>}
 	 */
 	public function getCalendar( int $groupId, bool $canTeach = true ): array {
 		if ( (int) ( $this->groups->findById( $groupId )->self_paced_course_id ?? 0 ) > 0 ) {
@@ -179,6 +179,7 @@ readonly class GroupCalendarService {
 			'lessonDays'    => $meta['lessonDays'],
 			// T12.4: время занятия по дате ('16:00–17:30') для ячейки календаря КТП.
 			'lessonTimes'   => $meta['lessonTimes'],
+			'lessonSlots'   => $meta['lessonSlots'] ?? array(),
 			'themes'        => $themes,
 			// Дополнительные занятия для части группы: одна карточка на занятие, строки учеников сведены по ключу.
 			'extras'        => $extras,

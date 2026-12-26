@@ -62,8 +62,8 @@ class SessionCalendarServiceTest extends TestCase {
 		);
 	}
 
-	/** Два занятия в один день (два meeting-слота на один weekday) — время берётся у первого. */
-	public function test_period_meta_takes_first_slot_time_when_two_meetings_share_a_date(): void {
+	/** При двух занятиях в один день в КТП можно выбрать любой из интервалов. */
+	public function test_period_meta_exposes_both_slots_when_two_meetings_share_a_date(): void {
 		$group              = new \stdClass();
 		$group->academic_period_id = 'period1';
 		$this->groups->method( 'findById' )->willReturn( $group );
@@ -78,6 +78,7 @@ class SessionCalendarServiceTest extends TestCase {
 		$meta = $this->service->periodMeta( 5 );
 
 		self::assertSame( array( '2026-07-02' => '09:00–10:00' ), $meta['lessonTimes'] );
+		self::assertSame( array( '09:00–10:00', '16:00–17:30' ), $meta['lessonSlots']['2026-07-02'] );
 	}
 
 	public function test_period_meta_returns_empty_for_missing_group(): void {

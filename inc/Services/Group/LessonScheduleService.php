@@ -4,7 +4,9 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Group;
 
+use Inc\DTO\Course\GroupLessonDTO;
 use Inc\Enums\Course\AccessMode;
+use Inc\Enums\Course\LessonStatus;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Course\RankingAssignmentSnapshotService;
@@ -52,17 +54,24 @@ readonly class LessonScheduleService {
 	 */
 	public function schedule( int $groupLessonId, ?string $scheduledAt, ?int $teacherUserId, int $actorUserId ): void {
 		$row = $this->requireRow( $groupLessonId );
+		$scheduledAt = null !== $scheduledAt ? $this->slotTime( $scheduledAt ) : null;
 
-		if ( $this->captureRankingAssignments && $this->rankingSnapshots && $this->rankingHistory ) {
-			$this->rankingSnapshots->synchronized( function () use ( $groupLessonId, $scheduledAt, $teacherUserId ): void {
-				$current = $this->requireRow( $groupLessonId );
+		$save = function () use ( $groupLessonId, $scheduledAt, $teacherUserId ): void {
+			$current = $this->requireRow( $groupLessonId );
+			$endsAt  = $current->scheduledAt === $scheduledAt ? $current->endsAt : null;
+			if ( null !== $scheduledAt && $scheduledAt !== $current->scheduledAt && ! $current->kind->isIndividual() ) {
+				$endsAt = $this->resolveEndsAt( $current->groupId, $scheduledAt );
+				$this->checkSlot( $this->groupLessons->listByGroup( $current->groupId, true ), $groupLessonId, $scheduledAt, $endsAt, 0 );
+			}
+			if ( $this->captureRankingAssignments && $this->rankingSnapshots && $this->rankingHistory ) {
 				$this->rankingHistory->captureBeforeMutation( $current );
-				if ( ! $this->groupLessons->updateSchedule( $groupLessonId, $scheduledAt, $teacherUserId ) ) {
-					throw new \RuntimeException( 'Не удалось изменить дату занятия.' );
-				}
-			} );
+			}
+			$this->requireScheduleWrite( $this->groupLessons->updateSchedule( $groupLessonId, $scheduledAt, $teacherUserId, $endsAt ) );
+		};
+		if ( $this->captureRankingAssignments && $this->rankingSnapshots && $this->rankingHistory ) {
+			$this->rankingSnapshots->synchronized( $save );
 		} else {
-			$this->groupLessons->updateSchedule( $groupLessonId, $scheduledAt, $teacherUserId );
+			$save();
 		}
 		$this->events->lessonChanged( $row->groupId, $groupLessonId, $actorUserId );
 	}
@@ -86,99 +95,114 @@ readonly class LessonScheduleService {
 	}
 
 	/**
-	 * Закрепляет тему строго на дату (Этап 3, Tasks.md, решение принято): тема,
-	 * которая стояла на этой дате, возвращается в пул «Темы курса» — без даты,
-	 * без закрепления. Остальные размещённые темы дат не меняют, никакого
-	 * каскадного сдвига. `position` не трогаем: порядок
-	 * курса — это порядок тем, а не порядок дат.
+	 * Заменяет только явно выбранную тему в тот же час. Остальные даты сохраняются.
 	 *
-	 * Одна тема на день — правило действует на любом дне, слот там есть или нет
-	 * (в т.ч. Этап 4, урок вне расписания).
-	 *
-	 * @param int         $groupLessonId ID строки программы
-	 * @param string      $scheduledAt   Дата/датавремя слота ('Y-m-d' или 'Y-m-d H:i:s')
-	 * @param int         $actorUserId   Автор изменения
-	 * @param string|null $endsAt        Явный конец занятия (Этап 4: выбран автором в
-	 *                                   модалке урока вне расписания) — если не передан,
-	 *                                   вычисляется автоматически {@see resolveEndsAt()}
-	 * @param bool        $together      true — поставить вместе с занятием, уже стоящим на этой дате (оба
-	 *                                   остаются, вытеснения нет); false — заменить его, оно уходит в пул
-	 *
-	 * @return string[] Предупреждения (дата вне периода, выходной, пересечение с индивидуальным
-	 *                  занятием): тема всё равно ставится, решение за автором.
-	 *
-	 * @throws \InvalidArgumentException Если строка не найдена, либо на дате уже стоит
-	 *                                   состоявшееся занятие (`held` или с посещаемостью)
+	 * @return string[] Предупреждения о периоде и индивидуальных занятиях.
 	 */
-	public function pinToDate( int $groupLessonId, string $scheduledAt, int $actorUserId, ?string $endsAt = null, bool $together = false ): array {
-		$warnings = array();
-		$row = $this->requireRow( $groupLessonId );
-
-		// Индивидуальная группа: любой день (выходные и дни вне периода тоже), время — только явное,
-		// занятия одного дня не вытесняют друг друга.
+	public function pinToDate( int $groupLessonId, string $scheduledAt, int $actorUserId, ?string $endsAt = null, int $replaceId = 0 ): array {
+		$row        = $this->requireRow( $groupLessonId );
 		$individual = $this->isIndividualGroup( $row->groupId );
-		if ( $individual ) {
-			if ( strlen( $scheduledAt ) <= 10 ) {
-				throw new \InvalidArgumentException( 'Укажите время занятия.' );
-			}
-			$together = true;
-		} else {
-			$warnings = $this->periodWarnings( $row->groupId, $scheduledAt );
+		if ( $individual && strlen( $scheduledAt ) <= 10 ) {
+			throw new \InvalidArgumentException( 'Укажите время занятия.' );
+		}
+		if ( ! $individual && ( $row->isFact() || $row->hasRecording() ) ) {
+			throw new \InvalidArgumentException( 'Проведённое занятие нельзя переносить.' );
 		}
 
-		$endsAt = $endsAt && '' !== $endsAt ? $endsAt : $this->resolveEndsAt( $row->groupId, $scheduledAt );
-
-		$day       = substr( $scheduledAt, 0, 10 );
-		$dayRows   = $this->groupLessons->listByGroupAndDay( $row->groupId, $day );
-		$displaced = array_values( array_filter(
-			$dayRows,
-			static fn( $r ) => $r->id !== $groupLessonId && ! $r->kind->isIndividual()
-		) );
-
-		foreach ( $displaced as $d ) {
-			if ( $d->isFact() ) {
-				// Состоявшееся занятие — исторический факт журнала, drop отклоняется
-				// целиком: перетаскиваемая тема ничего не получает, чтобы не создать
-				// видимость успеха при частичном откате.
-				throw new \InvalidArgumentException( 'На эту дату уже стоит состоявшееся занятие (проведено или отмечена посещаемость) — заменить его нельзя.' );
-			}
+		$scheduledAt = $this->slotTime( $scheduledAt );
+		$warnings    = $individual ? array() : $this->periodWarnings( $row->groupId, $scheduledAt );
+		$endsAt      = $endsAt ? $this->slotTime( $endsAt ) : $this->resolveEndsAt( $row->groupId, $scheduledAt );
+		if ( $endsAt <= $scheduledAt ) {
+			throw new \InvalidArgumentException( 'Окончание занятия должно быть позже начала.' );
 		}
 
-		// Индивидуальные занятия того же дня не вытесняются (Этап 3) — но окно времени
-		// должно не пересекаться с ними, иначе тема физически накладывается на занятие
-		// другого ученика в расписании преподавателя.
-		foreach ( $dayRows as $r ) {
-			if ( $r->id === $groupLessonId || ! $r->kind->isIndividual() || null === $r->scheduledAt ) {
-				continue;
+		$overlap = $this->withGroupHistory( $row->groupId, function ( array $rows ) use ( $row, $scheduledAt, $endsAt, $replaceId ): bool {
+			if ( $this->requireRow( $row->id ) != $row ) {
+				throw new \InvalidArgumentException( 'Занятие изменилось. Обновите календарь.' );
 			}
-			$rEnd = $r->endsAt ?? $r->scheduledAt;
-			if ( $scheduledAt < $rEnd && $endsAt > $r->scheduledAt ) {
-				$warnings[] = 'Время пересекается с индивидуальным занятием группы в этот день.';
-				break;
+			$this->protectSharedSession( $row, $rows );
+			$overlap = $this->checkSlot( $rows, $row->id, $scheduledAt, $endsAt, $replaceId );
+			if ( $replaceId ) {
+				$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $replaceId ) );
 			}
-		}
-
-		$this->withGroupHistory( $row->groupId, function () use ( $groupLessonId, $scheduledAt, $row, $endsAt, $together, $displaced ): void {
-			$this->requireScheduleWrite( $this->groupLessons->updateSchedule( $groupLessonId, $scheduledAt, $row->teacherUserId, $endsAt ) );
-			$this->requireScheduleWrite( $this->groupLessons->setPinned( $groupLessonId, true ) );
-			$allRows = null;
-			// «Вместе»: занятие, стоявшее на дате, остаётся — вытеснять нечего.
-			foreach ( $together ? array() : $displaced as $d ) {
-				$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $d->id ) );
-				$allRows ??= $this->captureRankingAssignments
-					? $this->groupLessons->listByGroup( $row->groupId, true )
-					: $this->groupLessons->listByGroup( $row->groupId );
-				foreach ( $allRows as $r ) {
-					if ( $r->continuedFromId === $d->id && null !== $r->scheduledAt && ! $r->isFact() ) {
-						$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $r->id ) );
-					}
-				}
-			}
+			$this->requireScheduleWrite( $this->groupLessons->updateSchedule( $row->id, $scheduledAt, $row->teacherUserId, $endsAt ) );
+			$this->requireScheduleWrite( $this->groupLessons->setPinned( $row->id, true ) );
+			return $overlap;
 		} );
 
+		if ( $overlap ) {
+			$warnings[] = 'Время пересекается с индивидуальным занятием группы в этот день.';
+		}
 		$this->events->lessonChanged( $row->groupId, $groupLessonId, $actorUserId );
-
 		return $warnings;
+	}
+
+	/** Сравниваем интервалы в том же формате, в котором их хранит календарь. */
+	private function slotTime( string $value ): string {
+		$time = \DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', strlen( $value ) === 10 ? $value . ' 00:00:00' : $value );
+		if ( ! $time || \DateTimeImmutable::getLastErrors() ) {
+			throw new \InvalidArgumentException( 'Укажите корректные дату и время занятия.' );
+		}
+		return $time->format( 'Y-m-d H:i:s' );
+	}
+
+	/**
+	 * У старого занятия с несколькими темами посещаемость или запись может быть на другой строке.
+	 *
+	 * @param GroupLessonDTO[] $rows
+	 */
+	private function protectSharedSession( GroupLessonDTO $row, array $rows ): void {
+		if ( null === $row->scheduledAt || $row->kind->isIndividual() ) {
+			return;
+		}
+		foreach ( $rows as $other ) {
+			if ( $other->id !== $row->id && $other->scheduledAt === $row->scheduledAt && ! $other->kind->isIndividual()
+				&& ! LessonStatus::fromValueOrDefault( $other->status )->freesSlot()
+				&& ( $other->isFact() || $other->hasRecording() || null !== $other->openedAt ) ) {
+				throw new \InvalidArgumentException( 'Нельзя разделить уже открытое или проведённое занятие.' );
+			}
+		}
+	}
+
+	/**
+	 * Сверяет интервал с актуальной программой под блокировкой записи.
+	 * Для индивидуального занятия достаточно предупредить о пересечении.
+	 *
+	 * @param GroupLessonDTO[] $rows
+	 */
+	private function checkSlot( array $rows, int $movingId, string $start, string $end, int $replaceId ): bool {
+		$individualOverlap = false;
+		$found             = false;
+		foreach ( $rows as $other ) {
+			if ( $other->id === $movingId || null === $other->scheduledAt || LessonStatus::fromValueOrDefault( $other->status )->freesSlot() ) {
+				continue;
+			}
+			if ( $replaceId && $other->continuedFromId === $replaceId ) {
+				throw new \InvalidArgumentException( 'У темы есть продолжение. Сначала снимите его с расписания.' );
+			}
+			if ( $other->scheduledAt >= $end ) {
+				continue;
+			}
+			$otherEnd = $other->endsAt ?? ( new \DateTimeImmutable( $other->scheduledAt ) )->modify( '+60 minutes' )->format( 'Y-m-d H:i:s' );
+			if ( $otherEnd <= $start ) {
+				continue;
+			}
+			if ( $other->kind->isIndividual() ) {
+				$individualOverlap = true;
+				continue;
+			}
+			if ( $other->id !== $replaceId || $other->scheduledAt !== $start ) {
+				throw new \InvalidArgumentException( 'Время занято другим занятием. Выберите свободное время или замените тему.' );
+			}
+			if ( $other->isFact() || $other->hasRecording() || null !== $other->openedAt ) {
+				throw new \InvalidArgumentException( 'Открытое или проведённое занятие нельзя заменить.' );
+			}
+			$found = true;
+		}
+		if ( $replaceId && ! $found ) {
+			throw new \InvalidArgumentException( 'Расписание изменилось. Обновите календарь.' );
+		}
+		return $individualOverlap;
 	}
 
 	/**
@@ -187,7 +211,7 @@ readonly class LessonScheduleService {
 	public function returnToPool( int $groupLessonId, int $actorUserId ): void {
 		$row = $this->requireRow( $groupLessonId );
 
-		if ( $row->isFact() ) {
+		if ( $row->isFact() || $row->hasRecording() ) {
 			throw new \InvalidArgumentException( 'Занятие уже состоялось (проведено или отмечена посещаемость) — вернуть его в пул нельзя, это факт журнала.' );
 		}
 
@@ -195,16 +219,15 @@ readonly class LessonScheduleService {
 			return;
 		}
 
-		$this->withGroupHistory( $row->groupId, function () use ( $row, $groupLessonId ): void {
+		$this->withGroupHistory( $row->groupId, function ( array $allRows ) use ( $row, $groupLessonId ): void {
 			if ( $this->captureRankingAssignments && $this->requireRow( $groupLessonId ) != $row ) {
 				throw new \RuntimeException( 'Занятие изменилось, повторите операцию.' );
 			}
-			$allRows = $this->captureRankingAssignments
-				? $this->groupLessons->listByGroup( $row->groupId, true )
-				: $this->groupLessons->listByGroup( $row->groupId );
+			$this->protectSharedSession( $row, $allRows );
 			$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $groupLessonId ) );
 			foreach ( $allRows as $r ) {
-				if ( $r->continuedFromId === $groupLessonId && null !== $r->scheduledAt && ! $r->isFact() ) {
+				if ( $r->continuedFromId === $groupLessonId && null !== $r->scheduledAt && ! $r->isFact() && ! $r->hasRecording() && null === $r->openedAt ) {
+					$this->protectSharedSession( $r, $allRows );
 					$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $r->id ) );
 				}
 			}
@@ -280,7 +303,7 @@ readonly class LessonScheduleService {
 	 *
 	 * @throws \InvalidArgumentException Если строка не найдена
 	 */
-	private function requireRow( int $groupLessonId ): \Inc\DTO\Course\GroupLessonDTO {
+	private function requireRow( int $groupLessonId ): GroupLessonDTO {
 		$row = $this->groupLessons->find( $groupLessonId );
 		if ( ! $row ) {
 			throw new \InvalidArgumentException( 'Строка программы не найдена.' );
@@ -292,14 +315,15 @@ readonly class LessonScheduleService {
 
 	private function withGroupHistory( int $groupId, callable $operation ): mixed {
 		if ( ! $this->captureRankingAssignments || ! $this->rankingSnapshots || ! $this->rankingHistory ) {
-			return $operation();
+			return $operation( $this->groupLessons->listByGroup( $groupId, $this->captureRankingAssignments ) );
 		}
 		$result = null;
 		$this->rankingSnapshots->synchronized( function () use ( $groupId, $operation, &$result ): void {
-			foreach ( $this->groupLessons->listByGroup( $groupId, true ) as $row ) {
+			$rows = $this->groupLessons->listByGroup( $groupId, true );
+			foreach ( $rows as $row ) {
 				$this->rankingHistory->captureBeforeMutation( $row );
 			}
-			$result = $operation();
+			$result = $operation( $rows );
 		} );
 		return $result;
 	}

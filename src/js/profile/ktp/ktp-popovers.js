@@ -5,7 +5,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, toast, openCtxMenuRaw, closeCtxMenu } from '../utils.js';
-import { icoCalendar, icoContinue, icoSwap, icoTrash } from '../../common/icons.js';
+import { icoCalendar, icoSwap, icoTrash } from '../../common/icons.js';
 import { toLocalInputValue, fromLocalInputValue } from './ktp-calendar-model.js';
 
 /* ── Дедлайны работ занятия (T12.3, D13) ─────────────────────────────────
@@ -112,9 +112,7 @@ function openRecordingPopover(glid, anchorEl, currentUrl, currentLink, api, relo
     clearBtn?.addEventListener('click', () => save(true));
 }
 
-/* ── Продолжение темы на вторую дату (T12.6, D14) ─────────────────────────
-   Вторая часть появляется в банке тем. Удаление продолжения освобождает
-   дату, не изменяя остальные занятия. */
+/* Старые продолжения можно убрать. Новые занятия получают отдельную тему. */
 export function attachThemeActionsClick(btn, api, reload, onEdit, getPool) {
     btn.addEventListener('click', e => {
         e.stopPropagation(); // не открывать поповер дедлайнов родительской темы
@@ -122,14 +120,11 @@ export function attachThemeActionsClick(btn, api, reload, onEdit, getPool) {
     });
 }
 
-/* «Провели не ту тему»: второй шаг меню — выбор темы из пула, которая встанет на это занятие.
-   Дата, посещаемость и запись занятия остаются, прежняя тема уходит в пул как будущая
-   вместе с решениями и оценками учеников. */
 function openReplaceMenu(glid, anchorEl, api, reload, pool) {
     const items = pool.length
         ? pool.map(t => `<div class="ctx-item" data-pool="${t.group_lesson_id}">${esc(t.topic || 'Без названия')}</div>`).join('')
         : '<div class="ctx-item ctx-item--empty">В пуле нет тем без даты</div>';
-    openCtxMenuRaw(`<div class="ctx-title">Какая тема была на самом деле?</div>${items}`, anchorEl);
+    openCtxMenuRaw(`<div class="ctx-title">Выберите тему занятия</div>${items}`, anchorEl);
     document.getElementById('profCtxMenu')?.querySelectorAll('[data-pool]').forEach(item => item.addEventListener('click', async () => {
         closeCtxMenu();
         try {
@@ -148,11 +143,7 @@ function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool
     const remove = 'remove' === kind;
     const items = [];
     if (onEdit) items.push(`<div class="ctx-item" data-act="edit">${icoCalendar(16)}Изменить дату и время</div>`);
-    if ('none' !== kind) {
-        items.push(remove
-            ? `<div class="ctx-item" data-act="remove">${icoTrash(16)}Убрать продолжение</div>`
-            : `<div class="ctx-item" data-act="continue">${icoContinue(16)}Продолжить на другую дату</div>`);
-    }
+    if (remove) items.push(`<div class="ctx-item" data-act="remove">${icoTrash(16)}Убрать продолжение</div>`);
     if (getPool) items.push(`<div class="ctx-item" data-act="replace">${icoSwap(16)}Заменить тему занятия…</div>`);
     openCtxMenuRaw(items.join(''), anchorEl);
     const menu = document.getElementById('profCtxMenu');
@@ -162,13 +153,8 @@ function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool
         if ('edit' === act) { onEdit(glid, anchorEl); return; }
         if ('replace' === act) { openReplaceMenu(glid, anchorEl, api, reload, getPool()); return; }
         try {
-            if ('remove' === act) {
-                await api('removeContinuation', { group_lesson_id: glid });
-                toast('Продолжение убрано');
-            } else {
-                await api('continue', { group_lesson_id: glid });
-                toast('Продолжение добавлено в банк тем — назначьте дату вручную');
-            }
+            await api('removeContinuation', { group_lesson_id: glid });
+            toast('Продолжение убрано');
             await reload();
         } catch (e) { toast(e.message, 'error'); }
     }));
