@@ -42,6 +42,7 @@ class FileTaskTemplate extends BaseTemplate {
 				'label'  => 'Файл задания',
 				'object' => new LinkField(),         // Поле для ссылки на файл
 			),
+			'rename_files' => $this->renameFilesField(),
 			// Авторское решение: видит преподаватель в плеере («Показать решение»)
 			// и посетитель страницы задания в тренажёре. Заполняется по желанию.
 			'task_text'      => array(

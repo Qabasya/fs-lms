@@ -55,6 +55,7 @@ class AlternativeConditionsTemplate extends BaseTemplate {
 				'label'  => 'Материалы задания (видны ученику)',
 				'object' => new FileAttachmentsField(),
 			),
+			'rename_files' => $this->renameFilesField(),
 			'solution_text'    => array(
 				'label'    => 'Решение для проверяющего (текст, ученику не видно)',
 				'object'   => new ConditionField(),

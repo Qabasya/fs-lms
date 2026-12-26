@@ -46,6 +46,9 @@ class TaskBulkFileService {
 	 * @return array{ops: array<int, array<string, mixed>>, warnings: string[]}
 	 */
 	public function plan( array $meta, string $newSlug, int $postId, bool $preserveOriginal = false, string $subjectKey = '', array $keys = self::KEYS ): array {
+		if ( ! ( $meta['rename_files'] ?? true ) ) {
+			return array( 'ops' => array(), 'warnings' => array() );
+		}
 		$ops      = array();
 		$warnings = array();
 		$fileIndex = 0;

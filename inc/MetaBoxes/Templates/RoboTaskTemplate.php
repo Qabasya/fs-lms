@@ -41,6 +41,7 @@ class RoboTaskTemplate extends BaseTemplate {
 				'object'   => new FileAttachmentsField(),
 				'optional' => true,
 			),
+			'rename_files' => $this->renameFilesField(),
 			'task_code'        => array(
 				'label'    => 'Эталонный код (ученику не видно)',
 				'object'   => new CodeField(),

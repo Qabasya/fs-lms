@@ -82,6 +82,9 @@ class TaskFileNormalizationService {
 
 		$meta = $this->posts->getMeta( $postId, PostMetaName::Meta->value );
 		$meta = is_array( $meta ) ? $meta : array();
+		if ( ! ( $meta['rename_files'] ?? true ) ) {
+			return array( 'ops' => array(), 'warnings' => array() );
+		}
 		$subject = PostTypeResolver::subjectFromTaskPostType( $post->post_type );
 		$materialWarnings = array();
 		$materials = $this->inspectMaterials( $meta, $materialWarnings );

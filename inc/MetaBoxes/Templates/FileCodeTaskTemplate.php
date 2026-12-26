@@ -45,6 +45,7 @@ class FileCodeTaskTemplate extends BaseTemplate {
 				'label'  => 'Файл задания',
 				'object' => new LinkField(),         // Поле для ссылки на файл
 			),
+			'rename_files' => $this->renameFilesField(),
 			'task_code'      => array(
 				'label'  => 'Листинг кода (Python)',
 				'object' => new CodeField(),         // Поле для ввода кода

@@ -40,6 +40,7 @@ class FileAnswerTaskTemplate extends BaseTemplate {
 				'label'  => 'Материалы задания (видны ученику)',
 				'object' => new FileAttachmentsField(),  // Файлы-исходники: данные, картинки, шаблоны
 			),
+			'rename_files' => $this->renameFilesField(),
 			'solution_text'  => array(
 				'label'    => 'Решение для проверяющего (текст, ученику не видно)',
 				'object'   => new ConditionField(),

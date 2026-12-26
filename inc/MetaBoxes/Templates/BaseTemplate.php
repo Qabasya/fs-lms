@@ -6,6 +6,7 @@ namespace Inc\MetaBoxes\Templates;
 
 use Inc\Enums\Subject\TemplateCategory;
 use Inc\MetaBoxes\Fields\ConditionField;
+use Inc\MetaBoxes\Fields\CheckboxField;
 
 /**
  * Class BaseTemplate
@@ -52,6 +53,16 @@ abstract class BaseTemplate {
 			// Рисуется отдельным метабоксом «Общее условие» ({@see self::separateFieldIds()}):
 			// его можно свернуть/скрыть через «Настройки экрана» и оно не лезет в начало основной формы.
 			'separate' => true,
+		);
+	}
+
+	/** @return array{label: string, object: CheckboxField, optional: bool, default: int} */
+	protected function renameFilesField(): array {
+		return array(
+			'label'    => 'Переименовывать файлы по номеру задания',
+			'object'   => new CheckboxField(),
+			'optional' => true,
+			'default'  => 1,
 		);
 	}
 
@@ -153,7 +164,7 @@ abstract class BaseTemplate {
 			}
 
 			$field = $config['object'];
-			$value = $values[ $field_id ] ?? '';
+			$value = $values[ $field_id ] ?? $config['default'] ?? '';
 			$field->render( $post, $field_id, $config['label'], $value );
 		}
 
@@ -180,7 +191,7 @@ abstract class BaseTemplate {
 				continue;
 			}
 			$field = $config['object'];
-			$value = $values[ $field_id ] ?? '';
+			$value = $values[ $field_id ] ?? $config['default'] ?? '';
 			$field->render( $post, $field_id, $config['label'], $value );
 		}
 	}

@@ -12,6 +12,20 @@ use Inc\Services\Task\TaskFileNormalizationService;
 use PHPUnit\Framework\TestCase;
 
 class TaskFileNormalizationServiceTest extends TestCase {
+	public function test_disabled_renaming_skips_files_and_materials(): void {
+		$posts = $this->createMock( PostManager::class );
+		$posts->method( 'get' )->willReturn( new \WP_Post( array( 'ID' => 42, 'post_type' => 'inf_tasks', 'post_status' => 'publish', 'post_name' => '1000' ) ) );
+		$posts->method( 'getMeta' )->willReturn( array( 'rename_files' => 0, 'file' => 'https://site.example/a.txt', 'task_materials' => array( 'attachment_ids' => array( 5 ) ) ) );
+		$posts->expects( self::never() )->method( 'updateMetaChecked' );
+		$files = $this->createMock( TaskBulkFileService::class );
+		$files->expects( self::never() )->method( 'plan' );
+		$files->expects( self::never() )->method( 'execute' );
+		$media = $this->createMock( MediaManager::class );
+		$media->expects( self::never() )->method( 'describe' );
+		$service = new TaskFileNormalizationService( $posts, $files, $media );
+		self::assertSame( array( 'updated' => 0, 'warnings' => array() ), $service->apply( 42 ) );
+	}
+
 	public function test_field_and_material_using_same_source_are_copied_once(): void {
 		$root = sys_get_temp_dir() . '/fs-lms-material-' . uniqid();
 		mkdir( $root );
