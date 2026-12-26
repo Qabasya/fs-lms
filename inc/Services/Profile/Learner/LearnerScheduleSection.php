@@ -78,6 +78,9 @@ class LearnerScheduleSection {
 		$submissions = array() === $ids ? array() : $this->submissions->listByGroupLessons( $ids, $personId );
 
 		foreach ( $ctx->rawRows as $glid => $row ) {
+			if ( null !== $row->scheduledAt && $row->scheduledAt > $ctx->now ) {
+				continue;
+			}
 			$submittedWorkIds = array();
 			$aggregates       = array();
 			foreach ( $submissions[ $row->progressId() ] ?? array() as $sub ) {

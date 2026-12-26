@@ -10,6 +10,7 @@ use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Course\LessonDTO;
 use Inc\DTO\Course\StepDTO;
 use Inc\DTO\Course\SubmissionDTO;
+use Inc\Enums\Course\AccessMode;
 use Inc\Enums\Course\GateState;
 use Inc\Enums\Course\ProgressStatus;
 use Inc\Managers\Course\LessonManager;
@@ -66,15 +67,32 @@ class LessonPlayerService {
 	 *         null — у урока нет контента (контроллер рендерит themed-фолбэк locked.php)
 	 */
 	public function buildRouteView( int $personId, GroupLessonDTO $row, bool $isTeacher ): ?array {
-		$view = $isTeacher ? $this->buildTeacherView( $row ) : $this->buildView( $personId, $row );
-		if ( null === $view ) {
-			return null;
+		if ( ! $isTeacher && ! $row->isScheduledFor( $personId ) ) {
+			$group = $this->groups->findById( $row->groupId );
+			if ( $row->kind->isIndividual() || AccessMode::Open->value !== ( $group->access_mode ?? '' ) ) {
+				return null;
+			}
+		}
+		$locked = ! $isTeacher && GateState::Locked === $this->gate->resolveLesson( $personId, $row );
+		if ( $locked ) {
+			// До открытия встречи доступны таймер и подключение. Не собираем тему и шаги.
+			if ( ! $row->lessonId || ! $this->selfPacedAccess->canAccessGroup( $row->groupId, $personId ) || ! $this->lessons->get( $row->lessonId ) ) {
+				return null;
+			}
+			$view = array(
+				'group_lesson_id' => $row->id,
+				'topic'           => __( 'Занятие', 'fs-lms' ),
+				'steps'           => array(),
+				'shell'           => array(),
+			);
+		} else {
+			$view = $isTeacher ? $this->buildTeacherView( $row ) : $this->buildView( $personId, $row );
+			if ( null === $view ) {
+				return null;
+			}
+			$view['shell'] = $this->nav->shell( $personId, $row );
 		}
 
-		$view['shell'] = $this->nav->shell( $personId, $row );
-
-		// Блокировка по времени/предусловию: teacher-режим всегда открыт (гейта нет).
-		$locked    = ! $isTeacher && GateState::Locked === $this->gate->resolveLesson( $personId, $row );
 		$scheduled = $row->scheduledAt ?? null;
 		$seconds   = ( $locked && null !== $scheduled && '' !== $scheduled )
 			? strtotime( $scheduled ) - strtotime( current_time( 'mysql' ) )

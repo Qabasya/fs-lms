@@ -53,7 +53,6 @@ $is_teacher_view = $is_teacher && ! $is_preview;
 $mode_switch_url = (string) ( $mode_switch_url ?? '' );
 $course_title    = (string) ( $shell['course_title'] ?? '' );
 $module_label    = (string) ( $shell['module_label'] ?? '' );
-$course_progress = is_array( $shell['course_progress'] ?? null ) ? $shell['course_progress'] : null;
 $course_id       = (int) ( $shell['course_id'] ?? $view['course_id'] ?? 0 );
 
 // #3b (редизайн): режим блокировки урока — сам плеер рендерится, но контент шага
@@ -65,6 +64,10 @@ $locked_seconds   = $locked_seconds ?? null;
 $locked_soon      = ! empty( $locked_soon );
 // Родитель: та же блокировка, но оверлей объясняет, что материалы — только для ученика.
 $locked_parent    = $locked && ! empty( $locked_parent );
+$topic            = $locked ? __( 'Занятие', 'fs-lms' ) : $view['topic'];
+if ( $locked ) {
+	$module_label = '';
+}
 $locked_stream_url = (string) ( $locked_stream_url ?? '' );
 
 // Прогресс урока для топбара: пройденные шаги (completed; failed закрывает
@@ -80,7 +83,7 @@ $steps_done  = count(
 );
 $lesson_pct  = $steps_total > 0 ? (int) round( $steps_done / $steps_total * 100 ) : 0;
 
-// «Вернуться» ведёт на страницу курса в кабинете: ученику — «Мои курсы» на этом
+// «Вернуться» ведёт на страницу курса в кабинете: ученику — «Мои уроки» на этом
 // курсе (группе), преподавателю и предпросмотру — его страница курса. Родителю —
 // в кабинет: материалы урока ему закрыты.
 if ( $locked_parent ) {
@@ -97,7 +100,7 @@ if ( $locked_parent ) {
 <head>
 	<meta charset="<?php bloginfo( 'charset' ); ?>">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title><?php echo esc_html( $view['topic'] ); ?></title>
+	<title><?php echo esc_html( $topic ); ?></title>
 	<?php wp_head(); ?>
 </head>
 <body class="fs-player-page<?php echo is_admin_bar_showing() ? ' admin-bar' : ''; ?>">
@@ -131,9 +134,9 @@ $next_url    = null !== $next_lesson
 		</a>
 		<div>
 			<div class="s-crumb">
-				<?php esc_html_e( 'Мои курсы', 'fs-lms' ); ?><?php if ( '' !== $course_title ) : ?> · <b><?php echo esc_html( $course_title ); ?></b><?php endif; ?><?php if ( '' !== $module_label ) : ?> · <?php echo esc_html( $module_label ); ?><?php endif; ?>
+				<?php echo $is_teacher || $is_preview ? esc_html__( 'Мои курсы', 'fs-lms' ) : esc_html__( 'Мои уроки', 'fs-lms' ); ?><?php if ( '' !== $course_title ) : ?> · <b><?php echo esc_html( $course_title ); ?></b><?php endif; ?><?php if ( '' !== $module_label ) : ?> · <?php echo esc_html( $module_label ); ?><?php endif; ?>
 			</div>
-			<div class="s-title"><?php echo esc_html( $view['topic'] ); ?></div>
+			<div class="s-title"><?php echo esc_html( $topic ); ?></div>
 		</div>
 		<div class="s-right">
 			<?php if ( ! empty( $live_stream_url ) ) : ?>
@@ -256,7 +259,7 @@ $next_url    = null !== $next_lesson
 					<div class="le-actions">
 						<a class="b b-pri" href="<?php echo esc_url( $back_url ); ?>">
 							<?php echo Icon::Back->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-							<?php esc_html_e( 'Вернуться к курсу', 'fs-lms' ); ?>
+							<?php echo $is_teacher || $is_preview ? esc_html__( 'Вернуться к курсу', 'fs-lms' ) : esc_html__( 'К моим урокам', 'fs-lms' ); ?>
 						</a>
 						<?php if ( '' !== $next_url && ! empty( $next_lesson['available'] ) ) : ?>
 							<a class="b b-pri" href="<?php echo esc_url( $next_url ); ?>">

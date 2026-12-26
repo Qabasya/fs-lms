@@ -403,6 +403,23 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 	}
 	/* ── T14.13: вход в плеер из «Мои курсы» ─────────────────────────────── */
 
+	public function test_future_meeting_stays_on_schedule_without_disclosing_the_topic_or_pool(): void {
+		$this->records->method( 'findActiveByStudent' )->willReturn( array( (object) array( 'groupId' => 1 ) ) );
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 1, 'name' => 'Г1', 'subject_key' => 'inf' ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->row( 10, '2026-05-22 09:00:00', null, 500 ),
+			GroupLessonDTO::fromArray( array( 'id' => 11, 'position' => 1, 'group_id' => 1, 'lesson_id' => 501 ) ),
+		) );
+		$this->lessons->expects( self::never() )->method( 'get' );
+		$data = $this->service->build( 9001 )->toArray();
+		self::assertSame( array(), $data['courses'][0]['lessons'] );
+		self::assertCount( 1, $data['lessons'] );
+		self::assertSame( '', $data['lessons'][0]['topic'] );
+		self::assertSame( '', $data['upcoming'][0]['topic'] );
+		self::assertSame( '09:00', $data['upcoming'][0]['start'] );
+		self::assertFalse( $data['upcoming'][0]['accessible'] );
+	}
+
 	public function test_build_lessons_carry_player_url_and_status(): void {
 		$this->records->method( 'findActiveByStudent' )->with( 9001 )->willReturn( array(
 			(object) array( 'groupId' => 1 ),

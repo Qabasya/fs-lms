@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Profile\Learner;
 
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\Enums\Course\AccessMode;
 use Inc\Enums\Course\LessonKind;
 use Inc\Managers\Assessment\AssessmentManager;
 use Inc\Managers\Course\CourseManager;
@@ -15,8 +16,7 @@ use Inc\Services\Course\LessonProgressService;
 /**
  * Class LearnerCoursesSection
  *
- * Секция кабинета ученика: «Мои курсы» (структура модулей, статусы уроков,
- * recency-сортировка) и гейт активной контрольной (ExamLockService).
+ * Занятия ученика по датам, открытые курсы и блокировка на время экзамена.
  *
  * Выделена из LearnerService (Т14.3).
  *
@@ -64,11 +64,7 @@ class LearnerCoursesSection {
 	}
 
 	/**
-	 * Курсы ученика для экрана «Мои курсы» (по одной группе): заголовок/предмет/
-	 * преподаватель/кабинет + структура модулей курса, сопоставленная с
-	 * запланированными занятиями ученика (статус/дата/ссылка в плеер). Урок курса,
-	 * ещё не запланированный ученику, — закрыт. Курс без модулей — плоский список
-	 * фактически запланированных занятий по дате.
+	 * У групп по расписанию список строится по встречам, у открытых курсов — по модулям.
 	 *
 	 * @param array<int, array<string,mixed>> $groups
 	 * @param array<int, GroupLessonDTO>      $rawRows   glid → строка
@@ -77,11 +73,23 @@ class LearnerCoursesSection {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function buildCourses( array $groups, array $rawRows, array $lessonMap, array $roomNames, int $personId, bool $canStart = false ): array {
-		// lessonId → item ученика, по группе (групповые занятия с контентом).
-		// Тема может стоять в программе дважды (занятие на дате и копия в пуле): датированная строка не затирается копией без даты.
-		$byLesson = array();
-		$dated    = array();
+		$scheduled = array();
+		$byLesson  = array();
+		$dated     = array();
 		foreach ( $rawRows as $glid => $row ) {
+			$group = $groups[ $row->groupId ] ?? null;
+			if ( null === $group ) {
+				continue;
+			}
+			if ( ! $this->isOpenCourse( $group ) ) {
+				$item = $lessonMap[ $glid ] ?? null;
+				if ( $row->lessonId && $row->isScheduledFor( $personId ) && ! empty( $item['accessible'] ) && ! empty( $item['player_url'] ) ) {
+					$scheduled[ $row->groupId ][] = $item;
+				}
+				continue;
+			}
+
+			// В открытом курсе урок из пула не должен затереть уже выданный.
 			if ( $row->kind->isIndividual() || null === $row->lessonId || 0 === (int) $row->lessonId ) {
 				continue;
 			}
@@ -95,6 +103,34 @@ class LearnerCoursesSection {
 
 		$result = array();
 		foreach ( $groups as $gid => $g ) {
+			if ( ! $this->isOpenCourse( $g ) ) {
+				$items = $scheduled[ $gid ] ?? array();
+				usort( $items, static fn( array $a, array $b ): int =>
+					( ! empty( $b['live'] ) <=> ! empty( $a['live'] ) ) ?: strcmp( $b['scheduled_at'], $a['scheduled_at'] )
+				);
+				$result[] = array(
+					'id'          => $gid,
+					'key'         => 'group:' . $gid,
+					'group_id'    => $gid,
+					'course_id'   => (int) $g['course_id'],
+					'enrolled'    => true,
+					'scheduled'   => true,
+					'code'        => $g['name'],
+					'title'       => $g['course_title'] ?? $this->contextBuilder->courseTitleForGroup( $g ),
+					'subject'     => $g['subject'],
+					'subject_key' => $g['subject_key'],
+					'avatar'      => $this->courses->avatarUrl( (int) $g['course_id'] ),
+					'lessons'     => array_map( static fn( array $item ): array => array(
+						'title'      => $item['topic'] ?: 'Занятие',
+						'date'       => $item['date'],
+						'start'      => $item['start'] ?? '',
+						'live'       => ! empty( $item['live'] ),
+						'status'     => $item['status'],
+						'player_url' => $item['player_url'],
+					), $items ),
+				);
+				continue;
+			}
 			$course   = $g['course_id'] > 0 ? $this->courses->get( $g['course_id'] ) : null;
 			$roomName = $g['room_id'] > 0 ? ( $roomNames[ $g['room_id'] ] ?? '' ) : '';
 			$teacher  = $g['teacher_id'] > 0 ? ( get_userdata( $g['teacher_id'] )->display_name ?? '' ) : '';
@@ -211,8 +247,13 @@ class LearnerCoursesSection {
 		return array_merge( $result, $this->catalog->offers( $personId, $groups, $canStart && null === $this->examLock( $personId ) ) );
 	}
 
+	/** @param array<string,mixed> $group */
+	private function isOpenCourse( array $group ): bool {
+		return AccessMode::Open->value === ( $group['access_mode'] ?? '' ) || ! empty( $group['self_paced_course_id'] );
+	}
+
 	/**
-	 * Один урок курса для экрана «Мои курсы»: из запланированного занятия ученика,
+	 * Один урок курса для экрана «Мои уроки»: из запланированного занятия ученика,
 	 * либо (если ещё не запланирован) закрытый по названию банк-урока.
 	 *
 	 * @param array<string,mixed>|null $item

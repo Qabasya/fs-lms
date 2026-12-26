@@ -6,9 +6,9 @@ namespace Inc\Services\Course;
 
 use Inc\DTO\Course\CourseDTO;
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\Enums\Course\AccessMode;
 use Inc\Enums\Course\LessonKind;
 use Inc\Managers\Course\CourseManager;
-use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
@@ -17,7 +17,7 @@ use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
  * Class CourseNavService
  *
  * Навигационная read-модель плеера урока (Эпик 14): оболочка (T14.2, D18) —
- * курс, «Модуль N · тема», прогресс курса, следующий урок. Дерева курса в плеере
+ * курс, «Модуль N · тема», следующий урок. Дерева курса в плеере
  * больше нет (Tasks.md З4): по курсу ходят со страницы курса в кабинете.
  * Данные ученика PII-safe: имя из снапшота student_records, не из зашифрованных
  * person_documents.
@@ -26,25 +26,21 @@ use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
  */
 class CourseNavService {
 
-	/** Пер-request кэш карты завершённости уроков: "person:group" => [glId => bool]. */
-	private array $completionCache = array();
-
 	public function __construct(
 		private readonly GroupsRepository        $groups,
 		private readonly GroupLessonRepository   $groupLessons,
 		private readonly CourseManager           $courses,
-		private readonly LessonProgressService   $progress,
 		private readonly LessonGateResolver      $gate,
 		private readonly StudentRecordRepository $records,
 	) {}
 
 	/**
-	 * Оболочка плеера: заголовок курса, «Модуль N · тема», прогресс курса, ученик.
+	 * Оболочка плеера: заголовок курса, «Модуль N · тема», ученик.
 	 *
 	 * @return array{
 	 *     course_title: string,
 	 *     module_label: string,
-	 *     course_progress: array{percent:int, done:int, total:int}|null,
+	 *     course_progress: null,
 	 *     student_name: string,
 	 *     student_role: string
 	 * }
@@ -57,6 +53,8 @@ class CourseNavService {
 
 		// Teacher-режим (Этап 2, ★): studentPersonId=0 — нет ученика, нет прогресса.
 		$isTeacher = 0 === $studentPersonId;
+		$useSchedule = ! $isTeacher && empty( $group->self_paced_course_id )
+			&& AccessMode::Open->value !== ( $group->access_mode ?? '' );
 
 		$record = $isTeacher ? null : $this->findRecord( $studentPersonId, $groupLesson->groupId );
 		$name   = null !== $record
@@ -67,16 +65,43 @@ class CourseNavService {
 		return array(
 			'course_id'       => (int) ( $course?->id ?? 0 ),
 			'course_title'    => $course?->title ?? ( ! $isTeacher && ! empty( $group->is_shared ) ? '' : (string) ( $group->name ?? '' ) ),
-			'module_label'    => null !== $course
+			'module_label'    => ! $useSchedule && null !== $course
 				? $this->moduleLabel( $course, (int) $groupLesson->lessonId )
 				: '',
-			'course_progress' => $isTeacher ? null : $this->courseProgress( $studentPersonId, $groupLesson->groupId ),
+			'course_progress' => null,
 			'student_name'    => $name,
 			'student_role'    => '' !== $grade
 				? sprintf( '%s · %s', __( 'Ученик', 'fs-lms' ), $grade )
 				: __( 'Ученик', 'fs-lms' ),
-			'next_lesson'     => $this->nextLesson( $studentPersonId, $groupLesson ),
+			'next_lesson'     => $useSchedule
+				? $this->nextScheduledLesson( $studentPersonId, $groupLesson )
+				: $this->nextLesson( $studentPersonId, $groupLesson ),
 		);
+	}
+
+	/** Следующая открытая встреча в порядке расписания, включая личные занятия ученика. */
+	private function nextScheduledLesson( int $personId, GroupLessonDTO $current ): ?array {
+		if ( ! $current->isScheduledFor( $personId ) ) {
+			return null;
+		}
+		$rows = array_filter(
+			$this->groupLessons->listByGroup( $current->groupId ),
+			static fn( GroupLessonDTO $row ): bool => $row->lessonId && $row->isScheduledFor( $personId )
+		);
+		// Равные даты старых совмещённых тем сохраняют исходный порядок программы.
+		usort( $rows, static fn( GroupLessonDTO $a, GroupLessonDTO $b ): int => strcmp( $a->scheduledAt, $b->scheduledAt ) );
+		$index = array_search( $current->id, array_column( $rows, 'id' ), true );
+		if ( false === $index ) {
+			return null;
+		}
+		$later = array_slice( $rows, $index + 1 );
+		$gates = $this->gate->resolveLessons( $personId, $later );
+		foreach ( $later as $row ) {
+			if ( isset( $gates[ $row->id ] ) && $gates[ $row->id ]->isAvailable() ) {
+				return array( 'group_lesson_id' => $row->id, 'available' => true );
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -125,27 +150,6 @@ class CourseNavService {
 	}
 
 	/**
-	 * Сквозной прогресс курса: пройденные/все уроки программы группы.
-	 *
-	 * @return array{percent:int, done:int, total:int}|null NULL — в программе нет уроков.
-	 */
-	private function courseProgress( int $studentPersonId, int $groupId ): ?array {
-		$map   = $this->completionMap( $studentPersonId, $groupId );
-		$total = count( $map );
-		if ( 0 === $total ) {
-			return null;
-		}
-
-		$done = count( array_filter( $map ) );
-
-		return array(
-			'percent' => (int) round( $done / $total * 100 ),
-			'done'    => $done,
-			'total'   => $total,
-		);
-	}
-
-	/**
 	 * Уроки программы группы: только групповые занятия (kind=group), строки-
 	 * продолжения тем (D14) исключены — это вторая дата того же урока.
 	 *
@@ -158,26 +162,6 @@ class CourseNavService {
 				static fn( GroupLessonDTO $row ): bool => LessonKind::Group === $row->kind && null === $row->continuedFromId
 			)
 		);
-	}
-
-	/**
-	 * Карта завершённости уроков программы (glId => bool) с пер-request кэшем:
-	 * нужна и прогрессу оболочки, и дереву. Считается пакетно
-	 * (`LessonProgressService::completedLessons`) — пошаговый `isLessonCompleted()`
-	 * давал запросы на каждую строку программы.
-	 *
-	 * @return array<int, bool>
-	 */
-	private function completionMap( int $studentPersonId, int $groupId ): array {
-		$key = $studentPersonId . ':' . $groupId;
-		if ( ! isset( $this->completionCache[ $key ] ) ) {
-			$this->completionCache[ $key ] = $this->progress->completedLessons(
-				$studentPersonId,
-				$this->programRows( $groupId )
-			);
-		}
-
-		return $this->completionCache[ $key ];
 	}
 
 	/**

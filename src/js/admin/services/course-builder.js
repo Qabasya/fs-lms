@@ -660,6 +660,8 @@ function createApp( mount ) {
 			</div>
 			<div class="editor-body">
 				<div class="module-page">
+					<label class="sb-label"><input type="checkbox" data-mod-supplementary ${ mod.supplementary ? 'checked' : '' }> Дополнительные темы</label>
+					<p class="description">Эти уроки можно выбрать вручную. КТП пропустит их при подсказке следующей темы.</p>
 					<div class="sb-label">Описание модуля (необязательно)</div>
 					<textarea class="field-input module-desc" data-mod-desc rows="5" placeholder="Кратко о модуле…">${ esc( mod.description || '' ) }</textarea>
 				</div>
@@ -669,6 +671,10 @@ function createApp( mount ) {
 		titleInput.addEventListener( 'input', () => {
 			mod.title = titleInput.value;
 			mount.querySelectorAll( '.module.active .mod-title' ).forEach( ( n ) => { n.textContent = mod.title; } );
+			persist.scheduleStructure();
+		} );
+		pane.querySelector( '[data-mod-supplementary]' ).addEventListener( 'change', ( event ) => {
+			mod.supplementary = event.target.checked;
 			persist.scheduleStructure();
 		} );
 		const descInput = pane.querySelector( '[data-mod-desc]' );

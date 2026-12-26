@@ -7,8 +7,8 @@
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { defaultTileIds, pinnedHomeworkTiles, tileCatalog } from './learner-home-tiles.js';
 import { homeTile, arrowsHtml, tilesHtml, editBarHtml, wireHomeEditor } from './home-customization.js';
-import { esc, toast, fmtDayMonth, fmtDate, emptyState, chipBg, chipHtml, chipText, chipSoft, scheduleTone, shortName, todayIso, roomLabel } from './utils.js';
-import { toggleVisible, applyProgress } from '../common/utils.js';
+import { esc, toast, fmtDayMonth, fmtDate, emptyState, chipHtml, chipSoft, scheduleTone, shortName, todayIso, roomLabel } from './utils.js';
+import { toggleVisible } from '../common/utils.js';
 import { icoBook, icoCalendar, icoCheck, icoAlert, icoSearch, icoChevronRight, icoChevronDown, icoClock, icoHome, icoLock } from '../common/icons.js';
 import { createApi } from './api.js';
 import { workCardHtml, workChipHtml, workStatusText } from './work-card.js';
@@ -78,7 +78,7 @@ export function renderLearnerHome(root, { openExam } = {}) {
     }
     screen(root, renderHome, 'Главная', !homeEdit);
 }
-export function renderLearnerLessons(root)    { screen(root, renderLessons, 'Мои курсы'); }
+export function renderLearnerLessons(root)    { screen(root, renderLessons, 'Мои уроки'); }
 export function renderLearnerGrades(root)     { screen(root, renderGrades, 'Мои оценки'); }
 export function renderLearnerAttendance(root) { screen(root, renderAttendance, 'Посещаемость'); }
 
@@ -170,7 +170,7 @@ function mountHomeCourses(root, courses) {
     const lesson = latestAvailableLesson(selected);
     card.innerHTML = `<div class="prof-card-head"><h3>Последний урок</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
         ${lesson ? `<a class="sc-row open click prof-home-course-row sc-subject-row ${scheduleTone('group', selected.subject_key)}" href="${esc(lesson.player_url)}">
-            <span class="sc-num">${esc(lesson.num)}</span>${scLessonText(lesson)}
+            ${selected.scheduled ? '' : `<span class="sc-num">${esc(lesson.num)}</span>`}${scLessonText(lesson)}
             <span class="sc-go">Открыть →</span></a>` : empty(selected ? 'Пока нет доступных уроков.' : 'Пока нет курсов.')}`;
     const compact = card.querySelector('.prof-compact-seg');
     if (compact) bindCompactSegment(card.querySelector('.prof-seg'), compact);
@@ -213,11 +213,7 @@ function renderHome(root, d) {
     }
 }
 
-/* ── Мои курсы (дизайн Student Courses) ───────────────────────────────────
-   Явное разделение курсов: вкладки курсов → карточка выбранного курса (прогресс,
-   «Продолжить») → программа по модулям (раскрытие, поиск). Данные — d.courses
-   (LearnerService::buildCourses). Состояние (активный курс/раскрытие/поиск) —
-   scState, переживает re-render экрана. ── */
+/* Мои уроки: проведённые занятия по датам и отдельно открытые курсы с модулями. */
 let scState = null;
 let scRoot = null;
 let scCourses = [];
@@ -231,12 +227,6 @@ const scStarter = createCourseStarter({
 });
 let scExamLock = null; // активная запирающая контрольная (см. examLockBanner / scRenderHero)
 
-function scPlural(n, forms) {
-    const a = n % 10, b = n % 100;
-    if (a === 1 && b !== 11) { return forms[0]; }
-    if (a >= 2 && a <= 4 && (b < 12 || b > 14)) { return forms[1]; }
-    return forms[2];
-}
 const SC_PILL = {
     done:      '<span class="sc-pill done">пройден</span>',
     available: '<span class="sc-pill open">доступен</span>',
@@ -254,15 +244,14 @@ function renderLessons(root, d) {
         ${childBar()}
         ${examLockBanner(d)}
         <div class="prof-dash-hello">
-            <h1>Мои курсы</h1>
-            ${courses.length ? `<p>${courses.length} ${scPlural(courses.length, ['курс', 'курса', 'курсов'])}</p>` : ''}
+            <h1>Мои уроки</h1>
         </div>
         ${courses.length ? `
-            ${courseTabsShell('scTabs')}
+            ${courses.length > 1 ? courseTabsShell('scTabs') : ''}
             <div class="prof-card sc-hero" id="scHero"></div>
             <div class="prof-card">
                 <div class="prof-card-head sc-prog-head">
-                    <div><h3>Программа курса</h3><span class="ch-sub" id="scProgSub"></span></div>
+                    <h3 id="scProgTitle"></h3>
                     <div class="sc-search" id="scSearchWrap">
                         ${icoSearch(14)}
                         <input type="text" id="scSearch" placeholder="Поиск по урокам">
@@ -271,7 +260,7 @@ function renderLessons(root, d) {
                 </div>
                 <div id="scProgBody"></div>
             </div>
-        ` : emptyCard('Активных курсов пока нет.')}
+        ` : emptyCard('Здесь появятся доступные уроки.')}
     </div>`;
     wireChild(root);
     if (!courses.length) { return; }
@@ -295,29 +284,31 @@ function scRenderAll(courses) { scRenderTabs(courses); scRenderHero(courses); sc
 
 function scRenderTabs(courses) {
     const wrap = document.getElementById('scTabs');
+    if (!wrap) return;
     wrap.innerHTML = courses.map(c => {
-        const pct = c.total ? Math.round(c.passed / c.total * 100) : 0;
-        const sub = isCourseOffer(c) ? 'Можно приступить' : c.not_started
-            ? (c.open ? 'свободное прохождение' : (c.start ? 'старт ' + fmtDayMonth(c.start) : 'скоро'))
-            : `${c.code ? esc(c.code) + ' · ' : ''}${c.passed} из ${c.total} ${scPlural(c.total, ['урок', 'урока', 'уроков'])}`;
+        const sub = isCourseOffer(c) ? 'Можно приступить' : c.open ? 'Свободное прохождение' : c.code || c.subject;
         return `<button class="sc-tab ${scheduleTone('group', c.subject_key)}${courseKey(c) === scState.active ? ' on' : ''}" data-key="${esc(courseKey(c))}">
             ${chipHtml('sc-chip', c.subject_key, c.title, c.id, c.avatar)}
             <span class="sc-tb"><span class="sc-tname">${esc(c.title)}</span><span class="sc-tsub">${esc(sub)}</span></span>
-            <span class="sc-tbar"><span class="${chipBg(c.subject_key)}" data-progress="${pct}"></span></span>
         </button>`;
     }).join('');
     wrap.querySelectorAll('.sc-tab').forEach(b => b.addEventListener('click', () => {
         scState.active = b.dataset.key;
+        document.getElementById('scSearch').value = '';
         scState.query = '';
         scRenderAll(courses);
     }));
-    applyProgress(wrap);
     syncCourseTabs(wrap);
 }
 
 function scRenderHero(courses) {
     const c = scCourse(courses);
-    const pct = c.total ? Math.round(c.passed / c.total * 100) : 0;
+    const hero = document.getElementById('scHero');
+    toggleVisible(hero, !c.scheduled);
+    if (c.scheduled) {
+        hero.replaceChildren();
+        return;
+    }
 
     let actions;
     if (scExamLock) {
@@ -338,31 +329,22 @@ function scRenderHero(courses) {
         actions = `<a class="prof-btn prof-btn-primary sc-hbtn sc-subject-action ${scheduleTone('group', c.subject_key)}" href="${esc(c.continue_url)}">Продолжить · урок ${c.continue_num}</a>
             <div class="sc-hint">продолжить с текущего урока</div>`;
     } else {
-        actions = `<span class="prof-btn sc-hbtn sc-dis">${pct === 100 ? 'Курс пройден' : 'Нет доступных уроков'}</span>`;
+        actions = `<span class="prof-btn sc-hbtn sc-dis">Нет доступных уроков</span>`;
     }
     // Открытый курс (Эпик 15): вместо дат — пометка о свободном прохождении.
     const meta = [c.open ? 'Свободное прохождение — весь курс доступен сразу' : '', c.teacher, c.room]
         .filter(Boolean).map(esc).join('<span class="sc-sep">·</span>');
 
-    document.getElementById('scHero').innerHTML = `
+    hero.innerHTML = `
         <div class="sc-hero-top">
             <div class="sc-hinfo">
                 ${c.code ? `<span class="sc-code ${chipSoft(c.subject_key)}">${esc(c.code)}</span>` : ''}
                 <div class="sc-htitle">${esc(c.title)}</div>
                 ${c.description ? `<p class="sc-hmeta">${esc(c.description)}</p>` : ''}
                 ${meta ? `<div class="sc-hmeta">${meta}</div>` : ''}
-                ${isCourseOffer(c) ? `<div class="sc-hmeta">${c.total} ${scPlural(c.total, ['урок', 'урока', 'уроков'])}</div>` : `<div class="sc-hprog">
-                    <div class="sc-hpl">
-                        <span class="sc-hpt">Пройдено ${c.passed} из ${c.total} ${scPlural(c.total, ['урока', 'уроков', 'уроков'])}</span>
-                        <span class="sc-hpct ${chipText(c.subject_key)}">${pct}%</span>
-                    </div>
-                    <div class="sc-hpbar"><span class="${chipBg(c.subject_key)}" data-progress="${pct}"></span></div>
-                </div>`}
             </div>
             <div class="sc-hact">${actions}</div>
         </div>`;
-    const hero = document.getElementById('scHero');
-    applyProgress(hero);
     hero.querySelector('[data-start-course]')?.addEventListener('click', async (event) => {
         const button = event.currentTarget;
         if (!canStartCourse(c, { parent: isParent(), examLock: scExamLock }) || scStarter.isBusy()) { return; }
@@ -391,7 +373,7 @@ function scRenderHero(courses) {
 }
 
 function scLessonText(l) {
-    const sub = [l.date ? fmtDayMonth(l.date) : '', l.room].filter(Boolean).map(esc).join(' · ');
+    const sub = [l.date ? fmtDayMonth(l.date) : '', l.start, l.room].filter(Boolean).map(esc).join(' · ');
     return `<span class="sc-lb"><span class="sc-ltitle">${esc(l.title)}</span>${sub ? `<span class="sc-lsub">${sub}</span>` : ''}</span>`;
 }
 
@@ -420,13 +402,21 @@ function scRenderProgram(courses) {
     const q = scState.query.trim().toLowerCase();
     const match = (l) => !q || l.title.toLowerCase().includes(q) || String(l.num) === q;
 
-    const modCount = c.modules ? c.modules.length : 0;
-    document.getElementById('scProgSub').textContent =
-        `${c.total} ${scPlural(c.total, ['урок', 'урока', 'уроков'])}` +
-        (modCount ? ` · ${modCount} ${scPlural(modCount, ['модуль', 'модуля', 'модулей'])}` : '');
-
     const searchWrap = document.getElementById('scSearchWrap');
     const expandBtn = document.getElementById('scExpand');
+    const title = document.getElementById('scProgTitle');
+    title.textContent = c.scheduled ? [c.title, courses.length === 1 && c.code].filter(Boolean).join(' · ') : 'Программа курса';
+    if (c.scheduled) {
+        toggleVisible(searchWrap, c.lessons.length > 0);
+        toggleVisible(expandBtn, false);
+        const rows = c.lessons.filter(l => !q || l.title.toLowerCase().includes(q));
+        body.innerHTML = rows.map(l => `<a class="sc-row click sc-subject-row ${scheduleTone('group', c.subject_key)}" href="${esc(l.player_url)}">
+            ${scLessonText(l)}
+            ${l.live ? '<span class="prof-state-pill prof-state-now">Идёт сейчас</span>' : ''}
+            <span class="sc-go">Открыть</span>${icoChevronRight(16)}
+        </a>`).join('') || `<div class="sc-empty">${q ? 'Ничего не найдено.' : 'Здесь появятся доступные уроки.'}</div>`;
+        return;
+    }
 
     if (isCourseOffer(c)) {
         toggleVisible(searchWrap, true);
@@ -449,7 +439,6 @@ function scRenderProgram(courses) {
                 <div class="sc-mhead static">
                     <span class="sc-mnum">Модуль ${mi + 1}</span>
                     <span class="sc-mname">${esc(m.name)}</span>
-                    <span class="sc-mcnt">${m.lessons.length} ${scPlural(m.lessons.length, ['урок', 'урока', 'уроков'])}</span>
                     <span class="sc-pill lock">закрыт</span>
                 </div></div>`).join('');
         return;
@@ -467,7 +456,6 @@ function scRenderProgram(courses) {
 
     // Модули.
     // Ученику — только разблокированные уроки, новые сверху (program-window.js);
-    // счётчики модуля («N из M») считаются по всем урокам модуля.
     let mods = learnerLayout(c.modules).map((x, i) => ({
         ...x,
         first: 0 === i,
@@ -482,15 +470,12 @@ function scRenderProgram(courses) {
         const open = q ? true : scDefaultOpen(courseKey(c), mi, hasOpen, first && !anyOpen);
         const allDone = m.lessons.length > 0 && done === m.lessons.length;
         const rows = q ? found : unlockedRows;
-        const pct = m.lessons.length ? Math.round(done / m.lessons.length * 100) : 0;
         return `<div class="sc-mod ${scheduleTone('group', c.subject_key)}${open ? ' open' : ''}${allDone ? ' done' : ''}" data-mi="${mi}">
             <div class="sc-mhead" role="button">
                 <span class="sc-caret">${icoChevronRight(14)}</span>
                 <span class="sc-mnum">Модуль ${mi + 1}</span>
                 <span class="sc-mname">${esc(m.name)}</span>
                 ${allDone ? '<span class="sc-mdone">✓</span>' : ''}
-                <span class="sc-mcnt">${done} из ${m.lessons.length}</span>
-                <span class="sc-mmini"><span class="${chipBg(c.subject_key)}" data-progress="${pct}"></span></span>
             </div>
             <div class="sc-mbody prof-fold"><div class="prof-fold-inner">${rows.map(l => scRowHtml(l, c.subject_key)).join('')}</div></div>
         </div>`;
@@ -505,7 +490,6 @@ function scRenderProgram(courses) {
         scSyncExpand(courses);
     }));
     scBindRows(body);
-    applyProgress(body);
     scSyncExpand(courses);
 }
 
@@ -697,7 +681,7 @@ function schedCard(it, cls) {
             ${roomLabel(it.room) ? `<span class="lc-room">${esc(roomLabel(it.room))}</span>` : ''}
         </div>
         ${it.teacher || it.kind === 'individual' ? `<div class="lc-row lc-teacher"><span class="lc-name">${esc(it.teacher || '')}</span>${it.kind === 'individual' ? '<span class="prof-sub-tag indi">инд.</span>' : ''}</div>` : ''}
-        <div class="lc-topic" data-tooltip-placement="anchor" data-tooltip="${esc(it.topic || '')}">${it.topic ? esc(it.topic) : '<em>Тема не назначена</em>'}</div>`;
+        <div class="lc-topic" data-tooltip-placement="anchor" data-tooltip="${esc(it.topic || '')}">${it.topic ? esc(it.topic) : it.no_topic ? '<em>Тема не назначена</em>' : ''}</div>`;
     const tone = scheduleTone(it.kind, it.subject_key);
     const classes = `${cls} lcard${(it.no_topic ?? (!it.topic && it.kind !== 'individual')) ? ' no-topic' : ''}${tone ? ' ' + tone : ''}${it.live ? ' is-now' : ''}`;
 
@@ -717,7 +701,7 @@ function schedRow(l) {
         <div class="prof-lesson-bar${(l.no_topic ?? (!l.topic && l.kind !== 'individual')) ? ' no-topic' : ''} ${scheduleTone(l.kind, l.subject_key)}"></div>
         <div class="prof-lesson-body">
             <div class="prof-lesson-grp">${esc(l.group_name)}${l.kind === 'individual' ? ' <span class="prof-sub-tag indi">инд.</span>' : ''}</div>
-            <div class="prof-lesson-topic">${l.topic ? esc(l.topic) : '<em>Тема не назначена</em>'}${roomTag(l)}${teacherTag(l)}</div>
+            <div class="prof-lesson-topic">${l.topic ? esc(l.topic) : l.no_topic ? '<em>Тема не назначена</em>' : ''}${roomTag(l)}${teacherTag(l)}</div>
         </div>${l.live ? '<div class="prof-lesson-state"><span class="prof-state-pill prof-state-now">Идёт сейчас</span></div>' : ''}`;
     const now = l.live ? ' is-now' : '';
     if (!l.player_url && l.live && l.stream_url) {

@@ -12,6 +12,7 @@ export function initialCourseKey(courses, active, wantedGroup) {
 
 /** Последний доступный урок в порядке программы курса. */
 export function latestAvailableLesson(course) {
+    if (course?.scheduled) return course.lessons.find(lesson => lesson.player_url && lesson.status !== 'locked');
     const lessons = course?.modules?.length
         ? course.modules.flatMap(module => module.lessons)
         : course?.lessons || [];

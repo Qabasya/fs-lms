@@ -473,6 +473,7 @@ class ContentCloneService {
 				title      : $module->title,
 				lessonIds  : $newLessonIds,
 				description: $module->description,
+				supplementary: $module->supplementary,
 			);
 		}
 

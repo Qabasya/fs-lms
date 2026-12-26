@@ -99,7 +99,7 @@ class LearnerCoursesSectionTest extends TestCase {
 			'id' => $id, 'group_id' => 8, 'lesson_id' => 3744, 'position' => $id, 'scheduled_at' => $at,
 		) );
 		$item = static fn ( int $id, string $date ): array => array(
-			'group_lesson_id' => $id, 'topic' => 'Тема', 'date' => $date, 'room' => '', 'status' => '' === $date ? 'done' : 'done',
+			'group_lesson_id' => $id, 'topic' => 'Тема', 'date' => $date, 'room' => '', 'status' => 'done', 'accessible' => true, 'scheduled_at' => $date,
 			'player_url' => '' === $date ? '' : "https://site.test/lesson/?gl={$id}",
 		);
 
@@ -111,9 +111,38 @@ class LearnerCoursesSectionTest extends TestCase {
 			10
 		);
 
-		$lesson = $courses[0]['modules'][0]['lessons'][0];
+		self::assertCount( 1, $courses[0]['lessons'] );
+		self::assertArrayNotHasKey( 'modules', $courses[0] );
+		self::assertArrayNotHasKey( 'total', $courses[0] );
+		self::assertArrayNotHasKey( 'passed', $courses[0] );
+		$lesson = $courses[0]['lessons'][0];
 		self::assertSame( 'https://site.test/lesson/?gl=101', $lesson['player_url'] );
 		self::assertSame( '2026-10-20', $lesson['date'] );
+	}
+
+	public function test_schedule_keeps_personal_open_lessons_in_date_order_without_merging_old_continuations(): void {
+		$rows = array();
+		$items = array();
+		foreach ( array(
+			10 => array(),
+			11 => array( 'continued_from_id' => 10 ),
+			12 => array( 'kind' => 'individual', 'student_person_id' => 10 ),
+			13 => array( 'kind' => 'individual', 'student_person_id' => 99 ),
+			14 => array( 'status' => 'cancelled' ),
+			15 => array( 'status' => 'moved' ),
+			16 => array(),
+		) as $id => $overrides ) {
+			$date = "2026-09-{$id}";
+			$rows[ $id ] = GroupLessonDTO::fromArray( $overrides + array(
+				'id' => $id, 'group_id' => 8, 'lesson_id' => 42, 'position' => $id, 'scheduled_at' => $date . ' 10:00:00',
+			) );
+			$items[ $id ] = array(
+				'date' => $date, 'scheduled_at' => $rows[ $id ]->scheduledAt, 'topic' => 'Разбор',
+				'accessible' => 16 !== $id, 'status' => 'done', 'player_url' => "/lesson/?gl={$id}",
+			);
+		}
+		$card = $this->section->buildCourses( array( 8 => $this->group() ), $rows, $items, array(), 10 )[0];
+		self::assertSame( array( '/lesson/?gl=12', '/lesson/?gl=11', '/lesson/?gl=10' ), array_column( $card['lessons'], 'player_url' ) );
 	}
 
 	private function group( int $selfCourse = 0 ): array {

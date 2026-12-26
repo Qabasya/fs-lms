@@ -17,7 +17,6 @@ use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Course\CourseNavService;
 use Inc\Services\Course\LessonGateResolver;
-use Inc\Services\Course\LessonProgressService;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -30,7 +29,6 @@ class CourseNavServiceTest extends TestCase {
 	private GroupLessonRepository   $groupLessons;
 	private CourseManager           $courses;
 	private LessonManager           $lessons;
-	private LessonProgressService   $progress;
 	private LessonGateResolver      $gate;
 	private StudentRecordRepository $records;
 	private CourseNavService        $service;
@@ -41,7 +39,6 @@ class CourseNavServiceTest extends TestCase {
 		$this->groupLessons = $this->createMock( GroupLessonRepository::class );
 		$this->courses      = $this->createMock( CourseManager::class );
 		$this->lessons      = $this->createMock( LessonManager::class );
-		$this->progress     = $this->createMock( LessonProgressService::class );
 		$this->gate         = $this->createMock( LessonGateResolver::class );
 		$this->records      = $this->createMock( StudentRecordRepository::class );
 
@@ -49,7 +46,6 @@ class CourseNavServiceTest extends TestCase {
 			$this->groups,
 			$this->groupLessons,
 			$this->courses,
-			$this->progress,
 			$this->gate,
 			$this->records,
 		);
@@ -68,9 +64,9 @@ class CourseNavServiceTest extends TestCase {
 	 * Программа: уроки 100/200 в модуле 1, урок 300 в модуле 2, урок 400 вне модулей.
 	 * Дополнительно: индивидуальное занятие и строка-продолжение — не считаются.
 	 */
-	private function arrangeProgram(): void {
+	private function arrangeProgram( string $mode = 'scheduled' ): void {
 		$this->groups->method( 'findById' )->with( 1 )
-			->willReturn( (object) array( 'id' => 1, 'name' => 'Г1', 'course_id' => 77 ) );
+			->willReturn( (object) array( 'id' => 1, 'name' => 'Г1', 'course_id' => 77, 'access_mode' => $mode ) );
 
 		$this->courses->method( 'get' )->with( 77 )->willReturn( new CourseDTO(
 			id: 77, subjectKey: 'inf', title: 'Python с нуля', descriptionHtml: '',
@@ -96,20 +92,12 @@ class CourseNavServiceTest extends TestCase {
 			)
 		);
 
-		// Пройден только урок 100 (gl=1); текущий — gl=2; остальные закрыты.
-		$this->progress->method( 'completedLessons' )
-			->willReturnCallback(
-				static fn( int $p, array $rows ): array => array_map(
-					static fn( $row ): bool => 1 === $row->id,
-					$rows
-				)
-			);
 		$this->gate->method( 'resolveLesson' )->willReturn( GateState::Locked );
 	}
 
 	/* ── shell() (T14.2) ─────────────────────────────────────────────────── */
 
-	public function test_shell_returns_course_module_progress_and_student(): void {
+	public function test_scheduled_shell_shows_course_and_student_without_module_or_total(): void {
 		$this->arrangeProgram();
 		$this->records->method( 'findByStudent' )->with( 9 )->willReturn( array(
 			new \Inc\DTO\Enrollment\StudentRecordDTO(
@@ -126,15 +114,14 @@ class CourseNavServiceTest extends TestCase {
 		$shell = $this->service->shell( 9, $this->row( 2, 200 ) );
 
 		self::assertSame( 'Python с нуля', $shell['course_title'] );
-		self::assertStringContainsString( 'Модуль 1', $shell['module_label'] );
-		// Прогресс: 4 зачётных урока (без individual и продолжения), пройден 1 → 25%.
-		self::assertSame( array( 'percent' => 25, 'done' => 1, 'total' => 4 ), $shell['course_progress'] );
+		self::assertSame( '', $shell['module_label'] );
+		self::assertNull( $shell['course_progress'] );
 		self::assertSame( 'Морозов Иван', $shell['student_name'] );
 		self::assertSame( 'Ученик · 9 А', $shell['student_role'] );
 	}
 
-	public function test_shell_next_lesson_carries_gate(): void {
-		$this->arrangeProgram();
+	public function test_open_course_preserves_program_order_and_gate(): void {
+		$this->arrangeProgram( 'open' );
 		$this->records->method( 'findByStudent' )->willReturn( array() );
 
 		$shell = $this->service->shell( 9, $this->row( 2, 200 ) );
@@ -142,6 +129,20 @@ class CourseNavServiceTest extends TestCase {
 		// Следующий после gl=2 — gl=3; гейт замокан как Locked.
 		self::assertSame( 3, $shell['next_lesson']['group_lesson_id'] );
 		self::assertFalse( $shell['next_lesson']['available'] );
+	}
+
+	public function test_next_lesson_uses_only_open_meetings_in_chronological_order(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'scheduled' ) );
+		$row = static fn( int $id, int $day ): GroupLessonDTO => GroupLessonDTO::fromArray( array(
+			'id' => $id, 'position' => $id, 'group_id' => 1, 'lesson_id' => 100 + $id, 'scheduled_at' => "2026-09-{$day} 10:00:00",
+		) );
+		$current = $row( 2, 10 );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$row( 1, 15 ), $current, $this->row( 3, 300 ), $row( 4, 12 ), $row( 5, 11 ),
+		) );
+		$this->gate->method( 'resolveLessons' )->willReturn( array( 1 => GateState::Available, 4 => GateState::Available, 5 => GateState::Locked ) );
+		self::assertSame( 4, $this->service->shell( 9, $current )['next_lesson']['group_lesson_id'] );
+		self::assertNull( $this->service->shell( 9, $row( 1, 15 ) )['next_lesson'] );
 	}
 
 	public function test_shell_next_lesson_null_for_last(): void {
@@ -183,7 +184,6 @@ class CourseNavServiceTest extends TestCase {
 	public function test_shell_teacher_mode_skips_progress_and_opens_next_lesson(): void {
 		$this->arrangeProgramWithoutGateOrProgressStub();
 		$this->records->expects( $this->never() )->method( 'findByStudent' );
-		$this->progress->expects( $this->never() )->method( 'isLessonCompleted' );
 		$this->gate->expects( $this->never() )->method( 'resolveLesson' );
 
 		$shell = $this->service->shell( 0, $this->row( 2, 200 ) );

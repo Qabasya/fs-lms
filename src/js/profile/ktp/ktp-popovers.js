@@ -4,9 +4,9 @@
    loadCalendar) и `getThemes` (ленивое чтение тем) передаёт ядро.
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, openCtxMenuRaw, closeCtxMenu } from '../utils.js';
+import { esc, toast, openCtxMenu, openCtxMenuRaw, closeCtxMenu } from '../utils.js';
 import { icoCalendar, icoSwap, icoTrash } from '../../common/icons.js';
-import { toLocalInputValue, fromLocalInputValue } from './ktp-calendar-model.js';
+import { topicChoices, toLocalInputValue, fromLocalInputValue } from './ktp-calendar-model.js';
 
 /* ── Дедлайны работ занятия (T12.3, D13) ─────────────────────────────────
    Клик по размещённой теме → поповер со списком эффективных работ занятия +
@@ -110,6 +110,31 @@ function openRecordingPopover(glid, anchorEl, currentUrl, currentLink, api, relo
 
     saveBtn.addEventListener('click', () => save(false));
     clearBtn?.addEventListener('click', () => save(true));
+}
+
+export function openTopicPicker(anchor, themes, onPick) {
+    const { next, main, supplementary } = topicChoices(themes, anchor.dataset.start);
+    const label = t => `${t.n} · ${t.topic || 'Без названия'}${t.lesson_draft ? ' (черновик)' : ''}`;
+    const show = topics => openCtxMenu(anchor, topics.map(t => ({ v: t.group_lesson_id, label: label(t) })), onPick);
+    if (!next && !supplementary.length) {
+        if (main.length) show(main);
+        else toast('Нет свободных тем');
+        return;
+    }
+    const others = main.filter(t => t !== next);
+    const entries = [];
+    if (next) entries.push(`<div class="ctx-title">Следующая по программе</div>
+        <button type="button" class="ctx-item on" data-next>${esc(label(next))}</button>`);
+    if (others.length) entries.push(`<button type="button" class="ctx-item" data-main>${next ? 'Выбрать другую' : 'Основные темы'}</button>`);
+    if (supplementary.length) entries.push('<button type="button" class="ctx-item" data-extra-topics>Дополнительные темы</button>');
+    openCtxMenuRaw(entries.join(''), anchor);
+    const menu = document.getElementById('profCtxMenu');
+    menu?.querySelector('[data-next]')?.addEventListener('click', () => {
+        closeCtxMenu();
+        onPick(next.group_lesson_id);
+    });
+    menu?.querySelector('[data-main]')?.addEventListener('click', () => show(others));
+    menu?.querySelector('[data-extra-topics]')?.addEventListener('click', () => show(supplementary));
 }
 
 /* Старые продолжения можно убрать. Новые занятия получают отдельную тему. */

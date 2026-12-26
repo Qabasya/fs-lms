@@ -141,6 +141,13 @@ readonly class GroupLessonDTO {
 		return LessonStatus::Held === LessonStatus::fromValueOrDefault( $this->status ) || $this->hasAttendance;
 	}
 
+	/** Встреча в расписании конкретного ученика, включая его индивидуальные занятия. */
+	public function isScheduledFor( int $personId ): bool {
+		return ! empty( $this->scheduledAt )
+			&& ! LessonStatus::fromValueOrDefault( $this->status )->freesSlot()
+			&& ( ! $this->kind->isIndividual() || $this->studentPersonId === $personId );
+	}
+
 	/** Есть хоть какая-то запись: указатель хранилища или внешняя ссылка. */
 	public function hasRecording(): bool {
 		return ( null !== $this->recordingUrl && '' !== $this->recordingUrl ) || null !== $this->recordingLink;

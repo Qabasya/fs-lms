@@ -188,13 +188,14 @@ class CourseBuilderServiceTest extends TestCase {
 		$this->seedLesson( 20, 'math', array() ); // чужой предмет → отбрасывается
 
 		$ok = $this->service->saveStructure( 1, array(
-			array( 'id' => 'm1', 'title' => 'Модуль 1', 'lesson_ids' => array( 10, 20 ) ),
+			array( 'id' => 'm1', 'title' => 'Модуль 1', 'lesson_ids' => array( 10, 20 ), 'supplementary' => true ),
 		) );
 
 		self::assertTrue( $ok );
 		$course = $this->courses->get( 1 );
 		self::assertCount( 1, $course->modules );
 		self::assertSame( 'Модуль 1', $course->modules[0]->title );
+		self::assertTrue( $this->service->buildTree( 1 )['modules'][0]['supplementary'] );
 		self::assertSame( array( 10 ), $course->modules[0]->lessonIds );
 	}
 

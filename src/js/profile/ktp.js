@@ -19,7 +19,7 @@ import { DOW_RU, MONTHS_RU } from './constants.js';
 import { groupPickerBtnHtml, openGroupPicker } from './picker.js';
 import { computeMonths, individualMonths, initialCursor, shiftMonth, monthCells, durationMinutes, endAfter, hasStarted, suggestLessonTime } from './ktp/ktp-calendar-model.js';
 import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, themeCardHtml, lessonTimesHtml, placedThemeHtml, extraCardHtml, ktpHelpHtml, openProgramHtml, emptyStateHtml, changeCourseHtml, noGroupsHtml } from './ktp/ktp-templates.js';
-import { attachDeadlinesClick, attachPlacedThemeClick, attachRecordingClick, attachThemeActionsClick } from './ktp/ktp-popovers.js';
+import { openTopicPicker, attachDeadlinesClick, attachPlacedThemeClick, attachRecordingClick, attachThemeActionsClick } from './ktp/ktp-popovers.js';
 import { INDI_ID, loadIndividual } from './ktp/ktp-individual.js';
 import { openIndiModal } from './indi-modal.js';
 import { openOffScheduleModal } from './ktp/ktp-offschedule-modal.js';
@@ -375,13 +375,8 @@ function renderCalendar() {
         attachThemeActionsClick(el, api, reloadCalendar, individual ? editLessonTime : null, availableTopics));
     grid.querySelectorAll('.kd-lesson[data-start]').forEach(btn => btn.addEventListener('click', event => {
         event.stopPropagation();
-        const topics = availableTopics().map(t => ({
-            v: t.group_lesson_id,
-            label: `${t.n} ${t.topic || 'Без названия'}${t.lesson_draft ? ' (черновик)' : ''}`,
-        }));
-        if (!topics.length) { toast('Нет свободных тем'); return; }
         const start = btn.dataset.start;
-        openCtxMenu(btn, topics, glid => {
+        openTopicPicker(btn, state.data.themes, glid => {
             if (btn.isConnected) doPin(glid, start.slice(0, 10), start);
         });
     }));

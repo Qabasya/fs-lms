@@ -4,6 +4,35 @@
    на вызывающей стороне (ktp.js / ktp-individual.js).
    ══════════════════════════════════════════════════════════════════════ */
 
+/** Занятые даты исключают тему из выбора, но ориентиром служит только предыдущая основная встреча. */
+export function topicChoices(themes, start) {
+    const assigned = new Set();
+    let previous = null;
+    for (const t of themes) {
+        if (!t.scheduled_at || ['cancelled', 'moved'].includes(t.status)) continue;
+        assigned.add(t.lesson_id);
+        if (t.scheduled_at >= start || t.supplementary || t.course_order == null || t.part > 1) continue;
+        if (!previous || t.scheduled_at > previous.scheduled_at
+            || (t.scheduled_at === previous.scheduled_at && t.course_order > previous.course_order)) {
+            previous = t;
+        }
+    }
+
+    const main = [];
+    const supplementary = [];
+    const seen = new Set(assigned);
+    for (const t of themes) {
+        if (!t.lesson_id || t.scheduled_at || seen.has(t.lesson_id) || t.total_parts > 1 || t.part > 1) continue;
+        seen.add(t.lesson_id);
+        (t.supplementary ? supplementary : main).push(t);
+    }
+    const order = (a, b) => (a.course_order ?? Infinity) - (b.course_order ?? Infinity);
+    main.sort(order);
+    supplementary.sort(order);
+    const next = main.find(t => !t.lesson_draft && t.course_order != null && t.course_order > (previous?.course_order ?? -1));
+    return { next, main, supplementary };
+}
+
 /** Месяцы учебного периода {start_date..end_date} → [{y, m}] (m — 0-based). */
 export function computeMonths(period) {
     const months = [];

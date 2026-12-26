@@ -145,7 +145,7 @@ const TOPBAR = {
     'teacher-courses':    { title: 'Мои курсы' },
     ...forLearnerRoles({
         home:       { title: 'Главная' },
-        lessons:    { title: 'Мои курсы' },
+        lessons:    { title: 'Мои уроки' },
         exams:      { title: 'Мои экзамены' },
         grades:     { title: 'Мои оценки' },
         attendance: { title: 'Посещаемость' },

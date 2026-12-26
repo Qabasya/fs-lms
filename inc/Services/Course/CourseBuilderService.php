@@ -92,6 +92,7 @@ class CourseBuilderService {
 				'id'          => $module->id,
 				'title'       => $module->title,
 				'description' => $module->description,
+				'supplementary' => $module->supplementary,
 				'lessons'     => $lessons,
 			);
 		}
@@ -166,6 +167,7 @@ class CourseBuilderService {
 					'id'          => (string) ( $raw['id'] ?? '' ) ?: $this->generateId( 'm' ),
 					'title'       => (string) ( $raw['title'] ?? '' ),
 					'description' => (string) ( $raw['description'] ?? '' ),
+					'supplementary' => ! empty( $raw['supplementary'] ),
 					'lesson_ids'  => $this->validateLessonIds( $course->subjectKey, (array) ( $raw['lesson_ids'] ?? array() ) ),
 				)
 			);
@@ -227,12 +229,12 @@ class CourseBuilderService {
 				}
 				$added = true;
 			}
-			$modules[] = new ModuleDTO( $module->id, $module->title, $lessonIds, $module->description );
+			$modules[] = $module->withLessonIds( $lessonIds );
 		}
 
 		if ( ! $added && ! empty( $modules ) ) {
 			$last                                  = $modules[ array_key_last( $modules ) ];
-			$modules[ array_key_last( $modules ) ] = new ModuleDTO( $last->id, $last->title, array_merge( $last->lessonIds, array( $lessonId ) ), $last->description );
+			$modules[ array_key_last( $modules ) ] = $last->withLessonIds( array_merge( $last->lessonIds, array( $lessonId ) ) );
 		}
 
 		$this->courses->update( $courseId, $this->withModules( $course, $modules ) );
@@ -303,11 +305,11 @@ class CourseBuilderService {
 				array_splice( $lessonIds, false === $pos ? count( $lessonIds ) : $pos + 1, 0, $newIds );
 				$added = true;
 			}
-			$modules[] = new ModuleDTO( $module->id, $module->title, $lessonIds, $module->description );
+			$modules[] = $module->withLessonIds( $lessonIds );
 		}
 		if ( ! $added && ! empty( $modules ) ) {
 			$last                                  = $modules[ array_key_last( $modules ) ];
-			$modules[ array_key_last( $modules ) ] = new ModuleDTO( $last->id, $last->title, array_merge( $last->lessonIds, $newIds ), $last->description );
+			$modules[ array_key_last( $modules ) ] = $last->withLessonIds( array_merge( $last->lessonIds, $newIds ) );
 		}
 
 		$this->courses->update( $courseId, $this->withModules( $course, $modules ) );

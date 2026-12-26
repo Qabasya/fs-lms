@@ -103,6 +103,13 @@ readonly class GroupCalendarService {
 		$entries    = $this->program->numberThemes( $this->program->getProgram( $groupId ) );
 		$course = ! empty( $group->course_id ) ? $this->courses->get( (int) $group->course_id ) : null;
 		$courseNumbers = $course?->lessonNumbers() ?? array();
+		$courseOrder   = array_flip( array_keys( $courseNumbers ) );
+		$supplementary = array();
+		foreach ( $course?->modules ?? array() as $module ) {
+			foreach ( $module->lessonIds as $lessonId ) {
+				$supplementary[ $lessonId ] ??= $module->supplementary;
+			}
+		}
 		$lessonDays = array_flip( $meta['lessonDays'] );
 		// Индивидуальная группа: штатного расписания нет, любой день — обычный, «вне расписания» не бывает.
 		$individual = $this->program->isIndividualGroup( $groupId );
@@ -127,6 +134,8 @@ readonly class GroupCalendarService {
 			$themes[]   = array(
 				'group_lesson_id' => $row->id,
 				'lesson_id'       => $row->lessonId,
+				'course_order'    => $courseOrder[ $row->lessonId ?? 0 ] ?? null,
+				'supplementary'   => $supplementary[ $row->lessonId ?? 0 ] ?? false,
 				'n'               => $courseNumbers[ $row->lessonId ?? 0 ] ?? $entry['n'],
 				// T12.6 (D14): часть темы (1/2, 2/2) — origin+continuation считаются одной темой.
 				'part'            => $entry['part'],

@@ -98,7 +98,7 @@ class CourseBuilderCallbacks extends BaseController {
 	}
 
 	/**
-	 * Сохраняет структуру курса. Params: course_id, modules[] ({id,title,lesson_ids[]})
+	 * Сохраняет структуру курса. Params: course_id, modules[] ({id,title,description,supplementary,lesson_ids[]})
 	 */
 	public function ajaxSaveCourseStructure(): void {
 		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
@@ -253,7 +253,7 @@ class CourseBuilderCallbacks extends BaseController {
 	 *
 	 * @param mixed $raw
 	 *
-	 * @return array<int, array{id: string, title: string, lesson_ids: int[]}>
+	 * @return array<int, array{id: string, title: string, description:string, supplementary:bool, lesson_ids: int[]}>
 	 */
 	private function sanitizeModules( mixed $raw ): array {
 		if ( ! is_array( $raw ) ) {
@@ -279,6 +279,7 @@ class CourseBuilderCallbacks extends BaseController {
 				'title'       => $this->sanitizeTextValue( $module['title'] ?? '' ),
 				'description' => $this->sanitizeTextValue( $module['description'] ?? '' ),
 				'lesson_ids'  => $lesson_ids,
+				'supplementary' => 1 === $this->sanitizeIntValue( $module['supplementary'] ?? 0 ),
 			);
 		}
 

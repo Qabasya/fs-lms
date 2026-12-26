@@ -27,6 +27,7 @@ export function createPersistence( { courseId, mount, state, onPublishToggle } )
 			id:          m.id,
 			title:       m.title,
 			description: m.description || '',
+			supplementary: m.supplementary ? 1 : 0,
 			lesson_ids:  m.lessons.map( ( l ) => l.id ),
 		} ) );
 	}

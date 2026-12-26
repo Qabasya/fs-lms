@@ -7,6 +7,7 @@ namespace Inc\Services\Profile\Learner;
 use Inc\Contracts\ClockInterface;
 use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Profile\LearnerContextDTO;
+use Inc\Enums\Course\AccessMode;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Managers\Course\CourseManager;
 use Inc\Managers\Course\LessonManager;
@@ -73,13 +74,17 @@ class LearnerContextBuilder {
 		$rowsByGroup = $this->groupLessons->listByGroups( array_keys( $groups ) );
 		foreach ( array_keys( $groups ) as $gid ) {
 			$groupRows         = $rowsByGroup[ $gid ] ?? array();
-			$groupRows         = array_values( array_filter( $groupRows, static fn( GroupLessonDTO $row ): bool => ! $row->kind->isIndividual() || $row->studentPersonId === $personId ) );
+			$open              = AccessMode::Open->value === $groups[ $gid ]['access_mode'] || ! empty( $groups[ $gid ]['self_paced_course_id'] );
+			$groupRows         = array_values( array_filter( $groupRows, static fn( GroupLessonDTO $row ): bool => $open
+				? ! $row->kind->isIndividual() || $row->studentPersonId === $personId
+				: $row->isScheduledFor( $personId )
+			) );
 			$effectiveTeachers = $this->effectiveTeacher->forLessons( $groupRows );
 			$contentRows       = array_values( array_filter( $groupRows, static fn( GroupLessonDTO $row ): bool => ( $row->lessonId ?? 0 ) > 0 ) );
 			$completed         = $this->progress->completedLessons( $personId, $contentRows );
 			$gates             = $this->gate->resolveLessons( $personId, $contentRows );
 			foreach ( $groupRows as $row ) {
-				$item                  = $this->lessonCard( $row, $groups[ $gid ], $personId, $roomNames, $teacherNames, $effectiveTeachers, $completed, $gates );
+				$item                  = $this->lessonCard( $row, $groups[ $gid ], $personId, $roomNames, $teacherNames, $effectiveTeachers, $completed, $gates, $now );
 				$lessonMap[ $row->id ] = $item;
 				$allLessons[]          = $item;
 				$rawRows[ $row->id ]   = $row;
@@ -93,7 +98,7 @@ class LearnerContextBuilder {
 
 	/**
 	 * Название курса группы (fallback — название предмета). Единый источник для
-	 * вкладки «Мои курсы» (#15: чип) и посещаемости (#14: подпись занятия).
+	 * вкладки «Мои уроки» (#15: чип) и посещаемости (#14: подпись занятия).
 	 *
 	 * @param array<string, mixed> $g
 	 */
@@ -137,7 +142,7 @@ class LearnerContextBuilder {
 				'teacher_id'  => isset( $g->teacher_id ) ? (int) $g->teacher_id : 0,
 				'access_mode' => (string) ( $g->access_mode ?? 'scheduled' ), // Эпик 15: открытая группа
 			);
-			// #14: название курса группы (тот же текст, что во вкладке «Мои курсы»).
+			// #14: название курса группы (тот же текст, что во вкладке «Мои уроки»).
 			$groups[ $rec->groupId ]['course_title'] = $this->courseTitleForGroup( $groups[ $rec->groupId ] );
 		}
 
@@ -155,7 +160,7 @@ class LearnerContextBuilder {
 	 *
 	 * @return array<string, mixed>
 	 */
-	private function lessonCard( GroupLessonDTO $row, array $group, int $personId, array $roomNames, array &$teacherNames, array $effectiveTeachers, array $completed, array $gates ): array {
+	private function lessonCard( GroupLessonDTO $row, array $group, int $personId, array $roomNames, array &$teacherNames, array $effectiveTeachers, array $completed, array $gates, string $now ): array {
 		$hasContent = null !== $row->lessonId && 0 !== $row->lessonId;
 		// #14: эффективный кабинет занятия = кабинет строки ?? дефолтный кабинет группы.
 		$roomId = ! empty( $row->roomId ) ? (int) $row->roomId : (int) ( $group['room_id'] ?? 0 );
@@ -165,33 +170,40 @@ class LearnerContextBuilder {
 			$teacherNames[ $teacherId ] = get_userdata( $teacherId )->display_name ?? '';
 		}
 
-		$isLive = $this->live->isLive( $row );
+		$isLive     = $this->live->isLive( $row );
+		$future     = null !== $row->scheduledAt && $row->scheduledAt > $now;
+		$accessible = $hasContent && ! $future && ( $gates[ $row->id ] ?? $this->gate->resolveLesson( $personId, $row ) )->isAvailable();
+		$showTopic  = ! $future && ( ! $hasContent || $accessible );
+		$status     = $hasContent ? 'locked' : '';
+		if ( $accessible ) {
+			$status = ( $completed[ $row->id ] ?? $this->progress->isLessonCompleted( $personId, $row->id ) ) ? 'done' : 'available';
+		}
 
 		return array(
 			'group_lesson_id' => $row->id,
 			'group_id'        => (int) $group['id'],
 			'group_name'      => $group['name'],
 			'subject_key'     => (string) ( $group['subject_key'] ?? '' ), // цвет карточки в расписании (scheduleTone)
-			'topic'           => $this->topicOf( $row ),
+			'topic'           => $showTopic ? $this->topicOf( $row ) : '',
+			'no_topic'        => $showTopic && ! $hasContent && ! $row->label && ! $row->kind->isIndividual(),
 			'date'            => $row->scheduledAt ? substr( $row->scheduledAt, 0, 10 ) : '',
 			'start'           => $row->scheduledAt ? substr( $row->scheduledAt, 11, 5 ) : '',
 			'end'             => $row->endsAt ? substr( $row->endsAt, 11, 5 ) : '',
 			'scheduled_at'    => $row->scheduledAt,
-			'homework_due_at' => $row->homeworkDueAt,
+			'homework_due_at' => $showTopic ? $row->homeworkDueAt : null,
 			'visibility'      => $row->visibility,
 			'kind'            => $row->kind->value,
 			'room'            => $roomId > 0 ? ( $roomNames[ $roomId ] ?? '' ) : '',
 			'teacher'         => $teacherId ? ( $teacherNames[ $teacherId ] ?? '' ) : '',
 			'course'          => (string) ( $group['course_title'] ?? '' ),
-			// Вход в плеер курса (T14.13): урок с контентом получает ссылку
-			// в плеер и статус прохождения (done / available / locked).
-			'player_url'      => $hasContent ? PageRoutes::LessonPlayer->lessonUrl( (int) $group['id'], $row->id ) : '',
-			'accessible'      => $hasContent && ( $gates[ $row->id ] ?? $this->gate->resolveLesson( $personId, $row ) )->isAvailable(),
-			'status'          => $hasContent ? $this->lessonStatus( $personId, $row, $completed, $gates ) : '',
+			// До начала занятия ссылка ведёт только на таймер и вход во встречу.
+			'player_url'      => $accessible || ( $hasContent && $future ) ? PageRoutes::LessonPlayer->lessonUrl( (int) $group['id'], $row->id ) : '',
+			'accessible'      => $accessible,
+			'status'          => $status,
 			// Идёт прямо сейчас (по расписанию занятия): строка на главной ведёт в урок и в трансляцию группы.
 			'live'            => $isLive,
 			// Для расписания «Сегодня / Неделя / Месяц»: soon — ещё не началось, now — идёт, done — прошло.
-			'state'           => $isLive ? 'now' : ( ( $row->scheduledAt ?? '' ) > $this->clock->now() ? 'soon' : 'done' ),
+			'state'           => $isLive ? 'now' : ( $future ? 'soon' : 'done' ),
 			'stream_url'      => $isLive ? $this->live->streamUrlFor( $row ) : '',
 		);
 	}
@@ -199,14 +211,5 @@ class LearnerContextBuilder {
 	private function topicOf( GroupLessonDTO $row ): string {
 		$lesson = $row->lessonId ? $this->lessons->get( $row->lessonId ) : null;
 		return $lesson?->topic ?? ( $row->label ?? '' );
-	}
-
-	/** Статус занятия для «Мои курсы»: пройден / доступен / закрыт (T14.13). */
-	private function lessonStatus( int $personId, GroupLessonDTO $row, array $completed, array $gates ): string {
-		if ( $completed[ $row->id ] ?? $this->progress->isLessonCompleted( $personId, $row->id ) ) {
-			return 'done';
-		}
-
-		return ( $gates[ $row->id ] ?? $this->gate->resolveLesson( $personId, $row ) )->isAvailable() ? 'available' : 'locked';
 	}
 }

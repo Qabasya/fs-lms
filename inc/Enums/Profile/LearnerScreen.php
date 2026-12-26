@@ -36,7 +36,7 @@ enum LearnerScreen: string {
 		return match ( $this ) {
 			self::Home       => 'Главная',
 			self::Ranking    => 'Рейтинг',
-			self::Lessons    => 'Мои курсы',
+			self::Lessons    => 'Мои уроки',
 			self::Grades     => 'Мои оценки',
 			self::Attendance => 'Посещаемость',
 			self::Exams      => 'Мои экзамены',
