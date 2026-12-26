@@ -11,6 +11,7 @@ use Inc\Enums\Assessment\AttemptStatus;
 use Inc\Enums\Course\ProgressStatus;
 use Inc\Enums\Course\StepType;
 use Inc\Enums\Course\SubmissionStatus;
+use Inc\Enums\Course\WorkType;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
@@ -107,17 +108,40 @@ class LessonProgressService {
 			$stored[ $p->stepKey ] = $p->status;
 		}
 
-		$completedWorkIds = $this->completedWorkIds( $studentPersonId, $progressId );
+		$completedWorkIds = array();
+		$awaitingWorkIds = array();
+		foreach ( $this->submissions->listByStudentAndGroupLesson( $studentPersonId, $progressId ) as $sub ) {
+			if ( WorkType::Practice === $sub->workType && null !== $sub->taskId ) {
+				continue;
+			}
+			if ( in_array( $sub->status, array( SubmissionStatus::Submitted, SubmissionStatus::Graded ), true ) ) {
+				$completedWorkIds[] = $sub->workId;
+			} elseif ( $sub->practiceAwaitingReview() ) {
+				$awaitingWorkIds[] = $sub->workId;
+			}
+		}
 		foreach ( $lesson->workIds() as $workId ) {
 			$ids = $this->workLessonIds( $row, $studentPersonId, $workId );
-			if ( count( $ids ) > 1 && $this->workCompleted( $this->submissions->completedWorksForLessons( $studentPersonId, $ids ), $ids, $workId ) ) {
-				$completedWorkIds[] = $workId;
+			if ( count( $ids ) > 1 ) {
+				$latest = $this->submissions->findAggregate( $studentPersonId, $ids[0], $workId );
+				if ( null !== $latest?->taskwisePracticeVerdicts() ) {
+					// The canonical current snapshot supersedes older partial/graded batch rows.
+					$completedWorkIds = array_values( array_diff( $completedWorkIds, array( $workId ) ) );
+					$awaitingWorkIds = array_values( array_diff( $awaitingWorkIds, array( $workId ) ) );
+					if ( SubmissionStatus::Graded === $latest->status ) {
+						$completedWorkIds[] = $workId;
+					} elseif ( $latest->practiceAwaitingReview() ) {
+						$awaitingWorkIds[] = $workId;
+					}
+				} elseif ( $this->workCompleted( $this->submissions->completedWorksForLessons( $studentPersonId, $ids ), $ids, $workId ) ) {
+					$completedWorkIds[] = $workId;
+				}
 			}
 		}
 
 		$result = array();
 		foreach ( $lesson->steps as $step ) {
-			$result[ $step->key ] = $this->resolveStatus( $step, $studentPersonId, $completedWorkIds, $stored[ $step->key ] ?? null );
+			$result[ $step->key ] = $this->resolveStatus( $step, $studentPersonId, $completedWorkIds, $awaitingWorkIds, $stored[ $step->key ] ?? null );
 		}
 
 		return $result;
@@ -145,10 +169,14 @@ class LessonProgressService {
 	 * Резолвит статус шага. Для work/assessment «сделано» — ТОЛЬКО из fact-таблиц
 	 * (сохранённый Completed для них игнорируется — не дублируем источник истины).
 	 */
-	private function resolveStatus( StepDTO $step, int $studentPersonId, array $completedWorkIds, ?ProgressStatus $stored ): ProgressStatus {
+	private function resolveStatus( StepDTO $step, int $studentPersonId, array $completedWorkIds, array $awaitingWorkIds, ?ProgressStatus $stored ): ProgressStatus {
 		if ( StepType::Work === $step->type ) {
 			$workId = (int) ( $step->payload['ref'] ?? 0 );
-			return in_array( $workId, $completedWorkIds, true ) ? ProgressStatus::Completed : $this->nonComplete( $stored );
+			return match ( true ) {
+				in_array( $workId, $completedWorkIds, true ) => ProgressStatus::Completed,
+				in_array( $workId, $awaitingWorkIds, true ) => ProgressStatus::AwaitingReview,
+				default => $this->nonComplete( $stored ),
+			};
 		}
 
 		if ( StepType::Assessment === $step->type ) {
@@ -163,22 +191,6 @@ class LessonProgressService {
 	/** Сохранённый статус без «Completed» (для оцениваемых — completed только из fact-таблиц). */
 	private function nonComplete( ?ProgressStatus $stored ): ProgressStatus {
 		return ( null === $stored || $stored->isComplete() ) ? ProgressStatus::Available : $stored;
-	}
-
-	/**
-	 * work_id, по которым у ученика есть завершённая (submitted/graded) сдача в этом уроке программы.
-	 *
-	 * @return int[]
-	 */
-	private function completedWorkIds( int $studentPersonId, int $groupLessonId ): array {
-		$ids = array();
-		foreach ( $this->submissions->listByStudentAndGroupLesson( $studentPersonId, $groupLessonId ) as $sub ) {
-			if ( SubmissionStatus::Submitted === $sub->status || SubmissionStatus::Graded === $sub->status ) {
-				$ids[] = $sub->workId;
-			}
-		}
-
-		return $ids;
 	}
 
 	private function hasPassedAttempt( int $studentPersonId, int $assessmentId ): bool {
@@ -229,7 +241,7 @@ class LessonProgressService {
 			foreach ( $steps as $step ) {
 				$id   = (int) ( $step->payload['ref'] ?? 0 );
 				$done = match ( $step->type ) {
-					StepType::Work => $this->workCompleted( $works, $workSources[ $row->id ][ $id ] ?? array( $row->progressId() ), $id ),
+					StepType::Work => $this->batchWorkCompleted( $works, $workSources[ $row->id ][ $id ] ?? array( $row->progressId() ), $id, $studentId ),
 					StepType::Assessment => isset( $assessments[ $id ] ),
 					default => ( $stored[ $row->progressId() ][ $step->key ] ?? ProgressStatus::Available )->isComplete(),
 				};
@@ -245,6 +257,17 @@ class LessonProgressService {
 
 	private function workLessonIds( GroupLessonDTO $row, int $personId, int $workId ): array {
 		return $this->workProgress?->lessonIds( $row, $personId, $workId ) ?? array( $row->progressId() );
+	}
+
+	private function batchWorkCompleted( array $works, array $lessonIds, int $workId, int $studentId ): bool {
+		$completed = $this->workCompleted( $works, $lessonIds, $workId );
+		if ( $completed && count( $lessonIds ) > 1 && $this->workProgress ) {
+			$latest = $this->submissions->findAggregate( $studentId, $lessonIds[0], $workId );
+			if ( null !== $latest?->taskwisePracticeVerdicts() ) {
+				return SubmissionStatus::Graded === $latest->status;
+			}
+		}
+		return $completed;
 	}
 
 	private function workCompleted( array $works, array $lessonIds, int $workId ): bool {

@@ -1,4 +1,5 @@
 const selector = '.fs-tip[data-tooltip], [data-tooltip-placement][data-tooltip], .fs-lms-tooltip-wrap';
+const tableActionSelector = '.prof-app :is(table, .pr-row, .fs-row-actions) :is(button, a):is([aria-label], [title])';
 const controllers = new WeakMap();
 const gap = 12;
 const margin = 10;
@@ -62,7 +63,20 @@ function createController(root, doc) {
         tip.hidden = true;
     }
     function trigger(event) {
-        const node = event.target.closest?.(selector);
+        let node = event.target.closest?.(selector);
+        // Legacy table buttons use title or aria-label instead of the shared
+        // tooltip attributes. Upgrade only icon-only controls with a real label.
+        const action = event.target.closest?.(tableActionSelector);
+        if (action && root.contains(action) && !action.textContent.trim() && (!node || node === action)) {
+            const label = action.getAttribute('data-tooltip') || action.getAttribute('title') || action.getAttribute('aria-label');
+            if (label) {
+                if (!action.hasAttribute('data-tooltip')) action.setAttribute('data-tooltip', label);
+                if (!action.hasAttribute('data-tooltip-placement')) action.setAttribute('data-tooltip-placement', 'anchor');
+                if (!action.getAttribute('aria-label')) action.setAttribute('aria-label', label);
+                if (action.hasAttribute('title')) action.removeAttribute('title');
+                node = action;
+            }
+        }
         if (!node || !root.contains(node)) return null;
         if (node.hasAttribute('data-tooltip-skip-interactive') && event.target.closest('button, a, [title], input, select, textarea')) return null;
         return node;

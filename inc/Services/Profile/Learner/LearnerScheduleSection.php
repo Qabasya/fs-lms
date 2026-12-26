@@ -6,6 +6,7 @@ namespace Inc\Services\Profile\Learner;
 
 use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Course\SubmissionDTO;
+use Inc\DTO\Course\PracticeProgressDTO;
 use Inc\DTO\Course\WorkDTO;
 use Inc\DTO\Profile\LearnerContextDTO;
 use Inc\Enums\Course\WorkType;
@@ -138,7 +139,7 @@ class LearnerScheduleSection {
 		return $deadlines;
 	}
 
-	/** Последнее доступное ДЗ, затем долги от новых занятий к старым; дедлайн не ограничивает решение. */
+	/** Последнее доступное ДЗ, ограниченный список работ и число доступных для решения заданий во всех работах. */
 	public function workOverview( LearnerContextDTO $ctx, int $personId, int $limit = 4 ): array {
 		$rows = array_filter( $ctx->rawRows, static function ( GroupLessonDTO $row ) use ( $ctx ): bool {
 			$card = $ctx->lessonMap[ $row->id ] ?? array();
@@ -150,7 +151,7 @@ class LearnerScheduleSection {
 				&& ! empty( $card['player_url'] );
 		} );
 		if ( array() === $rows ) {
-			return array( 'homework' => array( 'status' => 'empty' ), 'works' => array() );
+			return array( 'homework' => array( 'status' => 'empty' ), 'works' => array(), 'remaining' => 0 );
 		}
 		usort( $rows, static fn( GroupLessonDTO $a, GroupLessonDTO $b ): int => strcmp( $b->scheduledAt, $a->scheduledAt ) ?: ( $b->id <=> $a->id ) );
 		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $row ): int => $row->progressId(), $rows ) ) );
@@ -159,11 +160,15 @@ class LearnerScheduleSection {
 		$result = array( 'status' => 'empty' );
 		$homeworks = array();
 		$practices = array();
+		$remaining = 0;
 		foreach ( $rows as $row ) {
 			$aggregates = array();
+			$taskRows = array();
 			foreach ( $submissions[ $row->progressId() ] ?? array() as $sub ) {
 				if ( null === $sub->taskId ) {
 					$aggregates[ $sub->workId ] = $sub;
+				} else {
+					$taskRows[ $sub->workId ][ $sub->taskId ] = $sub;
 				}
 			}
 			foreach ( $this->worksResolver->resolve( $row ) as $work ) {
@@ -176,44 +181,61 @@ class LearnerScheduleSection {
 				}
 				$seen[ $row->progressId() ][ $work->id ] = true;
 				$aggregate = $aggregates[ $work->id ] ?? null;
-				$decoded = json_decode( (string) ( $aggregate?->answerText ?? '' ), true );
-				$verdicts = is_array( $decoded ) ? $decoded : array();
-				$pending = false;
-				$correct = true;
-				foreach ( $work->itemIds as $taskId ) {
-					$verdict = $verdicts[ $taskId ]['verdict'] ?? '';
-					$pending = $pending || 'pending' === $verdict;
-					$correct = $correct && 'correct' === $verdict;
-				}
-				$correct = $correct || ( $aggregate?->isCredited() ?? false );
-				$unsolved = $correct ? null : ( $aggregate ? $this->unsolvedOf( $work, $aggregate ) : array(
-					'remaining' => count( $work->itemIds ), 'total' => count( $work->itemIds ), 'first_task_id' => $work->itemIds[0],
-				) );
-				if ( null !== $unsolved ) {
-					$facts = $submissions[ $row->progressId() ] ?? array();
-					$locked = $this->submissionService->lockedTaskIds( $personId, $row->id, $work->id, $facts );
-					$remainingIds = array_values( array_filter( $work->itemIds, static fn( int $id ): bool => ! in_array( $id, $locked, true ) && 'pending' !== ( $verdicts[ $id ]['verdict'] ?? '' ) ) );
-					$attemptsUsed = $work->maxAttempts > 0 ? $this->submissionService->workAttemptsUsed( $personId, $row->id, $work->id, $facts ) : 0;
-					if ( array() === $remainingIds || ( $work->maxAttempts > 0 && $attemptsUsed >= $work->maxAttempts ) ) {
-						$unsolved = null;
-					} else {
-						$unsolved['remaining'] = count( $remainingIds );
-						$unsolved['first_task_id'] = $remainingIds[0];
+				$practiceSnapshot = $aggregate?->taskwisePracticeVerdicts();
+				if ( null !== $practiceSnapshot ) {
+					$progress = PracticeProgressDTO::fromWork( $work, $practiceSnapshot, $taskRows[ $work->id ] ?? array() );
+					$completedCount = $progress->completed;
+					$pending = $progress->pending > 0;
+					$correct = $progress->completed === $progress->total;
+					$remainingIds = array_keys( array_filter( $progress->verdicts, static fn( array $v ): bool => ! $v['accepted'] && ! in_array( $v['verdict'], array( 'correct', 'pending' ), true ) ) );
+					$unsolved = array() === $remainingIds ? null : array(
+						'remaining' => $progress->remaining, 'total' => $progress->total, 'first_task_id' => $remainingIds[0],
+					);
+				} else {
+					$decoded = json_decode( (string) ( $aggregate?->answerText ?? '' ), true );
+					$verdicts = is_array( $decoded ) ? $decoded : array();
+					$pending = false;
+					$correct = true;
+					$completedCount = 0;
+					foreach ( $work->itemIds as $taskId ) {
+						$verdict = $verdicts[ $taskId ]['verdict'] ?? '';
+						$pending = $pending || 'pending' === $verdict;
+						$correct = $correct && 'correct' === $verdict;
+						if ( 'correct' === $verdict ) {
+							++$completedCount;
+						}
+					}
+					$correct = $correct || ( $aggregate?->isCredited() ?? false );
+					$unsolved = $correct ? null : ( $aggregate ? $this->unsolvedOf( $work, $aggregate ) : array(
+						'remaining' => count( $work->itemIds ), 'total' => count( $work->itemIds ), 'first_task_id' => $work->itemIds[0],
+					) );
+					if ( null !== $unsolved ) {
+						$facts = $submissions[ $row->progressId() ] ?? array();
+						$locked = $this->submissionService->lockedTaskIds( $personId, $row->id, $work->id, $facts );
+						$remainingIds = array_values( array_filter( $work->itemIds, static fn( int $id ): bool => ! in_array( $id, $locked, true ) && 'pending' !== ( $verdicts[ $id ]['verdict'] ?? '' ) ) );
+						$attemptsUsed = WorkType::Practice !== $work->workType && $work->maxAttempts > 0 ? $this->submissionService->workAttemptsUsed( $personId, $row->id, $work->id, $facts ) : 0;
+						if ( array() === $remainingIds || ( WorkType::Practice !== $work->workType && $work->maxAttempts > 0 && $attemptsUsed >= $work->maxAttempts ) ) {
+							$unsolved = null;
+						} else {
+							$unsolved['remaining'] = count( $remainingIds );
+							$unsolved['first_task_id'] = $remainingIds[0];
+						}
 					}
 				}
 				if ( null !== $unsolved ) {
+					$remaining += $unsolved['remaining'];
 					$item = array(
 						'status' => 'active',
 						'title' => $work->title,
 						'kind' => $work->workType->label(),
 						'topic' => ( $ctx->lessonMap[ $row->id ]['topic'] ?? '' ) ?: $work->title,
 						'subject' => $ctx->groups[ $row->groupId ]['subject'] ?? '',
+						'completed' => $completedCount,
 						'player_url' => (string) add_query_arg( array( 'task' => $unsolved['first_task_id'] ), $url ),
 					) + $unsolved;
 					if ( WorkType::Homework === $work->workType ) {
-						$homeworks[] = $item;
-						if ( count( $homeworks ) >= $limit ) {
-							break 2;
+						if ( count( $homeworks ) < $limit ) {
+							$homeworks[] = $item;
 						}
 					} elseif ( count( $practices ) < $limit ) {
 						$practices[] = $item;
@@ -231,7 +253,7 @@ class LearnerScheduleSection {
 				}
 			}
 		}
-		return array( 'homework' => $homeworks[0] ?? $result, 'works' => array_slice( array_merge( $homeworks, $practices ), 0, $limit ) );
+		return array( 'homework' => $homeworks[0] ?? $result, 'works' => array_slice( array_merge( $homeworks, $practices ), 0, $limit ), 'remaining' => $remaining );
 	}
 
 	/**
@@ -241,7 +263,7 @@ class LearnerScheduleSection {
 	 * @return array{remaining: int, total: int, first_task_id: int}|null
 	 */
 	private function unsolvedOf( WorkDTO $work, ?SubmissionDTO $aggregate ): ?array {
-		if ( null === $aggregate || ( $work->maxAttempts > 0 && $aggregate->attemptCount >= $work->maxAttempts ) || array() === $work->itemIds ) {
+		if ( null === $aggregate || ( WorkType::Practice !== $work->workType && $work->maxAttempts > 0 && $aggregate->attemptCount >= $work->maxAttempts ) || array() === $work->itemIds ) {
 			return null;
 		}
 

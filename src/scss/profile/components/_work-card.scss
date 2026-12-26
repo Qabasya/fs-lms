@@ -96,6 +96,7 @@
   min-width: 0;
 }
 
+.wmark--accepted,
 .wmark--correct   { background: var(--ok-soft); color: var(--ok-ink); }
 .wmark--corrected { background: var(--wait-soft); color: var(--wait); }
 .wmark--incorrect { background: var(--err-soft); color: var(--err); }

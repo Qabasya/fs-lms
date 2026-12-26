@@ -44,6 +44,26 @@ class BatchCheckService {
 		return null !== $post && $this->resolver->resolveEnum( $post )->isFileOnlyAnswer();
 	}
 
+	/** Only answer shapes supported by the practice player, resolved on the server. */
+	public function practiceTemplate( int $taskId ): ?TaskTemplate {
+		$post = $this->posts->get( $taskId );
+		if ( null === $post ) {
+			return null;
+		}
+		$template = $this->resolver->resolveEnum( $post );
+		return $template->needsManualReview() || ( $template->allowsInlineCheck() && ! $template->isSurveyOnly() && $this->checkers->has( $template ) ) ? $template : null;
+	}
+
+	public function hasPracticeAnswer( TaskTemplate $template, mixed $answer ): bool {
+		if ( $template->hasCodeField() && is_array( $answer ) ) {
+			$answer = $answer[ $template->isCodeOnlyAnswer() ? 'code' : 'text' ] ?? '';
+		}
+		if ( ! is_array( $answer ) ) {
+			return is_scalar( $answer ) && '' !== trim( (string) $answer );
+		}
+		return array() !== array_filter( $answer, static fn( $value ): bool => is_scalar( $value ) && '' !== trim( (string) $value ) );
+	}
+
 	/**
 	 * Проверяет набор ответов ученика.
 	 *

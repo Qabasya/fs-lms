@@ -41,7 +41,7 @@ test( 'ученику доступны ДЗ и счётчик экзамена �
 	assert.equal( tiles[ 0 ].value, 'Домашнее задание пока не задано' );
 } );
 
-test( 'без даты экзамена ученик получает ДЗ и «Осталось исправить»', () => {
+test( 'без даты экзамена ученик получает ДЗ и «Осталось выполнить»', () => {
 	assert.deepEqual( homeTileModels( { deadlines, attendance, exam_countdown: [], highlights: null }, { parent: false } ).map(t => t.id), ['homework', 'to_fix'] );
 } );
 
@@ -55,12 +55,12 @@ test( 'плитки пилота не входят в набор по умолч
 	const highlights = { streak: 5, to_fix: 3, last_result: { value: '72', note: 'Пробник · баллов' } };
 	const d = { deadlines, attendance, exam_countdown: [], highlights };
 
-	assert.deepEqual( homeTileModels( d, { parent: false } ).map( ( t ) => t.label ), [ 'Домашнее задание', 'Осталось исправить' ] );
+	assert.deepEqual( homeTileModels( d, { parent: false } ).map( ( t ) => t.label ), [ 'Домашнее задание', 'Осталось выполнить' ] );
 
 	const chosen = homeTileModels( d, { parent: false }, { tiles: [ 'deadlines', 'attendance', 'streak', 'to_fix', 'last_result' ] } );
 	assert.deepEqual( chosen.slice( 1 ).map( ( t ) => [ t.label, t.value ] ), [
 		[ 'Серия без пропусков', '5' ],
-		[ 'Осталось исправить', '3' ],
+		[ 'Осталось выполнить', '3' ],
 		[ 'Последний результат', '72' ],
 	] );
 	assert.equal( chosen[ 3 ].note, 'Пробник · баллов' );
@@ -70,7 +70,8 @@ test( 'у пилота серия и «осталось исправить» д�
 	const highlights = { streak: 0, to_fix: 0, last_result: null };
 	const tiles = homeTileModels( { deadlines, attendance, exam_countdown: [], highlights }, { parent: false }, { tiles: [ 'streak', 'to_fix', 'last_result' ] } );
 
-	assert.deepEqual( tiles.slice(1).map( ( t ) => [ t.label, t.value ] ), [ [ 'Серия без пропусков', '0' ], [ 'Осталось исправить', '0' ] ] );
+	assert.deepEqual( tiles.slice(1).map( ( t ) => [ t.label, t.value ] ), [ [ 'Серия без пропусков', '0' ], [ 'Осталось выполнить', 'Все задания выполнены' ] ] );
+	assert.equal(tiles.find(t => t.id === 'to_fix').tone, 'success');
 } );
 
 test( 'рейтинг с неполными баллами отмечается на плитке', () => {
@@ -79,3 +80,18 @@ test( 'рейтинг с неполными баллами отмечается 
 	assert.equal( ranking.value, 'Место не определено' );
 	assert.match( ranking.note, /3 балла \(неполный результат\)/ );
 } );
+
+test('ученик учитывает оставшиеся ДЗ и практику, даже если сданных работ с дедлайнами нет', () => {
+    const data = { deadlines: [], highlights: { streak: 0, to_fix: 0 }, to_fix: 0, remaining_work_tasks: 7, works: [{ remaining: 2 }] };
+    const layout = { tiles: ['to_fix'] };
+    const student = homeTileModels(data, {parent: false}, layout).find(t => t.id === 'to_fix');
+    assert.equal(student.value, '7');
+    assert.equal(student.label, 'Осталось выполнить');
+    assert.equal(student.tone, 'warning');
+    const complete = homeTileModels({...data, remaining_work_tasks: 0}, {parent: false}, layout).find(t => t.id === 'to_fix');
+    assert.equal(complete.value, 'Все задания выполнены');
+    assert.equal(complete.tone, 'success');
+    const parent = homeTileModels(data, {parent: true}, layout).find(t => t.id === 'to_fix');
+    assert.equal(parent.label, 'Осталось исправить');
+    assert.equal(parent.value, 'Все задания выполнены');
+});

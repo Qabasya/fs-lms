@@ -105,6 +105,10 @@ class WorkTaskCheckService {
 		$ids = $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) ?? array( $row->progressId() );
 		$storeId = $ids[0];
 		$contextId = $this->workProgress ? $row->id : $row->progressId();
+		if ( $this->submissions->hasTaskwisePractice( $studentPersonId, $contextId, $workId ) ) {
+			throw new CodedException( ErrorCode::WorkCheckKind, 'Практика уже работает в новом формате. Обновите страницу.' );
+		}
+
 		$attemptsUsed = $this->submissions->workAttemptsUsed( $studentPersonId, $contextId, $workId );
 		$maxAttempts = $this->submissions->continuationAttemptLimit( $studentPersonId, $row, $work ) ?? $work->maxAttempts;
 		if ( $maxAttempts > 0 && $attemptsUsed >= $maxAttempts ) {

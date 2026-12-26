@@ -24,8 +24,8 @@ class SubmissionRepository {
 	}
 
 	public function create( SubmissionInputDTO $dto ): int {
-		$this->wpdb->insert( $this->table, $dto->toArray() );
-		return (int) $this->wpdb->insert_id;
+		$inserted = $this->wpdb->insert( $this->table, $dto->toArray() );
+		return false === $inserted ? 0 : (int) $this->wpdb->insert_id;
 	}
 
 	public function update( int $id, array $data ): bool {
@@ -43,6 +43,24 @@ class SubmissionRepository {
 			return $operation();
 		} finally {
 			$this->wpdb->get_var( $this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $key ) );
+		}
+	}
+
+	/** Practice writes its task, attempt and aggregate together; never commit a caller's transaction. */
+	public function withPracticeTransaction( callable $operation ): mixed {
+		$nested = $this->wpdb->get_var( 'SELECT @@in_transaction' );
+		if ( null === $nested || 0 !== (int) $nested || false === $this->wpdb->query( 'START TRANSACTION' ) ) {
+			throw new \RuntimeException( 'Не удалось начать сохранение практики.' );
+		}
+		try {
+			$result = $operation();
+			if ( false === $this->wpdb->query( 'COMMIT' ) ) {
+				throw new \RuntimeException( 'Не удалось завершить сохранение практики.' );
+			}
+			return $result;
+		} catch ( \Throwable $error ) {
+			$this->wpdb->query( 'ROLLBACK' );
+			throw $error;
 		}
 	}
 
@@ -220,7 +238,7 @@ class SubmissionRepository {
 				"SELECT s.* FROM %i s
 				 INNER JOIN %i gl ON gl.id = s.group_lesson_id
 				 WHERE gl.group_id = %d AND s.task_id IS NULL
-				   AND s.status IN ( 'graded', 'submitted', 'pending_review' )
+				   AND ( s.status IN ( 'graded', 'submitted', 'pending_review' ) OR ( s.work_type = 'practice' AND s.status = 'assigned' AND s.submitted_at IS NOT NULL ) )
 				 ORDER BY COALESCE( s.graded_at, s.submitted_at ) DESC",
 				$this->table,
 				$this->glTable,
@@ -243,7 +261,7 @@ class SubmissionRepository {
 			$this->wpdb->prepare(
 				"SELECT * FROM %i
 				 WHERE student_person_id = %d AND task_id IS NULL
-				   AND status IN ( 'graded', 'submitted', 'pending_review' )
+				   AND ( status IN ( 'graded', 'submitted', 'pending_review' ) OR ( work_type = 'practice' AND status = 'assigned' AND submitted_at IS NOT NULL ) )
 				 ORDER BY COALESCE( graded_at, submitted_at ) DESC",
 				$this->table,
 				$studentPersonId
@@ -439,12 +457,16 @@ class SubmissionRepository {
 	 * Удаляет все сдачи ученика по одной работе занятия (агрегат + per-task строки).
 	 * Задача 11: сброс попыток ученика преподавателем.
 	 */
-	public function deleteAllByStudentWorkLesson( int $studentPersonId, int $groupLessonId, int $workId ): int {
-		return (int) $this->wpdb->delete( $this->table, array(
+	public function deleteAllByStudentWorkLesson( int $studentPersonId, int $groupLessonId, int $workId, bool $strict = false ): int {
+		$deleted = $this->wpdb->delete( $this->table, array(
 			'student_person_id' => $studentPersonId,
 			'group_lesson_id'   => $groupLessonId,
 			'work_id'           => $workId,
 		) );
+		if ( $strict && false === $deleted ) {
+			throw new \RuntimeException( 'Не удалось удалить результаты практики.' );
+		}
+		return (int) $deleted;
 	}
 	/** Completed work references without hydrating submission DTOs. */
 	public function completedWorksForLessons( int $studentId, array $lessonIds ): array {
@@ -452,8 +474,8 @@ class SubmissionRepository {
 		foreach ( array_chunk( array_values( array_unique( $lessonIds ) ), 500 ) as $ids ) {
 			$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 			$rows = $this->wpdb->get_results( $this->wpdb->prepare(
-				"SELECT DISTINCT group_lesson_id, work_id FROM %i WHERE student_person_id = %d AND group_lesson_id IN ($placeholders) AND status IN (%s, %s)",
-				array_merge( array( $this->table, $studentId ), $ids, array( SubmissionStatus::Submitted->value, SubmissionStatus::Graded->value ) )
+				"SELECT DISTINCT group_lesson_id, work_id FROM %i WHERE student_person_id = %d AND group_lesson_id IN ($placeholders) AND status IN (%s, %s) AND (work_type <> %s OR task_id IS NULL)",
+				array_merge( array( $this->table, $studentId ), $ids, array( SubmissionStatus::Submitted->value, SubmissionStatus::Graded->value, \Inc\Enums\Course\WorkType::Practice->value ) )
 			), ARRAY_A );
 			foreach ( $rows ?: array() as $row ) {
 				$result[ (int) $row['group_lesson_id'] ][ (int) $row['work_id'] ] = true;

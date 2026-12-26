@@ -532,6 +532,25 @@ a.prof-stat-tile {
 .prof-stat-tile--homework { min-width: 0; overflow-wrap: anywhere; }
 .prof-stat-tile.prof-stat-tile--homework .st-val { font-size: rem(20); line-height: 1.35; }
 
+.prof-homework-progress {
+  display: block;
+  width: 100%;
+  height: rem(8);
+  margin-top: rem(10);
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: rem(8);
+  background: var(--surface-2);
+  color: var(--accent);
+  accent-color: var(--accent);
+
+  &::-webkit-progress-bar { background: var(--surface-2); }
+  &::-webkit-progress-value { background: currentcolor; border-radius: rem(8); }
+  &::-moz-progress-bar { background: currentcolor; border-radius: rem(8); }
+  &.is-complete { color: var(--ok); accent-color: var(--ok); }
+}
+
 .prof-home-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

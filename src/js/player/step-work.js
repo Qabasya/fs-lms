@@ -19,6 +19,7 @@
  * черновиком, поэтому перезагрузка страницы отсчёт не сбрасывает. На сервер
  * уходят секунды ДО сдачи — сервер откладывает их от своих часов.
  */
+import { mountPractice } from './step-practice.js';
 import { restoreWorkAnswer, retryAvailable, workEntryMode, surveyRoundKey, readSurveyRound } from './work-retry.js';
 import { workLessonResultText } from '../common/work-lesson-result.js';
 import { highlightWiring } from '../common/wiring-highlight.js';
@@ -60,6 +61,10 @@ function mountWork( panel, root ) {
 
 	let state;
 	try { state = JSON.parse( root.dataset.state || '{}' ); } catch { state = {}; }
+	if ( state.practice ) {
+		mountPractice( panel, root, core, state, vars );
+		return;
+	}
 	state.task_results    = state.task_results || {};
 	// Решения вопросов опроса: task_id → HTML; сервер кладёт сюда только открытые (после верного ответа или исчерпания попыток).
 	state.solutions       = state.solutions && 'object' === typeof state.solutions ? state.solutions : {};

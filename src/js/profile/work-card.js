@@ -19,6 +19,7 @@ const BADGE_MOD = { 'СР': 'sr', 'ПР': 'pr', 'ДЗ': 'dz', 'КР': 'kr', 'Э�
 const MARK_ICON = {
     correct:   () => icoCheck(12),
     corrected: () => icoCheck(12),
+    accepted:  () => icoCheck(12),
     incorrect: () => icoCross(11),
     pending:   () => icoClock(12),
     missed:    () => '–',
@@ -26,7 +27,7 @@ const MARK_ICON = {
     remaining: () => '–',
 };
 
-const MARK_TITLE = { correct: 'Решено', corrected: 'Решено с исправлением', incorrect: 'Не решено', pending: 'На проверке', missed: 'Не сдано', unanswered: 'Нерешено', remaining: 'К этому занятию ещё не решено' };
+const MARK_TITLE = { correct: 'Решено', corrected: 'Решено с исправлением', accepted: 'Принято преподавателем', incorrect: 'Не решено', pending: 'На проверке', missed: 'Не сдано', unanswered: 'Нерешено', remaining: 'К этому занятию ещё не решено' };
 
 /**
  * @param {Object}   card

@@ -12,7 +12,7 @@ import { esc, toast, fmtNum, fmtDateTime, fmtDuration } from './utils.js';
 import { icoChevronLeft } from '../common/icons.js';
 import { createApi } from './api.js';
 import { confirmPopover } from '../common/components/popconfirm.js';
-import { renderTask, hybridGradeBlock, VERDICT_LABEL, verdictKey } from './task-render.js';
+import { renderTask, hybridGradeBlock, VERDICT_LABEL, verdictKey, taskFilesBlock } from './task-render.js';
 import { scanCard, wireScanUpload } from './exams/exam-scan.js';
 import { resultCaption } from './exams/exam-result.js';
 import { ajaxErrorText, copyToClipboard } from '../common/utils.js';
@@ -84,7 +84,7 @@ export async function openWorkReview(sourceType, sourceId, from, { keepScroll = 
     // для работ (submission), у экзаменов каждая попытка и так отдельная запись.
     // Не критично для основного экрана — молчаливо пропускаем при сбое.
     let history = [];
-    if ('work' === d.kind && d.submission_id) {
+    if ('work' === d.kind && d.submission_id && !d.taskwise_practice) {
         try {
             const r = await reviewApi('getAttemptHistory', { submission_id: d.submission_id });
             history = r?.attempts || [];
@@ -136,11 +136,11 @@ function render(d, history = []) {
     // Tasks.md п. 6: работа с разбором по заданиям не имеет единой формы оценки
     // (оценивание поштучное, D4) — без этой кнопки её нечем было вывести из
     // состояния «ждёт проверки» в «проверена».
-    const canComplete = d.kind === 'work' && d.submission_id && OPEN_STATUSES.includes(d.status);
+    const canComplete = d.kind === 'work' && !d.taskwise_practice && d.submission_id && OPEN_STATUSES.includes(d.status);
 
     // «Засчитать работу»: все ещё не зачтённые задания получают полный балл. Только работа и только те задания,
     // которые можно засчитать поштучно (у них есть строка сдачи задания).
-    const creditableTasks = d.kind === 'work' && batchGradeApi && d.submission_id && !d.gradable
+    const creditableTasks = d.kind === 'work' && !d.taskwise_practice && batchGradeApi && d.submission_id && !d.gradable
         ? (d.tasks || []).filter((t) => t.task_submission_id && 'correct' !== t.verdict)
         : [];
 
@@ -174,7 +174,7 @@ function render(d, history = []) {
                 <button class="wr-back">${icoChevronLeft(16)} Назад</button>
                 <div class="wr-head-main">
                     <div class="smh-title">${esc(d.title)}${isExam && d.participant_name ? ' · ' + esc(d.participant_name) : ''}${isExam && d.participation_id ? ' · ID работы ' + esc(d.participation_id) : ''}</div>
-                    <div class="smh-meta" id="smhMeta">${d.kind === 'exam' ? 'Экзамен' : 'Работа'} · ${esc(isExam ? (d.result_status_label || d.status) : (STATUS_LABEL[d.status] || d.status))} · ${esc(scoreLine)}${durationMeta(d.duration_sec)}${d.is_late ? ' · <span class="smh-late">Просрочено</span>' : ''}</div>
+                    <div class="smh-meta" id="smhMeta">${d.kind === 'exam' ? 'Экзамен' : 'Работа'} · ${esc(isExam ? (d.result_status_label || d.status) : (d.taskwise_practice && d.status === 'assigned' ? 'В процессе' : (STATUS_LABEL[d.status] || d.status)))} · ${esc(scoreLine)}${durationMeta(d.duration_sec)}${d.is_late ? ' · <span class="smh-late">Просрочено</span>' : ''}</div>
                     ${showApproval ? `<div class="smh-meta" id="wrApprovalReason"${approvalReason ? '' : ' hidden'}>${esc(approvalReason)}</div>` : ''}
                 </div>
                 <div class="smh-actions">
@@ -214,6 +214,7 @@ function render(d, history = []) {
         wireTaskCredit(wrRoot, d);
     };
     wireLiveTaskControls();
+    if (d.taskwise_practice) wirePracticeHistory(wrRoot, d.submission_id);
     initCodeBlocks();
 
     if (d.gradable) { wireGrading(wrRoot, d.submission_id); }
@@ -255,6 +256,55 @@ function wireGuestResultLink(root, d) {
             toast(await copyToClipboard(url) ? 'Ссылка скопирована. Передайте её участнику.' : `Не удалось скопировать. Ссылка: ${url}`);
         } catch (e) { toast(ajaxErrorText(e, 'Не удалось выдать ссылку'), 'error'); }
         btn.disabled = false;
+    });
+}
+
+/** История одной задачи: ответ на момент отправки, текущая оценка остаётся выше. */
+export function practiceHistoryHtml(data) {
+    const attempts = data.attempts || [];
+    if (!attempts.length) return '<div class="sum-task-ans">Попыток пока нет.</div>';
+    const rows = attempts.map(a => `<div class="wr-practice-attempt">
+        <div class="sum-task-head">
+            <strong>Попытка ${esc(String(a.number))}</strong>
+            ${a.preliminary ? '<span class="st-time">Предварительная проверка</span>' : ''}
+            <span class="sum-verdict sv-${esc(a.verdict)}">${esc(a.verdict === 'pending' ? 'Отправлено на проверку' : (VERDICT_LABEL[a.verdict] || a.verdict))}</span>
+            <span class="st-time">${esc(fmtDateTime(a.submitted_at))}</span>
+            ${a.score != null ? `<span>${esc(fmtNum(a.score))} / ${esc(fmtNum(a.max_score))} б.</span>` : ''}
+        </div>
+        ${a.answer != null ? `<div class="sum-task-ans"><span class="sta-label">Ответ:</span> <span class="sta-val">${esc(a.answer)}</span></div>` : ''}
+        ${a.code ? `<pre class="wr-practice-code">${esc(a.code)}</pre>` : ''}
+        ${a.files?.length ? taskFilesBlock(a.files) : ''}
+        ${a.file_unavailable ? '<div class="sum-task-ans">Файл старой попытки недоступен.</div>' : ''}
+    </div>`).join('');
+    return rows + (data.pages > 1 ? `<div class="wr-practice-pagination">
+        <button type="button" class="prof-btn prof-btn-sm" data-history-page="${data.page - 1}" ${data.page <= 1 ? 'disabled' : ''}>Назад</button>
+        <span>Страница ${Number(data.page)} из ${Number(data.pages)}</span>
+        <button type="button" class="prof-btn prof-btn-sm" data-history-page="${data.page + 1}" ${data.page >= data.pages ? 'disabled' : ''}>Далее</button>
+    </div>` : '');
+}
+
+function wirePracticeHistory(root, submissionId) {
+    root.querySelectorAll('.wr-practice-history').forEach(panel => {
+        const body = panel.querySelector('[data-practice-history-body]');
+        let loaded = false;
+        let busy = false;
+        async function load(page) {
+            if (busy) return;
+            busy = true;
+            body.innerHTML = '<div class="sum-task-ans">Загрузка…</div>';
+            try {
+                const data = await reviewApi('getAttemptHistory', { submission_id: submissionId, task_id: Number(panel.dataset.taskId), page });
+                body.innerHTML = practiceHistoryHtml(data);
+                loaded = true;
+            } catch (e) {
+                body.innerHTML = `<div class="sum-task-ans">${esc(ajaxErrorText(e, 'Не удалось загрузить историю'))} <button type="button" class="prof-btn prof-btn-sm" data-history-page="${page}">Повторить</button></div>`;
+            } finally { busy = false; }
+        }
+        panel.addEventListener('toggle', () => { if (panel.open && !loaded) load(1); });
+        body.addEventListener('click', e => {
+            const button = e.target.closest('[data-history-page]');
+            if (button && !button.disabled) load(Number(button.dataset.historyPage));
+        });
     });
 }
 
@@ -412,7 +462,7 @@ function durationMeta(sec) {
 
 /* Контекст общего renderer'а задач: режим manage; оценивать можно, только если для источника подключён транспорт. */
 function taskContext(d) {
-    return { mode: 'manage', kind: d.kind, canGradeAttempt: !!attemptGradeApi && (!d.hybrid || !d.approved_at), canGradeBatch: !!batchGradeApi };
+    return { mode: 'manage', kind: d.kind, taskwisePractice: !!d.taskwise_practice, canGradeAttempt: !!attemptGradeApi && (!d.hybrid || !d.approved_at), canGradeBatch: !!batchGradeApi };
 }
 
 /* D18: «Утвердить работу» — единственное явное действие учителя для ЕГЭ (без
@@ -652,10 +702,23 @@ function wireSubmissionTaskGrading(root) {
 
             btn.disabled = true;
             try {
-                await batchGradeApi('gradeTask', { submission_id: submissionId, score, feedback });
+                await batchGradeApi('gradeTask', { submission_id: submissionId, score, feedback, review_revision: box.dataset.reviewRevision || '' });
                 toast('Оценка сохранена');
                 reload();
             } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+        });
+        const returnBtn = box.querySelector('.stg-return');
+        returnBtn?.addEventListener('click', async () => {
+            const fb = box.querySelector('.stg-fb');
+            const feedback = fb.value.trim();
+            if (!feedback) { toast('Укажите комментарий для возврата', 'error'); fb.focus(); return; }
+            returnBtn.disabled = true;
+            btn.disabled = true;
+            try {
+                await reviewApi('returnSubmission', { submission_id: +box.dataset.submissionId, feedback, review_revision: box.dataset.reviewRevision || '' });
+                toast('Задание возвращено на доработку');
+                reload();
+            } catch (e) { toast(e.message, 'error'); returnBtn.disabled = false; btn.disabled = false; }
         });
     });
 }
@@ -699,6 +762,7 @@ function wireTaskCredit(root, d) {
                 } else {
                     await batchGradeApi('gradeTask', {
                         submission_id: +box.dataset.submissionId,
+                        review_revision: box.dataset.reviewRevision || '',
                         score: box.dataset.max || '1',
                         feedback,
                     });
@@ -756,7 +820,7 @@ function wireCreditRevoke(box, btn, d) {
                     ...versionParams(d),
                 });
             } else {
-                await batchGradeApi('gradeTask', { submission_id: +box.dataset.submissionId, revoke_credit: '1' });
+                await batchGradeApi('gradeTask', { submission_id: +box.dataset.submissionId, revoke_credit: '1', review_revision: box.dataset.reviewRevision || '' });
             }
             toast('Зачёт отменён');
             reload();

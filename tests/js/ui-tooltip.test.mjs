@@ -112,3 +112,22 @@ test('scroll, touch, removal and positioning at viewport boundaries', () => {
     assert.deepEqual(anchorTooltipPosition({ left: 790, top: 590, bottom: 610, width: 30 }, 180, 30, 800, 600), { left: 610, top: 554 });
     TooltipComponent.destroy(f.doc);
 });
+
+
+test('icon-only table actions reuse the shared tooltip and retain an accessible name', () => {
+    const f = fixture();
+    TooltipComponent.init(f.doc);
+    const action = f.trigger('');
+    action.removeAttribute('data-tooltip');
+    action.setAttribute('title', 'Удалить');
+    action.textContent = '';
+    action.closest = selector => selector.includes('.prof-app') ||
+        (selector.includes('[data-tooltip]') && action.hasAttribute('data-tooltip')) ? action : null;
+    f.dispatch('focusin', action);
+    assert.equal(f.tip.textContent, 'Удалить');
+    assert.equal(action.hasAttribute('title'), false);
+    assert.equal(action.getAttribute('aria-label'), 'Удалить');
+    f.dispatch('focusout', action);
+    assert.equal(f.tip.hidden, true);
+    TooltipComponent.destroy(f.doc);
+});

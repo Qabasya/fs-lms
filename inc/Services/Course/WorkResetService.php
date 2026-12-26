@@ -4,6 +4,9 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Course;
 
+use Inc\DTO\Course\SubmissionDTO;
+use Inc\Enums\Course\WorkType;
+use Inc\Repositories\WPDBRepositories\StudentProgressLock;
 use Inc\Enums\Profile\LearnerScreen;
 use Inc\Repositories\WPDBRepositories\AssessmentAnswerRepository;
 use Inc\Enums\Course\AttemptSource;
@@ -46,6 +49,7 @@ class WorkResetService {
 		private readonly AssessmentManager           $assessments,
 		private readonly WorkManager                 $works,
 		private readonly ?WorkProgressService        $workProgress = null,
+		private readonly StudentProgressLock $studentLock = new StudentProgressLock(),
 	) {}
 
 	/**
@@ -139,14 +143,36 @@ class WorkResetService {
 			return -1;
 		}
 
+		if ( WorkType::Practice !== $sub->workType ) {
+			return $this->resetSubmissionLocked( $sub );
+		}
+		return $this->studentLock->run( $sub->studentPersonId, function () use ( $sub ): int {
+			if ( $this->submissions->find( $sub->id ) != $sub ) {
+				return -1;
+			}
+			$this->workProgress?->invalidate( $sub->studentPersonId, $sub->workId );
+			try {
+				return $this->resetSubmissionLocked( $sub );
+			} finally {
+				$this->workProgress?->invalidate( $sub->studentPersonId, $sub->workId );
+			}
+		} );
+	}
+
+	private function resetSubmissionLocked( SubmissionDTO $sub ): int {
 		$row = $this->workProgress ? $this->groupLessons->find( $sub->groupLessonId ) : null;
 		$ids = ( $row ? $this->workProgress->lessonIds( $row, $sub->studentPersonId, $sub->workId ) : null ) ?? array( $sub->groupLessonId );
-		$deleted = 0;
-		foreach ( array_unique( array_merge( $ids, array( $sub->groupLessonId ) ) ) as $id ) {
-			$deleted += $this->submissions->deleteAllByStudentWorkLesson( $sub->studentPersonId, $id, $sub->workId );
-			$this->taskAttempts->deleteByStudentStep( $sub->studentPersonId, $id, AttemptSource::workStepKey( $sub->workId ) );
-			$this->workTaskChecks->deleteByStudentWork( $sub->studentPersonId, $id, $sub->workId );
-		}
+		$strict = WorkType::Practice === $sub->workType;
+		$delete = function () use ( $sub, $ids, $strict ): int {
+			$deleted = 0;
+			foreach ( array_unique( array_merge( $ids, array( $sub->groupLessonId ) ) ) as $id ) {
+				$deleted += $this->submissions->deleteAllByStudentWorkLesson( $sub->studentPersonId, $id, $sub->workId, $strict );
+				$this->taskAttempts->deleteByStudentStep( $sub->studentPersonId, $id, AttemptSource::workStepKey( $sub->workId ), $strict );
+				$this->workTaskChecks->deleteByStudentWork( $sub->studentPersonId, $id, $sub->workId, $strict );
+			}
+			return $deleted;
+		};
+		$deleted = $strict ? $this->submissions->withPracticeTransaction( $delete ) : $delete();
 		$this->workProgress?->invalidate( $sub->studentPersonId, $sub->workId );
 
 		PluginLogger::warning(

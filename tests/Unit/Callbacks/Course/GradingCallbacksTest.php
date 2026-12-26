@@ -151,6 +151,28 @@ class GradingCallbacksTest extends TestCase {
 		self::assertCount( 1, $r->payload['attempts'] );
 	}
 
+	public function test_practice_history_is_denied_to_unassigned_teacher(): void {
+		$this->submissions->method( 'find' )->willReturn( $this->submissionFixture() );
+		$this->groupLessons->method( 'find' )->willReturn( $this->groupLessonFixture( 9 ) );
+		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->workDetail->expects( self::never() )->method( 'practiceAttemptHistory' );
+		$_POST = array( 'submission_id' => '5', 'task_id' => '42', 'page' => '2' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetWorkAttemptHistory() )->success );
+	}
+
+	public function test_practice_history_returns_only_requested_page(): void {
+		$this->submissions->method( 'find' )->willReturn( $this->submissionFixture() );
+		$this->groupLessons->method( 'find' )->willReturn( $this->groupLessonFixture( 9 ) );
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->workDetail->expects( self::never() )->method( 'attemptHistory' );
+		$this->workDetail->expects( self::once() )->method( 'practiceAttemptHistory' )->with( 5, 42, 2 )
+			->willReturn( array( 'attempts' => array(), 'page' => 2, 'pages' => 3 ) );
+		$_POST = array( 'submission_id' => '5', 'task_id' => '42', 'page' => '2' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxGetWorkAttemptHistory() );
+		self::assertTrue( $r->success );
+		self::assertSame( 2, $r->payload['page'] );
+	}
+
 	private function examAttempt(): AttemptDTO {
 		return AttemptDTO::fromArray( array(
 			'id' => 5, 'assessment_id' => 1, 'student_person_id' => 9001, 'attempt_number' => 1,

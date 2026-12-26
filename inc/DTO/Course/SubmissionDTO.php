@@ -42,6 +42,50 @@ readonly class SubmissionDTO {
 		return null === $this->taskId && 0 === $this->attemptCount && null !== $this->gradedByUserId;
 	}
 
+	/** Opaque revision of the exact answer and grade shown to the teacher. */
+	public function reviewRevision(): string {
+		return hash( 'sha256', serialize( $this ) );
+	}
+
+	/** New practice snapshots explicitly carry the acceptance flag on every task. */
+	public function taskwisePracticeVerdicts(): ?array {
+		if ( WorkType::Practice !== $this->workType || null !== $this->taskId ) {
+			return null;
+		}
+		$verdicts = json_decode( (string) $this->answerText, true );
+		if ( ! is_array( $verdicts ) || array() === $verdicts ) {
+			return null;
+		}
+		foreach ( $verdicts as $verdict ) {
+			if ( ! is_array( $verdict ) || ! array_key_exists( 'accepted', $verdict ) ) {
+				return null; // Legacy batch snapshot; preserve its original semantics.
+			}
+		}
+		return $verdicts;
+	}
+
+	/** All student actions are done but at least one task still needs a teacher. */
+	public function practiceAwaitingReview(): bool {
+		$verdicts = $this->taskwisePracticeVerdicts();
+		if ( SubmissionStatus::PendingReview !== $this->status || null === $verdicts ) {
+			return false;
+		}
+		foreach ( $verdicts as $verdict ) {
+			if ( ! ( $verdict['accepted'] ?? false ) && ! in_array( $verdict['verdict'] ?? '', array( 'correct', 'pending' ), true ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** A started taskwise practice is not a submitted work until all student actions are done. */
+	public function allAnswersSubmitted(): bool {
+		if ( null === $this->taskwisePracticeVerdicts() ) {
+			return true; // Keep existing batch semantics.
+		}
+		return SubmissionStatus::Graded === $this->status || $this->practiceAwaitingReview();
+	}
+
 	public function isLate(): bool {
 		if ( null === $this->submittedAt || null === $this->dueAt ) {
 			return false;

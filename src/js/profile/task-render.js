@@ -19,6 +19,7 @@ export const VERDICT_LABEL = {
     partial: 'Частично верно',
     unanswered: 'Нерешено',
     pending: 'На проверке',
+    returned: 'На доработке',
 };
 
 /**
@@ -85,7 +86,7 @@ export function renderTask(t, ctx = {}) {
     // только для задач с t.gradable (file_answer_task/alternative_conditions_task/
     // robo_task, TaskTemplate::needsManualReview()); авто-проверяемые задачи работы — только
     // condition/answer/correct, без input'ов (как non-gradable экзаменационные).
-    const canGradeSubmissionTask = manage && kind === 'work' && t.gradable && t.task_submission_id && canGradeBatch;
+    const canGradeSubmissionTask = manage && kind === 'work' && t.gradable && t.task_submission_id && canGradeBatch && t.verdict !== 'returned';
     // Эталон — только там, где он что-то объясняет: у решённой задачи он дублирует
     // ответ ученика (Tasks.md, п. 1). На ручной проверке (pending) остаётся —
     // именно по нему преподаватель и ставит балл. Условие общее для обоих режимов.
@@ -119,11 +120,12 @@ export function renderTask(t, ctx = {}) {
                 <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
             </div>` : canGradeSubmissionTask ? `
-            <div class="sum-task-grade sum-task-grade--batch${gradedCls}" data-submission-id="${t.task_submission_id}" data-max="${t.max_score ?? 1}">
+            <div class="sum-task-grade sum-task-grade--batch${gradedCls}" data-submission-id="${t.task_submission_id}" data-review-revision="${esc(t.review_revision || '')}" data-max="${t.max_score ?? 1}">
                 <input type="number" class="stg-score" step="1" min="0" value="${gradeValue}" placeholder="балл"${dis}>
                 <span class="stg-of">/ ${t.max_score != null ? fmtNum(t.max_score) : '1'}</span>
                 <textarea class="stg-fb" rows="1" placeholder="комментарий"${dis}>${t.feedback ? esc(t.feedback) : ''}</textarea>
                 ${gradeSaveButton(locked)}
+                ${t.can_return ? '<button type="button" class="prof-btn prof-btn-sm stg-return">На доработку</button>' : ''}
             </div>` : '';
     // Есть форма оценки («Оценить») — отдельный «Засчитать задание» не нужен: полный балл ставится там же.
     // Автопроверяемое задание, зачтённое преподавателем: для таких `graded_by_user_id` пишет только зачёт
@@ -133,7 +135,7 @@ export function renderTask(t, ctx = {}) {
         (kind === 'exam' && t.task_id && !t.manual && canGradeAttempt)
         || (kind === 'work' && t.task_submission_id && !t.gradable && canGradeBatch)
     );
-    const creditAttrs = `data-submission-id="${t.task_submission_id ?? ''}" data-task-id="${t.task_id ?? ''}" data-max="${t.max_score ?? 1}"`;
+    const creditAttrs = `data-submission-id="${t.task_submission_id ?? ''}" data-review-revision="${esc(t.review_revision || '')}" data-task-id="${t.task_id ?? ''}" data-max="${t.max_score ?? 1}"`;
     const credit = credited ? `
             <div class="sum-task-credit" ${creditAttrs}>
                 <button class="prof-btn prof-btn-sm prof-btn-danger stg-uncredit">Отменить зачёт</button>
@@ -166,6 +168,7 @@ export function renderTask(t, ctx = {}) {
             ${t.hybrid && (t.paper_answer ?? t.manual) && !canGrade ? hybridReadOnlyRubric(t) : ''}
             ${grade}
             ${credit}
+            ${manage && ctx.taskwisePractice && t.task_id ? `<details class="wr-practice-history" data-task-id="${Number(t.task_id)}"><summary>История попыток</summary><div data-practice-history-body></div></details>` : ''}
         </div>`;
 }
 

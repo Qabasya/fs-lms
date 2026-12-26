@@ -47,6 +47,10 @@ class WorkPointsRecalculationService {
 
 	/** null — недостаточно данных; пустой массив — пересчёт ничего не изменит. */
 	private function plan( SubmissionDTO $aggregate ): ?array {
+		// This legacy CLI recomputes batch prices. Never rewrite a live practice snapshot.
+		if ( null !== $aggregate->taskwisePracticeVerdicts() ) {
+			return null;
+		}
 		$work = $this->works->get( $aggregate->workId );
 		$snapshot = json_decode( (string) $aggregate->answerText, true );
 		$rows = $this->submissions->listPerTaskByStudentWorkLesson( $aggregate->studentPersonId, $aggregate->groupLessonId, $aggregate->workId );

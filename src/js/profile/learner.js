@@ -143,7 +143,7 @@ function deadlinesSectionHtml(d) {
             ${works.map(work => `<a class="prof-work-item prof-lesson-go is-clickable" href="${esc(work.player_url)}">
                 <div class="prof-work-ico att">${icoBook(18)}</div>
                 <div class="prof-work-main"><div class="prof-work-title">${esc(work.title || work.topic)}</div>
-                <div class="prof-work-sub">${[work.kind, work.subject, work.topic !== work.title && work.topic, `Осталось ${work.remaining} из ${work.total}`].filter(Boolean).map(esc).join(' · ')}</div></div>
+                <div class="prof-work-sub">${esc(`Осталось ${work.remaining} из ${work.total}`)}</div></div>
             </a>`).join('') || empty('Все работы выполнены или пока не заданы.')}
         </section>`;
     }
@@ -168,7 +168,7 @@ function mountHomeCourses(root, courses) {
         return `<button type="button" class="${active ? 'on' : ''}" aria-pressed="${active}" data-tooltip-placement="anchor" data-tooltip="${esc(course.title)}" data-course-key="${esc(courseKey(course))}">${esc(course.title)}</button>`;
     }).join('');
     const lesson = latestAvailableLesson(selected);
-    card.innerHTML = `<div class="prof-card-head"><h3>Мои курсы</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
+    card.innerHTML = `<div class="prof-card-head"><h3>Последний урок</h3>${tabs ? `<div class="prof-seg ch-act">${tabs}</div>${compactSegmentHtml('Выбрать курс', selected.title)}` : ''}</div>
         ${lesson ? `<a class="sc-row open click prof-home-course-row sc-subject-row ${scheduleTone('group', selected.subject_key)}" href="${esc(lesson.player_url)}">
             <span class="sc-num">${esc(lesson.num)}</span>${scLessonText(lesson)}
             <span class="sc-go">Открыть →</span></a>` : empty(selected ? 'Пока нет доступных уроков.' : 'Пока нет курсов.')}`;

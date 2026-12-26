@@ -5,6 +5,8 @@ declare( strict_types=1 );
 namespace Unit\Services\Course;
 
 use Inc\DTO\Assessment\AttemptDTO;
+use Inc\DTO\Course\SubmissionDTO;
+use Inc\Enums\Course\AttemptSource;
 use Inc\Managers\Assessment\AssessmentManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Repositories\WPDBRepositories\AssessmentAnswerRepository;
@@ -90,6 +92,41 @@ class WorkResetServiceTest extends TestCase {
 		$this->attempts->method( 'delete' )->willReturn( true );
 
 		self::assertSame( 2, $this->service->reset( 'attempt', 1 ) );
+	}
+
+	public function test_practice_reset_removes_all_storage_under_one_transaction(): void {
+		$submissions = $this->createMock( SubmissionRepository::class );
+		$taskAttempts = $this->createMock( TaskAttemptRepository::class );
+		$checks = $this->createMock( WorkTaskCheckRepository::class );
+		$sub = SubmissionDTO::fromArray( array( 'id' => 7, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice' ) );
+		$submissions->expects( self::exactly( 2 ) )->method( 'find' )->with( 7 )->willReturn( $sub );
+		$inside = false;
+		$submissions->expects( self::once() )->method( 'withPracticeTransaction' )->willReturnCallback( static function ( $operation ) use ( &$inside ) {
+			$inside = true;
+			try {
+				return $operation();
+			} finally {
+				$inside = false;
+			}
+		} );
+		$submissions->expects( self::once() )->method( 'deleteAllByStudentWorkLesson' )->with( 10, 5, 3, true )->willReturnCallback( static function () use ( &$inside ): int {
+			self::assertTrue( $inside );
+			return 3;
+		} );
+		$taskAttempts->expects( self::once() )->method( 'deleteByStudentStep' )->with( 10, 5, AttemptSource::workStepKey( 3 ), true )->willReturnCallback( static function () use ( &$inside ): int {
+			self::assertTrue( $inside );
+			return 5;
+		} );
+		$checks->expects( self::once() )->method( 'deleteByStudentWork' )->with( 10, 5, 3, true )->willReturnCallback( static function () use ( &$inside ): int {
+			self::assertTrue( $inside );
+			return 2;
+		} );
+		$service = new WorkResetService(
+			$submissions, $this->attempts, $this->answers, $this->createMock( GroupLessonRepository::class ),
+			$taskAttempts, $checks, $this->notifications, $this->createMock( AssessmentManager::class ), $this->createMock( WorkManager::class )
+		);
+		self::assertSame( 3, $service->reset( 'submission', 7 ) );
+		self::assertFalse( $inside );
 	}
 
 	public function test_unknown_attempt_and_unknown_type_are_reported_as_minus_one(): void {

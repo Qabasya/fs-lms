@@ -1,6 +1,6 @@
 /**
  * Каталог и раскладка плиток ученика/родителя.
- * У ученика по умолчанию ДЗ, рейтинг и ближайший экзамен (без него — «Осталось исправить»).
+ * У ученика по умолчанию ДЗ, рейтинг и ближайший экзамен (без него — «Осталось выполнить»).
  * Родителю остаются дедлайны выбранного ребёнка.
  * Явный выбор layout.tiles сохраняет набор и порядок пользователя; null использует defaults.
  * Серия без пропусков и последний результат остаются дополнительными плитками пилота.
@@ -38,15 +38,22 @@ export function tileCatalog( d, { parent } ) {
     if ( !parent ) {
         const hw = d.homework || {};
         const status = hw.status || 'empty';
+        const total = Number(hw.total) || 0;
+        const completed = Math.min(total, Math.max(0, Number(hw.completed) || 0));
+        const progressLabel = status === 'active' && total > 0 ? `Выполнено: ${completed}/${total}` : '';
         const messages = {
-            empty: 'Домашнее задание пока не задано', completed: 'Домашнее задание выполнено',
+            empty: 'Домашнее задание пока не задано', completed: 'Выполнено!',
             pending: 'Домашнее задание на проверке', exhausted: 'Попытки закончились',
         };
         tiles.unshift( {
             id: 'homework', label: 'Домашнее задание', value: status === 'active' ? hw.topic : messages[ status ],
             tone: status === 'completed' ? 'success' : 'info', ico: status === 'completed' ? 'check' : 'book',
             href: status === 'active' ? hw.player_url : '',
-            note: status === 'active' ? `${ hw.subject } · Осталось ${ hw.remaining } из ${ hw.total }` : '',
+            note: progressLabel,
+            progress: status === 'completed' ? { value: 100, label: 'Выполнено!', complete: true }
+                : progressLabel
+                    ? { value: 100 * completed / total, label: progressLabel }
+                    : null,
         } );
     }
 
@@ -66,7 +73,9 @@ export function tileCatalog( d, { parent } ) {
 
     }
     if ( !parent || h ) {
-        tiles.push( { id: 'to_fix', label: 'Осталось исправить', value: String( d.to_fix ?? h?.to_fix ?? 0 ), tone: 'warning', ico: 'alert', note: 'заданий в сданных работах' } );
+        const remaining = Number((parent ? d.to_fix : d.remaining_work_tasks) ?? d.to_fix ?? h?.to_fix ?? 0);
+        const done = remaining === 0;
+        tiles.push( { id: 'to_fix', label: parent ? 'Осталось исправить' : 'Осталось выполнить', value: done ? 'Все задания выполнены' : String(remaining), tone: done ? 'success' : 'warning', ico: done ? 'check' : 'alert', note: done ? '' : parent ? 'заданий в сданных работах' : 'заданий в ДЗ и практике' } );
     }
     if ( h && h.last_result ) {
         tiles.push( { id: 'last_result', label: 'Последний результат', value: h.last_result.value, tone: 'violet', ico: 'check', note: h.last_result.note } );

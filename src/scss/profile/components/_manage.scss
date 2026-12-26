@@ -826,7 +826,7 @@
     }
   }
 
-  :is(#fs-trial-access-modal, #fs-select-parent-modal, #fs-expel-modal:not(.fs-popconfirm-form)) > .fs-lms-modal-content {
+  :is(#fs-trial-access-modal, #fs-select-parent-modal, #fs-lms-pii-export-modal, #fs-expel-modal:not(.fs-popconfirm-form)) > .fs-lms-modal-content {
     position: relative;
     inset: auto;
     transform: none;
@@ -1100,6 +1100,12 @@ body.prof-menu-off .fs-action-bar {
 }
 
 .fs-manage table tbody tr:has(input[type='checkbox']:checked) > :is(td, th) { background: var(--surface-2); }
+
+@media (hover: hover) {
+  .fs-manage table tbody tr:hover:not(:has(> td[colspan])) > :is(td, th) {
+    background: var(--surface-2);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .fs-action-bar { transition: none; }

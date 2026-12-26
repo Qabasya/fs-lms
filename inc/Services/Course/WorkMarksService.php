@@ -37,7 +37,8 @@ class WorkMarksService {
 	/** Ответа на задание не было вовсе: красный квадрат с прочерком. */
 	private const string UNANSWERED = 'unanswered';
 	private const string PENDING   = 'pending';
-	public const SOLVED_MARKS = array( self::CORRECT, self::CORRECTED );
+	private const string ACCEPTED  = 'accepted';
+	public const SOLVED_MARKS = array( self::CORRECT, self::CORRECTED, self::ACCEPTED );
 
 	public function __construct(
 		private readonly SubmissionRepository        $submissions,
@@ -54,7 +55,7 @@ class WorkMarksService {
 	 * @param string $sourceType `submission` (работа) | `attempt` (контрольная)
 	 * @param int    $sourceId   ID агрегатной строки сдачи / попытки
 	 *
-	 * @return string[] Значения `correct` | `corrected` | `incorrect` | `unanswered` | `pending`; пусто — разбора по заданиям нет
+	 * @return string[] Значения `correct` | `corrected` | `incorrect` | `unanswered` | `pending` | `accepted`; пусто — разбора по заданиям нет
 	 */
 	public function marksFor( string $sourceType, int $sourceId ): array {
 		return match ( WorkSourceType::fromValueOrNull( $sourceType ) ) {
@@ -95,21 +96,41 @@ class WorkMarksService {
 		foreach ( $taskIds as $taskId ) {
 			$row = $rowsByTask[ $taskId ] ?? null;
 			$verdict = is_array( $snapshot[ $taskId ] ?? null ) ? $snapshot[ $taskId ] : array();
+			// A persisted taskwise verdict and its selected row belong together.
+			// A historical row from a different occurrence must not override it.
+			if ( isset( $verdict['submission_id'] ) && $row?->id !== (int) $verdict['submission_id'] ) {
+				$selected = $this->submissions->find( (int) $verdict['submission_id'] );
+				$row = $selected && $selected->studentPersonId === $sub->studentPersonId && $selected->workId === $sub->workId && $selected->taskId === $taskId ? $selected : null;
+			}
 			$tasks[ $taskId ] = array(
 				'mark'         => $this->submissionMark( $row, $verdict ),
 				'submitted_at' => $row?->submittedAt,
-				'recorded'     => null !== $row || isset( $verdict['verdict'] ),
+				'recorded'     => null !== $row || ( isset( $verdict['verdict'] ) && 'unanswered' !== $verdict['verdict'] ),
 			);
 		}
 		return $tasks;
 	}
 
 	private function submissionMark( ?SubmissionDTO $row, array $snapshot ): string {
+		if ( array_key_exists( 'accepted', $snapshot ) ) {
+			// Practice grades are updated atomically with the canonical snapshot.
+			// The snapshot is authoritative even when the answer lives elsewhere.
+			return match ( $snapshot['verdict'] ?? '' ) {
+				'correct' => $this->correctMark( $snapshot ),
+				'pending' => self::PENDING,
+				'returned' => self::INCORRECT,
+				'incorrect' => $snapshot['accepted'] ? self::ACCEPTED : self::INCORRECT,
+				default => self::UNANSWERED,
+			};
+		}
 		if ( SubmissionStatus::PendingReview === $row?->status ) {
 			return self::PENDING;
 		}
 		if ( SubmissionStatus::Graded === $row?->status && null !== $row->score ) {
-			return ( $row->maxScore ?? 1.0 ) > 0 && $row->score >= ( $row->maxScore ?? 1.0 ) ? $this->correctMark( $snapshot ) : $this->wrongMark( $row );
+			if ( ( $row->maxScore ?? 1.0 ) > 0 && $row->score >= ( $row->maxScore ?? 1.0 ) ) {
+				return $this->correctMark( $snapshot );
+			}
+			return true === ( $snapshot['accepted'] ?? false ) ? self::ACCEPTED : $this->wrongMark( $row );
 		}
 		// У старых сдач баллы отдельных строк могут отсутствовать.
 		return match ( $this->normalize( $snapshot['verdict'] ?? null ) ) {

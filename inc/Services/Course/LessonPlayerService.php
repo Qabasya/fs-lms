@@ -16,6 +16,7 @@ use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Enums\Course\StepType;
 use Inc\Enums\Course\SubmissionStatus;
+use Inc\Enums\Course\WorkType;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Task\TaskSolutionService;
 
@@ -355,7 +356,7 @@ class LessonPlayerService {
 			// Лимит сдач — настройка работы (0 = без ограничений): плеер предупреждает
 			// о предпоследней и последней попытке и прячет «Пройти заново».
 			'attempts_used'   => $attemptsUsed,
-			'max_attempts'    => $this->submissionService->continuationAttemptLimit( $studentPersonId, $groupLesson, $work ) ?? $work->maxAttempts,
+			'max_attempts'    => WorkType::Practice === $work->workType ? 0 : ( $this->submissionService->continuationAttemptLimit( $studentPersonId, $groupLesson, $work ) ?? $work->maxAttempts ),
 			// Срок сдачи вышел: пересдача (кнопка «Исправить и сдать заново») закрыта.
 			'past_due'        => $this->submissionService->isPastDue( $groupLesson, $work ),
 			// Решение вопросов опроса: после верного ответа или исчерпания попыток (иначе пусто).
@@ -365,7 +366,7 @@ class LessonPlayerService {
 			'locked_task_ids' => $this->submissionService->lockedTaskIds( $studentPersonId, $groupLesson->id, $workId ),
 			// Проверки ответа кнопкой в текущем раунде сдачи: состояние чипов после перезагрузки.
 			'checks'          => $this->taskChecks->state( $studentPersonId, $groupLesson->id, $workId ),
-			'checks_max'      => WorkTaskCheckService::MAX_CHECKS,
+			'checks_max'      => WorkType::Practice === $work->workType ? 0 : WorkTaskCheckService::MAX_CHECKS,
 		) + $current;
 	}
 

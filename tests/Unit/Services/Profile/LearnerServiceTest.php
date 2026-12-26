@@ -588,7 +588,7 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 		);
 		$context->method( 'build' )->willReturn( new \Inc\DTO\Profile\LearnerContextDTO( $groups, array(), $lessons, array(), array(), '2026-10-31 12:00:00' ) );
 		$schedule = $this->createMock( \Inc\Services\Profile\Learner\LearnerScheduleSection::class );
-		$schedule->expects( self::once() )->method( 'workOverview' )->with( self::anything(), 9001, 5 )->willReturn( array( 'homework' => array( 'status' => 'empty' ), 'works' => array() ) );
+		$schedule->expects( self::once() )->method( 'workOverview' )->with( self::anything(), 9001, 5 )->willReturn( array( 'homework' => array( 'status' => 'empty' ), 'works' => array(), 'remaining' => 21 ) );
 		$schedule->method( 'deadlines' )->willReturn( array_fill( 0, 8, array( 'remaining' => 2 ) ) );
 		$performance = $this->createStub( \Inc\Services\Profile\Learner\LearnerPerformanceSection::class );
 		$performance->method( 'attendance' )->willReturn( array( 'rows' => array() ) );
@@ -603,6 +603,7 @@ $visibility = $this->createStub( \Inc\Services\Course\LessonVisibilityService::c
 		$data = $service->build( 9001 )->toArray();
 		self::assertCount( 6, $data['deadlines'] );
 		self::assertSame( 16, $data['to_fix'] );
+		self::assertSame( 21, $data['remaining_work_tasks'] );
 		self::assertSame( array( 'inf_ege', 'python', 'inf_oge' ), array_column( $data['home_subjects'], 'key' ) );
 		self::assertSame( array( true, false, true ), array_column( $data['home_subjects'], 'exam' ) );
 	}

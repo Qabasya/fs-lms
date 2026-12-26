@@ -48,7 +48,7 @@ class SubmissionGradeSource implements GradeSourceInterface {
 			// ещё не закрыл (submitted/pending_review), — «На проверке»: как у
 			// экзамена ({@see AssessmentGradeSource}), иначе ячейка врала бы
 			// готовым результатом.
-			$displayType = SubmissionStatus::Graded === $sub->status ? 'fraction' : 'pending';
+			$displayType = SubmissionStatus::Graded === $sub->status || null !== $sub->taskwisePracticeVerdicts() ? 'fraction' : 'pending';
 
 			$entries[] = new GradebookEntryDTO(
 				studentPersonId : $sub->studentPersonId,

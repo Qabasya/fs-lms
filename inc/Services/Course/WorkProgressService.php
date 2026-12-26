@@ -77,6 +77,7 @@ class WorkProgressService {
 		$tasks = array();
 		$verdicts = array();
 		$priorities = array();
+		$taskRowsById = array();
 		$attempts = 0;
 		$submittedAt = null;
 		$latest = null;
@@ -97,6 +98,7 @@ class WorkProgressService {
 					continue;
 				}
 				$taskId = $submission->taskId;
+				$taskRowsById[ $submission->id ] = $submission;
 				$priority = array(
 					null !== $submission->gradedByUserId && SubmissionStatus::Graded === $submission->status,
 					SubmissionStatus::Graded === $submission->status && ( $submission->maxScore ?? 0 ) > 0 && $submission->score >= $submission->maxScore,
@@ -131,6 +133,21 @@ class WorkProgressService {
 				'score' => $task->score ?? 0.0,
 				'maxScore' => $task->maxScore ?? 0.0,
 			);
+		}
+
+		// Once practice is taskwise, the canonical snapshot names the current
+		// answer. An older accepted row must not revive after return/revocation.
+		$canonical = $aggregates[ $lessonIds[0] ?? 0 ] ?? null;
+		$practice = $canonical?->taskwisePracticeVerdicts();
+		if ( null !== $practice ) {
+			$latest = $canonical;
+			foreach ( $practice as $taskId => $verdict ) {
+				$verdicts[ $taskId ] = $verdict;
+				$selected = $taskRowsById[ (int) ( $verdict['submission_id'] ?? 0 ) ] ?? null;
+				if ( $selected && $selected->taskId === (int) $taskId ) {
+					$tasks[ $taskId ] = $selected;
+				}
+			}
 		}
 
 		return $this->facts[ $personId ][ $workId ][ $key ] = array(

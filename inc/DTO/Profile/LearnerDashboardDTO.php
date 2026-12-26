@@ -48,6 +48,8 @@ readonly class LearnerDashboardDTO {
 		/** @var array<string, mixed> Актуальное ДЗ или общее состояние домашних работ. */
 		public array $homework = array(),
 		public array $works = array(),
+		/** @var int Все задания доступных домашних и практических работ, которые ещё можно выполнить. */
+		public int $remainingWorkTasks = 0,
 	) {}
 
 	/**
@@ -73,6 +75,7 @@ readonly class LearnerDashboardDTO {
 			'home_subjects'  => $this->homeSubjects,
 			'homework'       => $this->homework,
 			'works'          => $this->works,
+			'remaining_work_tasks' => $this->remainingWorkTasks,
 		);
 	}
 }

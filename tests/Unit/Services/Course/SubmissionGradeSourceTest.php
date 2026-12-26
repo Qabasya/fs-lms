@@ -74,4 +74,15 @@ class SubmissionGradeSourceTest extends TestCase {
 
 		self::assertFalse( $entries[0]->isLate );
 	}
+	public function test_in_progress_practice_shows_earned_fraction_even_with_pending_task(): void {
+		$sub = SubmissionDTO::fromArray( array( 'id' => 1, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'status' => 'pending_review', 'score' => 2, 'max_score' => 5,
+			'answer_text' => json_encode( array( 1 => array( 'verdict' => 'correct', 'accepted' => false ), 2 => array( 'verdict' => 'pending', 'accepted' => false ) ) ) ) );
+		$this->submissions->method( 'listForGradebookByStudent' )->willReturn( array( $sub ) );
+		$this->groupLessons->method( 'find' )->willReturn( $this->row() );
+		$entry = $this->source->entriesForStudent( 10 )[0];
+		self::assertSame( 'fraction', $entry->displayType );
+		self::assertSame( 2.0, $entry->score );
+		self::assertSame( 5.0, $entry->maxScore );
+	}
+
 }

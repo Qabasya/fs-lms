@@ -160,7 +160,7 @@ class LessonGateResolver {
 	private function requireComplete( array $statuses, string $stepKey ): GateState {
 		$status = $statuses[ $stepKey ] ?? null;
 
-		return ( null !== $status && $status->isComplete() ) ? GateState::Available : GateState::Locked;
+		return ( null !== $status && $status->allowsNextStep() ) ? GateState::Available : GateState::Locked;
 	}
 
 	private function dateReached( GroupLessonDTO $groupLesson ): bool {

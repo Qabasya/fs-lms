@@ -19,10 +19,16 @@ enum ProgressStatus: string {
 	case Viewed    = 'viewed';
 	case Completed = 'completed';
 	case Failed    = 'failed';
+	// Read-only projection: practice submitted, but not fully reviewed.
+	case AwaitingReview = 'awaiting_review';
 
 	/** Пройден ли шаг (зачитывается в «урок завершён»). */
 	public function isComplete(): bool {
 		return self::Completed === $this;
+	}
+
+	public function allowsNextStep(): bool {
+		return $this->isComplete() || self::AwaitingReview === $this;
 	}
 
 	/** Человекочитаемая подпись. */
@@ -33,6 +39,7 @@ enum ProgressStatus: string {
 			self::Viewed    => 'Просмотрен',
 			self::Completed => 'Пройден',
 			self::Failed    => 'Провален',
+			self::AwaitingReview => 'На проверке',
 		};
 	}
 

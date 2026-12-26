@@ -43,10 +43,15 @@ test('возврат на главную, из кеша браузера и из
     documentEvents.visibilitychange();
     await settle();
     assert.equal(requests, 4);
-    const profile = topic => ({deadlines: [], groups: [], homework: {status: 'active', topic, subject: 'Алгебра', remaining: 1, total: 2, player_url: '/work'}});
+    const profile = topic => ({deadlines: [], groups: [], homework: {status: 'active', topic, subject: 'Алгебра', remaining: 3, total: 10, completed: 7, player_url: '/work'},
+        works: [{title: 'Домашняя работа: Уравнения', kind: 'Домашняя работа', subject: 'Название курса', topic: 'Дублирующая тема', remaining: 3, total: 10, player_url: '/work'}]});
     pending[3].resolve(profile('Свежая домашняя работа'));
     await settle();
     assert.match(root.innerHTML, /Свежая домашняя работа/);
+    assert.match(root.innerHTML, /Выполнено: 7\/10<\/div>/);
+    assert.match(root.innerHTML, /<div class="prof-work-title">Домашняя работа: Уравнения<\/div>\s*<div class="prof-work-sub">Осталось 3 из 10<\/div>/);
+    assert.doesNotMatch(root.innerHTML, /Название курса|Дублирующая тема/);
+    assert.match(element.innerHTML, /<h3>Последний урок<\/h3>/);
     pending[2].resolve(profile('Устаревшая домашняя работа'));
     await settle();
     assert.match(root.innerHTML, /Свежая домашняя работа/);

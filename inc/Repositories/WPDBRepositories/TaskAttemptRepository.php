@@ -35,23 +35,24 @@ class TaskAttemptRepository {
 		int    $taskId,
 		int    $attemptNumber,
 		mixed  $answer,
-		bool   $isCorrect,
-		float  $score,
+		?bool  $isCorrect,
+		?float $score,
 		float  $maxScore,
 		array  $itemFeedback,
 		?int    $durationSec = null,
 		?string $answeredAt = null,
 		?int    $firstAnswerSec = null,
 		?int    $lastAnswerSec = null,
+		?string $createdAt = null,
 	): int {
-		$this->wpdb->insert( $this->table, array(
+		$data = array(
 			'student_person_id' => $studentPersonId,
 			'group_lesson_id'   => $groupLessonId,
 			'step_key'          => $stepKey,
 			'task_id'           => $taskId,
 			'attempt_number'    => $attemptNumber,
 			'answer'            => wp_json_encode( $answer ),
-			'is_correct'        => $isCorrect ? 1 : 0,
+			'is_correct'        => null === $isCorrect ? null : ( $isCorrect ? 1 : 0 ),
 			'score'             => $score,
 			'max_score'         => $maxScore,
 			'item_feedback'     => wp_json_encode( $itemFeedback ),
@@ -59,9 +60,13 @@ class TaskAttemptRepository {
 			'answered_at'       => $answeredAt,
 			'first_answer_sec'  => $firstAnswerSec,
 			'last_answer_sec'   => $lastAnswerSec,
-		) );
+		);
+		if ( null !== $createdAt ) {
+			$data['created_at'] = $createdAt;
+		}
+		$inserted = $this->wpdb->insert( $this->table, $data );
 
-		return (int) $this->wpdb->insert_id;
+		return false === $inserted ? 0 : (int) $this->wpdb->insert_id;
 	}
 
 	/**
@@ -135,6 +140,63 @@ class TaskAttemptRepository {
 			ARRAY_A
 		);
 
+		return array_map( array( TaskAttemptDTO::class, 'fromArray' ), $rows ?: array() );
+	}
+
+	/** Страница попыток одного задания, от новых к старым. */
+	public function listByStepTaskPage( int $person, int $lesson, string $step, int $task, int $limit, int $offset ): array {
+		$rows = $this->wpdb->get_results( $this->wpdb->prepare(
+			'SELECT * FROM %i WHERE student_person_id = %d AND group_lesson_id = %d AND step_key = %s AND task_id = %d ORDER BY attempt_number DESC, id DESC LIMIT %d OFFSET %d',
+			$this->table, $person, $lesson, $step, $task, $limit, $offset
+		), ARRAY_A );
+		return array_map( array( TaskAttemptDTO::class, 'fromArray' ), $rows ?: array() );
+	}
+
+	/** История практики включает старые предварительные проверки, но не дублирует перенесённые. */
+	private function practiceHistoryQuery( int $person, array $lessons, int $work, int $task ): string {
+		$lessons = array_values( array_unique( array_map( 'intval', $lessons ) ) );
+		$in = implode( ', ', array_fill( 0, count( $lessons ), '%d' ) );
+		$step = AttemptSource::workStepKey( $work );
+
+		// Только ID уже перенесённых проверок; сами ответы читаются с LIMIT/OFFSET.
+		// Отдельный запрос также позволяет проверить UNION на временных таблицах MySQL.
+		$migrated = $this->wpdb->get_col( $this->wpdb->prepare(
+			"SELECT JSON_UNQUOTE(JSON_EXTRACT(item_feedback, '$.legacy_check_id'))
+			 FROM %i WHERE student_person_id = %d AND group_lesson_id IN ($in) AND step_key = %s AND task_id = %d
+			 AND CASE WHEN JSON_VALID(item_feedback) THEN JSON_EXTRACT(item_feedback, '$.legacy_check_id') END IS NOT NULL",
+			$this->table, $person, ...array_merge( $lessons, array( $step, $task ) )
+		) );
+		$migrated = array_values( array_filter( array_map( 'intval', $migrated ?: array() ) ) );
+		$exclude = $migrated ? ' AND id NOT IN (' . implode( ', ', $migrated ) . ')' : '';
+
+		return $this->wpdb->prepare(
+			"SELECT id, student_person_id, group_lesson_id, step_key, task_id, attempt_number,
+			 answer, is_correct, score, max_score, item_feedback, created_at, 1 AS sort_source
+			 FROM %i WHERE student_person_id = %d AND group_lesson_id IN ($in) AND step_key = %s AND task_id = %d
+			 UNION ALL
+			 SELECT id, student_person_id, group_lesson_id, %s AS step_key, task_id, round AS attempt_number,
+			 answer, is_correct, NULL AS score, NULL AS max_score, '{\"legacy_precheck\":true}' AS item_feedback, created_at, 0 AS sort_source
+			 FROM %i WHERE student_person_id = %d AND group_lesson_id IN ($in) AND work_id = %d AND task_id = %d$exclude",
+			$this->table, $person, ...array_merge( $lessons, array( $step, $task, $step, TableName::WorkTaskChecks->prefixed(), $person ), $lessons, array( $work, $task ) )
+		);
+	}
+
+	public function countPracticeHistory( int $person, array $lessons, int $work, int $task ): int {
+		if ( ! $lessons ) {
+			return 0;
+		}
+		$query = $this->practiceHistoryQuery( $person, $lessons, $work, $task );
+		return (int) $this->wpdb->get_var( "SELECT COUNT(*) FROM ($query) AS practice_history" );
+	}
+
+	/** @return TaskAttemptDTO[] */
+	public function listPracticeHistoryPage( int $person, array $lessons, int $work, int $task, int $limit, int $offset ): array {
+		if ( ! $lessons ) {
+			return array();
+		}
+		$query = $this->practiceHistoryQuery( $person, $lessons, $work, $task );
+		$pagination = $this->wpdb->prepare( 'ORDER BY created_at DESC, sort_source DESC, id DESC LIMIT %d OFFSET %d', $limit, $offset );
+		$rows = $this->wpdb->get_results( "SELECT * FROM ($query) AS practice_history $pagination", ARRAY_A );
 		return array_map( array( TaskAttemptDTO::class, 'fromArray' ), $rows ?: array() );
 	}
 
@@ -224,8 +286,8 @@ class TaskAttemptRepository {
 	 * Удаляет историю попыток ученика по одному шагу занятия.
 	 * Нужна сбросу работы: сдачи и их история должны исчезать вместе.
 	 */
-	public function deleteByStudentStep( int $studentPersonId, int $groupLessonId, string $stepKey ): int {
-		return (int) $this->wpdb->delete(
+	public function deleteByStudentStep( int $studentPersonId, int $groupLessonId, string $stepKey, bool $strict = false ): int {
+		$deleted = $this->wpdb->delete(
 			$this->table,
 			array(
 				'student_person_id' => $studentPersonId,
@@ -233,6 +295,10 @@ class TaskAttemptRepository {
 				'step_key'          => $stepKey,
 			)
 		);
+		if ( $strict && false === $deleted ) {
+			throw new \RuntimeException( 'Не удалось удалить результаты практики.' );
+		}
+		return (int) $deleted;
 	}
 
 	/** Каскадная очистка при удалении занятия (GroupDeletionHandler). */

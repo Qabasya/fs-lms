@@ -20,6 +20,7 @@ readonly class WorkTaskCheckDTO {
 	 * @param int   $round     Номер сдачи работы, в рамках которой шла проверка
 	 * @param mixed $answer    Декодированный ответ, который проверяли
 	 * @param bool  $isCorrect
+	 * @param string|null $createdAt Исходное время проверки в UTC.
 	 */
 	public function __construct(
 		public int   $id,
@@ -27,6 +28,7 @@ readonly class WorkTaskCheckDTO {
 		public int   $round,
 		public mixed $answer,
 		public bool  $isCorrect,
+		public ?string $createdAt = null,
 	) {}
 
 	/**
@@ -39,6 +41,7 @@ readonly class WorkTaskCheckDTO {
 			round    : (int) $row['round'],
 			answer   : isset( $row['answer'] ) ? json_decode( (string) $row['answer'], true ) : null,
 			isCorrect: (bool) (int) $row['is_correct'],
+			createdAt: $row['created_at'] ?? null,
 		);
 	}
 }

@@ -187,4 +187,11 @@ class LessonGateResolverTest extends TestCase {
 		self::assertSame( $expected, $this->resolver->resolveLessons( 9, $rows ) );
 	}
 
+	public function test_sequential_available_while_practice_awaits_teacher(): void {
+		$this->access->method( 'canRead' )->willReturn( true );
+		$this->lessons->method( 'get' )->willReturn( $this->lessonWith( array( $this->step( 's_a' ), $this->step( 's_b', 'sequential' ) ) ) );
+		$this->progress->method( 'getStepStatuses' )->willReturn( array( 's_a' => ProgressStatus::AwaitingReview ) );
+		self::assertSame( GateState::Available, $this->resolver->resolveStep( 9, $this->groupLesson(), 's_b' ) );
+	}
+
 }

@@ -32,6 +32,8 @@ final class LearnerProfileView implements ProfileViewInterface {
 		$screens = LearnerScreen::cases();
 		if ( $forParent ) {
 			$screens = array_values( array_filter( $screens, static fn( LearnerScreen $screen ): bool => LearnerScreen::Ranking !== $screen ) );
+		} else {
+			$screens = array_values( array_filter( $screens, static fn( LearnerScreen $screen ): bool => LearnerScreen::Attendance !== $screen ) );
 		}
 
 		return array(

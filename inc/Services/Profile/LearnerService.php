@@ -101,6 +101,7 @@ class LearnerService {
 			homeSubjects: $this->homeSubjects( $mainGroups ),
 			homework: $workOverview['homework'],
 			works: $workOverview['works'],
+			remainingWorkTasks: $workOverview['remaining'],
 		);
 	}
 

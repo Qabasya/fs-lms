@@ -49,6 +49,7 @@ class WorkDetailServiceTest extends TestCase {
 	private StudentRecordRepository&\PHPUnit\Framework\MockObject\MockObject      $studentRecords;
 	private \Inc\Services\Assessment\ScoringUnits&\PHPUnit\Framework\MockObject\MockObject $scoringUnits;
 	private WorkDetailService $service;
+	private \Inc\Services\Course\WorkProgressService&\PHPUnit\Framework\MockObject\MockObject $workProgress;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -65,6 +66,7 @@ class WorkDetailServiceTest extends TestCase {
 		$this->studentRecords = $this->createMock( StudentRecordRepository::class );
 		$this->correctAnswers = $this->createMock( CorrectAnswerResolver::class );
 		$this->scoringUnits   = $this->createMock( \Inc\Services\Assessment\ScoringUnits::class );
+		$this->workProgress = $this->createMock( \Inc\Services\Course\WorkProgressService::class );
 		$this->service = new WorkDetailService(
 			$this->submissions,
 			$this->works,
@@ -84,6 +86,7 @@ class WorkDetailServiceTest extends TestCase {
 			$this->createMock( \Inc\Repositories\WPDBRepositories\ExamParticipantRepository::class ),
 			$this->createMock( \Inc\Services\Exam\GuestParticipantMaterializer::class ),
 			$this->createMock( StepContentRenderer::class ),
+			workProgress: $this->workProgress,
 		);
 	}
 
@@ -604,6 +607,75 @@ class WorkDetailServiceTest extends TestCase {
 		$this->taskAttempts->method( 'listByStep' )->willReturn( array() );
 
 		self::assertSame( array(), $this->service->attemptHistory( 7 ) );
+	}
+
+	public function test_taskwise_history_only_reads_requested_task_and_page(): void {
+		$sub = SubmissionDTO::fromArray( array(
+			'id' => 7, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3,
+			'work_type' => 'practice', 'status' => 'assigned',
+			'answer_text' => wp_json_encode( array( 42 => array( 'verdict' => 'incorrect', 'accepted' => false ) ) ),
+		) );
+		$this->submissions->method( 'find' )->willReturn( $sub );
+		$this->taskAttempts->expects( self::never() )->method( 'listByStep' );
+		self::assertSame( array(), $this->service->attemptHistory( 7 ) );
+		self::assertNull( $this->service->practiceAttemptHistory( 7, 99, 1 ) );
+		$this->taskAttempts->expects( self::once() )->method( 'countPracticeHistory' )->with( 10, array( 5 ), 3, 42 )->willReturn( 21 );
+		$this->taskAttempts->expects( self::once() )->method( 'listPracticeHistoryPage' )->with( 10, array( 5 ), 3, 42, 20, 20 )->willReturn( array(
+			$this->taskAttempt( 3, 42, 'old answer', false, '2026-08-21 14:02:00' ),
+		) );
+		$history = $this->service->practiceAttemptHistory( 7, 42, 99 );
+		self::assertSame( 2, $history['page'] );
+		self::assertSame( 2, $history['pages'] );
+		self::assertSame( 21, $history['total'] );
+		self::assertSame( 1, $history['attempts'][0]['number'] );
+		self::assertSame( 'old answer', $history['attempts'][0]['answer'] );
+		self::assertSame( 'incorrect', $history['attempts'][0]['verdict'] );
+	}
+
+	public function test_taskwise_history_includes_preliminary_checks_from_continuation(): void {
+		$sub = SubmissionDTO::fromArray( array(
+			'id' => 7, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3,
+			'work_type' => 'practice', 'status' => 'assigned',
+			'answer_text' => wp_json_encode( array( 42 => array( 'verdict' => 'incorrect', 'accepted' => false ) ) ),
+		) );
+		$lesson = GroupLessonDTO::fromArray( array( 'id' => 5, 'group_id' => 2, 'position' => 1 ) );
+		$this->submissions->method( 'find' )->willReturn( $sub );
+		$this->groupLessons->method( 'find' )->with( 5 )->willReturn( $lesson );
+		$this->workProgress->method( 'lessonIds' )->with( $lesson, 10, 3 )->willReturn( array( 5, 6 ) );
+		$this->posts->method( 'getMeta' )->willReturn( 'standard_task' );
+		$this->taskAttempts->expects( self::once() )->method( 'countPracticeHistory' )->with( 10, array( 5, 6 ), 3, 42 )->willReturn( 1 );
+		$this->taskAttempts->expects( self::once() )->method( 'listPracticeHistoryPage' )->with( 10, array( 5, 6 ), 3, 42, 20, 0 )->willReturn( array(
+			new \Inc\DTO\Task\TaskAttemptDTO( 50, 10, 6, 'work:3', 42, 1, 'old wrong', false, null, null, array( 'legacy_precheck' => true ), '2026-08-21 14:02:00' ),
+		) );
+		$history = $this->service->practiceAttemptHistory( 7, 42, 1 );
+		self::assertTrue( $history['attempts'][0]['preliminary'] );
+		self::assertSame( 'incorrect', $history['attempts'][0]['verdict'] );
+		self::assertNull( $history['attempts'][0]['score'] );
+		self::assertSame( 'old wrong', $history['attempts'][0]['answer'] );
+	}
+
+	public function test_taskwise_history_links_only_verified_legacy_attachment(): void {
+		$sub = SubmissionDTO::fromArray( array(
+			'id' => 7, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3,
+			'work_type' => 'practice', 'status' => 'pending_review',
+			'answer_text' => wp_json_encode( array( 42 => array( 'verdict' => 'pending', 'accepted' => false ) ) ),
+		) );
+		$this->submissions->method( 'find' )->willReturn( $sub );
+		$this->posts->method( 'getMeta' )->willReturn( 'alternative_conditions_task' );
+		$this->taskAttempts->method( 'countPracticeHistory' )->willReturn( 2 );
+		$this->taskAttempts->method( 'listPracticeHistoryPage' )->willReturn( array(
+			$this->taskAttempt( 2, 42, array( 'files' => array( 123 ) ), null, '2026-08-21 14:02:00' ),
+			$this->taskAttempt( 1, 42, array( 'files' => array( 999 ) ), null, '2026-08-20 14:02:00' ),
+		) );
+		$this->submissions->expects( self::once() )->method( 'findForWork' )->with( 10, 5, 3, 42 )->willReturn( SubmissionDTO::fromArray( array(
+			'id' => 8, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 42, 'attachment_id' => 123,
+		) ) );
+		$this->media->expects( self::once() )->method( 'describe' )->with( 123 )->willReturn( array( 'url' => 'https://example.test/answer.pdf', 'name' => 'answer.pdf', 'mime' => 'application/pdf' ) );
+		$history = $this->service->practiceAttemptHistory( 7, 42, 1 );
+		self::assertCount( 1, $history['attempts'][0]['files'] );
+		self::assertFalse( $history['attempts'][0]['file_unavailable'] );
+		self::assertSame( array(), $history['attempts'][1]['files'] );
+		self::assertTrue( $history['attempts'][1]['file_unavailable'] );
 	}
 
 	/** Две сдачи одной работы группируются по attemptNumber в раунды, ни одна не теряется. */

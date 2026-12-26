@@ -558,9 +558,8 @@ function buildSidebar() {
 
 function learnSidebarHtml() {
 
-    let html = sectionHeader('Меню', 'navCollapsed');
-    html += sectionBody('navCollapsed', `<div data-menu-block="main">${orderedMenu(cfg.nav, menuLayout, menuEditing, canHideMenu(cfg.role))
-        .map(item => menuItemHtml(item, NAV_ICONS[item.key] || '', menuEditing, canHideMenu(cfg.role))).join('')}</div>`);
+    let html = `<nav aria-label="Разделы обучения"><div class="prof-nav-label">Меню</div><div data-menu-block="main">${orderedMenu(cfg.nav, menuLayout, menuEditing, canHideMenu(cfg.role))
+        .map(item => menuItemHtml(item, NAV_ICONS[item.key] || '', menuEditing, canHideMenu(cfg.role))).join('')}</div></nav>`;
 
     if (cfg.screens.includes('groups') && cfg.groups && cfg.groups.length) {
         html += sectionHeader('Мои группы', 'groupsCollapsed');

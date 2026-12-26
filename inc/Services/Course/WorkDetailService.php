@@ -93,6 +93,7 @@ class WorkDetailService {
 		private readonly GuestParticipantMaterializer $guestData,
 		private readonly StepContentRenderer         $stepContent,
 		private readonly ?\Inc\Services\Exam\HybridExamReviewService $hybridReview = null,
+		private readonly ?WorkProgressService $workProgress = null,
 	) {}
 
 	/**
@@ -135,6 +136,11 @@ class WorkDetailService {
 		$sub = $this->submissions->find( $submissionId );
 		if ( ! $sub ) {
 			return null;
+		}
+
+		// Новая практика загружает историю по заданию и не строит копии целой работы.
+		if ( null !== $sub->taskwisePracticeVerdicts() ) {
+			return array();
 		}
 
 		$attempts = $this->taskAttempts->listByStep(
@@ -222,6 +228,74 @@ class WorkDetailService {
 		return $result;
 	}
 
+	/** История отправленных ответов практики. Текущая оценка преподавателя остаётся в детали задания. */
+	public function practiceAttemptHistory( int $submissionId, int $taskId, int $page ): ?array {
+		$sub = $this->submissions->find( $submissionId );
+		$snapshot = $sub?->taskwisePracticeVerdicts();
+		if ( null === $snapshot || ! isset( $snapshot[ $taskId ] ) ) {
+			return null;
+		}
+
+		$pageSize = 20;
+		$row = $this->groupLessons->find( $sub->groupLessonId );
+		$lessonIds = $row ? $this->workProgress?->lessonIds( $row, $sub->studentPersonId, $sub->workId ) : null;
+		$lessonIds = array_values( array_unique( array_merge( array( $sub->groupLessonId ), $lessonIds ?? array() ) ) );
+		$total = $this->taskAttempts->countPracticeHistory( $sub->studentPersonId, $lessonIds, $sub->workId, $taskId );
+		$pages = max( 1, (int) ceil( $total / $pageSize ) );
+		$page = max( 1, min( $page, $pages ) );
+		$offset = ( $page - 1 ) * $pageSize;
+		$attempts = $this->taskAttempts->listPracticeHistoryPage( $sub->studentPersonId, $lessonIds, $sub->workId, $taskId, $pageSize, $offset );
+		$template = $this->taskTemplate( $taskId );
+		$result = array();
+		$currentFileIds = array();
+		foreach ( $attempts as $index => $attempt ) {
+			[ $answer, $code ] = $this->splitAttemptAnswer( $taskId, $attempt->answer );
+			$files = array();
+			$fileUnavailable = false;
+			$fileId = $attempt->itemFeedback['practice_file_id'] ?? null;
+			$rawFiles = is_array( $attempt->answer ) ? ( $attempt->answer['files'] ?? null ) : null;
+			$preliminary = true === ( $attempt->itemFeedback['legacy_precheck'] ?? false );
+			if ( ! $preliminary && ( null !== $fileId || ( $template->isFileOnlyAnswer() && is_array( $rawFiles ) ) ) ) {
+				$answer = null;
+				// For legacy records only trust a file that is also the current
+				// server-side attachment for this exact student, work and task.
+				if ( null === $fileId ) {
+					if ( ! array_key_exists( $attempt->groupLessonId, $currentFileIds ) ) {
+						$currentFileIds[ $attempt->groupLessonId ] = $this->submissions->findForWork( $sub->studentPersonId, $attempt->groupLessonId, $sub->workId, $taskId )?->attachmentId;
+					}
+					$currentFileId = $currentFileIds[ $attempt->groupLessonId ];
+					if ( null !== $currentFileId && in_array( $currentFileId, $rawFiles, true ) ) {
+						$fileId = $currentFileId;
+					}
+				}
+				if ( is_int( $fileId ) && $fileId > 0 && ( $file = $this->media->describe( $fileId ) ) ) {
+					$files[] = $file;
+				} else {
+					$fileUnavailable = true;
+				}
+			}
+
+			$result[] = array(
+				'number' => $total - $offset - $index,
+				'submitted_at' => get_date_from_gmt( $attempt->createdAt ),
+				'answer' => $answer,
+				'code' => $code,
+				'files' => $files,
+				'file_unavailable' => $fileUnavailable,
+				'preliminary' => $preliminary,
+				'verdict' => match ( $attempt->isCorrect ) {
+					true => 'correct',
+					false => ! $preliminary && $template->needsManualReview() ? 'pending' : 'incorrect',
+					null => 'pending',
+				},
+				// Историческая запись отражает результат проверки в момент отправки.
+				'score' => $template->needsManualReview() ? null : $attempt->score,
+				'max_score' => $attempt->maxScore,
+			);
+		}
+		return array( 'attempts' => $result, 'page' => $page, 'pages' => $pages, 'total' => $total );
+	}
+
 	/**
 	 * Разбирает декодированный ответ попытки (уже `mixed` из `TaskAttemptDTO`) на
 	 * текст + необязательный код — та же логика, что {@see parseCodeAnswer()},
@@ -261,6 +335,7 @@ class WorkDetailService {
 		}
 		$work    = $this->works->get( $sub->workId );
 		$perTask = $this->decode( $sub->answerText );
+		$taskwisePractice = null !== $sub->taskwisePracticeVerdicts();
 
 		// Per-task строки сдачи (task_id NOT NULL) — источник ответа ученика И, для
 		// ручных заданий, авторитетного вердикта/балла ПОСЛЕ оценки (D4, .docs/Tasks.md):
@@ -274,7 +349,17 @@ class WorkDetailService {
 			}
 		}
 
-		$answeredAt = $this->lastAnsweredAt( $sub->studentPersonId, $sub->groupLessonId, $sub->workId );
+		if ( $taskwisePractice && $this->workProgress ) {
+			$lesson = $this->groupLessons->find( $sub->groupLessonId );
+			$ids = $lesson ? $this->workProgress->lessonIds( $lesson, $sub->studentPersonId, $sub->workId ) : array();
+			if ( count( $ids ) > 1 ) {
+				$rowsByTask = $this->workProgress->facts( $ids, $sub->studentPersonId, $sub->workId )['tasks'];
+			}
+		}
+
+		$answeredAt = $taskwisePractice
+			? array_map( static fn( $row ) => array( 'at' => $row->submittedAt ), $rowsByTask )
+			: $this->lastAnsweredAt( $sub->studentPersonId, $sub->groupLessonId, $sub->workId );
 
 		$itemIds  = $work?->itemIds ?: array_map( 'intval', array_keys( $perTask ) );
 		$tasks    = array();
@@ -319,14 +404,18 @@ class WorkDetailService {
 				$verdict = SubmissionStatus::PendingReview === $row->status
 					? 'pending'
 					: $this->verdictFor( ( $row->score ?? 0.0 ) >= ( $row->maxScore ?? 1.0 ), $row->score, $row->maxScore ?? 1.0, false );
-				if ( $template->isCodeOnlyAnswer() && null === $row->gradedByUserId ) {
+				if ( ! $taskwisePractice && $template->isCodeOnlyAnswer() && null === $row->gradedByUserId ) {
 					$verdict = '' === trim( (string) $code ) ? 'unanswered' : 'incorrect';
 				}
 				if ( $template->isFileOnlyAnswer() && '' === $answer && array() === $files && null === $row->gradedByUserId ) {
 					$verdict = 'unanswered';
 				}
+				if ( $taskwisePractice && SubmissionStatus::Returned === $row->status ) {
+					$verdict = 'returned';
+				}
 				$tasks[] = array(
 					'n'                  => ++$n,
+					'task_id'            => $taskId,
 					'condition'          => $this->condition( $taskId, $collapseCommon ),
 					'task_files'          => $this->taskFiles( $taskId ),
 					'answer'             => $answer,
@@ -341,7 +430,10 @@ class WorkDetailService {
 					'gradable'           => true,
 					'robo'               => $template->isCodeOnlyAnswer(),
 					'task_submission_id' => $row->id,
-					'manually_graded'    => null !== $row->gradedByUserId,
+					'review_revision' => $taskwisePractice ? $row->reviewRevision() : null,
+					'manually_graded'    => null !== $row->gradedByUserId && ( ! $taskwisePractice || SubmissionStatus::Graded === $row->status ),
+					'accepted' => $taskwisePractice && (bool) ( $pt['accepted'] ?? false ),
+					'can_return' => $taskwisePractice && SubmissionStatus::PendingReview === $row->status,
 					'answered_at'        => $answeredAt[ $taskId ]['at'] ?? null,
 					'answer_first_sec'   => $answeredAt[ $taskId ]['first'] ?? null,
 					'answer_last_sec'    => $answeredAt[ $taskId ]['last'] ?? null,
@@ -370,12 +462,13 @@ class WorkDetailService {
 				$verdict = 'unanswered';
 			}
 
-			if ( $template->isCodeOnlyAnswer() && ! $manuallyGraded ) {
+			if ( $template->isCodeOnlyAnswer() && ! $manuallyGraded && ! $taskwisePractice ) {
 				$verdict = '' === trim( (string) $code ) ? 'unanswered' : 'incorrect';
 			}
 
 			$tasks[] = array(
 				'n'                  => ++$n,
+				'task_id'            => $taskId,
 				'condition'          => $this->condition( $taskId, $collapseCommon ),
 				'task_files'          => $this->taskFiles( $taskId ),
 				'answer'             => $answer,
@@ -388,6 +481,9 @@ class WorkDetailService {
 				'feedback'           => $manuallyGraded ? $row?->feedback : null,
 				'gradable'           => $gradable,
 				'task_submission_id' => $row?->id,
+				'review_revision' => $taskwisePractice ? $row?->reviewRevision() : null,
+				'accepted' => $taskwisePractice && (bool) ( $pt['accepted'] ?? false ),
+				'can_return' => $taskwisePractice && $gradable && SubmissionStatus::PendingReview === $row?->status,
 				'manually_graded'    => $manuallyGraded,
 				'answered_at'        => $answeredAt[ $taskId ]['at'] ?? null,
 					'answer_first_sec'   => $answeredAt[ $taskId ]['first'] ?? null,
@@ -435,7 +531,8 @@ class WorkDetailService {
 			'kind'            => 'work',
 			'title'           => $work?->title ?? 'Работа',
 			// Лимит сдач работы (0 — без ограничений) — счётчик попыток на экране проверки.
-			'max_attempts'    => $work?->maxAttempts ?? 0,
+			'max_attempts'    => $taskwisePractice ? 0 : ( $work?->maxAttempts ?? 0 ),
+			'taskwise_practice' => $taskwisePractice,
 			'status'          => $sub->status->value,
 			'score'           => $sub->score,
 			'max_score'       => $sub->maxScore,

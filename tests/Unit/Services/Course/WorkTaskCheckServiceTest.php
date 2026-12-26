@@ -109,6 +109,13 @@ class WorkTaskCheckServiceTest extends TestCase {
 		}
 	}
 
+	public function test_stale_inline_check_does_not_write_after_taskwise_submission(): void {
+		$this->arrange( true );
+		$this->submissions->method( 'hasTaskwisePractice' )->willReturn( true );
+		$this->checks->expects( self::never() )->method( 'create' );
+		$this->expectCode( ErrorCode::WorkCheckKind );
+	}
+
 	public function test_correct_check_is_recorded_without_leaking_the_reference(): void {
 		$this->arrange( true );
 		$this->checks->method( 'listByRound' )->willReturn( array() );

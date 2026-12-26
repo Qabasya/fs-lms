@@ -69,13 +69,13 @@ const { tileCatalog } = await import('../../src/js/profile/learner-home-tiles.js
 test('ДЗ различает все состояния: зелёная галочка только после полного успеха, переход только для активной работы', () => {
     const messages = {
         empty: 'Домашнее задание пока не задано',
-        completed: 'Домашнее задание выполнено',
+        completed: 'Выполнено!',
         pending: 'Домашнее задание на проверке',
         exhausted: 'Попытки закончились',
         active: 'Тема <script> & детали',
     };
     for (const [status, value] of Object.entries(messages)) {
-        const data = { deadlines: [], homework: {status, topic: messages.active, subject: 'Алгебра', remaining: 2, total: 5, player_url: '/lesson/?work=2&task=3'} };
+        const data = { deadlines: [], homework: {status, topic: messages.active, subject: 'Алгебра', remaining: 2, total: 5, completed: 2, player_url: '/lesson/?work=2&task=3'} };
         const tiles = tileCatalog(data, {parent: false});
         const tile = tiles.find(t => t.id === 'homework');
         assert.equal(tile.value, value);
@@ -87,11 +87,29 @@ test('ДЗ различает все состояния: зелёная гало
         if (status === 'active') {
             assert.match(html, /href="\/lesson\/\?work=2&amp;task=3"/);
             assert.match(html, /Тема &lt;script&gt; &amp; детали/);
-            assert.match(html, /Алгебра · Осталось 2 из 5/);
+            assert.doesNotMatch(html, /Алгебра/);
+            assert.match(html, /<progress class="prof-homework-progress" max="100" value="40" aria-label="Выполнено: 2\/5"/);
+            assert.match(html, /<div class="st-delta">Выполнено: 2\/5<\/div><progress/);
+            assert.doesNotMatch(html, /Осталось 2 из 5/);
             assert.doesNotMatch(tilesHtml(tiles, ['homework'], {tiles: null}, true), /href=/);
-        } else assert.doesNotMatch(html, /href=/);
+        } else {
+            assert.doesNotMatch(html, /href=/);
+            if (status === 'completed') assert.match(html, /prof-homework-progress is-complete" max="100" value="100"/);
+            else assert.doesNotMatch(html, /<progress/);
+            assert.doesNotMatch(html, /Выполнено: \d+\/\d+/);
+        }
         assert.equal(tileCatalog(data, {parent: true}).some(t => t.id === 'homework'), false);
     }
+});
+
+test('прогресс ДЗ не округляется до 100% до решения последнего задания и не рисуется для пустой работы', () => {
+    const model = (total, completed) => tileCatalog({ deadlines: [], homework: { status: 'active', total, completed } }, { parent: false }).find(t => t.id === 'homework');
+    assert.equal(model(9, 0).progress.value, 0);
+    assert.equal(model(9, 0).progress.label, 'Выполнено: 0/9');
+    assert.equal(model(10, 7).progress.label, 'Выполнено: 7/10');
+    assert.equal(model(200, 199).progress.value, 99.5);
+    assert.notEqual(model(200, 199).progress.complete, true);
+    assert.equal(model(0, 0).progress, null);
 });
 
 test('clickable tiles no longer need preview classes or URL parameters', () => {

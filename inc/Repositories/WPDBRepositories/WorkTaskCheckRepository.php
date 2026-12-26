@@ -91,8 +91,8 @@ class WorkTaskCheckRepository {
 	}
 
 	/** Сброс работы преподавателем: проверки уходят вместе со сдачей и историей попыток. */
-	public function deleteByStudentWork( int $studentPersonId, int $groupLessonId, int $workId ): int {
-		return (int) $this->wpdb->delete(
+	public function deleteByStudentWork( int $studentPersonId, int $groupLessonId, int $workId, bool $strict = false ): int {
+		$deleted = $this->wpdb->delete(
 			$this->table,
 			array(
 				'student_person_id' => $studentPersonId,
@@ -100,6 +100,10 @@ class WorkTaskCheckRepository {
 				'work_id'           => $workId,
 			)
 		);
+		if ( $strict && false === $deleted ) {
+			throw new \RuntimeException( 'Не удалось удалить результаты практики.' );
+		}
+		return (int) $deleted;
 	}
 
 	/** Каскадная очистка при удалении занятия (GroupDeletionHandler). */

@@ -224,6 +224,7 @@ class PassedWorksService {
 				'student_name'      => $active[ $personId ],
 				'group_lesson_id'   => $owner->progressId(),
 				'submission_id'     => $sub->id ?? 0,
+				'all_answers_submitted' => $sub?->allAnswersSubmitted() ?? false,
 				'status'            => null !== $sub ? $sub->status->value : '',
 				'score'             => $sub?->score,
 				'max_score'         => $sub?->maxScore,
@@ -351,7 +352,9 @@ class PassedWorksService {
 				if ( null === $sub ) {
 					continue;
 				}
-				++$done;
+				if ( $sub->allAnswersSubmitted() ) {
+					++$done;
+				}
 				if ( in_array( $sub->status->value, $pendingStatuses, true ) ) {
 					++$pending;
 				}

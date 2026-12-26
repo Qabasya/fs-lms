@@ -200,3 +200,29 @@ test('опубликованный бумажный ответ показыва�
     assert.doesNotMatch(html, /Уровень 1/);
     assert.doesNotMatch(html, /stg-save|Ответ ученика:/);
 });
+
+
+test('ручное задание практики можно вернуть отдельно, но не из режима чтения', () => {
+    const task = manualTask({ verdict: 'pending', can_return: true });
+    const ctx = { mode: 'manage', kind: 'work', canGradeBatch: true };
+    assert.match(renderTask(task, ctx), /stg-return/);
+    assert.doesNotMatch(renderTask({ ...task, can_return: false }, ctx), /stg-return/);
+    assert.doesNotMatch(renderTask(task, { ...ctx, mode: 'read_only' }), /stg-return/);
+    const returned = renderTask({ ...task, verdict: 'returned', can_return: false }, ctx);
+    assert.match(returned, /На доработке/);
+    assert.doesNotMatch(returned, /stg-save/);
+});
+
+test('practice history is only available to staff for taskwise practice', () => {
+    const task = manualTask();
+    assert.match(renderTask(task, { mode: 'manage', kind: 'work', taskwisePractice: true }), /data-task-id="42"><summary>История попыток/);
+    assert.doesNotMatch(renderTask(task, { mode: 'manage', kind: 'work' }), /wr-practice-history/);
+    assert.doesNotMatch(renderTask(task, { mode: 'read_only', kind: 'work', taskwisePractice: true }), /wr-practice-history/);
+});
+
+test('practice review controls carry the revision of the displayed answer', () => {
+    const task = manualTask({ verdict: 'pending', can_return: true, review_revision: 'f'.repeat(64) });
+    const html = renderTask(task, { mode: 'manage', kind: 'work', canGradeBatch: true, taskwisePractice: true });
+    assert.match(html, /data-review-revision="f{64}"/);
+    assert.match(html, /stg-return/);
+});

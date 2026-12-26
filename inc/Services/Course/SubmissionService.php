@@ -10,6 +10,7 @@ use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\DTO\Course\BatchCheckResultDTO;
 use Inc\DTO\Course\GradeDTO;
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\DTO\Course\PracticeProgressDTO;
 use Inc\DTO\Course\SubmissionDTO;
 use Inc\DTO\Course\SubmissionInputDTO;
 use Inc\DTO\Course\WorkDTO;
@@ -17,6 +18,7 @@ use Inc\DTO\Course\WorkTimingDTO;
 use Inc\DTO\Log\Events\LearningEvent;
 use Inc\Enums\Course\AttemptSource;
 use Inc\Enums\Course\SubmissionStatus;
+use Inc\Enums\Course\WorkType;
 use Inc\Enums\Log\ErrorCode;
 use Inc\Enums\Log\LogEvent;
 use Inc\Managers\Wp\MediaManager;
@@ -57,17 +59,24 @@ class SubmissionService {
 
 
 	/** Преподаватель оценивает сдачу. */
-	public function grade( int $submissionId, GradeDTO $grade, int $teacherUserId ): void {
+	public function grade( int $submissionId, GradeDTO $grade, int $teacherUserId, ?string $reviewRevision = null ): void {
 		$sub = $this->submissions->find( $submissionId );
 		if ( ! $sub ) {
 			throw new \InvalidArgumentException( 'Сдача не найдена.' );
 		}
 
 		if ( null !== $sub->taskId ) {
-			$this->gradeBatchTask( $submissionId, $grade->score, $grade->feedback ?? '', $teacherUserId );
+			$this->withPracticeReviewLock( $sub, fn() => $this->gradeBatchTaskLocked( $sub, $grade->score, $grade->feedback ?? '', $teacherUserId ), $reviewRevision );
 			$this->dispatchGraded( $sub->groupLessonId, $submissionId, $teacherUserId );
 			return;
 		}
+		$this->withPracticeReviewLock( $sub, fn() => $this->gradeWholeLocked( $sub, $grade, $teacherUserId ) );
+	}
+
+	private function gradeWholeLocked( SubmissionDTO $sub, GradeDTO $grade, int $teacherUserId ): void {
+		$submissionId = $sub->id;
+
+		$this->rejectWholeTaskwiseReview( $sub, 'Оцените задания практики отдельно.' );
 		// A submitted work owns its grading scale. Legacy unstructured answers have no snapshot.
 		$maximum = $sub->maxScore ?? $grade->maxScore;
 		$this->assertScore( $grade->score, $maximum );
@@ -96,6 +105,21 @@ class SubmissionService {
 	 * @throws \InvalidArgumentException Занятия нет, работа не входит в его набор или в ней нет заданий.
 	 */
 	public function creditWork( int $studentPersonId, int $groupLessonId, int $workId, int $teacherUserId ): bool {
+		$operation = fn(): bool => $this->creditWorkLocked( $studentPersonId, $groupLessonId, $workId, $teacherUserId );
+		if ( WorkType::Practice !== $this->workManager->get( $workId )?->workType ) {
+			return $operation();
+		}
+		return $this->studentLock->run( $studentPersonId, function () use ( $studentPersonId, $workId, $operation ): bool {
+			$this->workProgress?->invalidate( $studentPersonId, $workId );
+			try {
+				return $operation();
+			} finally {
+				$this->workProgress?->invalidate( $studentPersonId, $workId );
+			}
+		} );
+	}
+
+	private function creditWorkLocked( int $studentPersonId, int $groupLessonId, int $workId, int $teacherUserId ): bool {
 		$row = $this->groupLessons->find( $groupLessonId );
 		if ( ! $row ) {
 			throw new \InvalidArgumentException( 'Занятие не найдено.' );
@@ -192,6 +216,21 @@ class SubmissionService {
 	 * @return bool true — зачёт снят; false — у ученика нет засчитанной вручную работы.
 	 */
 	public function revokeWorkCredit( int $studentPersonId, int $groupLessonId, int $workId ): bool {
+		$operation = fn(): bool => $this->revokeWorkCreditLocked( $studentPersonId, $groupLessonId, $workId );
+		if ( WorkType::Practice !== $this->workManager->get( $workId )?->workType ) {
+			return $operation();
+		}
+		return $this->studentLock->run( $studentPersonId, function () use ( $studentPersonId, $workId, $operation ): bool {
+			$this->workProgress?->invalidate( $studentPersonId, $workId );
+			try {
+				return $operation();
+			} finally {
+				$this->workProgress?->invalidate( $studentPersonId, $workId );
+			}
+		} );
+	}
+
+	private function revokeWorkCreditLocked( int $studentPersonId, int $groupLessonId, int $workId ): bool {
 		$facts = $this->continuedWorkFacts( $studentPersonId, $groupLessonId, $workId );
 		$groupLessonId = $facts['latest']->groupLessonId ?? $groupLessonId;
 		$aggregate = $this->submissions->findAggregate( $studentPersonId, $groupLessonId, $workId );
@@ -298,6 +337,73 @@ class SubmissionService {
 		);
 	}
 
+	/** Save one practice answer. Kept separate from the batch endpoint and its round limit. */
+	public function submitPracticeTask( int $studentPersonId, int $groupLessonId, int $workId, int $taskId, mixed $answer, bool $manual ): SubmissionDTO {
+		return $this->studentLock->run( $studentPersonId, fn(): SubmissionDTO =>
+			$this->submitBatchLocked( $studentPersonId, $groupLessonId, $workId, array( $taskId => $answer ), null, true, $manual )
+		);
+	}
+
+	/** Supplement an already correct automatic answer without recording another attempt. */
+	public function savePracticeCode( int $person, int $lesson, int $workId, int $taskId, string $code, string $revision ): array {
+		$code = str_replace( array( "\r\n", "\r" ), "\n", $code );
+		$code = preg_replace( '/[^\P{C}\n\t]+/u', '', $code );
+		if ( null === $code || strlen( $code ) > 65536 ) {
+			throw new CodedException( ErrorCode::WorkFormat, 'Код слишком длинный или содержит недопустимые символы.' );
+		}
+		return $this->studentLock->run( $person, function () use ( $person, $lesson, $workId, $taskId, $code, $revision ): array {
+			[ $row, $work ] = $this->submissionContext( $person, $lesson, $workId );
+			if ( WorkType::Practice !== $work->workType || ! in_array( $taskId, $work->itemIds, true ) ) {
+				throw new CodedException( ErrorCode::WorkNotInLesson, 'Задание не входит в практику.' );
+			}
+			$template = $this->batchChecker->practiceTemplate( $taskId );
+			if ( ! $template || ! $template->hasCodeField() || $template->needsManualReview() ) {
+				throw new CodedException( ErrorCode::WorkCheckKind, 'Дополнение кода недоступно для этого задания.' );
+			}
+			$ids = $this->workProgress?->lessonIds( $row, $person, $workId ) ?? array( $row->progressId() );
+			$operation = function () use ( $person, $work, $workId, $taskId, $ids, $code, $revision ): array {
+				$this->workProgress?->invalidate( $person, $workId );
+				try {
+					$state = $this->practiceState( $person, $ids, $workId );
+					$aggregate = $state['aggregate'] ?? $state['facts']['latest'] ?? null;
+					$task = $state['tasks'][ $taskId ] ?? null;
+					$verdict = PracticeProgressDTO::fromWork( $work, $state['snapshot'], $state['tasks'] )->verdicts[ $taskId ] ?? array();
+					if ( $this->legacyWholeDecision( $aggregate, $state['tasks'] ) || $this->legacyWholeDecision( $state['facts']['latest'] ?? null, $state['tasks'] ) || ! $task || ! $this->canSupplementPracticeCode( $task, $verdict ) ) {
+						throw new CodedException( ErrorCode::WorkCheckKind, 'Дополнить код можно только после верного ответа.' );
+					}
+					$parsed = json_decode( $task->answerText, true );
+					$text = is_array( $parsed ) && is_string( $parsed['text'] ?? null ) ? $parsed['text'] : $task->answerText;
+					if ( $code === ( is_array( $parsed ) ? ( $parsed['code'] ?? '' ) : '' ) ) {
+						return array( 'answer' => $task->answerText, 'code_revision' => $task->reviewRevision() );
+					}
+					if ( ! hash_equals( $task->reviewRevision(), $revision ) ) {
+						throw new CodedException( ErrorCode::WorkFormat, 'Код или результат изменились в другой вкладке. Обновите страницу.' );
+					}
+					return $this->submissions->withPracticeTransaction( function () use ( $task, $text, $code ): array {
+						$answer = json_encode( array( 'text' => $text, 'code' => $code ), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
+						if ( ! $this->submissions->update( $task->id, array( 'answer_text' => $answer ) ) ) {
+							throw new \RuntimeException( 'Cannot save practice code.' );
+						}
+						$fresh = $this->submissions->find( $task->id );
+						if ( ! $fresh ) {
+							throw new \RuntimeException( 'Practice answer disappeared.' );
+						}
+						return array( 'answer' => $fresh->answerText, 'code_revision' => $fresh->reviewRevision() );
+					} );
+				} finally {
+					$this->workProgress?->invalidate( $person, $workId );
+				}
+			};
+			return count( $ids ) > 1 ? $this->submissions->withWorkLock( $row->groupId, $person, $workId, $operation ) : $operation();
+		} );
+	}
+
+	private function canSupplementPracticeCode( SubmissionDTO $task, array $verdict ): bool {
+		return SubmissionStatus::Graded === $task->status && null === $task->gradedByUserId
+			&& null !== $task->answerText && '' !== $task->answerText
+			&& 'correct' === ( $verdict['verdict'] ?? '' ) && ! ( $verdict['accepted'] ?? false );
+	}
+
 	private function submitBatchLocked(
 		int   $studentPersonId,
 		int   $groupLessonId,
@@ -305,10 +411,44 @@ class SubmissionService {
 		array $answers,
 		?WorkTimingDTO $timing = null,
 		bool $withUploads = false,
+		?bool $practiceManual = null,
 	): SubmissionDTO {
 		$timing ??= new WorkTimingDTO();
 
-		if ( ! $this->accessPolicy->canSubmit( $studentPersonId, $groupLessonId ) ) {
+		[ $row, $work ] = $this->submissionContext( $studentPersonId, $groupLessonId, $workId );
+
+		if ( null !== $practiceManual && WorkType::Practice !== $work->workType ) {
+			throw new CodedException( ErrorCode::WorkCheckKind, 'Поштучная сдача доступна только в практике.' );
+		}
+
+		foreach ( array_keys( $answers ) as $taskId ) {
+			if ( (int) $taskId <= 0 || (string) (int) $taskId !== (string) $taskId ) {
+				throw new CodedException( ErrorCode::WorkFormat, 'Неверный идентификатор задания.' );
+			}
+		}
+		if ( array_diff( array_map( 'intval', array_keys( $answers ) ), $work->itemIds ) ) {
+			throw new CodedException( ErrorCode::WorkNotInLesson, 'Задание не входит в состав работы.' );
+		}
+
+		$ids = $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) ?? array( $row->progressId() );
+		$operation = function () use ( $row, $work, $studentPersonId, $ids, $answers, $timing, $withUploads, $practiceManual ): SubmissionDTO {
+			$this->workProgress?->invalidate( $studentPersonId, $work->id );
+			try {
+				if ( null !== $practiceManual ) {
+					$taskId = (int) array_key_first( $answers );
+					return $this->savePracticeAnswer( $row, $work, $studentPersonId, $ids, $taskId, $answers[ $taskId ], $practiceManual );
+				}
+				return $this->submitWork( $row, $work, $studentPersonId, $ids, $answers, $timing, $withUploads );
+			} finally {
+				$this->workProgress?->invalidate( $studentPersonId, $work->id );
+			}
+		};
+		return count( $ids ) > 1 ? $this->submissions->withWorkLock( $row->groupId, $studentPersonId, $workId, $operation ) : $operation();
+	}
+
+	/** The same access, exam and effective-work checks for submission and importing old checks. */
+	private function submissionContext( int $studentPersonId, int $groupLessonId, int $workId, bool $readOnly = false ): array {
+		if ( ! ( $readOnly ? $this->accessPolicy->canRead( $studentPersonId, $groupLessonId ) : $this->accessPolicy->canSubmit( $studentPersonId, $groupLessonId ) ) ) {
 			throw new CodedException( ErrorCode::WorkAccess, 'Сдача недоступна для данного ученика и урока.' );
 		}
 
@@ -335,25 +475,292 @@ class SubmissionService {
 			throw new CodedException( ErrorCode::WorkNotFound, 'Работа не найдена.' );
 		}
 
-		foreach ( array_keys( $answers ) as $taskId ) {
-			if ( (int) $taskId <= 0 || (string) (int) $taskId !== (string) $taskId ) {
-				throw new CodedException( ErrorCode::WorkFormat, 'Неверный идентификатор задания.' );
+		return array( $row, $work );
+	}
+
+	/** Explicit, lazy preparation for the new player. No writes on ordinary legacy page reads. */
+	public function preparePractice( int $person, int $lesson, int $workId ): ?SubmissionDTO {
+		return $this->studentLock->run( $person, function () use ( $person, $lesson, $workId ): ?SubmissionDTO {
+			[ $row, $work ] = $this->submissionContext( $person, $lesson, $workId );
+			if ( WorkType::Practice !== $work->workType ) {
+				throw new CodedException( ErrorCode::WorkCheckKind, 'Поштучная сдача доступна только в практике.' );
+			}
+			$ids = $this->workProgress?->lessonIds( $row, $person, $workId ) ?? array( $row->progressId() );
+			$operation = function () use ( $row, $work, $person, $ids ): ?SubmissionDTO {
+				$this->workProgress?->invalidate( $person, $work->id );
+				try {
+					$state = $this->practiceState( $person, $ids, $work->id );
+					$state = $this->promoteLegacyPracticeChecks( $row, $work, $person, $ids, $state );
+					return $state['aggregate'] ?? $state['facts']['latest'] ?? null;
+				} finally {
+					$this->workProgress?->invalidate( $person, $work->id );
+				}
+			};
+			return count( $ids ) > 1 ? $this->submissions->withWorkLock( $row->groupId, $person, $workId, $operation ) : $operation();
+		} );
+	}
+
+	/** Archived enrollment can read its work but must not import or submit answers. */
+	public function preparePracticePlayerState( int $person, int $lesson, int $workId ): array {
+		if ( $this->accessPolicy->canSubmit( $person, $lesson ) ) {
+			$this->preparePractice( $person, $lesson, $workId );
+		}
+		return $this->practicePlayerState( $person, $lesson, $workId );
+	}
+
+	/** Authoritative player projection, including old whole-work decisions and unsent tasks. */
+	public function practicePlayerState( int $person, int $lesson, int $workId ): array {
+		return $this->studentLock->run( $person, function () use ( $person, $lesson, $workId ): array {
+			[ $row, $work ] = $this->submissionContext( $person, $lesson, $workId, true );
+			if ( WorkType::Practice !== $work->workType ) {
+				throw new CodedException( ErrorCode::WorkCheckKind, 'Поштучная сдача доступна только в практике.' );
+			}
+			$this->workProgress?->invalidate( $person, $workId );
+			$ids = $this->workProgress?->lessonIds( $row, $person, $workId ) ?? array( $row->progressId() );
+			$state = $this->practiceState( $person, $ids, $workId );
+			$aggregate = $state['aggregate'] ?? $state['facts']['latest'] ?? null;
+			$whole = $this->legacyWholeDecision( $aggregate, $state['tasks'] );
+			$progress = PracticeProgressDTO::fromWork( $work, $state['snapshot'], $state['tasks'] );
+			$results = array();
+			$verdicts = array();
+			foreach ( $progress->verdicts as $taskId => $verdict ) {
+				// Do not expose choice answer keys or per-position correct answers to a retrying student.
+				$verdicts[ $taskId ] = array_intersect_key( $verdict, array_flip( array( 'verdict', 'accepted', 'score', 'maxScore', 'corrected' ) ) );
+				$task = $state['tasks'][ $taskId ] ?? null;
+				if ( null !== $task ) {
+					$results[ $taskId ] = array(
+						'answer' => $task->answerText,
+						'code_revision' => ! $whole && $this->canSupplementPracticeCode( $task, $verdict ) ? $task->reviewRevision() : null,
+						'files' => $this->answerFiles( $task ),
+						'feedback' => null !== $task->feedback ? \Inc\Shared\SafeHtml::post( $task->feedback ) : null,
+					);
+				}
+			}
+			return array(
+				'per_task' => (object) $verdicts,
+				'task_results' => (object) $results,
+				'whole_decision' => $whole,
+				'read_only' => ! $this->accessPolicy->canSubmit( $person, $lesson ),
+				'completed' => $progress->completed,
+				'pending' => $progress->pending,
+				'remaining' => $progress->remaining,
+				'total' => $progress->total,
+				'score' => $whole ? $aggregate->score : $progress->score,
+				'max_score' => $whole ? $aggregate->maxScore : $progress->maxScore,
+				'step_status' => $whole
+					? ( SubmissionStatus::Graded === $aggregate->status ? 'completed' : 'available' )
+					: ( $progress->total > 0 && 0 === $progress->remaining ? ( 0 === $progress->pending ? 'completed' : 'awaiting_review' ) : 'available' ),
+			);
+		} );
+	}
+
+	private function practiceState( int $person, array $ids, int $workId ): array {
+		$aggregate = $this->submissions->findAggregate( $person, $ids[0], $workId );
+		$facts = count( $ids ) > 1 ? $this->workProgress->facts( $ids, $person, $workId ) : null;
+		return array(
+			'aggregate' => $aggregate,
+			'facts' => $facts,
+			'snapshot' => $facts['verdicts'] ?? $this->snapshotVerdicts( $aggregate ),
+			'tasks' => $facts['tasks'] ?? array_column( $this->submissions->listPerTaskByStudentWorkLesson( $person, $ids[0], $workId ), null, 'taskId' ),
+		);
+	}
+
+	/** The old per-task recalculation also stamps graded_by_user_id on the aggregate. */
+	private function legacyWholeDecision( ?SubmissionDTO $aggregate, array $tasks ): bool {
+		return null !== $aggregate?->gradedByUserId
+			&& ( $aggregate->isCredited() || SubmissionStatus::Returned === $aggregate->status || array() === $tasks || array() === $this->snapshotVerdicts( $aggregate ) );
+	}
+
+	/**
+	 * Convert only actually correct preliminary checks from the unsent round.
+	 * The old checker already made the decision; never re-check against today's key.
+	 * The aggregate marker is committed with the copied attempts and answers.
+	 */
+	private function promoteLegacyPracticeChecks( GroupLessonDTO $row, WorkDTO $work, int $person, array $ids, array $state ): array {
+		$aggregate = $state['aggregate'];
+		$facts = $state['facts'];
+		$latest = $facts['latest'] ?? $aggregate;
+		if ( null !== $aggregate?->taskwisePracticeVerdicts() || null !== $latest?->taskwisePracticeVerdicts() || $this->legacyWholeDecision( $aggregate, $state['tasks'] ) || $this->legacyWholeDecision( $latest, $state['tasks'] ) ) {
+			return $state;
+		}
+		$storeId = $ids[0];
+		$workId = $work->id;
+		$tasks = $state['tasks'];
+		$before = PracticeProgressDTO::fromWork( $work, $state['snapshot'], $tasks );
+		$round = max( $facts['attempts'] ?? 0, $this->attemptsUsedFrom( $aggregate, $person, $storeId, $workId ) );
+		$checks = array();
+		foreach ( $ids as $id ) {
+			array_push( $checks, ...$this->workTaskChecks->listByRound( $person, $id, $workId, $round + 1 ) );
+		}
+		usort( $checks, static fn( $a, $b ): int => $a->id <=> $b->id );
+		$history = array();
+		$correct = array();
+		foreach ( $checks as $check ) {
+			$taskId = $check->taskId;
+			$prior = $before->verdicts[ $taskId ] ?? null;
+			// A stored teacher decision or pending answer takes precedence.
+			if ( ! $prior || $prior['accepted'] || in_array( $prior['verdict'], array( 'correct', 'pending', 'returned' ), true ) || isset( $correct[ $taskId ] ) || null === $check->createdAt ) {
+				continue;
+			}
+			$history[ $taskId ][] = $check;
+			if ( $check->isCorrect ) {
+				$correct[ $taskId ] = $check;
 			}
 		}
-		if ( array_diff( array_map( 'intval', array_keys( $answers ) ), $work->itemIds ) ) {
-			throw new CodedException( ErrorCode::WorkNotInLesson, 'Задание не входит в состав работы.' );
+		if ( ! $correct ) {
+			return $state; // A draft or wrong-only round is not an implicit submission.
 		}
 
-		$ids = $this->workProgress?->lessonIds( $row, $studentPersonId, $workId ) ?? array( $row->progressId() );
-		$operation = function () use ( $row, $work, $studentPersonId, $ids, $answers, $timing, $withUploads ): SubmissionDTO {
-			$this->workProgress?->invalidate( $studentPersonId, $work->id );
-			try {
-				return $this->submitWork( $row, $work, $studentPersonId, $ids, $answers, $timing, $withUploads );
-			} finally {
-				$this->workProgress?->invalidate( $studentPersonId, $work->id );
+		$dueAt = $this->deadlines->deadlineForRow( $row, $work );
+		$legacyCount = max( 1, $round );
+		$state = $this->submissions->withPracticeTransaction( function () use ( $state, $aggregate, $latest, $storeId, $work, $workId, $person, $tasks, $before, $history, $correct, $round, $dueAt, $legacyCount ): array {
+			$snapshot = $before->verdicts;
+			$last = $latest?->submittedAt;
+			foreach ( $correct as $taskId => $check ) {
+				$maximum = $snapshot[ $taskId ]['maxScore'];
+				$at = get_date_from_gmt( $check->createdAt );
+				$last = max( $last ?? $at, $at );
+				foreach ( $history[ $taskId ] as $attempt ) {
+					if ( $this->attempts->create(
+						$person, $storeId, AttemptSource::workStepKey( $workId ), $taskId, ++$round, $attempt->answer,
+						$attempt->isCorrect, $attempt->isCorrect ? $maximum : 0.0, $maximum,
+						array( 'legacy_check_id' => $attempt->id ), answeredAt: get_date_from_gmt( $attempt->createdAt ), createdAt: $attempt->createdAt
+					) <= 0 ) {
+						throw new \RuntimeException( 'Не удалось перенести историю проверки.' );
+					}
+				}
+				$existing = $tasks[ $taskId ] ?? null;
+				$answer = is_array( $check->answer ) ? wp_json_encode( $check->answer ) : (string) $check->answer;
+				$task = new SubmissionInputDTO( $person, $storeId, $workId, WorkType::Practice->value, $taskId, $answer, dueAt: $dueAt, status: SubmissionStatus::Graded->value, submittedAt: $at, gradedAt: $at, score: $maximum, maxScore: $maximum );
+				$taskData = $task->toArray() + array( 'feedback' => null, 'graded_by_user_id' => null );
+				$local = $existing && $existing->groupLessonId === $storeId;
+				$id = $local ? $existing->id : $this->submissions->create( $task );
+				if ( $id <= 0 || ( $local && ! $this->submissions->update( $id, $taskData ) ) ) {
+					throw new \RuntimeException( 'Не удалось перенести правильный ответ.' );
+				}
+				$tasks[ $taskId ] = SubmissionDTO::fromArray( $taskData + array( 'id' => $id ) );
+				$snapshot[ $taskId ] = array(
+					'verdict' => 'correct',
+					'accepted' => false,
+					'score' => $maximum,
+					'maxScore' => $maximum,
+					'corrected' => count( $history[ $taskId ] ) > 1 || 'incorrect' === $before->verdicts[ $taskId ]['verdict'],
+				);
 			}
-		};
-		return count( $ids ) > 1 ? $this->submissions->withWorkLock( $row->groupId, $studentPersonId, $workId, $operation ) : $operation();
+			$progress = PracticeProgressDTO::fromWork( $work, $snapshot, $tasks );
+			$summary = new SubmissionInputDTO( $person, $storeId, $workId, WorkType::Practice->value, answerText: wp_json_encode( $progress->verdicts ), dueAt: $dueAt, status: $progress->status->value, submittedAt: $last, gradedAt: SubmissionStatus::Graded === $progress->status ? $last : null, score: $progress->score, maxScore: $progress->maxScore );
+			$id = $aggregate?->id ?? $this->submissions->create( $summary );
+			if ( $id <= 0 || ! $this->submissions->update( $id, $summary->toArray() + array( 'attempt_count' => $legacyCount, 'graded_by_user_id' => null ) ) ) {
+				throw new \RuntimeException( 'Не удалось перенести итог практики.' );
+			}
+			$state['aggregate'] = $this->submissions->find( $id ) ?? throw new \RuntimeException( 'Итог практики не найден.' );
+			$state['snapshot'] = $progress->verdicts;
+			$state['tasks'] = $tasks;
+			return $state;
+		} );
+		return $state;
+	}
+
+	/** Persist one task and its derived work summary under the existing student/progress lock. */
+	private function savePracticeAnswer( GroupLessonDTO $row, WorkDTO $work, int $person, array $ids, int $taskId, mixed $answer, bool $manual ): SubmissionDTO {
+		$storeId = $ids[0];
+		$workId = $work->id;
+		$template = $this->batchChecker->practiceTemplate( $taskId );
+		if ( null === $template || $manual !== $template->needsManualReview() ) {
+			throw new CodedException( ErrorCode::WorkCheckKind, 'Этот способ отправки не подходит для задания.' );
+		}
+		$state = $this->promoteLegacyPracticeChecks( $row, $work, $person, $ids, $this->practiceState( $person, $ids, $workId ) );
+		$aggregate = $state['aggregate'];
+		$facts = $state['facts'];
+		$snapshot = $state['snapshot'];
+		$tasks = $state['tasks'];
+		if ( $this->legacyWholeDecision( $aggregate, $tasks ) || $this->legacyWholeDecision( $facts['latest'] ?? null, $tasks ) ) {
+			throw new CodedException( ErrorCode::WorkNothing, 'Работа уже оценена преподавателем.' );
+		}
+
+		$existing = $tasks[ $taskId ] ?? null;
+		$before = PracticeProgressDTO::fromWork( $work, $snapshot, $tasks );
+		$prior = $before->verdicts[ $taskId ];
+		if ( 'correct' === $prior['verdict'] || $prior['accepted'] || 'pending' === $prior['verdict'] ) {
+			return $aggregate ?? $facts['latest'] ?? throw new CodedException( ErrorCode::WorkNothing, 'Задание уже отправлено.' );
+		}
+
+		$fileId = null;
+		$uploaded = false;
+		$fileOnly = $template->isFileOnlyAnswer();
+		if ( $fileOnly ) {
+			$key = 'answer_file_' . $taskId;
+			if ( $this->mediaManager->hasUpload( $key ) ) {
+				$fileId = $this->mediaManager->uploadFromRequest( $key );
+				$uploaded = true;
+			} else {
+				// Reuse only the saved attachment of this exact answer, and only
+				// while it still exists. Never trust a client-supplied media ID.
+				$fileId = $existing?->attachmentId;
+				if ( $fileId && null === $this->mediaManager->describe( $fileId ) ) {
+					$fileId = null;
+				}
+			}
+			if ( ! $fileId ) {
+				throw new CodedException( ErrorCode::WorkFormat, 'Прикрепите файл с ответом.' );
+			}
+			$answer = array( 'files' => array( $fileId ) );
+		} elseif ( ! $this->batchChecker->hasPracticeAnswer( $template, $answer ) ) {
+			throw new CodedException( ErrorCode::WorkFormat, 'Введите ответ.' );
+		}
+
+		$stored = $fileOnly ? '' : ( is_array( $answer ) ? wp_json_encode( $answer ) : (string) $answer );
+		if ( ! $manual && $existing && $existing->answerText === $stored && 'incorrect' === $prior['verdict'] && null !== $aggregate ) {
+			return $aggregate; // Identical retry after a lost response: no extra attempt.
+		}
+
+		try {
+			$result = $this->batchChecker->check( array( $taskId => $answer ), array( $taskId => $prior['maxScore'] ) )->perTask[ $taskId ] ?? null;
+			if ( null === $result || $manual !== ( 'pending' === $result['verdict'] ) ) {
+				throw new CodedException( ErrorCode::WorkCheckKind, 'Не удалось определить способ проверки задания.' );
+			}
+			if ( 'correct' === $result['verdict'] && 'incorrect' === $prior['verdict'] ) {
+				$result['corrected'] = true;
+			}
+			$now = $this->clock->now();
+			$dueAt = $this->deadlines->deadlineForRow( $row, $work );
+			$taskStatus = $manual ? SubmissionStatus::PendingReview : SubmissionStatus::Graded;
+			$taskGradedAt = $manual ? null : $now;
+			// Use a monotone work-wide history sequence (old batch rounds may have gaps per task).
+			$round = max( $aggregate?->attemptCount ?? 0, $facts['attempts'] ?? 0, $this->attempts->maxAttemptNumberByStep( $person, $storeId, AttemptSource::workStepKey( $workId ) ) ) + 1;
+			$updated = $this->submissions->withPracticeTransaction( function () use ( $person, $storeId, $workId, $taskId, $answer, $result, $round, $now, $dueAt, $existing, $taskStatus, $taskGradedAt, $stored, $fileId, $work, $before, $aggregate, $tasks ): SubmissionDTO {
+				if ( $this->recordWorkAttempt( $person, $storeId, $workId, $taskId, $answer, $result, $round, null, $now, null, null, true, $fileId ) <= 0 ) {
+					throw new \RuntimeException( 'Не удалось сохранить попытку.' );
+				}
+				$task = new SubmissionInputDTO( $person, $storeId, $workId, $work->workType->value, $taskId, $stored, $fileId, $dueAt, $taskStatus->value, $now, $taskGradedAt, (float) $result['score'], (float) $result['maxScore'] );
+				$taskData = $task->toArray() + array( 'feedback' => null, 'graded_by_user_id' => null );
+				$local = $existing && $existing->groupLessonId === $storeId;
+				$taskRowId = $local ? $existing->id : $this->submissions->create( $task );
+				if ( $taskRowId <= 0 || ( $local && ! $this->submissions->update( $taskRowId, $taskData ) ) ) {
+					throw new \RuntimeException( 'Не удалось сохранить ответ.' );
+				}
+				$tasks[ $taskId ] = SubmissionDTO::fromArray( $taskData + array( 'id' => $taskRowId ) );
+				$progress = PracticeProgressDTO::fromWork( $work, array_replace( $before->verdicts, array( $taskId => $result ) ), $tasks );
+				$summary = new SubmissionInputDTO( $person, $storeId, $workId, $work->workType->value, answerText: wp_json_encode( $progress->verdicts ), dueAt: $dueAt, status: $progress->status->value, submittedAt: $now, gradedAt: SubmissionStatus::Graded === $progress->status ? $now : null, score: $progress->score, maxScore: $progress->maxScore );
+				$id = $aggregate?->id ?? $this->submissions->create( $summary );
+				// One started practice is not N batch submissions. Retain the old count for legacy work.
+				if ( $id <= 0 || ! $this->submissions->update( $id, $summary->toArray() + array( 'attempt_count' => max( 1, $aggregate?->attemptCount ?? 0 ), 'graded_by_user_id' => null ) ) ) {
+					throw new \RuntimeException( 'Не удалось сохранить итог практики.' );
+				}
+				return $this->submissions->find( $id ) ?? throw new \RuntimeException( 'Итог практики не найден.' );
+			} );
+		} catch ( \Throwable $error ) {
+			if ( $uploaded ) {
+				$this->mediaManager->delete( $fileId );
+			}
+			throw $error;
+		}
+
+		// Notify on entry into the review queue, not on each subsequent manual task.
+		if ( $manual && 0 === $before->pending ) {
+			$this->dispatcher->dispatch( LogEvent::SubmissionMade, new LearningEvent( event: LogEvent::SubmissionMade, actorUserId: $this->actorUserId( $person ), groupId: $row->groupId, entityType: 'submission', entityId: (string) $updated->id, isPublic: true ) );
+		}
+		return $updated;
 	}
 
 	private function submitWork( GroupLessonDTO $row, WorkDTO $work, int $studentPersonId, array $ids, array $answers, WorkTimingDTO $timing, bool $withUploads ): SubmissionDTO {
@@ -366,6 +773,10 @@ class SubmissionService {
 		$dueAt = $this->deadlines->deadlineForRow( $row, $work );
 
 		$aggregate    = $this->submissions->findAggregate( $studentPersonId, $storeId, $workId );
+		if ( null !== $aggregate?->taskwisePracticeVerdicts() || null !== ( $facts['latest'] ?? null )?->taskwisePracticeVerdicts() ) {
+			throw new CodedException( ErrorCode::WorkCheckKind, 'Практика уже работает в новом формате. Обновите страницу.' );
+		}
+
 		$attemptsUsed = max( $facts['attempts'] ?? 0, $this->attemptsUsedFrom( $aggregate, $studentPersonId, $storeId, $workId ) );
 		$maxAttempts  = $this->attemptLimit( $row, $work, $facts, $attemptsUsed );
 
@@ -649,6 +1060,13 @@ class SubmissionService {
 		return $this->attemptsUsedFrom( $aggregate, $studentPersonId, $groupLessonId, $workId );
 	}
 
+	/** Не разрешаем старой вкладке записывать предварительные проверки поверх нового формата. */
+	public function hasTaskwisePractice( int $person, int $lesson, int $work ): bool {
+		$facts = $this->continuedWorkFacts( $person, $lesson, $work );
+		$aggregate = $this->submissions->findAggregate( $person, $facts['source_id'] ?? $this->progressKey( $lesson ), $work );
+		return null !== $aggregate?->taskwisePracticeVerdicts() || null !== ( $facts['latest'] ?? null )?->taskwisePracticeVerdicts();
+	}
+
 	/**
 	 * Задания работы, закрытые для пересдачи:
 	 *
@@ -755,18 +1173,20 @@ class SubmissionService {
 		?string $answeredAt,
 		?int    $firstAnswerSec,
 		?int    $lastAnswerSec,
-	): void {
-		$this->attempts->create(
+		bool $taskwise = false,
+		?int $practiceFileId = null,
+	): int {
+		return $this->attempts->create(
 			studentPersonId: $studentPersonId,
 			groupLessonId  : $groupLessonId,
 			stepKey        : AttemptSource::workStepKey( $workId ),
 			taskId         : $taskId,
 			attemptNumber  : $round,
 			answer         : $answer,
-			isCorrect      : 'correct' === $taskResult['verdict'],
-			score          : (float) $taskResult['score'],
+			isCorrect      : $taskwise && 'pending' === $taskResult['verdict'] ? null : 'correct' === $taskResult['verdict'],
+			score          : $taskwise && 'pending' === $taskResult['verdict'] ? null : (float) $taskResult['score'],
 			maxScore       : (float) $taskResult['maxScore'],
-			itemFeedback   : array(),
+			itemFeedback   : null === $practiceFileId ? array() : array( 'practice_file_id' => $practiceFileId ),
 			durationSec    : $durationSec,
 			answeredAt     : $answeredAt,
 			firstAnswerSec : $firstAnswerSec,
@@ -784,26 +1204,33 @@ class SubmissionService {
 	 *
 	 * @throws \InvalidArgumentException Если сдача не найдена или не является per-task строкой.
 	 */
-	public function gradeBatchTask( int $submissionId, float $score, string $feedback, int $teacherUserId ): void {
+	public function gradeBatchTask( int $submissionId, float $score, string $feedback, int $teacherUserId, ?string $reviewRevision = null ): void {
 		$sub = $this->submissions->find( $submissionId );
 		if ( ! $sub || null === $sub->taskId ) {
 			throw new \InvalidArgumentException( 'Per-task сдача не найдена.' );
 		}
 
+		$this->withPracticeReviewLock( $sub, fn() => $this->gradeBatchTaskLocked( $sub, $score, $feedback, $teacherUserId ), $reviewRevision );
+	}
+
+	private function gradeBatchTaskLocked( SubmissionDTO $sub, float $score, string $feedback, int $teacherUserId ): void {
+		$submissionId = $sub->id;
+
 		$maxScore = $sub->maxScore ?? $this->workManager->get( $sub->workId )?->pointsForTask( $sub->taskId ) ?? 1.0;
 		$this->assertScore( $score, $maxScore );
 
-		$this->submissions->update(
-			$submissionId,
-			array(
+		$changes = array(
 			'score'             => $score,
 			'max_score'         => $maxScore,
 			'feedback'          => $feedback,
 			'status'            => SubmissionStatus::Graded->value,
 			'graded_by_user_id' => $teacherUserId,
 			'graded_at'         => $this->clock->now(),
-			)
 		);
+		if ( $this->updateTaskwisePracticeReview( $sub, $changes, $score >= $maxScore ? 'correct' : 'incorrect' ) ) {
+			return;
+		}
+		$this->submissions->update( $submissionId, $changes );
 
 		$this->syncAggregateSnapshot( $sub, $score, $maxScore );
 		$this->recalculateAggregate( $sub->studentPersonId, $sub->groupLessonId, $sub->workId, $teacherUserId );
@@ -815,11 +1242,17 @@ class SubmissionService {
 	 *
 	 * @throws \InvalidArgumentException Сдача не найдена, зачёт не выставлен либо задание ручное (автоматического результата нет).
 	 */
-	public function revokeBatchCredit( int $submissionId, int $teacherUserId ): void {
+	public function revokeBatchCredit( int $submissionId, int $teacherUserId, ?string $reviewRevision = null ): void {
 		$sub = $this->submissions->find( $submissionId );
 		if ( ! $sub || null === $sub->taskId ) {
 			throw new \InvalidArgumentException( 'Per-task сдача не найдена.' );
 		}
+		$this->withPracticeReviewLock( $sub, fn() => $this->revokeBatchCreditLocked( $sub, $teacherUserId ), $reviewRevision );
+	}
+
+	private function revokeBatchCreditLocked( SubmissionDTO $sub, int $teacherUserId ): void {
+		$submissionId = $sub->id;
+
 		if ( null === $sub->gradedByUserId ) {
 			throw new \InvalidArgumentException( 'Зачёт по этому заданию не выставлен.' );
 		}
@@ -845,20 +1278,102 @@ class SubmissionService {
 		$maxScore = $sub->maxScore ?? (float) $auto['maxScore'];
 		$score    = 'correct' === $auto['verdict'] ? $maxScore : min( (float) $auto['score'], $maxScore );
 
-		$this->submissions->update(
-			$submissionId,
-			array(
+		$changes = array(
 			'score'             => $score,
 			'max_score'         => $maxScore,
 			'feedback'          => null,
 			'status'            => SubmissionStatus::Graded->value,
 			'graded_by_user_id' => null,
 			'graded_at'         => $this->clock->now(),
-			)
 		);
+		if ( $this->updateTaskwisePracticeReview( $sub, $changes, $auto['verdict'] ) ) {
+			return;
+		}
+		$this->submissions->update( $submissionId, $changes );
 
 		$this->syncAggregateSnapshot( $sub, $score, $maxScore );
 		$this->recalculateAggregate( $sub->studentPersonId, $sub->groupLessonId, $sub->workId, $teacherUserId );
+	}
+
+	/** Serialize legacy and taskwise reviews with submissions and lazy conversion. */
+	private function withPracticeReviewLock( SubmissionDTO $sub, callable $operation, ?string $reviewRevision = null ): void {
+		if ( WorkType::Practice !== $sub->workType ) {
+			$operation();
+			return;
+		}
+		$this->studentLock->run( $sub->studentPersonId, function () use ( $sub, $operation, $reviewRevision ): void {
+			// A teacher may have read the record before the student lock was acquired.
+			$fresh = $this->submissions->find( $sub->id );
+			if ( null === $fresh || $fresh != $sub ) {
+				throw new \InvalidArgumentException( 'Результат изменился. Обновите страницу проверки.' );
+			}
+			$this->workProgress?->invalidate( $sub->studentPersonId, $sub->workId );
+			try {
+				// null is reserved for internal service calls; AJAX supplies a string, even from an old tab.
+				if ( null !== $reviewRevision && null !== $sub->taskId ) {
+					if ( '' !== $reviewRevision ? ! hash_equals( $sub->reviewRevision(), $reviewRevision ) : $this->hasTaskwisePractice( $sub->studentPersonId, $sub->groupLessonId, $sub->workId ) ) {
+						throw new \InvalidArgumentException( 'Результат изменился. Обновите страницу проверки.' );
+					}
+				}
+				$operation();
+			} finally {
+				$this->workProgress?->invalidate( $sub->studentPersonId, $sub->workId );
+			}
+		} );
+	}
+
+	private function rejectWholeTaskwiseReview( SubmissionDTO $sub, string $message ): void {
+		if ( null !== $sub->taskwisePracticeVerdicts() || ( WorkType::Practice === $sub->workType && $this->hasTaskwisePractice( $sub->studentPersonId, $sub->groupLessonId, $sub->workId ) ) ) {
+			throw new \InvalidArgumentException( $message );
+		}
+	}
+
+	/** Same student lock and transaction as a practice answer: a review cannot overwrite another task's result. */
+	private function updateTaskwisePracticeReview( SubmissionDTO $sub, array $changes, string $verdict ): bool {
+		if ( WorkType::Practice !== $sub->workType || null === $sub->taskId ) {
+			return false;
+		}
+		$person = $sub->studentPersonId;
+		$workId = $sub->workId;
+		$row = $this->groupLessons->find( $sub->groupLessonId );
+		$ids = ( $row ? $this->workProgress?->lessonIds( $row, $person, $workId ) : null ) ?? array( $sub->groupLessonId );
+		$storeId = $ids[0];
+		if ( null === $this->submissions->findAggregate( $person, $storeId, $workId )?->taskwisePracticeVerdicts() ) {
+			if ( $this->hasTaskwisePractice( $person, $sub->groupLessonId, $workId ) ) {
+				throw new \InvalidArgumentException( 'Результат изменился. Обновите страницу проверки.' );
+			}
+			return false;
+		}
+		$this->submissions->withPracticeTransaction( function () use ( $sub, $changes, $verdict, $person, $workId, $ids, $storeId ): void {
+			$aggregate = $this->submissions->findAggregate( $person, $storeId, $workId );
+			$work = $this->workManager->get( $workId );
+			$fresh = $this->submissions->find( $sub->id );
+			if ( null === $aggregate?->taskwisePracticeVerdicts() || ! $work || ! $fresh || $fresh->answerText !== $sub->answerText || $fresh->submittedAt !== $sub->submittedAt || $fresh->status !== $sub->status || $fresh->updatedAt !== $sub->updatedAt ) {
+				throw new \InvalidArgumentException( 'Результат изменился. Обновите страницу проверки.' );
+			}
+			$facts = count( $ids ) > 1 ? $this->workProgress->facts( $ids, $person, $workId ) : null;
+			$tasks = $facts['tasks'] ?? array_column( $this->submissions->listPerTaskByStudentWorkLesson( $person, $storeId, $workId ), null, 'taskId' );
+			if ( ( $tasks[ $sub->taskId ]->id ?? null ) !== $sub->id ) {
+				throw new \InvalidArgumentException( 'Это не последний ответ задания.' );
+			}
+			if ( ! $this->submissions->update( $sub->id, $changes ) ) {
+				throw new \RuntimeException( 'Не удалось сохранить оценку задания.' );
+			}
+			$tasks[ $sub->taskId ] = $this->submissions->find( $sub->id ) ?? throw new \RuntimeException( 'Ответ не найден.' );
+			$snapshot = $aggregate->taskwisePracticeVerdicts();
+			$snapshot[ $sub->taskId ]['verdict'] = $verdict;
+			$progress = PracticeProgressDTO::fromWork( $work, $snapshot, $tasks );
+			if ( ! $this->submissions->update( $aggregate->id, array(
+				'answer_text' => wp_json_encode( $progress->verdicts ),
+				'score' => $progress->score,
+				'max_score' => $progress->maxScore,
+				'status' => $progress->status->value,
+				'graded_at' => SubmissionStatus::Graded === $progress->status ? $this->clock->now() : null,
+			) ) ) {
+				throw new \RuntimeException( 'Не удалось сохранить итог практики.' );
+			}
+		} );
+		return true;
 	}
 
 	/**
@@ -908,6 +1423,14 @@ class SubmissionService {
 		if ( ! $sub || null !== $sub->taskId ) {
 			throw new \InvalidArgumentException( 'Сдача не найдена.' );
 		}
+
+		$this->withPracticeReviewLock( $sub, fn() => $this->completeReviewLocked( $sub, $teacherUserId ) );
+	}
+
+	private function completeReviewLocked( SubmissionDTO $sub, int $teacherUserId ): void {
+		$submissionId = $sub->id;
+
+		$this->rejectWholeTaskwiseReview( $sub, 'Проверка практики завершается автоматически после оценки каждого задания.' );
 
 		$now         = $this->clock->now();
 		$perTaskRows = $this->submissions->listPerTaskByStudentWorkLesson(
@@ -1000,21 +1523,30 @@ class SubmissionService {
 	}
 
 	/** Преподаватель возвращает на доработку. */
-	public function returnForRework( int $submissionId, string $feedback, int $teacherUserId ): void {
+	public function returnForRework( int $submissionId, string $feedback, int $teacherUserId, ?string $reviewRevision = null ): void {
 		$sub = $this->submissions->find( $submissionId );
 		if ( ! $sub ) {
 			throw new \InvalidArgumentException( 'Сдача не найдена.' );
 		}
 
-		$this->submissions->update(
-			$submissionId,
-			array(
+		$this->withPracticeReviewLock( $sub, fn() => $this->returnForReworkLocked( $sub, $feedback, $teacherUserId ), $reviewRevision );
+	}
+
+	private function returnForReworkLocked( SubmissionDTO $sub, string $feedback, int $teacherUserId ): void {
+		$submissionId = $sub->id;
+
+		if ( null === $sub->taskId ) {
+			$this->rejectWholeTaskwiseReview( $sub, 'Верните на доработку отдельное задание практики.' );
+		}
+		$changes = array(
 			'status'            => 'returned',
 			'feedback'          => $feedback,
 			'graded_by_user_id' => $teacherUserId,
 			'graded_at'         => $this->clock->now(),
-			)
 		);
+		if ( ! $this->updateTaskwisePracticeReview( $sub, $changes, 'returned' ) ) {
+			$this->submissions->update( $submissionId, $changes );
+		}
 
 		$row = $this->groupLessons->find( $sub->groupLessonId );
 		$this->dispatcher->dispatch(

@@ -99,6 +99,67 @@
   }
 }
 
+[data-work-type="practice"] .a-prog {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+
+  .ap-txt { white-space: normal; }
+}
+
+.practice-task-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: rem(10);
+}
+
+// Short-answer practices: keep the action in place, stretching to the actual answer height.
+.practice-answer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 25%);
+  align-items: stretch;
+  gap: rem(8) rem(18);
+
+  > .fs-widget-text {
+    min-width: 0;
+    max-width: none;
+  }
+
+  > .practice-task-actions {
+    flex-wrap: nowrap;
+    justify-content: center;
+    min-width: max-content;
+    max-width: 100%;
+  }
+
+  [data-practice-submit] {
+    align-self: stretch;
+    width: 100%;
+  }
+
+  > [data-practice-note] {
+    grid-column: 1;
+    margin: 0;
+  }
+}
+
+.practice-code-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: rem(10);
+  margin-block: rem(14);
+
+  .fs-widget-code-label { margin: 0; }
+}
+
+.practice-code-save[hidden],
+[data-practice-badge][hidden],
+[data-practice-reload][hidden],
+[data-practice-note]:empty,
+[data-practice-status]:empty { display: none; }
+
 /* ── Стек карточек задач ────────────────────────────────────────────── */
 .wstack {
   display: flex;
@@ -112,6 +173,41 @@
   border-radius: rem(16);
   box-shadow: var(--shadow-sm);
   padding: rem(22) rem(28);
+  font-size: $font-size-md;
+
+  // Unified task typography; task points and wnote keep their compact size.
+  .tkn,
+  .b,
+  .fs-widget-code-label,
+  [data-task-chip],
+  .fs-task-widget :is(input, textarea, select, button),
+  .fs-widget-ordering-grip,
+  .fs-drag-fill-formula,
+  .q :is(h1, h2, h3, h4, pre, code, blockquote, th, td, figcaption) {
+    font-size: $font-size-md;
+  }
+
+  // Compact secondary controls, distinct from answer input and primary action.
+  [data-practice-badge],
+  .fs-task-widget .practice-code-save {
+    font-size: rem(12);
+  }
+
+  .fs-task-widget :is(input, textarea)::placeholder { font-size: inherit; }
+
+  // Incorrect answer: border only, matching the practice mockup. Keep the card
+  // and its input background neutral; the note carries the result color.
+  .fs-widget-text[aria-invalid="true"] {
+    border-color: var(--err);
+
+    &:focus { box-shadow: 0 0 0 3px var(--err-soft); }
+  }
+
+  [data-practice-note] {
+    &.is-error { color: var(--err); }
+
+    &.is-success { color: var(--ok); }
+  }
 
   /* Засчитанное задание при пересдаче: ответ виден, правка закрыта. Не все
      виджеты умеют lock() до конца (перетаскивание, аудио) — страхует pointer-events. */
@@ -151,7 +247,7 @@
     background: var(--surface-2);
     border: 1px solid var(--line);
     border-radius: rem(10);
-    font: #{rem(12.5)}/1.6 var(--mono);
+    font: #{$font-size-md}/1.6 var(--mono);
     color: var(--ink);
     white-space: pre-wrap;
     overflow-wrap: break-word;
@@ -162,12 +258,12 @@
   .answer-row {
     display: flex;
     align-items: stretch;
-    gap: rem(12);
+    gap: rem(18);
 
     > * { flex: 1 1 0; min-width: 0; max-width: none; }
 
     // Кнопка вдвое уже поля: 1/4 строки против 3/4.
-    > [data-task-check] { flex-grow: 0.333; font-size: 0.9896rem; } // = 19px сайта, как у поля ответа (.fs-widget-text из frontend.min.css: 19/19.2 rem)
+    > [data-task-check] { flex-grow: 0.333; }
   }
 
   .tgap {
@@ -444,6 +540,17 @@
 
   .a-task .answer-row { flex-direction: column; }
 
+  .practice-answer-row {
+    grid-template-columns: minmax(0, 1fr);
+
+    > [data-practice-note] { order: 1; }
+
+    > .practice-task-actions {
+      order: 2;
+      min-width: 0;
+    }
+  }
+
   // Шапка задачи: номер + название строкой, чип ответа и баллы — под ними.
   .a-task .th {
     flex-wrap: wrap;
@@ -452,6 +559,8 @@
     b { flex: 1 1 calc(100% - #{rem(44)}); }
 
     .stc { margin-left: rem(42); }
+
+    [data-practice-badge]:not([hidden]) + [data-task-points] { margin-left: 0; }
   }
 
   .res { flex-wrap: wrap; gap: rem(12); padding: rem(14) rem(16); }

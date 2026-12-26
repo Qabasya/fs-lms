@@ -205,4 +205,26 @@ class LessonProgressServiceTest extends TestCase {
 		self::assertSame( array( 3 => false ), $this->service->completedLessons( 9, array( $this->groupLesson() ) ) );
 	}
 
+	public function test_first_graded_practice_task_does_not_finish_work(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->groupLesson() );
+		$this->lessons->method( 'get' )->willReturn( $this->lessonWith( array( $this->step( 'work', 'work', array( 'ref' => 20 ) ) ) ) );
+		$this->submissions->method( 'listByStudentAndGroupLesson' )->willReturn( array(
+			$this->submission( 20, 'assigned' ),
+			SubmissionDTO::fromArray( array( 'id' => 2, 'student_person_id' => 9, 'group_lesson_id' => 3, 'work_id' => 20, 'work_type' => 'practice', 'task_id' => 1, 'status' => 'graded' ) ),
+		) );
+		self::assertSame( ProgressStatus::Available, $this->service->getStepStatuses( 9, 3 )['work'] );
+		self::assertFalse( $this->service->isLessonCompleted( 9, 3 ) );
+	}
+
+	public function test_practice_fully_sent_for_review_does_not_mark_lesson_completed(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->groupLesson() );
+		$this->lessons->method( 'get' )->willReturn( $this->lessonWith( array( $this->step( 'work', 'work', array( 'ref' => 20 ) ) ) ) );
+		$this->submissions->method( 'listByStudentAndGroupLesson' )->willReturn( array( SubmissionDTO::fromArray( array(
+			'id' => 1, 'student_person_id' => 9, 'group_lesson_id' => 3, 'work_id' => 20, 'work_type' => 'practice', 'status' => 'pending_review',
+			'answer_text' => json_encode( array( 1 => array( 'verdict' => 'correct', 'accepted' => false ), 2 => array( 'verdict' => 'pending', 'accepted' => false ) ) ),
+		) ) ) );
+		self::assertSame( ProgressStatus::AwaitingReview, $this->service->getStepStatuses( 9, 3 )['work'] );
+		self::assertFalse( $this->service->isLessonCompleted( 9, 3 ) );
+	}
+
 }

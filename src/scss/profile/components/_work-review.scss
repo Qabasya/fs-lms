@@ -196,3 +196,37 @@ textarea.stg-fb,
   .wr-body { padding: rem(14); }
   .wr-foot { padding: rem(12) rem(14); }
 }
+
+.wr-practice-history {
+  margin-top: rem(12);
+  border-top: 1px solid var(--line);
+  padding-top: rem(10);
+
+  > summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+}
+
+.wr-practice-attempt {
+  margin-top: rem(10);
+  padding: rem(10);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+
+  .sum-task-head { flex-wrap: wrap; }
+}
+
+.wr-practice-code {
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.wr-practice-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: rem(10);
+  margin-top: rem(10);
+}

@@ -267,7 +267,9 @@
 .sv-correct   { background: var(--ok-ink); color: var(--ink-inverse); }
 .sv-corrected { background: var(--wait); color: var(--ink-inverse); }
 .sv-incorrect { background: var(--err); color: var(--ink-inverse); }
-.sv-pending   { background: var(--surface-2); color: var(--muted); }
+
+.sv-pending,
+.sv-returned { background: var(--surface-2); color: var(--muted); }
 
 /* Вердикты экзамена: «Не решено» — жёлтый, «Частично» («Новое» п. 5, QA.md) — тот же тон с рамкой */
 .sv-unanswered { background: var(--wait-soft); color: var(--wait-text); }

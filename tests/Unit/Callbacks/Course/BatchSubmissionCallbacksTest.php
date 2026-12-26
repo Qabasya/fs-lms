@@ -84,6 +84,41 @@ class BatchSubmissionCallbacksTest extends TestCase {
 		);
 	}
 
+	public function test_practice_task_submits_only_one_answer_and_returns_server_state(): void {
+		$this->persons->method( 'findByWpUserId' )->willReturn( PersonDTO::fromArray( array( 'id' => 99, 'created_at' => '2024-01-01 00:00:00', 'updated_at' => '2024-01-01 00:00:00' ) ) );
+		$this->groupLessons->method( 'find' )->with( 5 )->willReturn( $this->makeRow( 5 ) );
+		$this->service->expects( self::once() )->method( 'submitPracticeTask' )->with( 99, 5, 55, 71, '42', false )->willReturn( $this->aggregate( '{}', 1, 2 ) );
+		$this->service->expects( self::never() )->method( 'submitBatch' );
+		$this->service->method( 'practicePlayerState' )->willReturn( array( 'completed' => 1, 'remaining' => 1 ) );
+		$_POST = array( 'group_lesson_id' => '5', 'work_id' => '55', 'task_id' => '71', 'answer' => '"42"', 'manual' => '0' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxSubmitPracticeTask() );
+		self::assertTrue( $r->success );
+		self::assertSame( 1, $r->payload['completed'] );
+	}
+
+	public function test_practice_code_save_uses_separate_endpoint(): void {
+		$this->persons->method( 'findByWpUserId' )->willReturn( PersonDTO::fromArray( array( 'id' => 99, 'created_at' => '2024-01-01 00:00:00', 'updated_at' => '2024-01-01 00:00:00' ) ) );
+		$this->groupLessons->method( 'find' )->with( 5 )->willReturn( $this->makeRow( 5 ) );
+		$result = array( 'answer' => '{"text":"42","code":"  print(42)"}', 'code_revision' => 'r2' );
+		$this->service->expects( self::once() )->method( 'savePracticeCode' )->with( 99, 5, 55, 71, '  print(42)', 'r1' )->willReturn( $result );
+		$this->service->expects( self::never() )->method( 'submitPracticeTask' );
+		$_POST = array( 'group_lesson_id' => '5', 'work_id' => '55', 'task_id' => '71', 'code' => '"  print(42)"', 'revision' => 'r1' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxSavePracticeCode() );
+		self::assertTrue( $r->success );
+		self::assertSame( $result, $r->payload );
+	}
+
+	public function test_practice_prepare_denies_non_member_before_service(): void {
+		$this->isMember = false;
+		$this->persons->method( 'findByWpUserId' )->willReturn( PersonDTO::fromArray( array( 'id' => 99, 'created_at' => '2024-01-01 00:00:00', 'updated_at' => '2024-01-01 00:00:00' ) ) );
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$this->service->expects( self::never() )->method( 'preparePracticePlayerState' );
+		$_POST = array( 'group_lesson_id' => '5', 'work_id' => '55' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxPreparePractice() );
+		self::assertFalse( $r->success );
+		self::assertSame( 'W-NOT-MEMBER', $r->payload['code'] );
+	}
+
 	public function test_submit_batch_returns_per_task_verdicts(): void {
 		$this->persons->method( 'findByWpUserId' )->with( 7 )
 			->willReturn( PersonDTO::fromArray( array( 'id' => 99, 'created_at' => '2024-01-01 00:00:00', 'updated_at' => '2024-01-01 00:00:00' ) ) );

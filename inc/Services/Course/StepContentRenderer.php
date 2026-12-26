@@ -8,6 +8,7 @@ use Inc\Shared\SafeHtml;
 use Inc\DTO\Course\StepDTO;
 use Inc\DTO\Course\WorkDTO;
 use Inc\Enums\Subject\TaskTemplate;
+use Inc\Enums\Course\WorkType;
 use Inc\Enums\Wp\PostMetaName;
 use Inc\Managers\Assessment\AssessmentManager;
 use Inc\Managers\Wp\MediaManager;
@@ -136,7 +137,7 @@ class StepContentRenderer {
 			if ( null === $bundle ) {
 				continue;
 			}
-			if ( ! $bundle['auto_grade'] ) {
+			if ( ! $bundle['auto_grade'] && ! ( WorkType::Practice === $work->workType && TaskTemplate::Robo->value === $bundle['template'] ) ) {
 				$bundle['widget_data'] = $this->manualWorkWidget( $bundle['template'] );
 			}
 			$bundle['max_score'] = (int) $work->pointsForTask( (int) $taskId );

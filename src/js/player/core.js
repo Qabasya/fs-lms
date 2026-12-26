@@ -94,8 +94,8 @@ export function initCore() {
 		}
 	}
 
-	function unlockNext() {
-		unlockAfter( active );
+	function unlockNext( index = active ) {
+		unlockAfter( index );
 		refresh();
 	}
 

@@ -6,7 +6,7 @@ namespace Unit\Templates;
 
 use PHPUnit\Framework\TestCase;
 
-/** Карточка преподавателя: «Снять блокировку входа» есть в разметке и скрыта, пока JS не получил ID аккаунта. */
+/** Карточка преподавателя: «Снять блокировку» есть в разметке и скрыта, пока JS не получил ID аккаунта. */
 class TeacherViewModalRenderTest extends TestCase {
 
 	private function render(): string {
@@ -20,7 +20,7 @@ class TeacherViewModalRenderTest extends TestCase {
 		$html = $this->render();
 
 		self::assertSame( 1, preg_match( '/<button[^>]*js-tvm-unlock[^>]*hidden[^>]*>/', $html ), 'кнопка скрыта до установки аккаунта' );
-		self::assertStringContainsString( 'Снять блокировку входа', $html );
+		self::assertStringContainsString( 'Снять блокировку', $html );
 		self::assertGreaterThan(
 			strpos( $html, 'fs-lms-modal-footer' ),
 			strpos( $html, 'js-tvm-unlock' ),

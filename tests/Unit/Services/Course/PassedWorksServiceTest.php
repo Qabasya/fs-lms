@@ -151,6 +151,30 @@ class PassedWorksServiceTest extends TestCase {
 		self::assertNull( $feed['next'] );
 	}
 
+	public function test_taskwise_practice_can_have_pending_answers_and_still_be_missing(): void {
+		$base = array( 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'status' => 'pending_review' );
+		$partial = SubmissionDTO::fromArray( $base + array(
+			'id' => 80, 'student_person_id' => 10,
+			'answer_text' => wp_json_encode( array( 101 => array( 'verdict' => 'pending', 'accepted' => false ), 102 => array( 'verdict' => 'unanswered', 'accepted' => false ) ) ),
+		) );
+		$sent = SubmissionDTO::fromArray( $base + array(
+			'id' => 81, 'student_person_id' => 11,
+			'answer_text' => wp_json_encode( array( 101 => array( 'verdict' => 'pending', 'accepted' => false ), 102 => array( 'verdict' => 'correct', 'accepted' => false ) ) ),
+		) );
+		$this->groupLessons->method( 'find' )->willReturn( $this->row() );
+		$this->groupLessons->method( 'listFeedPage' )->willReturn( array( $this->entry( 5 ) ) );
+		$this->deadlines->method( 'assignedWorks' )->willReturn( array( $this->work() ) );
+		$this->submissions->method( 'listAggregatesByGroupLesson' )->willReturn( array( $partial, $sent ) );
+		$item = $this->service->feed( 7, false, 0, '', 'missing', '' )['items'][0];
+		self::assertSame( 1, $item['submitted'] );
+		self::assertSame( 1, $item['missing'] );
+		self::assertSame( 2, $item['pending'] );
+		$students = $this->service->students( 5, 3, 7, false );
+		self::assertFalse( $students[0]['all_answers_submitted'] );
+		self::assertTrue( $students[1]['all_answers_submitted'] );
+		self::assertSame( 80, $students[0]['submission_id'] );
+	}
+
 	public function test_feed_does_not_count_graded_submission_as_pending(): void {
 		$this->groupLessons->method( 'listFeedPage' )->willReturn( array( $this->entry( 5 ) ) );
 		$this->deadlines->method( 'assignedWorks' )->willReturn( array( $this->work() ) );

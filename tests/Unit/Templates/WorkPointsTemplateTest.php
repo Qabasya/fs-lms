@@ -38,6 +38,15 @@ class WorkPointsTemplateTest extends TestCase {
 		self::assertStringNotContainsString( 'Показать решение', $html );
 	}
 
+	public function test_practice_badge_precedes_points_and_action_remains_visible(): void {
+		$html = $this->render( array( 'work_type' => 'practice' ) );
+		$document = new DOMDocument();
+		$document->loadHTML( '<meta charset="utf-8">' . $html, LIBXML_NOERROR );
+		$xpath = new DOMXPath( $document );
+		self::assertCount( 2, $xpath->query( '//div[@class="th"]/span[@data-practice-badge][@hidden]/following-sibling::*[1][@data-task-points]' ) );
+		self::assertCount( 2, $xpath->query( '//div[@class="practice-task-actions"]/button[@data-practice-submit][@disabled][not(@hidden)]' ) );
+	}
+
 	public function test_student_sees_both_oge_13_conditions_in_work(): void {
 		$html = $this->render( array(
 			'task_count' => 1,

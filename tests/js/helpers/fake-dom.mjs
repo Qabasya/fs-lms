@@ -57,6 +57,13 @@ export class FakeElement {
 		return child;
 	}
 
+	before( node ) {
+		if ( ! this.parent ) return;
+		if ( node.parent ) node.remove();
+		node.parent = this.parent;
+		this.parent.children.splice( this.parent.children.indexOf( this ), 0, node );
+	}
+
 	replaceChildren( ...nodes ) {
 		this.children = [];
 		this._text    = '';

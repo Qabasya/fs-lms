@@ -69,9 +69,10 @@ function moveWithShift(list, mutate) {
 
 export function homeTile(label, val, tone, ico, href = '', opts = {}) {
     const remove = opts.removable ? `<button type="button" class="prof-home-minus" data-home-remove="${esc(opts.id)}" aria-label="Убрать плитку">${icoMinus(14)}</button><button type="button" class="prof-home-replace" data-home-replace="${esc(opts.id)}" aria-label="Заменить плитку" title="Заменить">${icoSwap(14)}</button>${arrowsHtml()}` : '';
+    const progress = opts.progress ? `<progress class="prof-homework-progress${opts.progress.complete ? ' is-complete' : ''}" max="100" value="${esc(opts.progress.value)}" aria-label="${esc(opts.progress.label)}"></progress>` : '';
     return renderStatTile({ label, value: val, tone, icon: ico, href, urgent: opts.urgent,
-        className: opts.id === 'homework' ? 'prof-stat-tile--homework' : '',
-        tileId: opts.removable ? opts.id : undefined, note: opts.note || undefined, before: remove });
+        className: opts.id === 'homework' || (opts.id === 'to_fix' && tone === 'success') ? 'prof-stat-tile--homework' : '',
+        tileId: opts.removable ? opts.id : undefined, note: opts.note || undefined, before: remove, after: progress });
 }
 
 

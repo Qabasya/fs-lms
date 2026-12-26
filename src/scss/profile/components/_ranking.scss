@@ -39,7 +39,7 @@
 .jgrid.ranking-table:not(.ranking-table--learner) tbody tr:hover td { background: var(--subject-color-hover, var(--ranking-fallback)); }
 
 /* Собственная строка выделена оттенком направления, в том числе при наведении. */
-.jgrid.ranking-table--learner tbody tr:hover td { background: transparent; }
+.jgrid.ranking-table--learner tbody tr:hover td { background: var(--surface-2); }
 
 .jgrid.ranking-table--learner tbody tr.ranking-self td,
 .jgrid.ranking-table--learner tbody tr.ranking-self:hover td { background: var(--subject-color-hover, var(--ranking-fallback)); }

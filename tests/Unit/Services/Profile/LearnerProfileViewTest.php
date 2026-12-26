@@ -51,5 +51,8 @@ class LearnerProfileViewTest extends TestCase {
 
 		self::assertNotContains( 'parent-ranking', array_column( $parent['nav'], 'key' ), 'Родителю рейтинг не показывается.' );
 		self::assertNotContains( 'parent-ranking', $parent['screens'] );
+		self::assertNotContains( 'student-attendance', array_column( $student['nav'], 'key' ) );
+		self::assertNotContains( 'student-attendance', $student['screens'] );
+		self::assertContains( 'parent-attendance', array_column( $parent['nav'], 'key' ) );
 	}
 }

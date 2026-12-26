@@ -41,7 +41,7 @@ class LearnerHomeworkTest extends TestCase {
 		) );
 	}
 
-	private function select( array $rows, array $works, array $facts = array(), array $cards = array(), array $missingSteps = array(), int $historyAttempts = 0, bool $list = false, int $limit = 4 ): array {
+	private function select( array $rows, array $works, array $facts = array(), array $cards = array(), array $missingSteps = array(), int $historyAttempts = 0, bool $list = false, int $limit = 4, bool $overview = false ): array {
 		$repo = $this->createMock( SubmissionRepository::class );
 		$ids = array_values( array_unique( array_map( static fn( GroupLessonDTO $r ): int => $r->progressId(), $rows ) ) );
 		$repo->expects( self::never() )->method( 'findAggregate' );
@@ -87,7 +87,27 @@ class LearnerHomeworkTest extends TestCase {
 			$this->createStub( \Inc\Repositories\WPDBRepositories\WorkTaskCheckRepository::class ),
 			$this->createStub( \Inc\Services\Assessment\ExamLockService::class ),
 		);
-		return ( new LearnerScheduleSection( $repo, $resolver, new LessonWorkLink( $lessons ), $deadline, $submissions ) )->workOverview( $ctx, 9001, $limit )[ $list ? 'works' : 'homework' ];
+		$result = ( new LearnerScheduleSection( $repo, $resolver, new LessonWorkLink( $lessons ), $deadline, $submissions ) )->workOverview( $ctx, 9001, $limit );
+		return $overview ? $result : $result[ $list ? 'works' : 'homework' ];
+	}
+
+	public function test_remaining_includes_practice_without_homework_or_deadline(): void {
+		$rows = array( $this->row( 10 ) );
+		$works = array( 10 => array( $this->work( type: WorkType::Practice ) ) );
+		$result = $this->select( $rows, $works, array( 10 => array( $this->submission( array( 101 => 'correct', 102 => 'incorrect' ) ) ) ), overview: true );
+		self::assertSame( 'empty', $result['homework']['status'] );
+		self::assertSame( 1, $result['remaining'] );
+		self::assertSame( 1, $result['works'][0]['remaining'] );
+		self::assertSame( 2, $this->select( $rows, $works, overview: true )['remaining'] );
+	}
+
+	public function test_remaining_is_independent_of_card_limit_and_deduplicates_continuations(): void {
+		$rows = array( $this->row( 10 ), $this->row( 20, array( 'continued_from_id' => 10, 'scheduled_at' => '2026-11-11 10:00:00' ) ), $this->row( 30 ) );
+		$works = array( 10 => array( $this->work() ), 20 => array( $this->work() ), 30 => array( $this->work( type: WorkType::Practice ) ) );
+		$limited = $this->select( $rows, $works, limit: 1, overview: true );
+		self::assertCount( 1, $limited['works'] );
+		self::assertSame( 4, $limited['remaining'] );
+		self::assertSame( 4, $this->select( $rows, $works, overview: true )['remaining'] );
 	}
 
 	public function test_list_prioritizes_recent_homework_and_fills_four_slots_with_practice(): void {
@@ -122,12 +142,16 @@ class LearnerHomeworkTest extends TestCase {
 	#[DataProvider( 'states' )]
 	public function test_states_match_available_student_action( ?array $verdicts, int $limit, string $status ): void {
 		$facts = null === $verdicts ? array() : array( 10 => array( $this->submission( $verdicts ) ) );
-		$result = $this->select( array( $this->row( 10 ) ), array( 10 => array( $this->work( limit: $limit ) ) ), $facts );
+		$overview = $this->select( array( $this->row( 10 ) ), array( 10 => array( $this->work( limit: $limit ) ) ), $facts, overview: true );
+		$result = $overview['homework'];
 		self::assertSame( $status, $result['status'] );
+		self::assertSame( $result['remaining'] ?? 0, $overview['remaining'] );
 		if ( 'active' === $status ) {
 			self::assertStringContainsString( 'step=work-501', $result['player_url'] );
 			self::assertSame( 'Математика', $result['subject'] );
 			self::assertGreaterThan( 0, $result['remaining'] );
+			self::assertSame( count( array_filter( $verdicts ?? array(), static fn( string $verdict ): bool => 'correct' === $verdict ) ), $result['completed'] );
+			self::assertSame( 2, $result['total'] );
 		}
 	}
 
@@ -170,7 +194,9 @@ class LearnerHomeworkTest extends TestCase {
 
 	#[DataProvider( 'excludedRows' )]
 	public function test_does_not_assign_unavailable_or_unfinished_lesson( array $row, array $card ): void {
-		self::assertSame( array( 'status' => 'empty' ), $this->select( array( $this->row( 10, $row ) ), array( 10 => array( $this->work() ) ), cards: array( 10 => $card ) ) );
+		$overview = $this->select( array( $this->row( 10, $row ) ), array( 10 => array( $this->work() ) ), cards: array( 10 => $card ), overview: true );
+		self::assertSame( array( 'status' => 'empty' ), $overview['homework'] );
+		self::assertSame( 0, $overview['remaining'] );
 	}
 
 	public function test_continuations_share_progress_and_use_latest_occurrence_link(): void {
@@ -235,6 +261,15 @@ class LearnerHomeworkTest extends TestCase {
 	public function test_early_recording_or_held_mark_does_not_assign_homework_during_lesson(): void {
 		$row = $this->row( 10, array( 'status' => 'held', 'recording_url' => 's3://recording', 'scheduled_at' => '2026-11-12 11:30:00', 'ends_at' => null ) );
 		self::assertSame( 'empty', $this->select( array( $row ), array( 10 => array( $this->work() ) ) )['status'] );
+	}
+
+	public function test_taskwise_practice_counts_accepted_and_pending_separately_and_ignores_old_limit(): void {
+		$aggregate = SubmissionDTO::fromArray( array( 'id' => 1, 'student_person_id' => 9001, 'group_lesson_id' => 10, 'work_id' => 501, 'work_type' => 'practice', 'status' => 'assigned', 'attempt_count' => 99,
+			'answer_text' => json_encode( array( 101 => array( 'verdict' => 'incorrect', 'accepted' => true, 'score' => 0.5 ), 102 => array( 'verdict' => 'incorrect', 'accepted' => false, 'score' => 0 ) ) ) ) );
+		$overview = $this->select( array( $this->row( 10 ) ), array( 10 => array( $this->work( type: WorkType::Practice, limit: 1 ) ) ), array( 10 => array( $aggregate ) ), overview: true );
+		self::assertSame( 1, $overview['remaining'] );
+		self::assertSame( 1, $overview['works'][0]['completed'] );
+		self::assertStringContainsString( 'task=102', $overview['works'][0]['player_url'] );
 	}
 
 }

@@ -406,3 +406,23 @@ test('поздний ответ главной не меняет группу и
     assert.deepEqual(calls.filter(call => call.action === 'passed').map(call => call.params.group_id), [2]);
     assert.match(root.html, /КОГЭ-2/);
 });
+
+test('частичная практика остаётся несданной после обновления списка учеников', async () => {
+    const { root } = await setup((action) => {
+        if ('students' === action) {
+            return [
+                {student_person_id:10,student_name:'Иванов Иван',submission_id:91,all_answers_submitted:false,status:'pending_review',score:2,max_score:5,credited:false},
+                {student_person_id:11,student_name:'Петров Пётр',submission_id:92,all_answers_submitted:true,status:'pending_review',score:2,max_score:5,credited:false},
+            ];
+        }
+        return {items:[item(5,3,{submitted:1,missing:1,pending:2})],next:null,pending_total:2};
+    });
+    root.rows[0].fire('click');
+    await tick();
+    assert.match(root.html,/В процессе · есть задания на проверке/);
+    assert.doesNotMatch(root.html,/data-credit="10"/);
+    root.back.fire('click');
+    await tick();
+    assert.match(root.html,/сдали 1 из 2/);
+    assert.match(root.html,/на проверке 2/);
+});

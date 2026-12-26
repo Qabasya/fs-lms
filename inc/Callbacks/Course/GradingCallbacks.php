@@ -7,6 +7,7 @@ namespace Inc\Callbacks\Course;
 use Inc\Core\BaseController;
 use Inc\DTO\Course\GradeDTO;
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Course\WorkType;
 use Inc\Enums\Course\WorkSourceType;
 use Inc\Enums\Wp\Nonce;
 use Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository;
@@ -98,6 +99,17 @@ class GradingCallbacks extends BaseController {
 			return;
 		}
 
+		$taskId = $this->sanitizeInt( 'task_id' );
+		if ( $taskId > 0 ) {
+			$history = $this->workDetail->practiceAttemptHistory( $submissionId, $taskId, $this->sanitizeInt( 'page' ) );
+			if ( null === $history ) {
+				$this->error( 'Задание не найдено в практике.' );
+				return;
+			}
+			$this->success( $history );
+			return;
+		}
+
 		$history = $this->workDetail->attemptHistory( $submissionId );
 		if ( null === $history ) {
 			$this->error( 'Сдача не найдена.' );
@@ -162,12 +174,17 @@ class GradingCallbacks extends BaseController {
 			return;
 		}
 
-		$this->submissionService->grade(
-			$submissionId,
-			new GradeDTO( score: $score, maxScore: $maxScore, feedback: $feedback ?: null ),
-			get_current_user_id()
-		);
-		$this->success( array( 'submission_id' => $submissionId ) );
+		try {
+			$this->submissionService->grade(
+				$submissionId,
+				new GradeDTO( score: $score, maxScore: $maxScore, feedback: $feedback ?: null ),
+				get_current_user_id(),
+				WorkType::Practice === $sub->workType ? $this->sanitizeText( 'review_revision' ) : null
+			);
+			$this->success( array( 'submission_id' => $submissionId ) );
+		} catch ( \InvalidArgumentException $e ) {
+			$this->error( $e->getMessage() );
+		}
 	}
 
 	/**
@@ -217,8 +234,12 @@ class GradingCallbacks extends BaseController {
 			return;
 		}
 
-		$this->submissionService->returnForRework( $submissionId, $feedback, get_current_user_id() );
-		$this->success( array( 'submission_id' => $submissionId ) );
+		try {
+			$this->submissionService->returnForRework( $submissionId, $feedback, get_current_user_id(), WorkType::Practice === $sub->workType ? $this->sanitizeText( 'review_revision' ) : null );
+			$this->success( array( 'submission_id' => $submissionId ) );
+		} catch ( \InvalidArgumentException $e ) {
+			$this->error( $e->getMessage() );
+		}
 	}
 
 	/** Разбор экзаменной попытки для экрана проверки; нет права на проведение — как «не найдена». */

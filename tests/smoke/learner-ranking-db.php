@@ -33,6 +33,8 @@ final class LearnerRankingDatabaseCheck {
 			'fs_lms_submissions',
 			'fs_lms_assessment_attempts',
 			'fs_lms_assessment_answers',
+			'fs_lms_exam_events',
+			'fs_lms_exam_participations',
 			'posts',
 			'postmeta',
 		);
@@ -225,6 +227,54 @@ final class LearnerRankingDatabaseCheck {
 			$this->submission( 14, 'independent', '2026-10-31 12:00:00', '2026-10-31 12:00:00', 4.0 );
 			$withCredit = $repository->workEvents( 'probe', '2026-09-01 00:00:00', '2026-12-01 00:00:00' );
 			$this->expect( 'teacher credit without attempt history contributes stored task price', 10, (int) array_sum( array_column( $withCredit, 'task_points' ) ) );
+			// A practice can award rating points before the complete work is submitted.
+			$this->submission( 21, 'practice', '2026-12-20 12:00:00', null, 2.0 );
+			$this->workAttempt( 21, '2026-12-20 11:00:00', false, 1, 2.0 );
+			$this->workAttempt( 21, '2026-12-20 12:00:00', true, 2, 2.0 );
+			foreach ( array( 22 => 'pending_review', 23 => 'graded', 24 => 'graded', 25 => 'returned' ) as $taskId => $status ) {
+				$reviewed = 'pending_review' !== $status;
+				$this->insert( 'fs_lms_submissions', array(
+					'student_person_id' => 1, 'group_lesson_id' => 1, 'work_id' => 101,
+					'work_type' => 'practice', 'task_id' => $taskId, 'status' => $status,
+					'score' => 24 === $taskId ? 3.0 : ( 23 === $taskId ? 1.0 : 0.0 ), 'max_score' => 3.0,
+					'submitted_at' => '2026-12-20 12:00:00', 'graded_by_user_id' => $reviewed ? 1 : null,
+					'graded_at' => $reviewed ? '2026-12-21 12:00:00' : null,
+				) );
+				$this->insert( 'fs_lms_task_attempts', array(
+					'student_person_id' => 1, 'group_lesson_id' => 1, 'step_key' => 'work:101',
+					'task_id' => $taskId, 'attempt_number' => 1, 'is_correct' => null,
+					'score' => null, 'max_score' => 3.0, 'created_at' => get_gmt_from_date( '2026-12-20 12:00:00' ),
+				) );
+			}
+			$practice = array_values( array_filter( $repository->workEvents( 'probe', '2026-12-01 00:00:00', '2027-03-01 00:00:00' ), static fn( $event ) => 'practice' === $event['source'] ) );
+			$this->expect( 'practice awards only correct auto and full teacher grades', 2, count( $practice ) );
+			$this->expect( 'practice rating keeps task weights and excludes pending, returned and partial grades', 5, (int) array_sum( array_column( $practice, 'task_points' ) ) );
+			$summaryId = $this->insert( 'fs_lms_submissions', array(
+				'student_person_id' => 1, 'group_lesson_id' => 1, 'work_id' => 101,
+				'work_type' => 'practice', 'status' => 'pending_review', 'score' => 6.0, 'max_score' => 14.0,
+				'submitted_at' => '2026-12-20 12:00:00',
+				'answer_text' => wp_json_encode( array(
+					21 => array( 'verdict' => 'correct', 'accepted' => false ),
+					22 => array( 'verdict' => 'pending', 'accepted' => false ),
+					23 => array( 'verdict' => 'incorrect', 'accepted' => true ),
+					24 => array( 'verdict' => 'correct', 'accepted' => true ),
+					25 => array( 'verdict' => 'returned', 'accepted' => false ),
+				) ),
+			) );
+			$submissions = new \Inc\Repositories\WPDBRepositories\SubmissionRepository( $this->database );
+			$this->expect( 'review queue counts one practice, not individual pending tasks', 1, $submissions->queueCountsByGroups( array( 1 ) )[1] ?? 0 );
+			$entries = array_values( array_filter( $submissions->listForGradebookByGroup( 1 ), static fn( $row ) => $row->id === $summaryId ) );
+			$this->expect( 'gradebook includes partial practice as one aggregate', 1, count( $entries ) );
+			$this->expect( 'gradebook preserves partial earned points', 6, (int) $entries[0]->score );
+			$this->expect( 'returned task keeps practice in incomplete submissions', 0, (int) $entries[0]->allAnswersSubmitted() );
+			$snapshot = $entries[0]->taskwisePracticeVerdicts();
+			$snapshot[22]['verdict'] = 'returned';
+			$submissions->update( $summaryId, array( 'status' => 'assigned', 'answer_text' => wp_json_encode( $snapshot ) ) );
+			$this->expect( 'practice leaves review queue when no longer pending', 0, $submissions->queueCountsByGroups( array( 1 ) )[1] ?? 0 );
+			$entries = array_values( array_filter( $submissions->listForGradebookByGroup( 1 ), static fn( $row ) => $row->id === $summaryId ) );
+			$this->expect( 'in-progress aggregate remains visible in gradebook', 1, count( $entries ) );
+
+
 		} finally {
 			// Shutdown hooks must see the real application's table references again.
 			$this->database->prefix   = $originalPrefix;
@@ -234,4 +284,15 @@ final class LearnerRankingDatabaseCheck {
 	}
 }
 
-( new LearnerRankingDatabaseCheck( $GLOBALS['wpdb'] ) )->run();
+try {
+	( new LearnerRankingDatabaseCheck( $GLOBALS['wpdb'] ) )->run();
+	echo 'PASS: learner rating, review queue and gradebook smoke check completed' . PHP_EOL;
+} catch ( Throwable $error ) {
+	// WordPress may redirect PHP's error log. Print failures directly for CLI use.
+	$message = 'FAIL: ' . $error->getMessage();
+	if ( '' !== (string) $GLOBALS['wpdb']->last_error ) {
+		$message .= ' | SQL: ' . $GLOBALS['wpdb']->last_error;
+	}
+	file_put_contents( 'php://stderr', $message . PHP_EOL );
+	exit( 1 );
+}

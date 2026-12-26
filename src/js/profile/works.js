@@ -208,7 +208,7 @@ async function loadStudents(item, keep = false) {
 function patchSelected(students) {
     const it = state.selected;
     if (!it) { return; }
-    const submitted = students.filter((st) => st.submission_id).length;
+    const submitted = students.filter((st) => st.all_answers_submitted ?? Boolean(st.submission_id)).length;
     it.total = students.length;
     it.submitted = submitted;
     it.missing = students.length - submitted;
@@ -405,9 +405,9 @@ function creditButton(st) {
 function studentSubtitle(st) {
     const score = null === st.score ? '' : `${st.score} из ${st.max_score}`;
     if (st.credited) { return score ? `Засчитано · ${score}` : 'Засчитано'; }
-    if (PENDING_STATUSES.includes(st.status)) { return 'На проверке'; }
+    if (PENDING_STATUSES.includes(st.status)) { return st.all_answers_submitted === false ? 'В процессе · есть задания на проверке' : 'На проверке'; }
     if ('returned' === st.status) { return 'Возвращена на доработку'; }
-    if ('assigned' === st.status) { return 'Начата, не сдана'; }
+    if ('assigned' === st.status) { return score ? `В процессе · ${score}` : 'Начата, не сдана'; }
     return score && st.lesson_results?.length ? `Баллы за всю работу ${score}` : score;
 }
 

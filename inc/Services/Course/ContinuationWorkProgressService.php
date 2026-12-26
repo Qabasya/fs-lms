@@ -89,7 +89,7 @@ class ContinuationWorkProgressService {
 		}
 
 		$answers = $sub ? $this->attempts->workAnswerTimes( $personId, $progressId, $workId ) : array();
-		$checks  = $work?->workType->allowsInlineCheck() ? $this->checks->correctTimes( $personId, $progressId, $workId ) : array();
+		$checks  = $work?->workType->allowsInlineCheck() && null === $sub?->taskwisePracticeVerdicts() ? $this->checks->correctTimes( $personId, $progressId, $workId ) : array();
 		$solvedAt = array();
 		foreach ( $tasks as $id => $task ) {
 			if ( empty( $task['recorded'] ) ) {

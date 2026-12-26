@@ -32,6 +32,14 @@ function mount( el ) {
 	// Тип работы выбирается в соседнем метабоксе и может смениться без перезагрузки — читаем при каждом поиске.
 	const workType = () => String( document.querySelector( '[name="fs_lms_meta[work_type]"]' )?.value || '' );
 
+	const typeControl = document.querySelector( '[name="fs_lms_meta[work_type]"]' );
+	const attemptsField = document.querySelector( '[name="fs_lms_meta[max_attempts]"]' )?.closest( '.fs-field' );
+	const syncAttemptsField = () => {
+		if ( attemptsField ) attemptsField.hidden = workType() === 'practice';
+	};
+	typeControl?.addEventListener( 'change', syncAttemptsField );
+	syncAttemptsField();
+
 	createSlotBuilder( el, {
 		treeTitle: 'Структура работы',
 		reorderable: true,

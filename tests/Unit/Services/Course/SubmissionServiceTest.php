@@ -1101,4 +1101,422 @@ class SubmissionServiceTest extends TestCase {
 		self::assertSame(3.0,$updates[1][1]['max_score']);
 	}
 
+	private function arrangePractice( ?SubmissionDTO $aggregate = null, array $tasks = array(), WorkType $type = WorkType::Practice ): void {
+		$work = new WorkDTO( 3, 'inf', 'Practice', $type, array( 1, 2 ), '', 1, 'publish', maxAttempts: 1, taskPoints: array( 1 => 2, 2 => 3 ) );
+		$this->policy->method( 'canSubmit' )->willReturn( true );
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow() );
+		$this->resolver->method( 'resolve' )->willReturn( array( $work ) );
+		$this->workManager->method( 'get' )->willReturn( $work );
+		$this->submissions->method( 'findAggregate' )->willReturn( $aggregate );
+		$this->submissions->method( 'listPerTaskByStudentWorkLesson' )->willReturn( $tasks );
+	}
+
+	public function test_practice_code_save_updates_only_answer_text_without_new_attempt(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'correct', 'accepted' => false, 'score' => 2, 'maxScore' => 2 ) ) );
+		$base = array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'status' => 'graded', 'score' => 2, 'max_score' => 2 );
+		$task = SubmissionDTO::fromArray( $base + array( 'answer_text' => '042' ) );
+		$answer = '{"text":"042","code":"  print(42)"}';
+		$fresh = SubmissionDTO::fromArray( $base + array( 'answer_text' => $answer ) );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::Code );
+		$this->batchChecker->expects( self::never() )->method( 'check' );
+		$this->taskAttempts->expects( self::never() )->method( 'create' );
+		$this->submissions->expects( self::never() )->method( 'create' );
+		$this->submissions->expects( self::once() )->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$this->submissions->expects( self::once() )->method( 'update' )->with( 12, array( 'answer_text' => $answer ) )->willReturn( true );
+		$this->submissions->method( 'find' )->with( 12 )->willReturn( $fresh );
+		$this->dispatcher->expects( self::never() )->method( 'dispatch' );
+		self::assertSame( array( 'answer' => $answer, 'code_revision' => $fresh->reviewRevision() ), $this->service->savePracticeCode( 10, 5, 3, 1, '  print(42)', $task->reviewRevision() ) );
+	}
+
+	public function test_practice_code_save_rejects_stale_revision(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'correct', 'accepted' => false, 'score' => 2, 'maxScore' => 2 ) ) );
+		$task = SubmissionDTO::fromArray( array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => '42', 'status' => 'graded', 'score' => 2, 'max_score' => 2 ) );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::Code );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->expectExceptionMessage( 'Код или результат изменились' );
+		$this->service->savePracticeCode( 10, 5, 3, 1, 'print(42)', 'stale' );
+	}
+
+	public function test_practice_player_state_returns_all_tasks_without_answer_keys(): void {
+		$aggregate = $this->aggregateAfter( 1, array(
+			1 => array( 'verdict' => 'correct', 'accepted' => false, 'score' => 2, 'maxScore' => 2, 'correctOptionIds' => array( 'secret' ) ),
+			2 => array( 'verdict' => 'pending', 'accepted' => false, 'score' => 0, 'maxScore' => 3 ),
+		) );
+		$this->arrangePractice( $aggregate );
+		$this->policy->method( 'canRead' )->willReturn( true );
+		$result = $this->service->practicePlayerState( 10, 5, 3 );
+		self::assertSame( 1, $result['completed'] );
+		self::assertSame( 1, $result['pending'] );
+		self::assertSame( 0, $result['remaining'] );
+		self::assertSame( 2.0, $result['score'] );
+		self::assertSame( 5.0, $result['max_score'] );
+		self::assertSame( 'awaiting_review', $result['step_status'] );
+		self::assertArrayNotHasKey( 'correctOptionIds', ( (array) $result['per_task'] )[1] );
+		self::assertFalse( $result['read_only'] );
+	}
+
+	public function test_prepare_practice_imports_old_correct_checks_once_without_rechecking(): void {
+		$work = new WorkDTO( 3, 'inf', 'Practice', WorkType::Practice, array( 1, 2 ), '', 1, 'publish', taskPoints: array( 1 => 2, 2 => 3 ) );
+		$this->policy->method( 'canSubmit' )->willReturn( true );
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow() );
+		$this->resolver->method( 'resolve' )->willReturn( array( $work ) );
+		$this->workManager->method( 'get' )->willReturn( $work );
+		$saved = null;
+		$rows = array();
+		$this->submissions->method( 'findAggregate' )->willReturnCallback( static function () use ( &$saved ) { return $saved; } );
+		$this->submissions->method( 'listPerTaskByStudentWorkLesson' )->willReturnCallback( static function () use ( &$rows ) { return $rows; } );
+		$check = static fn( int $id, int $task, string $answer, bool $correct, string $date ) => new \Inc\DTO\Course\WorkTaskCheckDTO( $id, $task, 1, $answer, $correct, $date );
+		$this->workTaskChecks->expects( self::once() )->method( 'listByRound' )->with( 10, 5, 3, 1 )->willReturn( array(
+			$check( 30, 1, 'wrong', false, '2024-05-01 10:00:00' ),
+			$check( 31, 1, 'stored correct', true, '2024-05-01 10:01:00' ),
+			$check( 32, 2, 'still wrong', false, '2024-05-01 10:02:00' ),
+			$check( 33, 99, 'deleted task', true, '2024-05-01 10:03:00' ),
+		) );
+		$this->batchChecker->expects( self::never() )->method( 'check' );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::Standard );
+		$this->dispatcher->expects( self::never() )->method( 'dispatch' );
+		$recorded = array();
+		$this->taskAttempts->expects( self::exactly( 2 ) )->method( 'create' )->willReturnCallback( static function ( ...$args ) use ( &$recorded ) {
+			$recorded[] = $args;
+			return count( $recorded );
+		} );
+		$this->submissions->expects( self::once() )->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$this->submissions->expects( self::exactly( 2 ) )->method( 'create' )->willReturnCallback( static function ( SubmissionInputDTO $dto ) use ( &$rows ) {
+			if ( null === $dto->taskId ) {
+				return 13;
+			}
+			$rows[] = SubmissionDTO::fromArray( $dto->toArray() + array( 'id' => 12 ) );
+			return 12;
+		} );
+		$this->submissions->expects( self::once() )->method( 'update' )->with( 13, self::callback( static function ( $data ) use ( &$saved ) {
+			$saved = SubmissionDTO::fromArray( $data + array( 'id' => 13 ) );
+			return 'assigned' === $data['status'] && 2.0 === $data['score'] && 5.0 === $data['max_score'];
+		} ) )->willReturn( true );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$saved ) { return $saved; } );
+
+		$previousTimezone = $GLOBALS['_fs_test_timezone'] ?? 'UTC';
+		$GLOBALS['_fs_test_timezone'] = 'Europe/Kaliningrad';
+		try {
+			$result = $this->service->preparePractice( 10, 5, 3 );
+			self::assertSame( 'stored correct', $rows[0]->answerText );
+			self::assertSame( '2024-05-01 12:01:00', $rows[0]->submittedAt );
+			self::assertSame( '2024-05-01 12:01:00', $result->submittedAt );
+			self::assertSame( 'correct', $result->taskwisePracticeVerdicts()[1]['verdict'] );
+			self::assertTrue( $result->taskwisePracticeVerdicts()[1]['corrected'] );
+			self::assertSame( 'unanswered', $result->taskwisePracticeVerdicts()[2]['verdict'] );
+			self::assertSame( '2024-05-01 10:00:00', $recorded[0][14] );
+			self::assertSame( '2024-05-01 10:01:00', $recorded[1][14] );
+			self::assertFalse( $recorded[0][6] );
+			self::assertTrue( $recorded[1][6] );
+			self::assertSame( array( 'legacy_check_id' => 31 ), $recorded[1][9] );
+			self::assertSame( $result, $this->service->preparePractice( 10, 5, 3 ) );
+			self::assertSame( $result, $this->service->submitPracticeTask( 10, 5, 3, 1, 'other answer', false ) );
+		} finally {
+			$GLOBALS['_fs_test_timezone'] = $previousTimezone;
+		}
+	}
+
+	public function test_prepare_practice_does_not_change_old_grade_or_pending_answer_without_new_correct_check(): void {
+		$aggregate = $this->aggregateAfter( 2, array( 1 => array( 'verdict' => 'correct', 'score' => 2, 'maxScore' => 2 ), 2 => array( 'verdict' => 'pending', 'score' => 0, 'maxScore' => 3 ) ) );
+		$pending = SubmissionDTO::fromArray( array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 2, 'answer_text' => 'manual answer', 'status' => 'pending_review', 'score' => 0, 'max_score' => 3 ) );
+		$this->arrangePractice( $aggregate, array( $pending ) );
+		$this->workTaskChecks->expects( self::once() )->method( 'listByRound' )->with( 10, 5, 3, 3 )->willReturn( array(
+			new \Inc\DTO\Course\WorkTaskCheckDTO( 30, 1, 3, 'old correct', true, '2024-05-01 10:00:00' ),
+			new \Inc\DTO\Course\WorkTaskCheckDTO( 31, 2, 3, 'must not overwrite pending', true, '2024-05-01 10:01:00' ),
+		) );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->taskAttempts->expects( self::never() )->method( 'create' );
+		self::assertSame( $aggregate, $this->service->preparePractice( 10, 5, 3 ) );
+	}
+
+	public function test_prepare_practice_does_not_submit_wrong_only_checks(): void {
+		$this->arrangePractice();
+		$this->workTaskChecks->method( 'listByRound' )->willReturn( array(
+			new \Inc\DTO\Course\WorkTaskCheckDTO( 30, 1, 1, 'wrong', false, '2024-05-01 10:00:00' ),
+		) );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		$this->submissions->expects( self::never() )->method( 'create' );
+		self::assertNull( $this->service->preparePractice( 10, 5, 3 ) );
+	}
+
+	public function test_prepare_practice_preserves_partial_teacher_grade_while_promoting_another_task(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'incorrect', 'score' => 1, 'maxScore' => 2 ), 2 => array( 'verdict' => 'incorrect', 'score' => 0, 'maxScore' => 3 ) ) );
+		// Old per-task review also stamped the aggregate with the teacher's ID.
+		$aggregate = SubmissionDTO::fromArray( array( 'id' => $aggregate->id, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'answer_text' => $aggregate->answerText, 'status' => 'graded', 'attempt_count' => 1, 'graded_by_user_id' => 99, 'score' => 1, 'max_score' => 5 ) );
+		$graded = SubmissionDTO::fromArray( array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'manual answer', 'status' => 'graded', 'score' => 1, 'max_score' => 2, 'graded_by_user_id' => 99, 'feedback' => 'teacher feedback' ) );
+		$this->arrangePractice( $aggregate, array( $graded ) );
+		$this->workTaskChecks->method( 'listByRound' )->willReturn( array(
+			new \Inc\DTO\Course\WorkTaskCheckDTO( 30, 1, 2, 'must not replace grade', true, '2024-05-01 10:00:00' ),
+			new \Inc\DTO\Course\WorkTaskCheckDTO( 31, 2, 2, 'correct', true, '2024-05-01 10:01:00' ),
+		) );
+		$this->taskAttempts->expects( self::once() )->method( 'create' )->with( 10, 5, AttemptSource::workStepKey( 3 ), 2, 2, 'correct', true, 3.0, 3.0 )->willReturn( 21 );
+		$this->submissions->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$this->submissions->expects( self::once() )->method( 'create' )->with( self::callback( static fn( SubmissionInputDTO $dto ) => 2 === $dto->taskId ) )->willReturn( 22 );
+		$saved = null;
+		$this->submissions->expects( self::once() )->method( 'update' )->with( $aggregate->id, self::callback( static function ( $data ) use ( &$saved, $aggregate ) {
+			$saved = SubmissionDTO::fromArray( $data + array( 'id' => $aggregate->id ) );
+			return 'graded' === $data['status'] && 4.0 === $data['score'] && 5.0 === $data['max_score'];
+		} ) )->willReturn( true );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$saved ) { return $saved; } );
+		$result = $this->service->preparePractice( 10, 5, 3 );
+		self::assertTrue( $result->taskwisePracticeVerdicts()[1]['accepted'] );
+		self::assertSame( 'incorrect', $result->taskwisePracticeVerdicts()[1]['verdict'] );
+		self::assertSame( 'correct', $result->taskwisePracticeVerdicts()[2]['verdict'] );
+		self::assertSame( 4.0, $result->score );
+	}
+
+	public function test_legacy_practice_review_rejects_answer_changed_while_waiting_for_lock(): void {
+		$row = array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'original', 'status' => 'pending_review' );
+		$original = SubmissionDTO::fromArray( $row );
+		$fresh = SubmissionDTO::fromArray( array_replace( $row, array( 'answer_text' => 'new answer' ) ) );
+		$this->submissions->method( 'find' )->willReturnOnConsecutiveCalls( $original, $fresh );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		$this->expectExceptionMessage( 'Результат изменился' );
+		$this->service->gradeBatchTask( 12, 1.0, '', 99 );
+	}
+
+	public function test_practice_review_rejects_revision_from_old_teacher_tab(): void {
+		$row = array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'original', 'status' => 'pending_review' );
+		$old = SubmissionDTO::fromArray( $row );
+		$fresh = SubmissionDTO::fromArray( array_replace( $row, array( 'answer_text' => 'new answer' ) ) );
+		$this->submissions->method( 'find' )->willReturn( $fresh );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		$this->expectExceptionMessage( 'Результат изменился' );
+		$this->service->gradeBatchTask( 12, 1.0, '', 99, $old->reviewRevision() );
+	}
+
+	public function test_taskwise_practice_review_rejects_legacy_ajax_without_revision(): void {
+		$aggregate = $this->aggregateAfter( 1, array(
+			1 => array( 'verdict' => 'pending', 'accepted' => false, 'score' => 0, 'maxScore' => 2 ),
+			2 => array( 'verdict' => 'unanswered', 'accepted' => false, 'score' => 0, 'maxScore' => 3 ),
+		) );
+		$task = SubmissionDTO::fromArray( array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'manual', 'status' => 'pending_review' ) );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->submissions->method( 'find' )->willReturn( $task );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->expectExceptionMessage( 'Результат изменился' );
+		$this->service->gradeBatchTask( 12, 1.0, '', 99, '' );
+	}
+
+	public function test_prepare_practice_import_failure_never_marks_work_as_migrated(): void {
+		$this->arrangePractice();
+		$this->workTaskChecks->method( 'listByRound' )->willReturn( array(
+			new \Inc\DTO\Course\WorkTaskCheckDTO( 30, 1, 1, 'correct', true, '2024-05-01 10:00:00' ),
+		) );
+		$this->taskAttempts->expects( self::once() )->method( 'create' )->willReturn( 0 );
+		$this->submissions->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$this->submissions->expects( self::never() )->method( 'create' );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->expectExceptionMessage( 'Не удалось перенести историю проверки.' );
+		$this->service->preparePractice( 10, 5, 3 );
+	}
+
+	public function test_stale_batch_submission_cannot_overwrite_taskwise_practice(): void {
+		$aggregate = $this->aggregateAfter( 1, array(
+			1 => array( 'verdict' => 'correct', 'accepted' => false, 'score' => 2, 'maxScore' => 2 ),
+			2 => array( 'verdict' => 'unanswered', 'accepted' => false, 'score' => 0, 'maxScore' => 3 ),
+		) );
+		$this->arrangePractice( $aggregate );
+		$this->submissions->expects( self::never() )->method( 'update' );
+		$this->taskAttempts->expects( self::never() )->method( 'create' );
+		$this->expectExceptionMessage( 'Обновите страницу' );
+		$this->service->submitBatch( 10, 5, 3, array( 2 => 'stale answer' ) );
+	}
+
+	public function test_practice_check_saves_result_and_full_denominator_without_batch_limit(): void {
+		$this->arrangePractice();
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::Standard );
+		$this->batchChecker->method( 'hasPracticeAnswer' )->willReturn( true );
+		$this->batchChecker->expects( self::once() )->method( 'check' )->with( array( 1 => '42' ), array( 1 => 2.0 ) )->willReturn( new BatchCheckResultDTO( array( 1 => array( 'verdict' => 'correct', 'score' => 2.0, 'maxScore' => 2.0 ) ), 1, 1, 2.0, 2.0, false ) );
+		$this->taskAttempts->method( 'maxAttemptNumberByStep' )->willReturn( 12 );
+		$this->taskAttempts->expects( self::once() )->method( 'create' )->with( 10, 5, AttemptSource::workStepKey( 3 ), 1, 13, '42', true, 2.0, 2.0 )->willReturn( 11 );
+		$this->submissions->expects( self::once() )->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$this->submissions->expects( self::exactly( 2 ) )->method( 'create' )->willReturnOnConsecutiveCalls( 12, 13 );
+		$saved = null;
+		$this->submissions->expects( self::once() )->method( 'update' )->with( 13, $this->callback( static function ( $data ) use ( &$saved ) {
+			$saved = SubmissionDTO::fromArray( $data + array( 'id' => 13 ) );
+			return 'assigned' === $data['status'] && 2.0 === $data['score'] && 5.0 === $data['max_score'] && 1 === $data['attempt_count'];
+		} ) )->willReturn( true );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$saved ) { return $saved; } );
+		$this->dispatcher->expects( self::never() )->method( 'dispatch' );
+		$result = $this->service->submitPracticeTask( 10, 5, 3, 1, '42', false );
+		self::assertSame( SubmissionStatus::Assigned, $result->status );
+		self::assertSame( 5.0, $result->maxScore );
+		self::assertSame( 'unanswered', json_decode( $result->answerText, true )[2]['verdict'] );
+		self::assertSame( 12, json_decode( $result->answerText, true )[1]['submission_id'] );
+	}
+
+	public function test_practice_repeated_wrong_answer_does_not_create_attempt(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'incorrect', 'score' => 0, 'maxScore' => 2 ) ) );
+		$task = SubmissionDTO::fromArray( array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'wrong', 'status' => 'graded', 'score' => 0, 'max_score' => 2 ) );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::Standard );
+		$this->batchChecker->method( 'hasPracticeAnswer' )->willReturn( true );
+		$this->batchChecker->expects( self::never() )->method( 'check' );
+		$this->taskAttempts->expects( self::never() )->method( 'create' );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		self::assertSame( $aggregate, $this->service->submitPracticeTask( 10, 5, 3, 1, 'wrong', false ) );
+	}
+
+	public function test_practice_task_endpoint_rejects_nonpractice_work(): void {
+		$this->arrangePractice( type: WorkType::Homework );
+		$this->submissions->expects( self::never() )->method( 'create' );
+		$this->expectExceptionMessage( 'Поштучная сдача доступна только в практике' );
+		$this->service->submitPracticeTask( 10, 5, 3, 1, '42', false );
+	}
+
+	public function test_practice_manual_submission_preserves_other_task_and_enters_review_queue(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'correct', 'score' => 2, 'maxScore' => 2 ) ) );
+		$task = SubmissionDTO::fromArray( array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => '42', 'status' => 'graded', 'score' => 2, 'max_score' => 2 ) );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::FileAnswer );
+		$this->batchChecker->method( 'hasPracticeAnswer' )->willReturn( true );
+		$this->batchChecker->method( 'check' )->with( array( 2 => 'solution' ), array( 2 => 3.0 ) )->willReturn( new BatchCheckResultDTO( array( 2 => array( 'verdict' => 'pending', 'score' => 0.0, 'maxScore' => 3.0 ) ), 0, 1, 0.0, 3.0, true ) );
+		$this->taskAttempts->expects( self::once() )->method( 'create' )->with( 10, 5, AttemptSource::workStepKey( 3 ), 2, 2, 'solution', null, null, 3.0 )->willReturn( 21 );
+		$this->submissions->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$this->submissions->expects( self::once() )->method( 'create' )->with( self::callback( static fn( SubmissionInputDTO $dto ) => 2 === $dto->taskId && 'pending_review' === $dto->status ) )->willReturn( 22 );
+		$saved = null;
+		$this->submissions->expects( self::once() )->method( 'update' )->with( $aggregate->id, $this->callback( static function ( $data ) use ( &$saved, $aggregate ) {
+			$saved = SubmissionDTO::fromArray( $data + array( 'id' => $aggregate->id ) );
+			return 'pending_review' === $data['status'] && 2.0 === $data['score'] && 5.0 === $data['max_score'];
+		} ) )->willReturn( true );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$saved ) { return $saved; } );
+		$this->dispatcher->expects( self::once() )->method( 'dispatch' )->with( LogEvent::SubmissionMade );
+		$result = $this->service->submitPracticeTask( 10, 5, 3, 2, 'solution', true );
+		self::assertSame( SubmissionStatus::PendingReview, $result->status );
+		self::assertSame( 'correct', json_decode( $result->answerText, true )[1]['verdict'] );
+		self::assertSame( 'pending', json_decode( $result->answerText, true )[2]['verdict'] );
+	}
+
+	private function arrangeReturnedFilePractice(): SubmissionDTO {
+		$aggregate = $this->aggregateAfter( 1, array(
+			1 => array( 'verdict' => 'correct', 'accepted' => false, 'score' => 2, 'maxScore' => 2 ),
+			2 => array( 'verdict' => 'returned', 'accepted' => false, 'score' => 0, 'maxScore' => 3 ),
+		) );
+		$task = SubmissionDTO::fromArray( array(
+			'id' => 22, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice',
+			'task_id' => 2, 'attachment_id' => 71, 'status' => 'returned', 'score' => 0, 'max_score' => 3,
+			'graded_by_user_id' => 99, 'feedback' => 'Fix the file',
+		) );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::AlternativeConditions );
+		return $aggregate;
+	}
+
+	public function test_practice_replaces_returned_file_without_deleting_historical_attachment(): void {
+		$aggregate = $this->arrangeReturnedFilePractice();
+		$this->mediaManager->expects( self::once() )->method( 'hasUpload' )->with( 'answer_file_2' )->willReturn( true );
+		$this->mediaManager->expects( self::once() )->method( 'uploadFromRequest' )->with( 'answer_file_2' )->willReturn( 72 );
+		$this->mediaManager->expects( self::never() )->method( 'delete' );
+		$this->batchChecker->expects( self::once() )->method( 'check' )->with( array( 2 => array( 'files' => array( 72 ) ) ), array( 2 => 3.0 ) )->willReturn( new BatchCheckResultDTO( array( 2 => array( 'verdict' => 'pending', 'score' => 0.0, 'maxScore' => 3.0 ) ), 0, 1, 0.0, 3.0, true ) );
+		$this->taskAttempts->expects( self::once() )->method( 'create' )->with( 10, 5, AttemptSource::workStepKey( 3 ), 2, 2, array( 'files' => array( 72 ) ), null, null, 3.0, array( 'practice_file_id' => 72 ) )->willReturn( 25 );
+		$this->submissions->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$saved = null;
+		$this->submissions->expects( self::exactly( 2 ) )->method( 'update' )->willReturnCallback( static function ( $id, $data ) use ( &$saved, $aggregate ) {
+			if ( 22 === $id ) {
+				self::assertSame( 72, $data['attachment_id'] );
+				self::assertSame( '', $data['answer_text'] );
+				self::assertNull( $data['feedback'] );
+				self::assertNull( $data['graded_by_user_id'] );
+			} else {
+				self::assertSame( $aggregate->id, $id );
+				$saved = SubmissionDTO::fromArray( $data + array( 'id' => $id ) );
+			}
+			return true;
+		} );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$saved ) { return $saved; } );
+		$result = $this->service->submitPracticeTask( 10, 5, 3, 2, array( 'files' => array( 999 ) ), true );
+		self::assertSame( SubmissionStatus::PendingReview, $result->status );
+		self::assertSame( 2.0, $result->score );
+		self::assertSame( 22, $result->taskwisePracticeVerdicts()[2]['submission_id'] );
+	}
+
+	public function test_practice_can_resend_own_saved_file_but_not_use_supplied_id(): void {
+		$this->arrangeReturnedFilePractice();
+		$this->mediaManager->expects( self::once() )->method( 'hasUpload' )->willReturn( false );
+		$this->mediaManager->expects( self::never() )->method( 'uploadFromRequest' );
+		$this->mediaManager->expects( self::once() )->method( 'describe' )->with( 71 )->willReturn( array( 'url' => 'https://example.test/answer.pdf', 'name' => 'answer.pdf', 'mime' => 'application/pdf' ) );
+		$this->batchChecker->expects( self::once() )->method( 'check' )->with( array( 2 => array( 'files' => array( 71 ) ) ), array( 2 => 3.0 ) )->willThrowException( new \RuntimeException( 'checker failure' ) );
+		$this->mediaManager->expects( self::never() )->method( 'delete' );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		$this->expectExceptionMessage( 'checker failure' );
+		$this->service->submitPracticeTask( 10, 5, 3, 2, array( 'files' => array( 999 ) ), true );
+	}
+
+	public function test_practice_rejects_missing_saved_attachment_and_client_file_id(): void {
+		$this->arrangeReturnedFilePractice();
+		$this->mediaManager->method( 'hasUpload' )->willReturn( false );
+		$this->mediaManager->expects( self::once() )->method( 'describe' )->with( 71 )->willReturn( null );
+		$this->batchChecker->expects( self::never() )->method( 'check' );
+		$this->taskAttempts->expects( self::never() )->method( 'create' );
+		$this->expectExceptionMessage( 'Прикрепите файл с ответом.' );
+		$this->service->submitPracticeTask( 10, 5, 3, 2, array( 'files' => array( 999 ) ), true );
+	}
+
+	public function test_practice_deletes_only_new_attachment_when_transaction_fails(): void {
+		$this->arrangeReturnedFilePractice();
+		$this->mediaManager->method( 'hasUpload' )->willReturn( true );
+		$this->mediaManager->method( 'uploadFromRequest' )->willReturn( 72 );
+		$this->batchChecker->method( 'check' )->willReturn( new BatchCheckResultDTO( array( 2 => array( 'verdict' => 'pending', 'score' => 0.0, 'maxScore' => 3.0 ) ), 0, 1, 0.0, 3.0, true ) );
+		$this->submissions->expects( self::once() )->method( 'withPracticeTransaction' )->willThrowException( new \RuntimeException( 'write failed' ) );
+		$this->mediaManager->expects( self::once() )->method( 'delete' )->with( 72 )->willReturn( true );
+		$this->dispatcher->expects( self::never() )->method( 'dispatch' );
+		$this->expectExceptionMessage( 'write failed' );
+		$this->service->submitPracticeTask( 10, 5, 3, 2, '', true );
+	}
+
+	public function test_practice_duplicate_pending_file_request_does_not_upload_again(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 2 => array( 'verdict' => 'pending', 'accepted' => false ) ) );
+		$this->arrangePractice( $aggregate, array( SubmissionDTO::fromArray( array(
+			'id' => 22, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3,
+			'work_type' => 'practice', 'task_id' => 2, 'attachment_id' => 71, 'status' => 'pending_review',
+		) ) ) );
+		$this->batchChecker->method( 'practiceTemplate' )->willReturn( \Inc\Enums\Subject\TaskTemplate::AlternativeConditions );
+		$this->mediaManager->expects( self::never() )->method( 'hasUpload' );
+		$this->mediaManager->expects( self::never() )->method( 'uploadFromRequest' );
+		$this->submissions->expects( self::never() )->method( 'withPracticeTransaction' );
+		self::assertSame( $aggregate, $this->service->submitPracticeTask( 10, 5, 3, 2, '', true ) );
+	}
+
+	public function test_practice_partial_teacher_grade_keeps_other_unanswered_task_open(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'pending', 'accepted' => false, 'score' => 0, 'maxScore' => 2 ), 2 => array( 'verdict' => 'unanswered', 'accepted' => false, 'score' => 0, 'maxScore' => 3 ) ) );
+		$data = array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'solution', 'status' => 'pending_review', 'score' => 0, 'max_score' => 2 );
+		$task = SubmissionDTO::fromArray( $data );
+		$this->arrangePractice( $aggregate, array( $task ) );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$data ) { return SubmissionDTO::fromArray( $data ); } );
+		$this->submissions->expects( self::once() )->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$summary = null;
+		$this->submissions->expects( self::exactly( 2 ) )->method( 'update' )->willReturnCallback( static function ( $id, $changes ) use ( &$data, &$summary ) {
+			if ( 12 === $id ) { $data = array_replace( $data, $changes ); } else { $summary = $changes; }
+			return true;
+		} );
+		$this->service->gradeBatchTask( 12, 1, 'Accepted', 99, $task->reviewRevision() );
+		self::assertSame( 'assigned', $summary['status'] );
+		self::assertSame( 1.0, $summary['score'] );
+		self::assertSame( 5.0, $summary['max_score'] );
+		self::assertTrue( json_decode( $summary['answer_text'], true )[1]['accepted'] );
+	}
+
+	public function test_practice_return_does_not_finish_or_erase_other_tasks(): void {
+		$aggregate = $this->aggregateAfter( 1, array( 1 => array( 'verdict' => 'pending', 'accepted' => false, 'score' => 0, 'maxScore' => 2 ), 2 => array( 'verdict' => 'correct', 'accepted' => false, 'score' => 3, 'maxScore' => 3 ) ) );
+		$data = array( 'id' => 12, 'student_person_id' => 10, 'group_lesson_id' => 5, 'work_id' => 3, 'work_type' => 'practice', 'task_id' => 1, 'answer_text' => 'solution', 'status' => 'pending_review', 'score' => 0, 'max_score' => 2 );
+		$this->arrangePractice( $aggregate, array( SubmissionDTO::fromArray( $data ) ) );
+		$this->submissions->method( 'find' )->willReturnCallback( static function () use ( &$data ) { return SubmissionDTO::fromArray( $data ); } );
+		$this->submissions->method( 'withPracticeTransaction' )->willReturnCallback( static fn( $operation ) => $operation() );
+		$summary = null;
+		$this->submissions->method( 'update' )->willReturnCallback( static function ( $id, $changes ) use ( &$data, &$summary ) {
+			if ( 12 === $id ) { $data = array_replace( $data, $changes ); } else { $summary = $changes; }
+			return true;
+		} );
+		$this->service->returnForRework( 12, 'Revise', 99 );
+		self::assertSame( 'assigned', $summary['status'] );
+		self::assertSame( 3.0, $summary['score'] );
+		self::assertSame( 'returned', json_decode( $summary['answer_text'], true )[1]['verdict'] );
+	}
+
 }

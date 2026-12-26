@@ -331,6 +331,11 @@ body.admin-bar .prof-grade-pop:not(.is-drawer, .is-modal) { max-height: calc(100
   border-radius: var(--radius-sm);
 }
 
+// Native date/time editor fragments must inherit the same type as text controls.
+.prof-app :is(input[type='date'], input[type='datetime-local'], input[type='time'])::-webkit-datetime-edit {
+  font: inherit;
+}
+
 .gp-field input[type='number'] { appearance: textfield; }
 
 .gp-field input[type='number']::-webkit-inner-spin-button,
