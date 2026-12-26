@@ -260,6 +260,46 @@ class ProgramCompositionServiceTest extends TestCase {
 		$this->service->swapTopic( 10, 20, 99 );
 	}
 
+	public function test_ktp_replacement_rejects_a_stale_topic(): void {
+		$this->groupLessons->method( 'find' )->willReturnMap( array(
+			array( 10, $this->themeRow( 10, 111, '2099-10-15 16:15:00' ) ),
+			array( 20, $this->themeRow( 20, 222, null ) ),
+		) );
+		$this->groupLessons->expects( self::never() )->method( 'setLessonId' );
+		$this->expectExceptionMessage( 'Расписание изменилось.' );
+		$this->service->swapTopic( 10, 20, 99, '2099-10-15 16:15:00', 333, 222 );
+	}
+
+	public function test_ktp_replacement_rejects_a_past_meeting(): void {
+		$this->groupLessons->method( 'find' )->willReturnMap( array(
+			array( 10, $this->themeRow( 10, 111, '2000-10-15 16:15:00' ) ),
+			array( 20, $this->themeRow( 20, 222, null ) ),
+		) );
+		$this->groupLessons->expects( self::never() )->method( 'setLessonId' );
+		$this->expectExceptionMessage( 'Открытое или проведённое занятие нельзя заменить.' );
+		$this->service->swapTopic( 10, 20, 99, '2000-10-15 16:15:00', 111, 222 );
+	}
+
+	public function test_ktp_replacement_rejects_a_duplicate_topic_already_on_another_date(): void {
+		$placed = $this->themeRow( 10, 111, '2099-10-15 16:15:00' );
+		$pool = $this->themeRow( 20, 222, null );
+		$this->groupLessons->method( 'find' )->willReturnMap( array( array( 10, $placed ), array( 20, $pool ) ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $placed, $pool, $this->themeRow( 30, 222, '2099-10-22 16:15:00' ) ) );
+		$this->groupLessons->expects( self::never() )->method( 'setLessonId' );
+		$this->expectExceptionMessage( 'Эта тема уже назначена группе.' );
+		$this->service->swapTopic( 10, 20, 99, $placed->scheduledAt, 111, 222 );
+	}
+
+	public function test_ktp_replacement_rejects_a_legacy_meeting_with_several_topics(): void {
+		$placed = $this->themeRow( 10, 111, '2099-10-15 16:15:00' );
+		$pool = $this->themeRow( 20, 222, null );
+		$this->groupLessons->method( 'find' )->willReturnMap( array( array( 10, $placed ), array( 20, $pool ) ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $placed, $pool, $this->themeRow( 30, 333, $placed->scheduledAt ) ) );
+		$this->groupLessons->expects( self::never() )->method( 'setLessonId' );
+		$this->expectExceptionMessage( 'У занятия несколько тем.' );
+		$this->service->swapTopic( 10, 20, 99, $placed->scheduledAt, 111, 222 );
+	}
+
 	// ── removeDuplicateTopics: один урок — одна тема ────────────────────────
 
 	private function dupRow( int $id, int $lessonId, ?string $scheduledAt = null, bool $held = false, ?int $continuedFromId = null, string $kind = 'group', ?string $recordingUrl = null ): \Inc\DTO\Course\GroupLessonDTO {

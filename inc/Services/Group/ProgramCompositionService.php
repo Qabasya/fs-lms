@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Group;
 
 use Inc\DTO\Course\GroupLessonDTO;
+use Inc\Enums\Course\LessonStatus;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -175,11 +176,20 @@ readonly class ProgramCompositionService {
 	 *
 	 * @throws \InvalidArgumentException Если замена невозможна
 	 */
-	public function swapTopic( int $placedId, int $poolId, int $actorUserId ): array {
+	public function swapTopic( int $placedId, int $poolId, int $actorUserId, ?string $expectedDate = null, ?int $expectedLessonId = null, ?int $expectedPoolLessonId = null ): array {
 		$placed = $this->groupLessons->find( $placedId );
 		$pool   = $this->groupLessons->find( $poolId );
 		if ( ! $placed || ! $pool || $placed->groupId !== $pool->groupId ) {
 			throw new \InvalidArgumentException( 'Занятие или тема не найдены в этой группе.' );
+		}
+		if ( ( null !== $expectedDate && $expectedDate !== $placed->scheduledAt )
+			|| ( null !== $expectedLessonId && $expectedLessonId !== $placed->lessonId )
+			|| ( null !== $expectedPoolLessonId && $expectedPoolLessonId !== $pool->lessonId ) ) {
+			throw new \InvalidArgumentException( 'Расписание изменилось. Обновите календарь.' );
+		}
+		// В новом КТП замена относится только к плану; прежний служебный способ исправления факта не меняем.
+		if ( null !== $expectedDate && ( $expectedDate <= current_time( 'mysql' ) || LessonStatus::Scheduled !== LessonStatus::fromValueOrDefault( $placed->status ) || $placed->isFact() || $placed->hasRecording() || null !== $placed->openedAt ) ) {
+			throw new \InvalidArgumentException( 'Открытое или проведённое занятие нельзя заменить.' );
 		}
 		$this->assertOrdinaryGroup( $placed->groupId );
 		if ( null === $placed->scheduledAt || null !== $pool->scheduledAt || $pool->isFact() ) {
@@ -209,9 +219,12 @@ readonly class ProgramCompositionService {
 			$warnings[] = sprintf( 'Решения и оценки %d уч. по новой теме перешли на занятие', $movedIn );
 		}
 
-		$swap = function ( array $firstExtras = array(), array $secondExtras = array(), bool $strict = false ) use ( $placedId, $poolId, $placed, $pool, $oldLessonId ): void {
+		$swap = function ( array $firstExtras = array(), array $secondExtras = array(), bool $strict = false ) use ( $placedId, $poolId, $placed, $pool, $oldLessonId, $expectedDate ): void {
 			if ( $strict && ( $this->groupLessons->find( $placedId ) != $placed || $this->groupLessons->find( $poolId ) != $pool ) ) {
 				throw new \RuntimeException( 'Занятия изменились во время переноса; повторите действие.' );
+			}
+			if ( null !== $expectedDate ) {
+				$this->assertFutureTopicReplacement( $placed, $pool, $strict );
 			}
 			$firstSaved = $this->groupLessons->setLessonId( $placedId, $pool->lessonId );
 			$secondSaved = $this->groupLessons->setLessonId( $poolId, $oldLessonId );
@@ -265,6 +278,31 @@ readonly class ProgramCompositionService {
 		$this->events->lessonChanged( $placed->groupId, $placedId, $actorUserId );
 
 		return $warnings;
+	}
+
+	/** Проверяем актуальную программу перед записью (в том числе после ожидания блокировки). */
+	private function assertFutureTopicReplacement( GroupLessonDTO $placed, GroupLessonDTO $pool, bool $forUpdate ): void {
+		if ( $placed->lessonId === $pool->lessonId || $pool->hasRecording() || null !== $pool->openedAt
+			|| LessonStatus::Scheduled !== LessonStatus::fromValueOrDefault( $pool->status ) ) {
+			throw new \InvalidArgumentException( 'Эта тема недоступна для нового назначения.' );
+		}
+		foreach ( $this->groupLessons->listByGroup( $placed->groupId, $forUpdate ) as $other ) {
+			if ( $other->id === $placed->id || $other->id === $pool->id || $other->kind->isIndividual() ) {
+				continue;
+			}
+			if ( $other->continuedFromId === $placed->id || $other->continuedFromId === $pool->id ) {
+				throw new \InvalidArgumentException( 'Тема разбита на две даты — сначала уберите продолжение.' );
+			}
+			if ( null === $other->scheduledAt || LessonStatus::fromValueOrDefault( $other->status )->freesSlot() ) {
+				continue;
+			}
+			if ( $other->scheduledAt === $placed->scheduledAt ) {
+				throw new \InvalidArgumentException( 'У занятия несколько тем. Сначала снимите лишнюю тему с расписания.' );
+			}
+			if ( $other->lessonId === $pool->lessonId ) {
+				throw new \InvalidArgumentException( 'Эта тема уже назначена группе. Обновите календарь.' );
+			}
+		}
 	}
 
 	/** Есть ли у строки продолжение в программе группы. */

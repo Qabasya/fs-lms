@@ -5,10 +5,10 @@ export function profileZones(config) {
 }
 
 export function resolveProfileRoute(zones, learnScreens, requestedZone, requestedScreen) {
-    const zone = zones[requestedZone] && ['learn', 'manage'].includes(requestedZone)
-        ? requestedZone : (zones.learn ? 'learn' : 'manage');
+    const zone = zones[requestedZone] && ['learn', 'methodist', 'manage'].includes(requestedZone)
+        ? requestedZone : (zones.learn ? 'learn' : zones.manage ? 'manage' : 'methodist');
     if (zone === 'manage' && requestedScreen === 'manage-groups') requestedScreen = 'manage-settings';
-    const allowed = zone === 'learn' ? learnScreens : (zones.manage?.screens || ['manage-home']);
+    const allowed = zone === 'learn' ? learnScreens : (zones[zone]?.screens || ['manage-home']);
     return { zone, screen: allowed.includes(requestedScreen) ? requestedScreen : zones[zone]?.start };
 }
 
@@ -73,7 +73,8 @@ export function zoneUrl(base, zone, screen, options = {}) {
     const url = new URL(base);
     url.search = '';
     url.hash = '';
-    if (zone === 'manage') url.searchParams.set('zone', zone);
+    if (zone === 'manage' || zone === 'methodist') url.searchParams.set('zone', zone);
+    if (zone === 'methodist' && options.course) url.searchParams.set('course', options.course);
     url.searchParams.set('screen', screen);
     if (zone === 'manage' && screen === 'manage-settings') {
         const { tab, anchor, subjectView, avatar } = normalizeSettingsLocation(options);

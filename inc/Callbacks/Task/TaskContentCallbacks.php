@@ -105,13 +105,18 @@ class TaskContentCallbacks extends BaseController {
 
 		$postType = PostTypeResolver::tasks( $subjectKey );
 
+		$internal = $this->sanitizeBool( 'internal_problem' );
+		if ( $internal && $postId > 0 ) {
+			$this->error( 'Для внутренней копии требуется новое задание.' );
+			return;
+		}
 		if ( $postId > 0 ) {
 			$this->posts->update( $postId, array( 'post_title' => $title ) );
 		} else {
 			$postId = $this->posts->insert( array(
-				'post_type'   => $postType,
+				'post_type'   => $internal ? PostTypeResolver::problems() : $postType,
 				'post_title'  => $title,
-				'post_status' => 'publish',
+				'post_status' => $internal ? 'draft' : 'publish',
 				// Авторство банка (общий банк, фильтр по автору — потом): создатель = текущий юзер.
 				'post_author' => get_current_user_id(),
 			) );
@@ -122,6 +127,9 @@ class TaskContentCallbacks extends BaseController {
 			}
 
 			$this->posts->updateMeta( $postId, PostMetaName::TemplateType->value, $templateId );
+			if ( $internal ) {
+				$this->posts->updateMeta( $postId, PostMetaName::BankTaskSubject->value, $subjectKey );
+			}
 		}
 
 		$this->metaBoxManager->saveFields(

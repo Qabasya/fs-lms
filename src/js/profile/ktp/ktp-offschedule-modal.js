@@ -64,6 +64,11 @@ export function openOffScheduleModal( o ) {
     closeAnchor.addEventListener('click', () => discard());
     $( '[data-os="save"]' ).addEventListener( 'click', async () => {
         if (busy) return;
+        if (!o.anchor.isConnected) {
+            toast('Расписание изменилось. Повторите выбор занятия.', 'error');
+            closeGradePop();
+            return;
+        }
         const day = o.dateEditable ? $( '#osDay' ).value : o.day;
         const time = $( '#osTime' ).value;
         const timeEnd = $( '#osTimeEnd' ).value;

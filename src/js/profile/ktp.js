@@ -10,14 +10,14 @@ import { beginFieldPickerLoad } from './picker.js';
    ktp-popovers (поповеры темы), ktp-individual (инд. занятия).
    ══════════════════════════════════════════════════════════════════════ */
 
-import { esc, toast, fmtDayMonth, openCtxMenu, openCtxMenuRaw } from './utils.js';
+import { esc, toast, fmtDayMonth, openCtxMenu, openCtxMenuRaw, closeCtxMenu } from './utils.js';
 import { icoChevronLeft, icoChevronRight, icoInfo } from '../common/icons.js';
 import { confirmDialog } from '../common/components/confirm-dialog.js';
 import { confirmPopover } from '../common/components/popconfirm.js';
 import { createApi } from './api.js';
 import { DOW_RU, MONTHS_RU } from './constants.js';
 import { groupPickerBtnHtml, openGroupPicker } from './picker.js';
-import { computeMonths, individualMonths, initialCursor, shiftMonth, monthCells, durationMinutes, endAfter, hasStarted, suggestLessonTime } from './ktp/ktp-calendar-model.js';
+import { availableTopics, computeMonths, individualMonths, initialCursor, shiftMonth, monthCells, durationMinutes, endAfter, hasStarted, suggestLessonTime } from './ktp/ktp-calendar-model.js';
 import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, themeCardHtml, lessonTimesHtml, placedThemeHtml, extraCardHtml, ktpHelpHtml, openProgramHtml, emptyStateHtml, changeCourseHtml, noGroupsHtml } from './ktp/ktp-templates.js';
 import { openTopicPicker, attachDeadlinesClick, attachPlacedThemeClick, attachRecordingClick, attachThemeActionsClick } from './ktp/ktp-popovers.js';
 import { INDI_ID, loadIndividual } from './ktp/ktp-individual.js';
@@ -31,6 +31,7 @@ let state = null;
 let api = null;
 let coursesApi = null;
 let calendarRequest = 0;
+let calendarRefreshBound = false;
 /* Контекст модуля инд. занятий: общий стейт + колбек меню групп (см. ktp-individual). */
 let indiCtx = null;
 
@@ -59,6 +60,14 @@ export function renderKTP(r) {
     coursesApi = p.courses ? createApi(p.courses) : null;
     indiCtx = { root, state, api, openGroupMenu };
 
+    if (!calendarRefreshBound) {
+        calendarRefreshBound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'hidden') refreshKtpCalendar();
+        });
+        window.addEventListener('pageshow', event => { if (event.persisted) refreshKtpCalendar(); });
+    }
+
     if (!state.groups.length || !state.sched) {
         root.innerHTML = noGroupsHtml();
         return;
@@ -75,6 +84,13 @@ export function renderKTP(r) {
     state.groupId = (state.groups.find(g => String(g.id) === nav.g) || state.groups[0]).id;
     renderGroupLoading();
     loadCalendar();
+}
+
+/** Не оставляем открытым выбор тем со снимком расписания из другой вкладки. */
+export function refreshKtpCalendar() {
+    if (!root?.classList.contains('active') || !state?.groupId || state.groupId === INDI_ID || !state.data) return;
+    closeCtxMenu();
+    return reloadCalendar();
 }
 
 /* Группа и месяц КТП — в адрес: «Назад» из плеера вернёт на то же место. */
@@ -107,6 +123,9 @@ function canTeachCalendar() { return state.canTeach && state.data?.can_teach !==
 
 /** Пока загружается другая группа, на экране нет действий от прежней. */
 function renderGroupLoading(message = '') {
+    state.data = null;
+    state.dragGlid = null;
+    state.dragFromCalendar = false;
     root.innerHTML = `<div class="prof-ktp"><div class="prof-ktp-grid">
         <div class="prof-theme-bank">${groupBankHeadHtml(groupPickerBtnHtml(currentGroup(), 'ktpGroupBtn'))}
             <div class="tb-head"><h3>Темы курса</h3></div>
@@ -130,6 +149,9 @@ async function loadCalendar(keepMonth = false) {
     }
     // Группу успели сменить, пока шёл запрос (меню, ссылка ?gid=) — ответ прежней группы не показываем.
     if (request !== calendarRequest || requested !== state.groupId) { return; }
+    if (keepMonth && root.classList.contains('active')) closeCtxMenu();
+    state.dragGlid = null;
+    state.dragFromCalendar = false;
     state.data = data;
     state.months = state.data.individual
         ? individualMonths(state.data.period, state.data.themes)
@@ -281,8 +303,9 @@ function renderBank() {
     const bank = document.getElementById('ktpBank');
     if (!bank) return;
     const unplaced = state.data.themes.filter(t => !t.scheduled_at);
+    const selectable = new Set(availableTopics(state.data.themes).map(t => t.group_lesson_id));
     bank.innerHTML = unplaced.length
-        ? unplaced.map(t => themeCardHtml(t, canTeachCalendar(), isLocked())).join('')
+        ? unplaced.map(t => themeCardHtml(t, canTeachCalendar() && (state.data.individual || selectable.has(t.group_lesson_id)), isLocked())).join('')
         : `<div class="tb-empty">Все темы распределены по датам.</div>`;
     const count = document.getElementById('ktpBankCount');
     if (count) {
@@ -295,14 +318,10 @@ function renderBank() {
         count.textContent = `${placed} / ${groups.length} распределено`;
     }
     if (canTeachCalendar() && !isLocked()) {
-        bank.querySelectorAll('.prof-theme-card').forEach(attachDrag);
+        bank.querySelectorAll('.prof-theme-card[draggable="true"]').forEach(attachDrag);
         // Обратный drag: карточка занятия из календаря → банк (вернуть тему в пул).
         attachBankDrop(bank.closest('.prof-theme-bank') || bank);
     }
-}
-
-function availableTopics() {
-    return state.data.themes.filter(t => t.lesson_id && !t.scheduled_at && (t.total_parts || 1) === 1 && (t.part || 1) === 1);
 }
 
 function renderCalendar() {
@@ -372,7 +391,8 @@ function renderCalendar() {
     // Индикатор записи занятия — тоже ведёт в плеер (Этап 2, ★); тоже delivery, доступен даже при lock КТП.
     grid.querySelectorAll('.pt-recording').forEach(el => attachRecordingClick(el, api, reloadCalendar));
     grid.querySelectorAll('.pt-more:not(.pt-extra-more)').forEach(el =>
-        attachThemeActionsClick(el, api, reloadCalendar, individual ? editLessonTime : null, availableTopics));
+        attachThemeActionsClick(el, api, reloadCalendar, individual ? editLessonTime : null,
+            () => availableTopics(state.data.themes), replacePlacedTopic));
     grid.querySelectorAll('.kd-lesson[data-start]').forEach(btn => btn.addEventListener('click', event => {
         event.stopPropagation();
         const start = btn.dataset.start;
@@ -471,7 +491,7 @@ function nearestMeetingTime(day) {
 
 /* ── Индивидуальная группа: занятия на любые дни и время, перенос в т.ч. начавшегося ── */
 function themeById(glid) {
-    return (state.data.themes || []).find(t => String(t.group_lesson_id) === String(glid));
+    return (state.data?.themes || []).find(t => String(t.group_lesson_id) === String(glid));
 }
 
 /* Занятие уже началось или прошло — переносить можно (ученик просит сдвинуть), но спрашиваем. */
@@ -481,10 +501,11 @@ async function confirmMoveStarted(theme, anchor) {
 }
 
 async function dropIndividual(cell, glid, day) {
+    const data = state.data;
     const theme = themeById(glid);
     if (theme && theme.scheduled_at) {
         // Перенос уже стоящего занятия на другой день: время и длительность те же.
-        if (!await confirmMoveStarted(theme, cell)) { return; }
+        if (!await confirmMoveStarted(theme, cell) || data !== state.data || !cell.isConnected) { return; }
         const start = theme.scheduled_at.slice(11, 16);
         doPin(glid, day, `${day} ${start}:00`, endAfter(day, start, durationMinutes(theme)));
         return;
@@ -499,15 +520,16 @@ async function dropIndividual(cell, glid, day) {
         saveLabel: 'Поставить',
         defaultTime: suggested?.start || '15:00',
         defaultEnd: suggested?.end || undefined,
-        onConfirm: ({ scheduledAt, endsAt }) => doPin(glid, day, scheduledAt, endsAt),
+        onConfirm: ({ scheduledAt, endsAt }) => data === state.data && cell.isConnected && doPin(glid, day, scheduledAt, endsAt),
     });
 }
 
 /* «⋮» → «Изменить дату и время»: модалка с датой и временем занятия. */
 async function editLessonTime(glid, anchor) {
+    const data = state.data;
     const theme = themeById(glid);
     if (!theme || !theme.scheduled_at) { return; }
-    if (!await confirmMoveStarted(theme, anchor)) { return; }
+    if (!await confirmMoveStarted(theme, anchor) || data !== state.data || !anchor.isConnected) { return; }
     openOffScheduleModal({
         anchor,
         day: theme.scheduled_at.slice(0, 10),
@@ -517,15 +539,44 @@ async function editLessonTime(glid, anchor) {
         saveLabel: 'Сохранить',
         defaultTime: theme.scheduled_at.slice(11, 16),
         defaultEnd: theme.ends_at ? theme.ends_at.slice(11, 16) : undefined,
-        onConfirm: ({ day, scheduledAt, endsAt }) => doPin(glid, day, scheduledAt, endsAt),
+        onConfirm: ({ day, scheduledAt, endsAt }) => data === state.data && anchor.isConnected && doPin(glid, day, scheduledAt, endsAt),
     });
 }
 
 /* Замена только по явно подтверждённому занятию. Остальные пересечения отклоняет сервер. */
+async function replacePlacedTopic(placedId, poolId) {
+    const data = state.data;
+    const placed = themeById(placedId);
+    const pool = themeById(poolId);
+    if (!data || !placed?.scheduled_at || placed.can_replace === false || !pool || pool.scheduled_at || isLocked() || !canTeachCalendar()) return false;
+    const confirmed = await confirmDialog(
+        `На ${fmtDayMonth(placed.scheduled_at.slice(0, 10))} в ${placed.scheduled_at.slice(11, 16)} назначена тема «${placed.topic || placed.n}». Заменить её на «${pool.topic || pool.n}»?`,
+        'Заменить'
+    );
+    if (!confirmed || data !== state.data) return false;
+    let replaced = false;
+    try {
+        const res = await api('replaceTopic', {
+            group_lesson_id: placedId,
+            pool_group_lesson_id: poolId,
+            expected_scheduled_at: placed.scheduled_at,
+            expected_lesson_id: placed.lesson_id,
+            expected_pool_lesson_id: pool.lesson_id,
+        });
+        const warnings = res?.warnings || [];
+        toast(warnings.length
+            ? `Тема занятия заменена — прежняя вернулась в пул. Внимание: ${warnings.join('; ')}`
+            : 'Тема занятия заменена — прежняя вернулась в пул', warnings.length ? 'error' : 'ok');
+        replaced = true;
+    } catch (e) { toast(e.message, 'error'); }
+    if (data === state.data) await reloadCalendar();
+    return replaced;
+}
+
 async function doPin(glid, day, scheduledAt, endsAt) {
     const data = state.data;
     const dragged = themeById(glid);
-    if (!dragged) return false;
+    if (!data || !dragged || dragged.can_move === false || isLocked() || !canTeachCalendar()) return false;
     const occupied = (data.themes || []).filter(t => t.group_lesson_id !== dragged.group_lesson_id
         && t.scheduled_at === scheduledAt && !['cancelled', 'moved'].includes(t.status));
     if (occupied.length > 1) {
@@ -535,9 +586,14 @@ async function doPin(glid, day, scheduledAt, endsAt) {
 
     const [displaced] = occupied;
     if (displaced) {
-        if (data.individual || displaced.status === 'held') {
+        if (data.individual || displaced.status === 'held' || displaced.can_replace === false) {
             toast('Это время уже занято. Выберите другое время.', 'error');
             return false;
+        }
+        // Перетаскивание темы из банка на встречу — та же замена, что в меню карточки:
+        // её дата, кабинет, преподаватель и результаты не теряются.
+        if (!dragged.scheduled_at && displaced.lesson_id) {
+            return replacePlacedTopic(displaced.group_lesson_id, dragged.group_lesson_id);
         }
         const confirmed = await confirmDialog(
             `На ${fmtDayMonth(day)} в ${scheduledAt.slice(11, 16)} назначена тема «${displaced.topic || displaced.n}». Заменить её на «${dragged.topic || dragged.n}»?`,
@@ -550,8 +606,11 @@ async function doPin(glid, day, scheduledAt, endsAt) {
         const res = await api('pin', {
             group_lesson_id: glid,
             scheduled_at: scheduledAt,
-            ends_at: endsAt || '',
+            ends_at: endsAt || displaced?.ends_at || '',
             replace_group_lesson_id: displaced?.group_lesson_id || 0,
+            expected_scheduled_at: dragged.scheduled_at || '',
+            expected_lesson_id: dragged.lesson_id || 0,
+            expected_replace_lesson_id: displaced?.lesson_id || 0,
         });
         if (data !== state.data) return true;
         const draggedLabel = data.individual ? 'Занятие' : `Тема ${dragged.n}`;
@@ -563,20 +622,27 @@ async function doPin(glid, day, scheduledAt, endsAt) {
         return true;
     } catch (err) {
         toast(err.message, 'error');
+        if (data === state.data) await reloadCalendar();
         return false;
     }
 }
 
 /* Возврат темы в банк не меняет даты остальных занятий. */
 async function doUnpin(glid) {
-    const dragged = (state.data.themes || []).find(t => String(t.group_lesson_id) === String(glid));
+    const data = state.data;
+    const dragged = themeById(glid);
+    if (!data || !dragged?.scheduled_at || dragged.can_move === false || isLocked() || !canTeachCalendar()) return;
     try {
-        await api('unpin', { group_lesson_id: glid });
-        toast(`${dragged ? `Тема ${dragged.n}` : 'Тема'} возвращена в пул`);
-        await reloadCalendar();
+        await api('unpin', {
+            group_lesson_id: glid,
+            expected_scheduled_at: dragged.scheduled_at,
+            expected_lesson_id: dragged.lesson_id || 0,
+        });
+        toast(`Тема ${dragged.n} возвращена в пул`);
     } catch (err) {
         toast(err.message, 'error');
     }
+    if (data === state.data) await reloadCalendar();
 }
 
 function attachBankDrop(bank) {
@@ -603,8 +669,14 @@ function attachDrop(cell) {
         cell.classList.remove('drop-ok');
         if (!state.dragGlid) return;
         const glid = state.dragGlid;
+        const data = state.data;
         const day = cell.dataset.day;
         if (state.data.individual) { dropIndividual(cell, glid, day); return; }
+        const placed = themeById(e.target.closest('.placed-theme[data-glid]')?.dataset.glid);
+        if (placed?.scheduled_at) {
+            doPin(glid, day, placed.scheduled_at, placed.ends_at);
+            return;
+        }
         const target = e.target.closest('.kd-lesson[data-start]');
         if (target) {
             doPin(glid, day, target.dataset.start);
@@ -628,7 +700,7 @@ function attachDrop(cell) {
             anchor: cell,
             day,
             defaultTime: suggestLessonTime(state.data.themes, day)?.start || nearestMeetingTime(day),
-            onConfirm: ({ scheduledAt, endsAt }) => doPin(glid, day, scheduledAt, endsAt),
+            onConfirm: ({ scheduledAt, endsAt }) => data === state.data && cell.isConnected && doPin(glid, day, scheduledAt, endsAt),
         });
     });
 }

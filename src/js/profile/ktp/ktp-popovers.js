@@ -138,33 +138,26 @@ export function openTopicPicker(anchor, themes, onPick) {
 }
 
 /* Старые продолжения можно убрать. Новые занятия получают отдельную тему. */
-export function attachThemeActionsClick(btn, api, reload, onEdit, getPool) {
+export function attachThemeActionsClick(btn, api, reload, onEdit, getPool, onReplace) {
     btn.addEventListener('click', e => {
         e.stopPropagation(); // не открывать поповер дедлайнов родительской темы
-        openThemeActionsMenu(btn.dataset.glid, btn, api, reload, btn.dataset.kind, onEdit, '1' === btn.dataset.replace ? getPool : null);
+        openThemeActionsMenu(btn.dataset.glid, btn, api, reload, btn.dataset.kind, onEdit, '1' === btn.dataset.replace ? getPool : null, onReplace);
     });
 }
 
-function openReplaceMenu(glid, anchorEl, api, reload, pool) {
+function openReplaceMenu(glid, anchorEl, pool, onReplace) {
     const items = pool.length
         ? pool.map(t => `<div class="ctx-item" data-pool="${t.group_lesson_id}">${esc(t.topic || 'Без названия')}</div>`).join('')
         : '<div class="ctx-item ctx-item--empty">В пуле нет тем без даты</div>';
     openCtxMenuRaw(`<div class="ctx-title">Выберите тему занятия</div>${items}`, anchorEl);
-    document.getElementById('profCtxMenu')?.querySelectorAll('[data-pool]').forEach(item => item.addEventListener('click', async () => {
+    document.getElementById('profCtxMenu')?.querySelectorAll('[data-pool]').forEach(item => item.addEventListener('click', () => {
         closeCtxMenu();
-        try {
-            const res = await api('replaceTopic', { group_lesson_id: glid, pool_group_lesson_id: item.dataset.pool });
-            const warnings = (res && res.warnings) || [];
-            toast(warnings.length
-                ? `Тема занятия заменена — прежняя вернулась в пул. Внимание: ${warnings.join('; ')}`
-                : 'Тема занятия заменена — прежняя тема вернулась в пул', warnings.length ? 'error' : 'ok');
-            await reload();
-        } catch (e) { toast(e.message, 'error'); }
+        if (anchorEl.isConnected) onReplace(glid, item.dataset.pool);
     }));
 }
 
 /* `onEdit(glid, anchor)` — только в индивидуальной группе: пункт «Изменить дату и время» (перенос занятия). */
-function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool) {
+function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool, onReplace) {
     const remove = 'remove' === kind;
     const items = [];
     if (onEdit) items.push(`<div class="ctx-item" data-act="edit">${icoCalendar(16)}Изменить дату и время</div>`);
@@ -174,9 +167,10 @@ function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool
     const menu = document.getElementById('profCtxMenu');
     menu?.querySelectorAll('[data-act]').forEach(item => item.addEventListener('click', async () => {
         closeCtxMenu();
+        if (!anchorEl.isConnected) return;
         const act = item.dataset.act;
         if ('edit' === act) { onEdit(glid, anchorEl); return; }
-        if ('replace' === act) { openReplaceMenu(glid, anchorEl, api, reload, getPool()); return; }
+        if ('replace' === act) { openReplaceMenu(glid, anchorEl, getPool(), onReplace); return; }
         try {
             await api('removeContinuation', { group_lesson_id: glid });
             toast('Продолжение убрано');

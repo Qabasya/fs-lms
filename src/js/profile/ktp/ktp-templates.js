@@ -82,18 +82,19 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     const offSchedule = t.off_schedule ? ' off-schedule' : '';
     const draft = t.lesson_draft ? ' is-draft' : '';
     const isContinuation = t.part > 1;
-    const canReplace = !individual && !isContinuation && (t.total_parts || 1) === 1 && !!t.lesson_id;
+    const canRemoveContinuation = isContinuation && t.can_move !== false;
+    const canReplace = !individual && !isContinuation && (t.total_parts || 1) === 1 && !!t.lesson_id && t.can_replace !== false;
     const moreKind = isContinuation ? 'remove' : 'none';
     // #16: карточка урока = тема (жирная) / кабинет / преподаватель, друг под другом.
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
-    return `<div class="placed-theme${offSchedule}${draft}" draggable="${canTeach && !locked}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
+    return `<div class="placed-theme${offSchedule}${draft}" draggable="${canTeach && !locked && t.can_move !== false}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
         <div class="pt-bar">
             ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
             ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
-            ${canTeach && !locked && (canReplace || isContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
+            ${canTeach && !locked && (canReplace || canRemoveContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(t.topic || 'Без названия')}${partLabel(t)}</span>
         ${draftBadge(t)}

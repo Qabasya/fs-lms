@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Profile;
 
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Access\UserRole;
 use Inc\Enums\Enrollment\UserDirectoryTab;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Wp\Menu;
@@ -22,6 +23,15 @@ final class ProfileNavigation {
 		$zones = array();
 		if ( array() !== $screens ) {
 			$zones['learn'] = array( 'label' => 'Обучение', 'start' => $screens[0], 'nav' => $nav );
+		}
+		$roles = (array) ( get_userdata( $userId )->roles ?? array() );
+		if ( in_array( UserRole::FSMethodist->value, $roles, true ) && user_can( $userId, Capability::AuthorLmsCourses->value ) ) {
+			$zones['methodist'] = array(
+				'label'   => 'Методист',
+				'start'   => 'course-builder',
+				'screens' => array( 'course-builder' ),
+				'nav'     => array( array( 'key' => 'course-builder', 'label' => 'Конструктор курсов' ) ),
+			);
 		}
 		if ( ! $this->canManage( $userId ) ) {
 			return $zones;

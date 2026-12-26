@@ -34,8 +34,19 @@ class CourseBuilderCallbacks extends BaseController {
 		private readonly CourseAssignmentService $assignment,
 		private readonly ?RankingLessonPublicationService $rankingPublication = null,
 		private readonly bool $captureRankingAssignments = true,
+		private readonly ?\Inc\Repositories\OptionsRepositories\SubjectRepository $subjects = null,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxGetBuilderCourses(): void {
+		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
+		$user = get_userdata( get_current_user_id() );
+		if ( ! in_array( \Inc\Enums\Access\UserRole::FSMethodist->value, (array) ( $user->roles ?? array() ), true ) ) {
+			$this->error( 'Зона доступна только методистам.' );
+			return;
+		}
+		$this->success( $this->builder->catalog( array_column( $this->subjects->readActive(), 'key' ) ) );
 	}
 
 	/**

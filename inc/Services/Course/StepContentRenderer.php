@@ -130,7 +130,9 @@ class StepContentRenderer {
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
-	public function workTaskBundles( WorkDTO $work ): array {
+	public function workTaskBundles( WorkDTO $work, bool $isTeacher = false ): array {
+		// Позицию выводит плеер. Старый номер из конструктора мог устареть после перестановки.
+		$prefix = $isTeacher ? '' : trim( (string) ( $this->posts->taskMeta( $work->id )['task_number_prefix'] ?? '' ) );
 		$bundles = array();
 		foreach ( $work->itemIds as $taskId ) {
 			$bundle = $this->taskBundle( (int) $taskId, false, true );
@@ -139,6 +141,12 @@ class StepContentRenderer {
 			}
 			if ( ! $bundle['auto_grade'] && ! ( WorkType::Practice === $work->workType && TaskTemplate::Robo->value === $bundle['template'] ) ) {
 				$bundle['widget_data'] = $this->manualWorkWidget( $bundle['template'] );
+			}
+			if ( '' !== $prefix ) {
+				$title = preg_replace( '~^' . preg_quote( $prefix, '~' ) . '-[0-9]+(?:\.\s+|\s+|$)~u', '', $bundle['title'] );
+				if ( null !== $title && $title !== $bundle['title'] ) {
+					$bundle['title'] = '' === trim( $title ) ? __( 'Задание', 'fs-lms' ) : trim( $title );
+				}
 			}
 			$bundle['max_score'] = (int) $work->pointsForTask( (int) $taskId );
 			$bundles[] = $bundle;

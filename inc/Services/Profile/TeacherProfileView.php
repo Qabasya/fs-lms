@@ -51,6 +51,45 @@ final class TeacherProfileView implements ProfileViewInterface {
 		private readonly TeacherGroupResolver $teacherGroups,
 	) {}
 
+	public function builderConfig(): array {
+		$subjects = array();
+		foreach ( $this->subjects->readActive() as $subject ) {
+			$subjects[] = array( 'key' => $subject->key, 'name' => $subject->name );
+		}
+		return array(
+			'subjects' => $subjects,
+			'preview' => PageRoutes::CoursePreview->url(),
+			'copy' => array( 'nonce' => Nonce::Subject->create(), 'actions' => array( 'clone' => AjaxHook::CloneWork->jsAction() ) ),
+			'task' => array( 'nonce' => Nonce::TaskContent->create(), 'actions' => array(
+				'getForm' => AjaxHook::GetTaskEditorForm->jsAction(),
+				'save' => AjaxHook::SaveTaskContent->jsAction(),
+			) ),
+			'maxSteps' => \Inc\Services\Course\LessonAuthoringService::MAX_STEPS_PER_LESSON,
+			'course' => array( 'nonce' => Nonce::AuthorCourse->create(), 'actions' => array(
+				'getList' => AjaxHook::GetBuilderCourses->jsAction(),
+				'getTree' => AjaxHook::GetCourseBuilder->jsAction(),
+				'create' => AjaxHook::CreateCourseDraft->jsAction(),
+				'save' => AjaxHook::SaveCourseMeta->jsAction(),
+				'structure' => AjaxHook::SaveCourseStructure->jsAction(),
+				'addLesson' => AjaxHook::CreateLessonInModule->jsAction(),
+				'updateLesson' => AjaxHook::UpdateLessonMeta->jsAction(),
+			) ),
+			'lesson' => array( 'nonce' => Nonce::AuthorLesson->create(), 'actions' => array(
+				'save' => AjaxHook::SaveLessonSteps->jsAction(),
+				'getWorks' => AjaxHook::GetLessonWorkCandidates->jsAction(),
+				'getCandidates' => AjaxHook::GetStepCandidates->jsAction(),
+			) ),
+			'work' => array( 'nonce' => Nonce::AuthorWork->create(), 'actions' => array(
+				'create' => AjaxHook::CreateWorkDraft->jsAction(),
+				'getItems' => AjaxHook::GetWorkItemCandidates->jsAction(),
+				'save' => AjaxHook::SaveWorkItems->jsAction(),
+			) ),
+			'previewApi' => array( 'nonce' => Nonce::AuthorAssessment->create(), 'actions' => array(
+				'getRef' => AjaxHook::GetRefPreview->jsAction(),
+			) ),
+		);
+	}
+
 	public function navigation( ProfileContext $context ): array {
 		if ( UserRole::FSMethodist === $context->role ) {
 			return array( 'nav' => array( array( 'key' => 'ktp', 'label' => 'КТП и расписание' ) ), 'screens' => array( 'ktp' ), 'examNav' => array() );

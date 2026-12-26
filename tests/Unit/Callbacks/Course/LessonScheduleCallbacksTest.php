@@ -67,6 +67,14 @@ class LessonScheduleCallbacksTest extends TestCase {
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxPinLesson() )->success );
 	}
 
+	public function test_pin_lesson_passes_expected_schedule_and_topic(): void {
+		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
+		$this->schedule->expects( self::once() )->method( 'pinToDate' )->with( 42, '2026-05-20 10:00:00', self::anything(), null, 0, '', 12 );
+		$_POST = array( 'group_lesson_id' => '42', 'scheduled_at' => '2026-05-20 10:00:00', 'expected_scheduled_at' => '', 'expected_lesson_id' => '12' );
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxPinLesson() )->success );
+	}
+
 	public function test_pin_lesson_denied_when_row_missing(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( null );
 		$this->schedule->expects( $this->never() )->method( 'pinToDate' );

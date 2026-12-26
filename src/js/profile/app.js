@@ -5,6 +5,7 @@ import { initFieldPickers } from './picker.js';
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
+import { mountCourseBuilder } from './methodist/builder.js';
 import { getChildId } from './learner-child.js';
 import { esc, shortName, chipBg, chipHtml, subjectColorClass, closeGradePop, requestGradePopClose, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
 import { icoHome, icoUsers, icoJournal, icoDocCheck, icoInbox, icoSwap, icoCalendarBoard, icoBook, icoStar, icoClock, icoCaret, icoGear, icoLogout, icoPencil } from '../common/icons.js';
@@ -16,7 +17,7 @@ import { renderSummary, openSummaryFor } from './summary.js';
 import { renderWorks, openWorksFor } from './works.js';
 import { renderWorkReview, openWorkReview, getReturnTo } from './work-review.js';
 import { renderSubstitutions } from './substitutions.js';
-import { renderKTP, selectKtpGroup } from './ktp.js';
+import { renderKTP, selectKtpGroup, refreshKtpCalendar } from './ktp.js';
 import { renderActivity } from './activity.js';
 import { renderLearnerHome, enterHomeCustomize, renderLearnerLessons, renderLearnerGrades, renderLearnerAttendance } from './learner.js';
 import { renderLearnerExams, openLearnerExam } from './exams/learner-exams.js';
@@ -67,6 +68,7 @@ function learnerScreen(name) {
 
 /* ── Screen registry: key → renderer ─────────────────────────────────── */
 const SCREENS = {
+    'course-builder': root => { builder = mountCourseBuilder(root, zones.methodist, closeMenuOnMobile); },
     'manage-print':       (root) => { cleanupManagePrint = mountManageOperational(root, zones.manage.print, 'print'); },
     'manage-home':        (root) => { cleanupManageHome = renderManageHome(root, zones.manage.settings); },
     'manage-users':       (root) => { cleanupManageUsers = mountManageUsers(root, { ...zones.manage.users, navigate: url => {
@@ -125,6 +127,7 @@ const SCREENS = {
 };
 
 const TOPBAR = {
+    'course-builder': { title: 'Конструктор курсов' },
     'manage-print':       { title: 'Управление · Центр печати' },
     'manage-home':        { title: 'Управление · Консоль' },
     'manage-users':       { title: 'Управление · Пользователи' },
@@ -193,6 +196,7 @@ const ROLE_LABELS = {
 let cfg;
 let zones;
 let activeZone;
+let builder;
 let cleanupManageSettings;
 let cleanupManageLogs;
 let cleanupManageUsers;
@@ -262,6 +266,7 @@ function closeMenuOnMobile() {
    экранах: обычный переход очищает их, а ссылка на конкретную сдачу оставляет
    `screen=<parent>&submission=ID`, чтобы перезагрузка открыла ту же проверку. */
 function syncUrl(screen, extra) {
+    if (screen === 'course-builder') return;
     if (manageScreens().includes(screen)) {
         const url = zoneUrl(cfg.profileUrl || window.location.href, 'manage', screen);
         window.history.replaceState(window.history.state, '', url);
@@ -295,7 +300,7 @@ function trackScreen(screen) {
 }
 
 function go(screen) {
-    const zone = manageScreens().includes(screen) ? 'manage' : 'learn';
+    const zone = screen === 'course-builder' ? 'methodist' : manageScreens().includes(screen) ? 'manage' : 'learn';
     if (!zones[zone]) return;
     const changingZone = Boolean(activeZone && zone !== activeZone);
     const previous = document.querySelector('.prof-screen.active');
@@ -347,6 +352,7 @@ function go(screen) {
     if (!restoringRoute) syncUrl(screen);
     document.querySelectorAll('.prof-screen').forEach(s =>
         s.classList.toggle('active', s.dataset.screen === screen));
+    if (screen === 'ktp' && previous?.dataset.screen !== 'ktp') refreshKtpCalendar();
     document.querySelectorAll('.prof-nav-item[data-go]').forEach(n =>
         n.classList.toggle('active', n.dataset.go === screen));
     document.querySelectorAll('#profNav [data-manage-route]').forEach(link => {
@@ -537,7 +543,9 @@ function buildSidebar() {
     const switcher = links.length < 2 ? '' : `<nav class="prof-zone-switch" aria-label="Пространство кабинета">
         ${links.map(([key, item]) => `<a href="${esc(zoneHref(key))}" data-profile-zone="${key}"${key === activeZone ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`).join('')}
     </nav>`;
-    if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : manageSidebarHtml(zones.manage.nav));
+    if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : activeZone === 'methodist'
+        ? sectionHeader('Конструктор курсов', 'builderCollapsed') + sectionBody('builderCollapsed', '<div id="profBuilderList"></div>')
+        : manageSidebarHtml(zones.manage.nav));
 
     if (document.getElementById('profUserGear')) return;
     const user = document.getElementById('profUser');
@@ -594,7 +602,7 @@ function buildStage() {
     if (!stage) return;
     // work-review (D2) — не в cfg.screens (открывается только программно из
     // Сводки/«Работ»), но секция в DOM нужна всегда, наравне с остальными.
-    const screens = [...cfg.screens, ...manageScreens()];
+    const screens = [...cfg.screens, ...manageScreens(), ...(zones.methodist?.screens || [])];
     stage.innerHTML = screens.map(key =>
         `<section class="prof-screen" data-screen="${esc(key)}"></section>`).join('')
         + '<section class="prof-screen" data-screen="work-review"></section>'
@@ -602,7 +610,7 @@ function buildStage() {
 }
 
 function mountScreen(key) {
-    if (!cfg.screens.includes(key) && !manageScreens().includes(key)) return;
+    if (!cfg.screens.includes(key) && !manageScreens().includes(key) && !zones.methodist?.screens.includes(key)) return;
     const root = document.querySelector(`.prof-screen[data-screen="${key}"]`);
     if (!root || !SCREENS[key]) return;
     if (root.dataset.mounted) {
@@ -879,6 +887,11 @@ function restoreProfileRoute() {
         const canonical = zoneUrl(cfg.profileUrl || url.href, 'manage', route.screen, route.screen === 'manage-logs' ? manageLogsLocation(url) : route.screen === 'manage-users' ? manageUsersLocation(url) : manageSettingsLocation(url));
         if (url.href !== canonical.href) window.history.replaceState(window.history.state, '', canonical);
     } else {
+        if (params.get('zone') === 'methodist' && route.zone !== 'methodist') {
+            url.searchParams.delete('zone');
+            url.searchParams.delete('course');
+            toast('Раздел «Методист» недоступен', 'error');
+        }
         if (params.get('zone') === 'manage') {
             url.searchParams.delete('zone');
             toast('Раздел «Управление» недоступен', 'error');
@@ -889,7 +902,10 @@ function restoreProfileRoute() {
 
     restoringRoute = true;
     try {
-        if (route.zone === 'manage') go(route.screen);
+        if (route.zone === 'methodist') {
+            go(route.screen);
+            builder.route(params.get('course'));
+        } else if (route.zone === 'manage') go(route.screen);
         else if (remembered) go(zonePositions.get(route.zone)?.node.dataset.screen || route.screen);
         else openLearnRoute(params, route.screen);
     } finally {

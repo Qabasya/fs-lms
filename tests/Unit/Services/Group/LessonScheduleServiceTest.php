@@ -135,16 +135,65 @@ class LessonScheduleServiceTest extends TestCase {
 		$this->service->pinToDate( 42, '2026-05-20 15:00:00', 1 );
 	}
 
+	public function test_pin_rejects_a_topic_assigned_in_another_tab(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->rowWithDate( 42, '2026-09-03 10:00:00' ) );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
+		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
+		$this->expectExceptionMessage( 'Расписание изменилось.' );
+		$this->service->pinToDate( 42, '2026-09-04 10:00:00', 1, expectedDate: '' );
+	}
+
+	public function test_pin_rejects_a_topic_replaced_in_another_tab(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->rowWithDate( 42, '2026-09-03 10:00:00' ) );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
+		$this->expectExceptionMessage( 'Расписание изменилось.' );
+		$this->service->pinToDate( 42, '2026-09-04 10:00:00', 1, expectedDate: '2026-09-03 10:00:00', expectedLessonId: 99 );
+	}
+
+	public function test_pin_rejects_replacement_if_target_topic_changed_in_another_tab(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->rowWithDate( 2, '2099-09-03 10:00:00' ) ) );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
+		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
+		$this->expectExceptionMessage( 'Расписание изменилось.' );
+		$this->service->pinToDate( 5, '2099-09-03 10:00:00', 1, replaceId: 2, expectedDate: '', expectedReplaceLessonId: 99 );
+	}
+
+	public function test_return_to_pool_rejects_a_moved_topic(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->rowWithDate( 42, '2099-09-04 10:00:00' ) );
+		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
+		$this->expectExceptionMessage( 'Расписание изменилось.' );
+		$this->service->returnToPool( 42, 1, expectedDate: '2099-09-03 10:00:00', expectedLessonId: 10 );
+	}
+
 	/* ── Этап 3: строгая замена, вытесняющая занятую дату ────────────────── */
 
 	/** Строка с датой, статусом и (опц.) continuedFromId — для сценариев вытеснения. */
-	private function rowWithDate( int $id, string $scheduledAt, string $status = 'scheduled', ?int $continuedFromId = null ): \Inc\DTO\Course\GroupLessonDTO {
+	private function rowWithDate( int $id, string $scheduledAt, string $status = 'scheduled', ?int $continuedFromId = null, ?int $lessonId = null ): \Inc\DTO\Course\GroupLessonDTO {
 		return new \Inc\DTO\Course\GroupLessonDTO(
-			id: $id, groupId: 5, lessonId: 10, position: 0, workIdsSnapshot: null, extraWorkIds: array(),
+			id: $id, groupId: 5, lessonId: $lessonId ?? ( 100 + ( $continuedFromId ?? $id ) ), position: 0, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: $scheduledAt, endsAt: null, isPinned: false, teacherUserId: null,
 			visibility: 'hidden', openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
 			createdByUserId: null, updatedByUserId: null, status: $status, continuedFromId: $continuedFromId,
 		);
+	}
+
+	public function test_pin_rejects_duplicate_of_already_assigned_topic(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->makeRow( 5 ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->rowWithDate( 2, '2099-09-03 10:00:00', lessonId: 10 ) ) );
+		$this->groupLessons->expects( self::never() )->method( 'updateSchedule' );
+		$this->expectExceptionMessage( 'Эта тема уже назначена группе.' );
+		$this->service->pinToDate( 5, '2099-09-10 10:00:00', 1, expectedDate: '', expectedLessonId: 10 );
+	}
+
+	public function test_return_to_pool_keeps_origin_of_held_continuation(): void {
+		$origin = $this->rowWithDate( 1, '2026-09-03 10:00:00' );
+		$continuation = $this->rowWithDate( 2, '2026-09-10 10:00:00', 'held', 1 );
+		$this->groupLessons->method( 'find' )->willReturn( $origin );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $origin, $continuation ) );
+		$this->groupLessons->expects( self::never() )->method( 'clearSchedule' );
+		$this->expectExceptionMessage( 'У темы есть открытое или проведённое продолжение.' );
+		$this->service->returnToPool( 1, 99 );
 	}
 
 	public function test_pin_replaces_only_the_confirmed_lesson_and_preserves_other_times(): void {

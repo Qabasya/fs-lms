@@ -424,7 +424,7 @@ class LessonPlayerServiceTest extends TestCase {
 	/**
 	 * Контекст work-шага: работа 55 с задачами 71, 72 (choice с эталоном в мете).
 	 */
-	private function arrangeWorkStep( array $points = array() ): GroupLessonDTO {
+	private function arrangeWorkStep( array $points = array(), array $titles = array() ): GroupLessonDTO {
 		$step   = new StepDTO( 'w1', StepType::Work, array( 'ref' => 55 ) );
 		$lesson = $this->makeLesson( 10, array( $step ) );
 		$this->lessons->method( 'get' )->willReturn( $lesson );
@@ -443,7 +443,7 @@ class LessonPlayerServiceTest extends TestCase {
 		) );
 
 		$this->posts->method( 'get' )->willReturnCallback(
-			static fn( int $id ) => new \WP_Post( array( 'ID' => $id, 'post_title' => "Задача {$id}" ) )
+			static fn( int $id ) => new \WP_Post( array( 'ID' => $id, 'post_title' => $titles[ $id ] ?? "Задача {$id}" ) )
 		);
 		$this->posts->method( 'getMeta' )->willReturn( array(
 			'task_condition' => 'Сколько итераций?',
@@ -459,6 +459,15 @@ class LessonPlayerServiceTest extends TestCase {
 		$this->checkerRegistry->method( 'has' )->willReturn( true );
 
 		return $this->makeGroupLesson( lessonId: 10 );
+	}
+
+	public function test_work_titles_drop_only_the_current_work_number_prefix(): void {
+		$lesson = $this->arrangeWorkStep( titles: array( 71 => 'Строки. П-1-6. Верхний регистр', 72 => 'Строки. П-2-1. Срезы' ) );
+		$this->posts->method( 'taskMeta' )->with( 55 )->willReturn( array( 'task_number_prefix' => 'Строки. П-1' ) );
+		$this->submissionService->method( 'getSubmissionsForView' )->willReturn( array() );
+
+		$tasks = $this->service->buildView( 1, $lesson )['steps'][0]['render']['tasks'];
+		self::assertSame( array( 'Верхний регистр', 'Строки. П-2-1. Срезы' ), array_column( $tasks, 'title' ) );
 	}
 
 	public function test_work_render_returns_tasks_without_answers(): void {

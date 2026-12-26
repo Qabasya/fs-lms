@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конструктор работы — FS-LMS 2.0</title>
+<link rel="stylesheet" href="_shared.css">
+<script src="_icons.js"></script>
+<script src="_tip.js"></script>
+<script src="_nav.js"></script>
+<style>
+  /* Настройки работы — раньше правая колонка, теперь полоса сверху: конвейер требует
+     всю ширину под состав, а настройки правятся редко и не одновременно с заданиями. */
+  .settings{background:#fff;border-bottom:1px solid var(--gray2);padding:var(--sp-16) var(--sp-20)}
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--sp-8);margin-bottom:var(--sp-16);max-width:900px}
+  .mode{border:1px solid var(--gray2);background:#fff;border-radius:var(--r-8);padding:var(--sp-12);
+    text-align:left;cursor:pointer}
+  .mode:hover{border-color:var(--blue)}
+  .mode.on{border-color:var(--blue);background:var(--blue-l)}
+  .mode b{display:block;font-size:var(--fs-14);margin-bottom:2px}
+  .mode span{font-size:var(--fs-12);color:var(--gray6);line-height:1.4;display:block}
+  .mode.on span{color:var(--gray7)}
+  .mode.mod{border-style:dashed}
+
+  .setgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--sp-16)}
+  .fld{margin-bottom:0}
+  .fld label{display:block;font-size:var(--fs-12);color:var(--gray6);font-weight:600;margin-bottom:var(--sp-6)}
+  .fld input[type=text], .fld input[type=number], .fld select{width:100%;border:1px solid var(--gray3);
+    border-radius:var(--r-8);padding:var(--sp-8) var(--sp-12);font:inherit;font-size:var(--fs-14)}
+  .fld .hint{font-size:var(--fs-12);color:var(--gray6);margin-top:var(--sp-6);line-height:1.45}
+  .fld.locked{opacity:.55}
+  .sw{display:flex;gap:var(--sp-8);align-items:flex-start;font-size:var(--fs-14)}
+  .sw .t{flex:1}
+  .sw .t .hint{font-size:var(--fs-12);color:var(--gray6);margin-top:2px}
+  .modegroup{margin-top:var(--sp-16);padding-top:var(--sp-16);border-top:1px solid var(--gray2)}
+  .modegroup h4{margin:0 0 var(--sp-12);font-size:var(--fs-12);color:var(--gray6);text-transform:uppercase;letter-spacing:.05em}
+  .warnbox{background:var(--orange-l);border:1px solid #ffd8a8;color:#d9480f;border-radius:var(--r-8);
+    padding:var(--sp-8) var(--sp-12);font-size:var(--fs-12);margin-bottom:var(--sp-12)}
+
+  /* состав работы — конвейер на всю ширину */
+  .work{flex:1;overflow:auto;padding:var(--sp-16) var(--sp-20) var(--user-h)}
+  .card{background:#fff;border:1px solid var(--gray2);border-radius:var(--r-12);box-shadow:var(--sh);margin-bottom:var(--sp-12);max-width:1100px;margin-left:auto;margin-right:auto}
+  .sec-h{display:flex;align-items:center;gap:var(--sp-12);padding:var(--sp-12) var(--sp-16);
+    border-bottom:1px solid var(--gray2);flex-wrap:wrap}
+  .sec-h h3{margin:0;font-size:var(--fs-14)}
+  .sec-h .cnt{font-size:var(--fs-12);font-weight:700;background:var(--gray1);color:var(--gray6);
+    border-radius:var(--r-8);padding:var(--sp-4) var(--sp-8)}
+  .addrow{padding:var(--sp-12) var(--sp-16);border-bottom:1px solid var(--gray2);display:flex;gap:var(--sp-8);flex-wrap:wrap;position:relative}
+
+  /* строка уже заполненного задания — как в банке задач */
+  .q{display:flex;gap:var(--sp-12);padding:var(--sp-10) var(--sp-16);border-top:1px solid var(--gray1);align-items:flex-start;cursor:pointer}
+  .q:first-of-type{border-top:0}
+  .q:hover{background:var(--gray0)}
+  .q.drag{opacity:.4}
+  .q .grip{color:var(--gray5);cursor:grab;padding-top:2px}
+  .q .n{width:26px;height:26px;border-radius:var(--r-6);background:var(--gray1);color:var(--gray6);
+    display:grid;place-items:center;font-size:var(--fs-12);font-weight:700;flex:none}
+  .q .txt{flex:1;min-width:0}
+  .q .txt b{font-size:var(--fs-14);font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .q .txt .sub{font-size:var(--fs-12);color:var(--gray6);margin-top:2px;display:flex;gap:var(--sp-8);flex-wrap:wrap;align-items:center}
+  .tag{display:inline-block;font-size:var(--fs-12);padding:var(--sp-4) var(--sp-8);border-radius:var(--r-4);
+    background:var(--gray1);color:var(--gray6)}
+  .tag.man{background:var(--violet-l);color:#5f3dc4}
+  .tag.auto{background:var(--green-l);color:#2b8a3e}
+  .tag.foreign{background:var(--orange-l);color:#d9480f}
+  .q .w{display:flex;align-items:center;gap:var(--sp-6);flex:none;font-size:var(--fs-12);color:var(--gray6)}
+  .q .w input{width:56px;border:1px solid var(--gray3);border-radius:var(--r-6);padding:var(--sp-4) var(--sp-6);
+    font:inherit;text-align:center;font-size:var(--fs-14)}
+  .q .del{border:0;background:none;color:var(--gray5);font-size:var(--fs-14);padding:var(--sp-4)}
+  .q .del:hover{color:var(--red)}
+  .crit{padding:var(--sp-8) var(--sp-16) var(--sp-12) 64px;border-top:1px dashed var(--gray2);background:var(--gray0)}
+  .crit .row{display:flex;gap:var(--sp-8);align-items:center;margin-bottom:var(--sp-6);font-size:var(--fs-12)}
+  .crit input.nm{flex:1;border:1px solid var(--gray3);border-radius:var(--r-6);padding:var(--sp-4) var(--sp-8);font:inherit;font-size:var(--fs-12)}
+  .crit input.pt{width:52px;border:1px solid var(--gray3);border-radius:var(--r-6);padding:var(--sp-4);font:inherit;text-align:center;font-size:var(--fs-12)}
+
+  /* конвейер: открытая карточка внизу состава */
+  .pipe{display:flex;gap:0;border-top:1px solid var(--gray2)}
+  .pipe-main{flex:1;min-width:0;padding:var(--sp-16) var(--sp-20)}
+  .pipe-props{width:300px;flex:none;border-left:1px solid var(--gray2);padding:var(--sp-16) var(--sp-20);background:var(--gray0)}
+  .pipe label{display:block;font-size:var(--fs-12);color:var(--gray6);font-weight:600;margin:0 0 var(--sp-6)}
+  .pipe .fld{margin-bottom:var(--sp-14)}
+  .pipe textarea, .pipe input[type=text]{width:100%;border:1px solid var(--gray3);border-radius:var(--r-8);
+    padding:var(--sp-10) var(--sp-12);font:inherit;font-size:var(--fs-14);resize:vertical}
+  .pipe textarea{min-height:64px;line-height:1.55}
+  .pipe textarea.mono{font-family:var(--mono, 'SFMono-Regular', Consolas, monospace);font-size:var(--fs-13,13px)}
+  .opts{display:flex;flex-direction:column;gap:var(--sp-6)}
+  .opt{display:flex;align-items:center;gap:var(--sp-8);border:1px solid var(--gray3);border-radius:var(--r-8);padding:var(--sp-6) var(--sp-10)}
+  .opt input[type=text]{border:0;padding:var(--sp-2) 0;flex:1}
+  .opt .rm{border:0;background:none;color:var(--gray5);cursor:pointer}
+  .badge-subj{display:inline-flex;align-items:center;gap:var(--sp-6);font-size:var(--fs-12);font-weight:600;
+    background:var(--gray1);color:var(--gray7);padding:var(--sp-4) var(--sp-8);border-radius:var(--r-4)}
+  .chips{display:flex;flex-wrap:wrap;gap:var(--sp-6);margin-top:var(--sp-6)}
+  .chip{font-size:var(--fs-12);background:var(--blue-l);color:var(--blue);border-radius:var(--r-4);padding:var(--sp-4) var(--sp-8)}
+  .dupe{margin:0 var(--sp-20) var(--sp-16);background:var(--orange-l);border:1px solid #ffd8a8;border-radius:var(--r-8);
+    padding:var(--sp-10) var(--sp-12);font-size:var(--fs-12);color:#d9480f;display:none}
+  .dupe.on{display:flex;gap:var(--sp-10);align-items:center}
+  .dupe .sp{flex:1}
+
+  .total{display:flex;align-items:baseline;gap:var(--sp-8);padding:var(--sp-12) var(--sp-16);
+    background:var(--gray0);border-radius:0 0 var(--r-12) var(--r-12)}
+  .total b{font-size:var(--fs-22);font-weight:700}
+  .total span{font-size:var(--fs-12);color:var(--gray6)}
+
+  /* поповер банка задач — из подборщика можно переключить предмет */
+  .bankpop{position:absolute;top:100%;left:var(--sp-16);margin-top:var(--sp-8);width:420px;max-height:420px;
+    overflow:auto;background:#fff;border:1px solid var(--gray2);border-radius:var(--r-12);box-shadow:var(--sh-lg,var(--sh));
+    z-index:40;display:none}
+  .bankpop.on{display:block}
+  .bankpop .bp-h{padding:var(--sp-12) var(--sp-16);border-bottom:1px solid var(--gray2);display:flex;align-items:center;gap:var(--sp-8)}
+  .bankpop .bp-h b{font-size:var(--fs-14);flex:1}
+  .bankpop .bp-row{padding:var(--sp-10) var(--sp-16);border-top:1px solid var(--gray1);display:flex;gap:var(--sp-10);align-items:center}
+  .bankpop .bp-row:first-of-type{border-top:0}
+  .bankpop .bp-row .t{flex:1;min-width:0;font-size:var(--fs-13,13px)}
+  .bankpop .bp-row .t b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bankpop .bp-row .t .sub{font-size:var(--fs-12);color:var(--gray6)}
+  .togrow{padding:var(--sp-8) var(--sp-16);font-size:var(--fs-12);color:var(--gray6);display:flex;gap:var(--sp-8);align-items:center;border-top:1px solid var(--gray2)}
+
+  .demo{display:flex;align-items:center;gap:var(--sp-6);font-size:var(--fs-12);color:var(--gray6)}
+  @media (max-width:1000px){ .pipe{flex-direction:column} .pipe-props{width:auto;border-left:0;border-top:1px solid var(--gray2)} }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side" id="side">
+    <div class="side-top">
+      <div class="logo">ШБ</div>
+      <div style="flex:1"><b>Шаг в будущее</b><small>Управление</small></div>
+      <button class="collapse-btn" onclick="document.getElementById('side').classList.toggle('collapsed')">⟨</button>
+    </div>
+    <div class="switch"><a href="11-student-home.html" title="Пространство «Обучение»: свои курсы и учёба">Обучение</a><button class="on">Управление</button></div>
+    <nav class="nav">
+      <h4>Моя работа</h4>
+      <a href="10-home.html"><i class="ic">◱</i><span>Главная</span></a>
+      <a href="03-ktp.html"><i class="ic">▤</i><span>КТП и расписание</span></a>
+      <h4>Обучение</h4>
+      <a href="01-course-builder.html"><i class="ic">◈</i><span>Курсы</span></a>
+      <a href="#" class="on"><i class="ic">✎</i><span>Работы и экзамены</span></a>
+      <a href="#"><i class="ic">?</i><span>Банк задач</span></a>
+      <a href="#"><i class="ic">⚖</i><span>Шкалы оценивания</span></a>
+      <a href="#"><i class="ic">⚙</i><span>Типы работ</span></a>
+    </nav>
+    <div class="side-user">
+      <div class="ava">ММ</div>
+      <div style="flex:1"><b style="font-size:var(--fs-14);display:block">Методова М.</b><small style="font-size:var(--fs-12);color:var(--gray6)">Методист</small></div>
+      <span style="color:var(--gray5)">⚙</span>
+    </div>
+  </aside>
+
+  <div class="app">
+    <header class="head">
+      <div>
+        <div class="crumbs">Обучение · Работы и экзамены</div>
+        <h1 id="hTitle">СР «Системы уравнений»</h1>
+      </div>
+      <span class="badge b-warn" id="hMode">В плеере курса</span>
+      <div class="sp"></div>
+      <span class="muted" id="hSum">—</span>
+      <button class="btn" onclick="toast('Предпросмотр глазами ученика')">Предпросмотр</button>
+      <button class="btn btn-p" onclick="toast('Работа сохранена')">Сохранить</button>
+    </header>
+
+    <div class="settings">
+      <div class="modes" id="modes"></div>
+      <div class="setgrid" id="setGrid"></div>
+      <div id="modeSettings"></div>
+    </div>
+
+    <div class="work">
+      <div class="card">
+        <div class="sec-h">
+          <h3>Задания</h3><span class="cnt" id="qCnt">—</span>
+          <div style="flex:1"></div>
+          <span class="muted" style="font-size:var(--fs-12)" id="qHint"></span>
+        </div>
+
+        <div class="addrow">
+          <button class="btn btn-s" onclick="toggleBank(event)">+ Из банка задач</button>
+          <span class="muted" style="font-size:var(--fs-12);align-self:center">Пустая карточка для новой задачи — всегда внизу списка</span>
+          <div class="bankpop" id="bankPop"></div>
+        </div>
+
+        <div id="rows"></div>
+        <div id="pipeCard"></div>
+        <div class="dupe" id="dupe"></div>
+
+        <div class="total"><b id="totalMax">—</b><span id="totalHint">—</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* Режимы — закрытый список вендора (01-product §5.2, 02-tech §6.3). Школа их не заводит. */
+var MODES = [
+  {id:'inline', n:'В плеере курса', d:'Все задания на странице шага, оценка за работу целиком — «4 из 6»'},
+  {id:'timed',  n:'Отдельная страница с таймером', d:'Одна попытка, жёсткий таймер, задания по одному'},
+  {id:'ege',    n:'ЕГЭ', d:'То же плюс разметка по позициям экзамена и таблица перевода', mod:true}
+];
+var mode = 'inline';
+var SUBJECT = 'Информатика';           // предмет самой работы — контекст для новых задач и конвейера
+var PREFIX = '1.3. П-2';               // префикс нумерации, задаётся в настройках выше
+
+/* тип ответа — реестр открытый (02-tech §6.3); в конвейере под каждый тип свой мини-виджет
+   вместо поля «Ответ», а не общий формат. Здесь — представительный набор для демо. */
+var TYPES = [
+  {id:'code',   n:'Код', kind:'text', mono:true},
+  {id:'short',  n:'Короткий ответ', kind:'text'},
+  {id:'number', n:'Число', kind:'text'},
+  {id:'single', n:'Выбор одного', kind:'single'},
+  {id:'multi',  n:'Выбор нескольких', kind:'multi'},
+  {id:'sort',   n:'Сортировка', kind:'note'},
+  {id:'match',  n:'Сопоставление', kind:'note'},
+  {id:'gaps',   n:'Пропуски в тексте', kind:'note'}
+];
+var SURVEY_TYPES = ['single', 'multi', 'sort', 'match', 'gaps'];   // «Опрос» — подсказка состава, 01-product §5.2
+var SUBJECT_PRESET = 'code';           // 01-product §5.4 — пресет предмета «Программирование»
+var surveyOverride = false, wtype = 'СР';
+function setWtype(v){ if(v !== wtype) surveyOverride = false; wtype = v; render(); }
+
+/* задания уже в составе работы; foreign — задача из чужого предмета, добавлена ссылкой из банка */
+var TASKS = [
+  {title:'1.3. П-2-1', cond:'Определите, сколько раз выполнится тело цикла', k:'auto', type:'single', w:1, src:'банк', subj:SUBJECT},
+  {title:'1.3. П-2-2', cond:'Напишите программу, вычисляющую сумму цифр числа', k:'auto', type:'code', w:2, src:'банк', subj:SUBJECT},
+  {title:'Рекурсия — база', cond:'Даны два вложенных цикла — определите число итераций', k:'auto', type:'number', w:1, src:'своё', subj:SUBJECT},
+  {title:'', cond:'Задача на сложность алгоритма (взята из ЕГЭ-банка — тот же принцип решения)', k:'auto', type:'single', w:2, src:'банк', subj:'ЕГЭ Информатика', foreign:true},
+  {title:'1.3. П-2-5', cond:'Найдите ошибку в приведённом коде и опишите, как её исправить', k:'manual', type:'short', w:3, src:'своё', subj:SUBJECT,
+   crit:[['Ошибка найдена', 2], ['Исправление верно', 1]]}
+];
+
+/* банк задач других предметов — источник для «+ Из банка задач» */
+var BANK = {
+  'Информатика': [
+    {title:'1.2.14', cond:'Определите значение переменной после выполнения фрагмента', type:'short'},
+    {title:'', cond:'Сортировка списка — посчитайте число перестановок', type:'number'}
+  ],
+  'ЕГЭ Информатика': [
+    {title:'№6-118', cond:'Постройте таблицу истинности логического выражения', type:'single'},
+    {title:'№23-054', cond:'Определите количество программ, которые выведут число N', type:'number'}
+  ],
+  'Математика': [
+    {title:'', cond:'Решите неравенство методом интервалов', type:'short'}
+  ]
+};
+var bankSubject = SUBJECT, bankOther = false;
+
+/* черновик открытой карточки конвейера — сбрасывается после каждого схлопывания */
+var draft = freshDraft();
+function freshDraft(){
+  return {type: SUBJECT_PRESET, cond:'', answer:'', opts:['', ''], correct:[], solution:'',
+    title:'', difficulty:'medium', topics:[], source:'', egeNum:''};
+}
+
+function maxScore(){ return TASKS.reduce(function(a, t){ return a + t.w; }, 0); }
+function manualCount(){ return TASKS.filter(function(t){ return t.k === 'manual'; }).length; }
+function typeOf(id){ return TYPES.filter(function(t){ return t.id === id; })[0]; }
+function nextNumber(){ return TASKS.length + 1; }
+function computedTitle(){ return PREFIX ? (PREFIX + '-' + nextNumber()) : ('Задание ' + nextNumber()); }
+
+function setMode(m){
+  mode = m;
+  if(m !== 'inline') { var vs = document.getElementById('visib'); if(vs) vs.value = 'immediate'; }
+  render();
+  toast('Режим: ' + MODES.filter(function(x){ return x.id === m; })[0].n);
+}
+function setTitle(v){ document.getElementById('hTitle').textContent = document.getElementById('wtype').value + ' «' + v + '»'; }
+function setPrefix(v){ PREFIX = v; renderPipe(); }
+
+/* --- перетаскивание строк состава: меняет позицию, вычисляемый номер пересчитывается сам,
+   а tasks.title (ручное название) не трогается — 02-tech §5.3.1 --- */
+var dragIdx = null;
+function dstart(i){ dragIdx = i; }
+function dover(e){ e.preventDefault(); }
+function ddrop(i){
+  if(dragIdx === null || dragIdx === i) return;
+  var moved = TASKS.splice(dragIdx, 1)[0];
+  TASKS.splice(i, 0, moved);
+  dragIdx = null;
+  render();
+  toast('Порядок изменён — номера по префиксу пересчитаны для заданий без ручного названия');
+}
+
+function del(i){ TASKS.splice(i, 1); render(); }
+function setW(i, v){ TASKS[i].w = Math.max(1, +v || 1); render(); }
+
+function labelFor(t, i){
+  if(t.title) return t.title;
+  return PREFIX ? (PREFIX + '-' + (i+1)) : ('Задание ' + (i+1));
+}
+
+function render(){
+  document.getElementById('modes').innerHTML = MODES.map(function(m){
+    return '<button class="mode '+(m.id===mode?'on ':'')+(m.mod?'mod':'')+'" onclick="setMode(\''+m.id+'\')">' +
+      '<b>'+m.n+(m.mod?' <span style="font-weight:400;color:var(--gray5)">· модуль</span>':'')+'</b>' +
+      '<span>'+m.d+'</span></button>';
+  }).join('');
+
+  var timed = mode !== 'inline';
+  document.getElementById('hMode').textContent = MODES.filter(function(m){ return m.id === mode; })[0].n;
+  document.getElementById('hMode').className = 'badge ' + (timed ? 'b-err' : 'b-warn');
+
+  /* настройки работы — раньше правая колонка, теперь полоса сверху (03-design §4.9, 31.08.2026) */
+  document.getElementById('setGrid').innerHTML =
+    '<div class="fld"><label>Название</label><input type="text" id="wtitle" value="Системы уравнений" oninput="setTitle(this.value)"></div>' +
+    '<div class="fld"><label>Тип работы — «тег» школы</label>' +
+      '<select id="wtype" onchange="setWtype(this.value)">' +
+        ['ДЗ','СР','ПР','КР','ЭКЗ','ЗАЧ','ОП'].map(function(v){
+          var names = {ДЗ:'Домашняя работа (ДЗ)', СР:'Самостоятельная работа (СР)', ПР:'Практическая работа (ПР)',
+            КР:'Контрольная работа (КР) · итоговая', ЭКЗ:'Экзамен (ЭКЗ) · итоговая', ЗАЧ:'Зачёт (ЗАЧ) · итоговая',
+            ОП:'Опрос (ОП)'};
+          return '<option value="'+v+'" '+(v===wtype?'selected':'')+'>'+names[v]+'</option>';
+        }).join('') +
+      '</select>' +
+      '<div class="hint">«Экзамен» подсказкой переключает режим на таймер, «Опрос» — предфильтрует тип ответа в конвейере ниже. Подсказка, не запрет — оба переключаются вручную (01-product §5.2).</div></div>' +
+    '<div class="fld"><label>Предмет</label><select disabled><option>'+SUBJECT+'</option></select>' +
+      '<div class="hint">Предмет работы — контекст для конвейера и подборщика «Из банка» ниже.</div></div>' +
+    '<div class="fld"><label>Префикс нумерации заданий</label>' +
+      '<input type="text" value="'+PREFIX+'" oninput="setPrefix(this.value)" placeholder="необязательно">' +
+      '<div class="hint" id="prefixHint"></div></div>' +
+    '<div class="fld"><label>Показ результата</label>' +
+      '<select id="visib" onchange="render()">' +
+        '<option value="immediate">сразу после сдачи</option>' +
+        '<option value="after">после проверки преподавателем</option>' +
+      '</select><div class="hint" id="visibHint"></div></div>';
+  document.getElementById('prefixHint').textContent = PREFIX
+    ? ('Третье задание будет выглядеть как «' + PREFIX + '-3». Задачи с ручным названием эту нумерацию не используют.')
+    : 'Пусто — задания нумеруются просто «Задание 1, Задание 2…».';
+
+  /* задания */
+  document.getElementById('qCnt').textContent = TASKS.length;
+  document.getElementById('qHint').textContent = timed
+    ? 'на экзамене задания показываются по одному, порядок свободный'
+    : 'в плеере все задания открываются одной страницей';
+
+  document.getElementById('rows').innerHTML = TASKS.map(function(t, i){
+    var crit = (t.k === 'manual' && t.crit) ? '<div class="crit">' +
+      t.crit.map(function(c){
+        return '<div class="row"><input class="nm" value="'+c[0]+'"><input class="pt" value="'+c[1]+'">' +
+          '<span class="muted">баллов</span><button class="del" onclick="toast(\'Критерий удалён\')">✕</button></div>';
+      }).join('') +
+      '<button class="btn btn-s" onclick="toast(\'Критерий добавлен\')">+ Критерий</button></div>' : '';
+    return '<div class="q" draggable="true" ondragstart="dstart('+i+')" ondragover="dover(event)" ondrop="ddrop('+i+')" onclick="toast(\'Карточка развёрнута для правки\')">' +
+      '<span class="grip">⠿</span><span class="n">'+(i+1)+'</span>' +
+      '<span class="txt"><b>'+labelFor(t, i)+' — '+t.cond+'</b><span class="sub">' +
+        '<span class="tag '+(t.k==='manual'?'man':'auto')+'">'+(t.k==='manual'?'ручная проверка':'автопроверка')+'</span>' +
+        '<span class="tag">'+typeOf(t.type).n+'</span>' +
+        (t.foreign ? '<span class="tag foreign">из предмета: '+t.subj+'</span>' : '<span class="tag">'+t.src+'</span>') +
+      '</span></span>' +
+      '<span class="w"><input value="'+t.w+'" onclick="event.stopPropagation()" onchange="setW('+i+',this.value)"> балл'+(t.w>1?'а':'')+'</span>' +
+      '<button class="del" onclick="event.stopPropagation();del('+i+')">✕</button></div>' + crit;
+  }).join('');
+
+  renderPipe();
+  renderBank();
+
+  document.getElementById('totalMax').textContent = maxScore() + ' баллов';
+  document.getElementById('totalHint').innerHTML = 'максимум за работу · ' + TASKS.length + ' заданий' +
+    (manualCount() ? ' · <b>' + manualCount() + '</b> с ручной проверкой' : ' · все автопроверяемые');
+  document.getElementById('hSum').textContent = TASKS.length + ' заданий · максимум ' + maxScore();
+
+  var s = '';
+  if(timed){
+    s += '<div class="modegroup"><h4>Проведение · режим с таймером</h4>' +
+      '<div class="warnbox">Одна попытка и жёсткий таймер — свойства режима, отключить их нельзя. Пересдачу выдаёт преподаватель вручную.</div>' +
+      '<div class="setgrid">' +
+      '<div class="fld"><label>Время на выполнение</label><input type="number" value="60">' +
+        '<div class="hint">Обязательно. Считает сервер — обрыв связи время не останавливает.</div></div>' +
+      '<div class="fld locked"><label>Число попыток</label><input type="text" value="1" disabled><div class="hint">Зафиксировано режимом.</div></div>' +
+      '<div class="fld"><label>Шкала оценивания</label><select><option>ЕГЭ · информатика</option><option>Простая: вес = баллы</option><option>Создать новую…</option></select></div>' +
+      '</div>' +
+      '<div class="sw" style="margin-top:var(--sp-12)"><input type="checkbox" checked><span class="t">Фиксировать переключения вкладок' +
+        '<div class="hint">Уходы со страницы попадут в журнал попытки. Автоматических санкций нет.</div></span></div>' +
+      '</div>';
+    if(mode === 'ege'){
+      s += '<div class="modegroup"><h4>ЕГЭ</h4><div class="setgrid">' +
+        '<div class="fld"><label>Разметка по позициям</label><select><option>Информатика · 27 позиций</option></select>' +
+          '<div class="hint">Задания привязываются к позициям экзамена — статистика ученика в разрезе позиций.</div></div>' +
+        '<div class="fld"><label>Таблица перевода</label><select><option>Первичные → тестовые, 2026</option></select></div>' +
+        '</div></div>';
+    }
+  } else {
+    s += '<div class="modegroup"><h4>Проведение · в плеере курса</h4><div class="setgrid">' +
+      '<div class="fld"><label>Число попыток</label><select><option>без ограничения</option><option>1</option><option>2</option><option>3</option></select></div>' +
+      '<div class="fld"><label>Время на выполнение</label><select><option>без ограничения</option><option>30 минут</option><option>45 минут</option><option>60 минут</option></select></div>' +
+      '</div></div>';
+  }
+  document.getElementById('modeSettings').innerHTML = s;
+
+  var vis = document.getElementById('visib').value;
+  document.getElementById('visibHint').textContent = manualCount()
+    ? (vis === 'immediate'
+        ? 'Баллы за автопроверяемые задания придут сразу, за ' + manualCount() + ' с ручной проверкой — после преподавателя.'
+        : 'Ученик не увидит ничего, пока преподаватель не проверит работу целиком.')
+    : 'Все задания автопроверяемые — результат в любом случае считается сразу.';
+}
+
+/* --- конвейер: открытая карточка внизу состава (01-product §5.4, 03-design §4.9) --- */
+function setDraftField(f, v){ draft[f] = v; if(f === 'type') { draft.answer=''; draft.opts=['','']; draft.correct=[]; } renderPipe(); }
+function addOpt(){ draft.opts.push(''); renderPipe(); }
+function setOpt(i, v){ draft.opts[i] = v; }
+function toggleCorrect(i, multi){
+  if(multi){
+    var p = draft.correct.indexOf(i);
+    if(p === -1) draft.correct.push(i); else draft.correct.splice(p, 1);
+  } else { draft.correct = [i]; }
+  renderPipe();
+}
+
+function renderPipe(){
+  var isSurvey = wtype === 'ОП' && !surveyOverride;
+  var pool = isSurvey ? TYPES.filter(function(x){ return SURVEY_TYPES.indexOf(x.id) > -1; }) : TYPES;
+  if(isSurvey && pool.indexOf(typeOf(draft.type)) === -1) draft.type = pool[0].id;
+
+  var t = typeOf(draft.type);
+  var answerField = '';
+  if(t.kind === 'text'){
+    answerField = '<div class="fld"><label>Ответ</label><textarea class="'+(t.mono?'mono':'')+'" placeholder="Эталон ответа" oninput="draft.answer=this.value">'+draft.answer+'</textarea></div>';
+  } else if(t.kind === 'note'){
+    answerField = '<div class="fld"><label>Ответ</label><div class="hint">Свой компактный виджет типа «'+t.n+'» — тот же принцип, что у выбора вариантов, детально не показан в этом мокапе.</div></div>';
+  } else {
+    answerField = '<div class="fld"><label>Варианты — '+(t.kind==='multi'?'отметьте все верные':'отметьте верный')+'</label><div class="opts">' +
+      draft.opts.map(function(o, i){
+        return '<div class="opt"><input type="'+(t.kind==='multi'?'checkbox':'radio')+'" '+(draft.correct.indexOf(i)>-1?'checked':'')+
+          ' onchange="toggleCorrect('+i+','+(t.kind==='multi')+')">' +
+          '<input type="text" value="'+o+'" placeholder="Вариант '+(i+1)+'" oninput="setOpt('+i+',this.value)"></div>';
+      }).join('') +
+      '</div><button class="btn btn-s" style="margin-top:var(--sp-8)" onclick="addOpt()">+ Вариант</button></div>';
+  }
+
+  var html =
+    '<div class="pipe">' +
+      '<div class="pipe-main">' +
+        '<div class="fld"><label>Тип ответа</label><select onchange="setDraftField(\'type\', this.value)">' +
+          pool.map(function(x){ return '<option value="'+x.id+'" '+(x.id===draft.type?'selected':'')+'>'+x.n+'</option>'; }).join('') +
+          '</select><div class="hint">' + (isSurvey
+            ? 'Тип работы «Опрос» подсказкой сузил список до типов без свободного ввода (01-product §5.2). <a href="#" onclick="surveyOverride=true;renderPipe();return false">Показать все типы</a>.'
+            : (wtype === 'ОП' ? 'Подсказка «Опроса» снята для этой карточки. <a href="#" onclick="surveyOverride=false;renderPipe();return false">Вернуть подсказку</a>.'
+                                  : 'По умолчанию — пресет предмета «'+SUBJECT+'» (01-product §5.4); можно сменить для конкретной задачи.')) +
+          '</div></div>' +
+        '<div class="fld"><label>Условие</label><textarea placeholder="Вставьте текст условия — форматирование и код доступны через панель редактора (03-design §1.4)" oninput="draft.cond=this.value">'+draft.cond+'</textarea></div>' +
+        answerField +
+        '<div class="fld"><label>Решение</label><textarea placeholder="Разбор — виден ученику после сдачи, преподавателю всегда" oninput="draft.solution=this.value">'+draft.solution+'</textarea></div>' +
+        '<button class="btn btn-p" onclick="commitDraft()">+ Добавить и продолжить</button>' +
+        '<span class="muted" style="font-size:var(--fs-12);margin-left:var(--sp-8)">или просто заполните обязательные поля — карточка схлопнется сама</span>' +
+      '</div>' +
+      '<div class="pipe-props">' +
+        '<div class="fld"><label>Название</label><input type="text" value="'+(draft.title || computedTitle())+'" oninput="draft.title=this.value">' +
+          '<div class="hint">Предзаполнено номером по префиксу — переименуйте, если ведёте свою нумерацию. Дальше это название не пересчитывается.</div></div>' +
+        '<div class="fld"><label>Предмет</label><span class="badge-subj">'+SUBJECT+'</span>' +
+          '<div class="hint">Наследуется от работы. Задачу другого предмета берите через «Из банка задач» выше.</div></div>' +
+        (mode === 'ege' ? '<div class="fld"><label>Позиция экзамена</label><select><option value="">— выбрать —</option><option>№6</option><option>№23</option><option>№27</option></select></div>' : '') +
+        '<div class="fld"><label>Сложность</label><select onchange="draft.difficulty=this.value">' +
+          '<option value="easy">простая</option><option value="medium" selected>средняя</option><option value="hard">сложная</option></select></div>' +
+        '<div class="fld"><label>Темы</label><button class="btn btn-s" onclick="toast(\'Открыт справочник тем предмета «'+SUBJECT+'»\')">+ Тема из справочника</button>' +
+          (draft.topics.length ? '<div class="chips">'+draft.topics.map(function(x){return '<span class="chip">'+x+'</span>';}).join('')+'</div>' : '') + '</div>' +
+        '<div class="fld"><label>Источник</label><input type="text" placeholder="напр. «Демидович, №214»" oninput="draft.source=this.value"></div>' +
+      '</div>' +
+    '</div>';
+  document.getElementById('pipeCard').innerHTML = html;
+}
+
+/* --- дедупликация: мягкая проверка при сохранении, по всей школе, по паре условие+ответ
+   (01-product §5.4, 02-tech §5.3.1, принято 31.08.2026) --- */
+function findDuplicate(){
+  var cond = (draft.cond || '').trim().toLowerCase();
+  if(!cond) return null;
+  var all = TASKS.concat.apply([], Object.keys(BANK).map(function(s){
+    return BANK[s].map(function(x){ return {cond:x.cond, subj:s, title:x.title}; });
+  }));
+  for(var i = 0; i < all.length; i++){
+    if((all[i].cond || '').trim().toLowerCase() === cond) return all[i];
+  }
+  return null;
+}
+function commitDraft(force){
+  if(!draft.cond || (typeOf(draft.type).kind === 'text' ? !draft.answer : draft.correct.length === 0)){
+    toast('Заполните условие и ответ — тогда карточка схлопнется');
+    return;
+  }
+  var dupe = !force && findDuplicate();
+  if(dupe){
+    document.getElementById('dupe').className = 'dupe on';
+    document.getElementById('dupe').innerHTML =
+      '⚠ Похожая задача уже есть' + (dupe.subj ? ' (предмет: '+dupe.subj+')' : '') + ': «'+dupe.cond+'»' +
+      '<span class="sp"></span>' +
+      '<button class="btn btn-s" onclick="toast(\'Открыта найденная задача\');dismissDupe()">Открыть найденную</button>' +
+      '<button class="btn btn-s" onclick="commitDraft(true)">Всё равно создать</button>';
+    return;
+  }
+  dismissDupe();
+  TASKS.push({
+    title: draft.title, cond: draft.cond, type: draft.type,
+    k: 'auto', w: 1, src: 'своё', subj: SUBJECT
+  });
+  draft = freshDraft();
+  render();
+  toast('Задача сохранена в банк и добавлена в работу');
+}
+function dismissDupe(){ document.getElementById('dupe').className = 'dupe'; }
+
+/* --- подборщик «+ Из банка задач»: по умолчанию свой предмет, переключатель на другие --- */
+function toggleBank(e){
+  e.stopPropagation();
+  var p = document.getElementById('bankPop');
+  var on = p.classList.toggle('on');
+  if(on) renderBank();
+}
+document.addEventListener('click', function(e){
+  var p = document.getElementById('bankPop');
+  if(p && p.classList.contains('on') && !p.contains(e.target) && e.target.textContent.indexOf('Из банка') === -1) p.classList.remove('on');
+});
+function toggleOtherSubjects(){ bankOther = !bankOther; renderBank(); }
+function addFromBank(subj, idx){
+  var item = BANK[subj][idx];
+  TASKS.push({title:item.title, cond:item.cond, type:item.type, k:'auto', w:1, src:'банк', subj:subj, foreign: subj !== SUBJECT});
+  document.getElementById('bankPop').classList.remove('on');
+  render();
+  toast(subj === SUBJECT ? 'Задача добавлена из банка' : 'Задача добавлена ссылкой из предмета «'+subj+'» — не копия, не перенос');
+}
+function renderBank(){
+  var subjects = bankOther ? Object.keys(BANK) : [SUBJECT];
+  var html = '<div class="bp-h"><b>Банк задач · '+SUBJECT+'</b><button class="btn btn-s" onclick="document.getElementById(\'bankPop\').classList.remove(\'on\')">✕</button></div>';
+  subjects.forEach(function(s){
+    (BANK[s] || []).forEach(function(item, i){
+      html += '<div class="bp-row"><div class="t"><b>'+(item.title || item.cond)+'</b>' +
+        '<div class="sub">'+(s !== SUBJECT ? 'из предмета: '+s+' · ' : '')+typeOf(item.type).n+'</div></div>' +
+        '<button class="btn btn-s" onclick="addFromBank(\''+s+'\','+i+')">Добавить</button></div>';
+    });
+  });
+  html += '<div class="togrow"><label style="display:flex;gap:var(--sp-8);align-items:center;cursor:pointer">' +
+    '<input type="checkbox" '+(bankOther?'checked':'')+' onchange="toggleOtherSubjects()"> Показать другие предметы</label></div>';
+  document.getElementById('bankPop').innerHTML = html;
+}
+
+var tt;
+function toast(m){ var t = document.getElementById('toast'); t.textContent = m; t.classList.add('on');
+  clearTimeout(tt); tt = setTimeout(function(){ t.classList.remove('on'); }, 3200); }
+render();
+</script>
+</body>
+</html>

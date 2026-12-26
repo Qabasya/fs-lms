@@ -41,6 +41,16 @@ class CourseBuilderService {
 		private readonly SelfPacedContentGuard $selfPacedGuard,
 	) {}
 
+	public function catalog( array $subjectKeys ): array {
+		$items = array();
+		foreach ( $subjectKeys as $key ) {
+			foreach ( $this->posts->search( PostTypeResolver::courses( $key ), array( 'limit' => -1 ) ) as $post ) {
+				$items[] = array( 'id' => $post->ID, 'title' => $post->post_title, 'subject' => $key, 'status' => $post->post_status );
+			}
+		}
+		return $items;
+	}
+
 	/**
 	 * Создаёт черновик курса (для «Новый курс»).
 	 *
@@ -508,6 +518,10 @@ class CourseBuilderService {
 
 		// Тип работы нужен конструктору, чтобы показать у шага значок по типу (практика / СР / ДЗ / опрос).
 		if ( StepType::Work === $step->type ) {
+			if ( empty( $step->payload['ref'] ) && '' !== $step->workType ) {
+				$node['work_type'] = $step->workType;
+				return $node;
+			}
 			$meta              = $this->posts->getMeta( (int) ( $step->payload['ref'] ?? 0 ), PostMetaName::Meta->value );
 			$node['work_type'] = WorkType::fromValueOrDefault( is_array( $meta ) ? (string) ( $meta['work_type'] ?? '' ) : '' )->value;
 		}

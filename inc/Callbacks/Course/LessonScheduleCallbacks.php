@@ -61,7 +61,7 @@ class LessonScheduleCallbacks extends BaseController {
 	 * по выбранным времени/длительности) — без него сервис вычисляет его сам
 	 * из слота периода или встречи того же дня недели.
 	 * Для подтверждённой замены передаётся ID занятия на этом интервале.
-	 * Params: group_lesson_id, scheduled_at, ends_at?, replace_group_lesson_id?
+	 * Params: group_lesson_id, scheduled_at, ends_at?, replace_group_lesson_id?, expected_scheduled_at?, expected_lesson_id?, expected_replace_lesson_id?
 	 */
 	public function ajaxPinLesson(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
@@ -69,6 +69,9 @@ class LessonScheduleCallbacks extends BaseController {
 		$scheduledAt   = $this->sanitizeText( 'scheduled_at' );
 		$endsAt        = $this->sanitizeText( 'ends_at' );
 		$replaceId     = $this->sanitizeInt( 'replace_group_lesson_id' );
+		$expectedDate  = isset( $_POST['expected_scheduled_at'] ) ? $this->sanitizeText( 'expected_scheduled_at' ) : null;
+		$expectedLessonId = isset( $_POST['expected_lesson_id'] ) ? $this->sanitizeInt( 'expected_lesson_id' ) : null;
+		$expectedReplaceLessonId = isset( $_POST['expected_replace_lesson_id'] ) ? $this->sanitizeInt( 'expected_replace_lesson_id' ) : null;
 		$userId        = get_current_user_id();
 
 		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
@@ -82,7 +85,7 @@ class LessonScheduleCallbacks extends BaseController {
 		}
 
 		try {
-			$warnings = $this->schedule->pinToDate( $groupLessonId, $scheduledAt, $userId, '' !== $endsAt ? $endsAt : null, $replaceId );
+			$warnings = $this->schedule->pinToDate( $groupLessonId, $scheduledAt, $userId, '' !== $endsAt ? $endsAt : null, $replaceId, $expectedDate, $expectedLessonId, $expectedReplaceLessonId );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;
@@ -98,13 +101,15 @@ class LessonScheduleCallbacks extends BaseController {
 	public function ajaxUnpinLesson(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
+		$expectedDate  = isset( $_POST['expected_scheduled_at'] ) ? $this->sanitizeText( 'expected_scheduled_at' ) : null;
+		$expectedLessonId = isset( $_POST['expected_lesson_id'] ) ? $this->sanitizeInt( 'expected_lesson_id' ) : null;
 		$userId        = get_current_user_id();
 
 		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
 		try {
-			$this->schedule->returnToPool( $groupLessonId, $userId );
+			$this->schedule->returnToPool( $groupLessonId, $userId, $expectedDate, $expectedLessonId );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;

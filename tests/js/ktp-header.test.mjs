@@ -65,6 +65,7 @@ test('публикация КТП блокирует перетаскивани�
     assert.doesNotMatch(ktpHelpHtml({ locked: true }), /Продолжить тему|Заменить тему/);
     assert.doesNotMatch(placedThemeHtml(theme, false), /pt-more|data-kind="continue"/);
     assert.match(placedThemeHtml({ ...theme, lesson_id: 3 }, false), /data-replace="1"/);
+    assert.doesNotMatch(placedThemeHtml({ ...theme, lesson_id: 3, can_replace: false }, false), /data-replace/);
     assert.match(placedThemeHtml({ ...theme, part: 2, total_parts: 2 }, false), /data-kind="remove"/);
     assert.doesNotMatch(placedThemeHtml({ ...theme, status: 'held', is_over: false }, false), /pt-recording--err/);
     assert.match(placedThemeHtml({ ...theme, status: 'held', is_over: true }, false), /pt-recording--err/);
@@ -83,6 +84,14 @@ test('указатель перехода в календаре доступен
     }
     assert.match(extraCardHtml(lesson, true), /^<div [^>]*data-url="\/lesson\/"/);
     assert.doesNotMatch(extraCardHtml(lesson, false), /^<div [^>]*data-url/);
+});
+
+test('проведённая тема и защищённое продолжение доступны для просмотра, но не для перетаскивания и удаления', () => {
+    const theme = { group_lesson_id: 42, lesson_id: 3, part: 2, total_parts: 2, topic: 'Продолжение', can_move: false, can_replace: false, player_url: '/lesson/' };
+    const html = placedThemeHtml(theme, false);
+    assert.match(html, /draggable="false"/);
+    assert.match(html, /data-url="\/lesson\/"/);
+    assert.doesNotMatch(html, /pt-more|data-kind="remove"/);
 });
 
 test('старое закрепление не меняет разметку и не показывает булавку в карточке КТП', () => {

@@ -33,6 +33,7 @@ class CourseController extends AjaxController {
 			array( AjaxHook::GetCourseLessonCandidates, $this->callbacks ),
 			array( AjaxHook::CreateCourseDraft,         $this->builderCallbacks ),
 			array( AjaxHook::GetCourseBuilder,          $this->builderCallbacks ),
+			array( AjaxHook::GetBuilderCourses,         $this->builderCallbacks ),
 			array( AjaxHook::SaveCourseStructure,       $this->builderCallbacks ),
 			array( AjaxHook::CreateLessonInModule,      $this->builderCallbacks ),
 			array( AjaxHook::ImportLessonsFromSubject,  $this->builderCallbacks ),

@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Group;
 
 use Inc\Enums\Course\AccessMode;
+use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\CourseManager;
@@ -117,6 +118,22 @@ readonly class GroupCalendarService {
 		$now          = current_time( 'mysql' );
 		$themes       = array();
 		$teacherNames = array(); // кэш id→display_name.
+		$slotCounts = array();
+		$protectedSlots = array();
+		$protectedOrigins = array();
+		foreach ( $entries as $entry ) {
+			$row = $entry['row'];
+			if ( null === $row->scheduledAt || LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
+				continue;
+			}
+			$slotCounts[ $row->scheduledAt ] = ( $slotCounts[ $row->scheduledAt ] ?? 0 ) + 1;
+			if ( $row->isFact() || $row->hasRecording() || null !== $row->openedAt ) {
+				$protectedSlots[ $row->scheduledAt ] = true;
+				if ( null !== $row->continuedFromId ) {
+					$protectedOrigins[ $row->continuedFromId ] = true;
+				}
+			}
+		}
 		foreach ( $entries as $entry ) {
 			$row       = $entry['row'];
 			$effRoomId = ! empty( $row->roomId ) ? (int) $row->roomId : $groupRoomId;
@@ -131,6 +148,8 @@ readonly class GroupCalendarService {
 			// Этап 4: тема с датой на дне, которого нет в расписании группы — урок
 			// вне расписания. Отдаём флагом, иначе на календаре неотличим от планового.
 			$offSchedule = ! $individual && null !== $row->scheduledAt && ! isset( $lessonDays[ substr( (string) $row->scheduledAt, 0, 10 ) ] );
+			$canMove = $individual || ( ! $row->isFact() && ! $row->hasRecording() && null === $row->openedAt
+				&& ! isset( $protectedSlots[ $row->scheduledAt ?? '' ] ) && ! isset( $protectedOrigins[ $row->id ] ) );
 			$themes[]   = array(
 				'group_lesson_id' => $row->id,
 				'lesson_id'       => $row->lessonId,
@@ -152,6 +171,10 @@ readonly class GroupCalendarService {
 				'recording_link'  => $canTeach ? $row->recordingLink : null,
 				'recording_skipped' => $row->recordingSkipped || null !== $row->sessionHeadId,
 				'status'          => $row->status,
+				'can_move'        => $canMove,
+				'can_replace'     => null !== $row->scheduledAt && $row->scheduledAt > $now
+					&& LessonStatus::Scheduled === LessonStatus::fromValueOrDefault( $row->status )
+					&& $canMove && 1 === ( $slotCounts[ $row->scheduledAt ] ?? 0 ),
 				'is_over'         => $row->isOver( $now ),
 				'player_url'      => $canTeach && $hasContent ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
 				// Урок курса ещё черновик — по дате ученикам не откроется, пока его не опубликуют.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FS_LMS_API } from '../../src/js/profile/api.js';
-import { renderKTP, selectKtpGroup } from '../../src/js/profile/ktp.js';
+import { renderKTP, selectKtpGroup, refreshKtpCalendar } from '../../src/js/profile/ktp.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -11,6 +11,7 @@ function mount(firstCalendar) {
     const calls = [];
     let resolveSecond;
     const root = {
+        classList: { contains: cls => cls === 'active' },
         set innerHTML(html) {
             this.html = html;
             elements.clear();
@@ -25,7 +26,7 @@ function mount(firstCalendar) {
         },
         get innerHTML() { return this.html; },
     };
-    globalThis.document = { getElementById: id => elements.get(id) || null };
+    globalThis.document = { getElementById: id => elements.get(id) || null, addEventListener() {} };
     globalThis.window = {
         fsProfile: {
             groups: [{ id: 1, name: 'Группа 1' }, { id: 2, name: 'Группа 2' }],
@@ -33,11 +34,12 @@ function mount(firstCalendar) {
             courses: { actions: { getCourses: 'courses', assignCourse: 'assign' } },
         },
         location: { href: 'http://localhost/profile/' },
+        addEventListener() {},
     };
     FS_LMS_API.request = async (action, nonce, params) => {
         calls.push({ action, params });
         if (action === 'calendar') {
-            if (params.group_id === 1) return firstCalendar;
+            if (params.group_id === 1) return typeof firstCalendar === 'function' ? firstCalendar() : firstCalendar;
             return new Promise(resolve => { resolveSecond = resolve; });
         }
         if (action === 'courses') return { courses: [{ id: 4, title: 'Курс' }] };
@@ -65,6 +67,18 @@ test('при выборе другой группы старая форма на
     await tick();
     assert.match(ctx.root.innerHTML, /Группа 2/);
     assert.ok(ctx.elements.has('ktpAssignBtn'));
+});
+
+test('при возврате к открытой КТП загружается актуальное состояние группы', async () => {
+    let calendar = { assigned: false, themes: [], period: null };
+    const ctx = mount(() => calendar);
+    await tick();
+    assert.ok(ctx.elements.has('ktpAssignBtn'));
+    calendar = { assigned: true, themes: [], period: null, can_teach: false, locked: true };
+    await refreshKtpCalendar();
+    assert.equal(ctx.calls.filter(call => call.action === 'calendar').length, 2);
+    assert.equal(ctx.elements.has('ktpAssignBtn'), false);
+    assert.match(ctx.root.innerHTML, /Снять публикацию/);
 });
 
 test('при переключении группы старую кнопку публикации нельзя запустить', async () => {

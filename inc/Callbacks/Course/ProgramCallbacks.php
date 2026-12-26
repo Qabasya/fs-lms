@@ -141,12 +141,15 @@ class ProgramCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 		$poolId        = $this->requireInt( 'pool_group_lesson_id' );
+		$expectedDate  = isset( $_POST['expected_scheduled_at'] ) ? $this->sanitizeText( 'expected_scheduled_at' ) : null;
+		$expectedLessonId = isset( $_POST['expected_lesson_id'] ) ? $this->sanitizeInt( 'expected_lesson_id' ) : null;
+		$expectedPoolLessonId = isset( $_POST['expected_pool_lesson_id'] ) ? $this->sanitizeInt( 'expected_pool_lesson_id' ) : null;
 
 		$row = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 		$this->denyIfProgramLocked( $row->groupId );
 
 		try {
-			$warnings = $this->program->swapTopic( $groupLessonId, $poolId, get_current_user_id() );
+			$warnings = $this->program->swapTopic( $groupLessonId, $poolId, get_current_user_id(), $expectedDate, $expectedLessonId, $expectedPoolLessonId );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;

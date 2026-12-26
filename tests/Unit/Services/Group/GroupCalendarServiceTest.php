@@ -156,12 +156,35 @@ class GroupCalendarServiceTest extends TestCase {
 		self::assertFalse( $themes[0]['off_schedule'] );
 	}
 
-	private function rowScheduledOn( int $id, string $scheduledAt ): \Inc\DTO\Course\GroupLessonDTO {
+	public function test_legacy_meeting_with_attendance_on_one_topic_protects_both_cards(): void {
+		$this->stubCalendarDeps();
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->rowScheduledOn( 10, '2099-09-01 10:00:00' ),
+			$this->rowScheduledOn( 11, '2099-09-01 10:00:00', true ),
+			$this->rowScheduledOn( 12, '2099-09-01 12:00:00' ),
+		) );
+		$themes = $this->service->getCalendar( 5 )['themes'];
+		self::assertSame( array( false, false, true ), array_column( $themes, 'can_move' ) );
+		self::assertSame( array( false, false, true ), array_column( $themes, 'can_replace' ) );
+	}
+
+	public function test_legacy_future_meeting_allows_removing_extra_topic_but_not_replacement(): void {
+		$this->stubCalendarDeps();
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->rowScheduledOn( 10, '2099-09-01 10:00:00' ),
+			$this->rowScheduledOn( 11, '2099-09-01 10:00:00' ),
+		) );
+		$themes = $this->service->getCalendar( 5 )['themes'];
+		self::assertSame( array( true, true ), array_column( $themes, 'can_move' ) );
+		self::assertSame( array( false, false ), array_column( $themes, 'can_replace' ) );
+	}
+
+	private function rowScheduledOn( int $id, string $scheduledAt, bool $hasAttendance = false ): \Inc\DTO\Course\GroupLessonDTO {
 		return new \Inc\DTO\Course\GroupLessonDTO(
 			id: $id, groupId: 5, lessonId: 10, position: $id, workIdsSnapshot: null, extraWorkIds: array(),
 			scheduledAt: $scheduledAt, endsAt: null, isPinned: true, teacherUserId: null,
 			visibility: 'hidden', openedAt: null, homeworkDueAt: null, allowLate: true, recordingUrl: null,
-			createdByUserId: null, updatedByUserId: null,
+			createdByUserId: null, updatedByUserId: null, hasAttendance: $hasAttendance,
 		);
 	}
 

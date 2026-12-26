@@ -4,31 +4,37 @@
    на вызывающей стороне (ktp.js / ktp-individual.js).
    ══════════════════════════════════════════════════════════════════════ */
 
-/** Занятые даты исключают тему из выбора, но ориентиром служит только предыдущая основная встреча. */
-export function topicChoices(themes, start) {
+/** Единый пул свободных тем для назначения и замены. Старые продолжения не создаём заново. */
+export function availableTopics(themes) {
     const assigned = new Set();
-    let previous = null;
     for (const t of themes) {
         if (!t.scheduled_at || ['cancelled', 'moved'].includes(t.status)) continue;
         assigned.add(t.lesson_id);
+    }
+    const pool = [];
+    for (const t of themes) {
+        if (!t.lesson_id || t.scheduled_at || assigned.has(t.lesson_id) || t.total_parts > 1 || t.part > 1
+            || t.can_move === false || (t.status && t.status !== 'scheduled')) continue;
+        assigned.add(t.lesson_id);
+        pool.push(t);
+    }
+    return pool.sort((a, b) => (a.course_order ?? Infinity) - (b.course_order ?? Infinity));
+}
+
+/** Ориентиром служит только предыдущая основная встреча, а не дополнительная тема или более поздняя дата. */
+export function topicChoices(themes, start) {
+    let previous = null;
+    for (const t of themes) {
+        if (!t.scheduled_at || ['cancelled', 'moved'].includes(t.status)) continue;
         if (t.scheduled_at >= start || t.supplementary || t.course_order == null || t.part > 1) continue;
         if (!previous || t.scheduled_at > previous.scheduled_at
             || (t.scheduled_at === previous.scheduled_at && t.course_order > previous.course_order)) {
             previous = t;
         }
     }
-
-    const main = [];
-    const supplementary = [];
-    const seen = new Set(assigned);
-    for (const t of themes) {
-        if (!t.lesson_id || t.scheduled_at || seen.has(t.lesson_id) || t.total_parts > 1 || t.part > 1) continue;
-        seen.add(t.lesson_id);
-        (t.supplementary ? supplementary : main).push(t);
-    }
-    const order = (a, b) => (a.course_order ?? Infinity) - (b.course_order ?? Infinity);
-    main.sort(order);
-    supplementary.sort(order);
+    const pool = availableTopics(themes);
+    const main = pool.filter(t => !t.supplementary);
+    const supplementary = pool.filter(t => t.supplementary);
     const next = main.find(t => !t.lesson_draft && t.course_order != null && t.course_order > (previous?.course_order ?? -1));
     return { next, main, supplementary };
 }

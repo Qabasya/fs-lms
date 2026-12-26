@@ -99,29 +99,36 @@ readonly class LessonScheduleService {
 	 *
 	 * @return string[] Предупреждения о периоде и индивидуальных занятиях.
 	 */
-	public function pinToDate( int $groupLessonId, string $scheduledAt, int $actorUserId, ?string $endsAt = null, int $replaceId = 0 ): array {
+	public function pinToDate( int $groupLessonId, string $scheduledAt, int $actorUserId, ?string $endsAt = null, int $replaceId = 0, ?string $expectedDate = null, ?int $expectedLessonId = null, ?int $expectedReplaceLessonId = null ): array {
 		$row        = $this->requireRow( $groupLessonId );
+		$this->assertExpectedSchedule( $row, $expectedDate, $expectedLessonId );
 		$individual = $this->isIndividualGroup( $row->groupId );
 		if ( $individual && strlen( $scheduledAt ) <= 10 ) {
 			throw new \InvalidArgumentException( 'Укажите время занятия.' );
 		}
-		if ( ! $individual && ( $row->isFact() || $row->hasRecording() ) ) {
-			throw new \InvalidArgumentException( 'Проведённое занятие нельзя переносить.' );
+		if ( ! $individual && ( $row->isFact() || $row->hasRecording() || null !== $row->openedAt ) ) {
+			throw new \InvalidArgumentException( 'Открытое или проведённое занятие нельзя переносить.' );
 		}
 
 		$scheduledAt = $this->slotTime( $scheduledAt );
+		if ( $replaceId && null !== $expectedDate && $scheduledAt <= current_time( 'mysql' ) ) {
+			throw new \InvalidArgumentException( 'Заменить можно только тему будущего занятия.' );
+		}
 		$warnings    = $individual ? array() : $this->periodWarnings( $row->groupId, $scheduledAt );
 		$endsAt      = $endsAt ? $this->slotTime( $endsAt ) : $this->resolveEndsAt( $row->groupId, $scheduledAt );
 		if ( $endsAt <= $scheduledAt ) {
 			throw new \InvalidArgumentException( 'Окончание занятия должно быть позже начала.' );
 		}
 
-		$overlap = $this->withGroupHistory( $row->groupId, function ( array $rows ) use ( $row, $scheduledAt, $endsAt, $replaceId ): bool {
+		$overlap = $this->withGroupHistory( $row->groupId, function ( array $rows ) use ( $row, $scheduledAt, $endsAt, $replaceId, $expectedReplaceLessonId, $individual ): bool {
 			if ( $this->requireRow( $row->id ) != $row ) {
 				throw new \InvalidArgumentException( 'Занятие изменилось. Обновите календарь.' );
 			}
 			$this->protectSharedSession( $row, $rows );
-			$overlap = $this->checkSlot( $rows, $row->id, $scheduledAt, $endsAt, $replaceId );
+			$overlap = $this->checkSlot( $rows, $row->id, $scheduledAt, $endsAt, $replaceId, $expectedReplaceLessonId );
+			if ( null === $row->scheduledAt && ! $individual ) {
+				$this->protectPoolAssignment( $row, $rows );
+			}
 			if ( $replaceId ) {
 				$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $replaceId ) );
 			}
@@ -156,10 +163,31 @@ readonly class LessonScheduleService {
 			return;
 		}
 		foreach ( $rows as $other ) {
+			if ( $other->continuedFromId === $row->id && ( $other->isFact() || $other->hasRecording() || null !== $other->openedAt ) ) {
+				throw new \InvalidArgumentException( 'У темы есть открытое или проведённое продолжение. Изменить дату нельзя.' );
+			}
 			if ( $other->id !== $row->id && $other->scheduledAt === $row->scheduledAt && ! $other->kind->isIndividual()
 				&& ! LessonStatus::fromValueOrDefault( $other->status )->freesSlot()
 				&& ( $other->isFact() || $other->hasRecording() || null !== $other->openedAt ) ) {
 				throw new \InvalidArgumentException( 'Нельзя разделить уже открытое или проведённое занятие.' );
+			}
+		}
+	}
+
+	/** Новая дата может получить только свободную самостоятельную тему, а не дубль или часть старой. */
+	private function protectPoolAssignment( GroupLessonDTO $row, array $rows ): void {
+		if ( null !== $row->continuedFromId || LessonStatus::Scheduled !== LessonStatus::fromValueOrDefault( $row->status ) ) {
+			throw new \InvalidArgumentException( 'Эта тема недоступна для нового назначения.' );
+		}
+		foreach ( $rows as $other ) {
+			if ( $row->id === $other->id || $other->kind->isIndividual() ) {
+				continue;
+			}
+			if ( $other->continuedFromId === $row->id ) {
+				throw new \InvalidArgumentException( 'У темы есть продолжение. Сначала снимите его с расписания.' );
+			}
+			if ( $row->lessonId && $other->lessonId === $row->lessonId && null !== $other->scheduledAt && ! LessonStatus::fromValueOrDefault( $other->status )->freesSlot() ) {
+				throw new \InvalidArgumentException( 'Эта тема уже назначена группе. Обновите календарь.' );
 			}
 		}
 	}
@@ -170,7 +198,7 @@ readonly class LessonScheduleService {
 	 *
 	 * @param GroupLessonDTO[] $rows
 	 */
-	private function checkSlot( array $rows, int $movingId, string $start, string $end, int $replaceId ): bool {
+	private function checkSlot( array $rows, int $movingId, string $start, string $end, int $replaceId, ?int $expectedReplaceLessonId = null ): bool {
 		$individualOverlap = false;
 		$found             = false;
 		foreach ( $rows as $other ) {
@@ -194,6 +222,12 @@ readonly class LessonScheduleService {
 			if ( $other->id !== $replaceId || $other->scheduledAt !== $start ) {
 				throw new \InvalidArgumentException( 'Время занято другим занятием. Выберите свободное время или замените тему.' );
 			}
+			if ( null !== $expectedReplaceLessonId && $expectedReplaceLessonId !== ( $other->lessonId ?? 0 ) ) {
+				throw new \InvalidArgumentException( 'Расписание изменилось. Обновите календарь.' );
+			}
+			if ( null !== $other->continuedFromId ) {
+				throw new \InvalidArgumentException( 'Нельзя заменить продолжение темы. Сначала снимите его с расписания.' );
+			}
 			if ( $other->isFact() || $other->hasRecording() || null !== $other->openedAt ) {
 				throw new \InvalidArgumentException( 'Открытое или проведённое занятие нельзя заменить.' );
 			}
@@ -208,11 +242,12 @@ readonly class LessonScheduleService {
 	/**
 	 * Возвращает тему и её непроведённые продолжения в банк без сдвига других занятий.
 	 */
-	public function returnToPool( int $groupLessonId, int $actorUserId ): void {
+	public function returnToPool( int $groupLessonId, int $actorUserId, ?string $expectedDate = null, ?int $expectedLessonId = null ): void {
 		$row = $this->requireRow( $groupLessonId );
+		$this->assertExpectedSchedule( $row, $expectedDate, $expectedLessonId );
 
-		if ( $row->isFact() || $row->hasRecording() ) {
-			throw new \InvalidArgumentException( 'Занятие уже состоялось (проведено или отмечена посещаемость) — вернуть его в пул нельзя, это факт журнала.' );
+		if ( $row->isFact() || $row->hasRecording() || null !== $row->openedAt ) {
+			throw new \InvalidArgumentException( 'Открытое или проведённое занятие нельзя вернуть в пул.' );
 		}
 
 		if ( null === $row->scheduledAt ) {
@@ -224,16 +259,31 @@ readonly class LessonScheduleService {
 				throw new \RuntimeException( 'Занятие изменилось, повторите операцию.' );
 			}
 			$this->protectSharedSession( $row, $allRows );
-			$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $groupLessonId ) );
+			$toClear = array( $groupLessonId );
 			foreach ( $allRows as $r ) {
-				if ( $r->continuedFromId === $groupLessonId && null !== $r->scheduledAt && ! $r->isFact() && ! $r->hasRecording() && null === $r->openedAt ) {
-					$this->protectSharedSession( $r, $allRows );
-					$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $r->id ) );
+				if ( $r->continuedFromId !== $groupLessonId || null === $r->scheduledAt ) {
+					continue;
 				}
+				if ( $r->isFact() || $r->hasRecording() || null !== $r->openedAt ) {
+					throw new \InvalidArgumentException( 'У темы есть открытое или проведённое продолжение. Вернуть её в пул нельзя.' );
+				}
+				$this->protectSharedSession( $r, $allRows );
+				$toClear[] = $r->id;
+			}
+			foreach ( $toClear as $id ) {
+				$this->requireScheduleWrite( $this->groupLessons->clearSchedule( $id ) );
 			}
 		} );
 
 		$this->events->lessonChanged( $row->groupId, $groupLessonId, $actorUserId );
+	}
+
+	/** Не переносим и не снимаем тему, которую успели изменить в другой вкладке. */
+	private function assertExpectedSchedule( GroupLessonDTO $row, ?string $expectedDate, ?int $expectedLessonId ): void {
+		if ( ( null !== $expectedDate && $expectedDate !== ( $row->scheduledAt ?? '' ) )
+			|| ( null !== $expectedLessonId && $expectedLessonId !== ( $row->lessonId ?? 0 ) ) ) {
+			throw new \InvalidArgumentException( 'Расписание изменилось. Обновите календарь.' );
+		}
 	}
 
 	/**

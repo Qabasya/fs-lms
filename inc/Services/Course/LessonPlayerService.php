@@ -341,7 +341,7 @@ class LessonPlayerService {
 
 		// Эталон каждой задачи работы — только преподавателю («Показать решение»).
 		$tasks = array();
-		foreach ( $this->stepRenderer->workTaskBundles( $work ) as $bundle ) {
+		foreach ( $this->stepRenderer->workTaskBundles( $work, $isTeacher ) as $bundle ) {
 			$tasks[] = $this->solutions->attachTo( $bundle, (int) $bundle['task_id'], $isTeacher );
 		}
 

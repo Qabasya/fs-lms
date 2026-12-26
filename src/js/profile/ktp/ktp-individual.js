@@ -32,6 +32,9 @@ async function fetchIndividual(ctx) {
 export async function loadIndividual(ctx) {
     const { state, root } = ctx;
     state.groupId = INDI_ID;
+    state.data = null;
+    state.dragGlid = null;
+    state.dragFromCalendar = false;
     state.indiSelected = null;
     state.indiCandidates = null;
     root.innerHTML = `<div class="prof-ktp"><div class="rev-loading">Загрузка…</div></div>`;

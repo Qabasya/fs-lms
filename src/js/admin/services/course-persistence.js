@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from '../modules/utils.js';
 import { ajax } from './step-ajax.js';
+import { courseStructure } from '../../common/course-structure.js';
 import { showToast } from '../modules/toast.js';
 
 /* global fs_lms_vars */
@@ -23,13 +24,7 @@ export function createPersistence( { courseId, mount, state, onPublishToggle } )
 	}
 
 	function structurePayload() {
-		return state.course.modules.map( ( m ) => ( {
-			id:          m.id,
-			title:       m.title,
-			description: m.description || '',
-			supplementary: m.supplementary ? 1 : 0,
-			lesson_ids:  m.lessons.map( ( l ) => l.id ),
-		} ) );
+		return courseStructure( state.course.modules );
 	}
 
 	function saveStructure( okMsg ) {
