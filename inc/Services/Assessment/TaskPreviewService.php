@@ -81,7 +81,11 @@ class TaskPreviewService {
 		foreach ( $item_ids as $task_id ) {
 			$task_post = get_post( (int) $task_id );
 			if ( $task_post instanceof \WP_Post ) {
-				$tasks[] = $this->buildTaskPreviewData( $task_post );
+				$task = $this->buildTaskPreviewData( $task_post );
+				if ( 'work' === $refType && $dto ) {
+					$task['points'] = $dto->pointsForTask( (int) $task_id );
+				}
+				$tasks[] = $task;
 			}
 		}
 

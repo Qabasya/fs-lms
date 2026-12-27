@@ -16,7 +16,8 @@ const $ = jQuery;
  * Языки плашки — те же, что у блока статьи (`ArticleBlockRenderer::LANGUAGES`).
  * Подсветка синтаксиса — только для Python, для остальных язык меняет подпись.
  */
-export const LECTURE_CODE_LANGUAGES = [ 'Python', 'C++', 'C#', 'Java', 'Pascal', 'JavaScript', 'SQL', 'Текст' ];
+import { LECTURE_CODE_LANGUAGES } from '../services/step-editors/lecture-blocks.js';
+export { LECTURE_CODE_LANGUAGES };
 
 export const LectureCodeModal = {
 

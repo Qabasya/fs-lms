@@ -28,6 +28,7 @@ readonly class ModuleDTO {
 		public array  $lessonIds,
 		public string $description = '',
 		public bool $supplementary = false,
+		public string $sectionId = '',
 	) {}
 
 	public static function fromArray( array $data ): self {
@@ -37,6 +38,7 @@ readonly class ModuleDTO {
 			lessonIds  : self::intIds( $data['lesson_ids'] ?? array() ),
 			description: (string) ( $data['description'] ?? '' ),
 			supplementary: ! empty( $data['supplementary'] ),
+			sectionId: (string) ( $data['section_id'] ?? '' ),
 		);
 	}
 
@@ -47,12 +49,13 @@ readonly class ModuleDTO {
 			'lesson_ids'  => $this->lessonIds,
 			'description' => $this->description,
 			'supplementary' => $this->supplementary,
+			... ( '' !== $this->sectionId ? array( 'section_id' => $this->sectionId ) : array() ),
 		);
 	}
 
 	/** @param int[] $lessonIds */
 	public function withLessonIds( array $lessonIds ): self {
-		return new self( $this->id, $this->title, $lessonIds, $this->description, $this->supplementary );
+		return new self( $this->id, $this->title, $lessonIds, $this->description, $this->supplementary, $this->sectionId );
 	}
 
 	public function isEmpty(): bool {

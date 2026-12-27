@@ -43,20 +43,9 @@ class CoursePublishValidator {
 
 		foreach ( $course->modules as $module ) {
 			foreach ( $module->lessonIds as $lessonId ) {
-				$lesson = $this->lessons->get( (int) $lessonId );
-				if ( null === $lesson ) {
-					continue;
-				}
-				foreach ( $lesson->steps as $index => $step ) {
-					if ( ! $this->stepHasContent( $step ) ) {
-						return sprintf(
-							/* translators: 1: lesson topic, 2: step number, 3: step type label */
-							__( 'Урок «%1$s»: шаг №%2$d (%3$s) пустой — заполните его или удалите перед публикацией.', 'fs-lms' ),
-							$lesson->topic,
-							$index + 1,
-							$step->type->label()
-						);
-					}
+				$error = $this->firstEmptyLessonStepError( (int) $lessonId );
+				if ( null !== $error ) {
+					return $error;
 				}
 			}
 		}
@@ -64,8 +53,36 @@ class CoursePublishValidator {
 		return null;
 	}
 
+	/** The same content policy applies to publishing one lesson. */
+	public function firstEmptyLessonStepError( int $lessonId ): ?string {
+		$lesson = $this->lessons->get( $lessonId );
+		if ( null === $lesson ) {
+			return null;
+		}
+		return self::lessonContentError( $lesson );
+	}
+
+	/** Same readiness rule for the lesson library and publishing. */
+	public static function lessonContentError( \Inc\DTO\Course\LessonDTO $lesson ): ?string {
+		if ( array() === $lesson->steps ) {
+			return sprintf( __( 'В уроке «%s» нет шагов.', 'fs-lms' ), $lesson->topic );
+		}
+		foreach ( $lesson->steps as $index => $step ) {
+			if ( ! self::stepHasContent( $step ) ) {
+				return sprintf(
+					/* translators: 1: lesson topic, 2: step number, 3: step type label */
+					__( 'Урок «%1$s»: шаг №%2$d (%3$s) пустой — заполните его или удалите перед публикацией.', 'fs-lms' ),
+					$lesson->topic,
+					$index + 1,
+					$step->type->label()
+				);
+			}
+		}
+		return null;
+	}
+
 	/** Правило пустоты шага (зеркало клиентского stepHasContent). */
-	private function stepHasContent( StepDTO $step ): bool {
+	private static function stepHasContent( StepDTO $step ): bool {
 		return match ( $step->type ) {
 			StepType::Text  => '' !== trim( (string) ( $step->payload['content'] ?? '' ) ),
 			// №5 (D17.5): видео-шаг допустим к публикации даже пустым — плеер

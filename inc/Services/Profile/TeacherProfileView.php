@@ -9,6 +9,8 @@ use Inc\DTO\Profile\ProfileContext;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Access\UserRole;
 use Inc\Enums\Course\AccessMode;
+use Inc\Enums\Course\WorkType;
+use Inc\Enums\Subject\TaskTemplate;
 use Inc\Enums\Wp\AjaxHook;
 use Inc\Enums\Wp\Nonce;
 use Inc\Enums\Wp\PageRoutes;
@@ -51,13 +53,41 @@ final class TeacherProfileView implements ProfileViewInterface {
 		private readonly TeacherGroupResolver $teacherGroups,
 	) {}
 
-	public function builderConfig(): array {
+	public function builderConfig( ProfileContext $context ): array {
 		$subjects = array();
 		foreach ( $this->subjects->readActive() as $subject ) {
 			$subjects[] = array( 'key' => $subject->key, 'name' => $subject->name );
 		}
+		$templates = array();
+		foreach ( WorkType::cases() as $type ) {
+			$templates[ $type->value ] = array_map( static fn( TaskTemplate $template ): array => array(
+				'value' => $template->value,
+				'label' => TaskTemplate::Standard === $template ? 'Текст' : $template->label(),
+			), $type->allowedTemplates() );
+		}
+		$assignment = $this->coursePickerConfig( $context->wpUserId );
+		$groups = array();
+		if ( null !== $assignment ) {
+			$rows = $this->isWpAdministrator( $context ) ? $this->groups->findAll() : $this->assignedGroupRows( $context );
+			foreach ( $rows as $group ) {
+				if ( ! empty( $group->self_paced_course_id ) || ! empty( $group->deleted_at ) ) {
+					continue;
+				}
+				$groups[] = array(
+					'id' => (int) $group->id,
+					'name' => (string) $group->name,
+					'subject_key' => (string) $group->subject_key,
+					'course_id' => (int) ( $group->course_id ?? 0 ),
+					'locked' => ! empty( $group->program_locked_at ),
+				);
+			}
+		}
 		return array(
+			'assignment' => $assignment,
+			'assignmentGroups' => $groups,
+			'audienceSubjects' => array_values( array_map( static fn( $subject ): array => array( 'key' => $subject->key, 'name' => $subject->name, 'archived' => $subject->archived ), $this->subjects->readAll() ) ),
 			'subjects' => $subjects,
+			'taskTemplates' => $templates,
 			'preview' => PageRoutes::CoursePreview->url(),
 			'copy' => array( 'nonce' => Nonce::Subject->create(), 'actions' => array( 'clone' => AjaxHook::CloneWork->jsAction() ) ),
 			'task' => array( 'nonce' => Nonce::TaskContent->create(), 'actions' => array(
@@ -68,10 +98,13 @@ final class TeacherProfileView implements ProfileViewInterface {
 			'course' => array( 'nonce' => Nonce::AuthorCourse->create(), 'actions' => array(
 				'getList' => AjaxHook::GetBuilderCourses->jsAction(),
 				'getTree' => AjaxHook::GetCourseBuilder->jsAction(),
+				'lessonPreview' => AjaxHook::GetBuilderLessonPreview->jsAction(),
+				'getLessonList' => AjaxHook::GetBuilderLessons->jsAction(),
 				'create' => AjaxHook::CreateCourseDraft->jsAction(),
 				'save' => AjaxHook::SaveCourseMeta->jsAction(),
 				'structure' => AjaxHook::SaveCourseStructure->jsAction(),
 				'addLesson' => AjaxHook::CreateLessonInModule->jsAction(),
+				'importLessons' => AjaxHook::ImportLessonsFromSubject->jsAction(),
 				'updateLesson' => AjaxHook::UpdateLessonMeta->jsAction(),
 			) ),
 			'lesson' => array( 'nonce' => Nonce::AuthorLesson->create(), 'actions' => array(
@@ -86,6 +119,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 			) ),
 			'previewApi' => array( 'nonce' => Nonce::AuthorAssessment->create(), 'actions' => array(
 				'getRef' => AjaxHook::GetRefPreview->jsAction(),
+				'getTask' => AjaxHook::GetTaskPreview->jsAction(),
 			) ),
 		);
 	}
@@ -106,6 +140,10 @@ final class TeacherProfileView implements ProfileViewInterface {
 			array( 'key' => 'ktp',       'label' => 'КТП и расписание' ),
 			array( 'key' => 'activity',  'label' => 'Активность' ),
 		);
+		if ( UserRole::FSTeacher === $context->role ) {
+			// Журнал доступен из вкладки конкретной группы; отдельный вход не нужен.
+			$nav = array_values( array_filter( $nav, static fn( array $item ): bool => 'journal' !== $item['key'] ) );
+		}
 		// teacher-courses — страница курса (Tasks.md З4): вход кликом по курсу в сайдбаре, не из меню.
 		$screens = array( 'dashboard', 'groups', 'journal', 'works', 'summary', 'ktp', 'activity', 'teacher-courses', 'ranking' );
 
@@ -383,6 +421,16 @@ final class TeacherProfileView implements ProfileViewInterface {
 				),
 			),
 		);
+
+		if ( user_can( $context->wpUserId, Capability::AuthorLmsCourses->value ) && user_can( $context->wpUserId, Capability::ManageLmsTeaching->value ) ) {
+			$config['scheduleAuthor'] = $this->builderConfig( $context );
+			$config['schedule']['actions'] += array(
+				'getScheduledContext' => AjaxHook::GetScheduledLessonContext->jsAction(),
+				'createScheduledDraft' => AjaxHook::CreateScheduledLessonDraft->jsAction(),
+				'getScheduledDraft' => AjaxHook::GetScheduledLessonDraft->jsAction(),
+				'finishScheduledDraft' => AjaxHook::FinishScheduledLessonDraft->jsAction(),
+			);
+		}
 
 		// Витрина офиса уже содержит все группы. Для администратора с витриной
 		// преподавателя расширяем только КТП, сохраняя остальные списки.

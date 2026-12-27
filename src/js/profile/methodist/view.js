@@ -1,5 +1,5 @@
 import { esc } from '../utils.js';
-import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil } from '../../common/icons.js';
+import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap } from '../../common/icons.js';
 
 export const types = {
     text: ['Лекция', icoFile, 'Текст и формулы'],
@@ -8,6 +8,7 @@ export const types = {
     practice: ['Практика', icoBook, 'Проверка каждого ответа'],
     homework: ['Домашняя работа', icoHome, 'Самостоятельное выполнение'],
     video: ['Видео', icoCamera, 'Ссылка на видео'],
+    broadcast: ['Трансляция', icoCamera, 'Прямой эфир или запись занятия'],
     assessment: ['Экзамен', icoDocCheck, 'Из банка контрольных'],
 };
 
@@ -21,20 +22,29 @@ export const field = (name, label, value = '', multiline = false) =>
         : `<input name="${name}" value="${esc(value)}">`}</label>`;
 
 export function stepPicker() {
-    return `<div class="mc-pick">${Object.entries(types).map(([key, [title, icon, hint]]) =>
+    return `<div class="mc-pick">${Object.entries(types).filter(([key]) => key !== 'broadcast').map(([key, [title, icon, hint]]) =>
         button('insert', `${icon(19)}<span>${title}<small>${hint}</small></span>`, key)).join('')}</div>`;
 }
 
 function tree(c, active, compact, folded) {
+    const sections = c.sections || [];
+    const header = (section, i) => `<div class="mc-section"><strong>${esc(section.title)}</strong>${button('editSection', icoPencil(14), i, 'mc-tools', 'Настроить раздел: ' + section.title)}${button('removeSection', icoX(12), i, 'mc-tools', 'Убрать раздел')}</div>`;
     return `<aside class="mc-tree"><div class="mc-row"><strong>Структура курса</strong>
         ${button('compact', compact ? icoChevronRight() : icoChevronLeft(), '', '', compact ? 'Развернуть структуру' : 'Свернуть структуру')}</div>
-        ${c.modules.map((m, n) => `<div class="mc-module" data-index="${n}">
+        ${c.modules.map((m, n) => {
+            const sectionIndex = sections.findIndex(s => s.id === m.section_id);
+            const label = sectionIndex >= 0 && c.modules[n - 1]?.section_id !== m.section_id ? header(sections[sectionIndex], sectionIndex)
+                : m.supplementary && !c.modules[n - 1]?.supplementary ? '<div class="mc-section"><strong>Дополнительные темы</strong></div>' : '';
+            return label + `<div class="mc-module" data-index="${n}">
             <div class="mc-row">${button('fold', `${n+1}<span>${esc(m.title)}</span>`, n, 'mc-module-title', m.title)}
-            ${button('editModule', icoPencil(), n, 'mc-tools', 'Настроить модуль')}</div>
+            ${button('editModule', icoPencil(), n, 'mc-tools', 'Настроить модуль')}
+            ${button('removeModule', icoX(12), n, 'mc-tools', 'Убрать модуль из курса')}</div>
             ${folded.has(m.id) ? '' : `<div class="mc-lessons">${m.lessons.map((l,i) =>
                 button('lesson', `${n+1}.${i+1}<span>${esc(l.title)}</span><small>${l.steps.length}</small>`,
                     l.id, l === active ? 'mc-selected' : '', l.title)).join('')}</div>
-            ${button('addLesson', '+ Урок', n, 'mc-tools')}`}</div>`).join('')}
+            ${button('addLesson', '+ Урок', n, 'mc-tools')}`}</div>`; }).join('')}
+        ${sections.map((section,i) => c.modules.some(m => m.section_id === section.id) ? '' : header(section,i)).join('')}
+        ${button('addSection', icoPlus()+'<span>Раздел</span>', '', '', 'Добавить раздел')}
         ${button('addModule', icoPlus()+'<span>Модуль</span>', '', '', 'Добавить модуль')}</aside>`;
 }
 
@@ -48,10 +58,8 @@ function editor(lesson, current, maxSteps) {
     }).join('');
     const row = `<div class="mc-steps">${chips}${lesson.steps.length < maxSteps ? button('picker', icoPlus(17), '', 'mc-plus', 'Добавить шаг') : ''}</div>`;
     if (!s) return row + '<p>Добавьте первый шаг урока.</p>';
-    if (s.type === 'text' || s.type === 'video') {
-        return row + field('title', 'Название шага', s.payload.title) + (s.type === 'text'
-            ? field('content', 'Текст лекции · HTML', s.payload.content, true)
-            : field('url', 'Ссылка на видео', s.payload.url) + field('description', 'Описание', s.payload.description, true));
+    if (s.type === 'text' || s.type === 'video' || s.type === 'broadcast') {
+        return row + field('title', 'Название шага', s.payload.title || s.title) + '<div class="mc-inline" data-inline-step></div>';
     }
     const label = types[s.work_type || s.type]?.[0] || 'Работа';
     return row + `<div class="mc-row"><strong>${esc(label)}</strong>
@@ -62,15 +70,28 @@ function editor(lesson, current, maxSteps) {
 
 export function builderView(c, lesson, index, compact, folded, config, dirty) {
     const module = c.modules.find(m => m.lessons.includes(lesson));
+    if (config.scheduledDraft) return `<div class="mc-layout mc-schedule-layout">
+        <header class="mc-row"><div class="mc-title"><small>${esc(c.title)} / ${esc(module?.title || '')} · ${esc(config.scheduledDraft.start)}</small><strong>${esc(lesson.title)}</strong></div>
+        ${button('scheduleBack', 'К расписанию')}
+        ${button('save', dirty ? 'Сохранить черновик *' : 'Сохранить черновик')}
+        ${button('scheduleFinish', 'Сохранить в курс и назначить группе')}
+        ${button('schedulePublish', 'Опубликовать и назначить', '', 'prof-btn-primary')}</header>
+        <article class="mc-editor">${editor(lesson, index, config.maxSteps)}</article></div>`;
     const url = new URL(config.preview, window.location.href);
     url.searchParams.set('course', c.id);
-    if (lesson) url.searchParams.set('lesson', lesson.id);
+    if (lesson) {
+        url.searchParams.set('lesson', lesson.id);
+        if (lesson.steps[index]?.key) url.searchParams.set('step', lesson.steps[index].key);
+    }
     return `<div class="mc-layout ${compact ? 'mc-compact' : ''}">
         <header class="mc-row"><div class="mc-title"><small>${esc(c.title)}${module ? ' / '+esc(module.title) : ''}</small>
         <strong>${esc(lesson?.title || 'Структура курса')}</strong></div>
-        ${lesson ? button('lessonSettings', lesson.published ? 'Опубликован' : 'Черновик', '', '', 'Настроить урок') : ''}
+        ${lesson ? button('lessonSettings', lesson.published ? 'Опубликован' : 'Черновик', '', '', 'Настроить урок')
+            + (c.modules.length > 1 ? button('moveLesson', icoSwap(), '', '', 'Переместить урок в другой модуль') : '')
+            + button('removeLesson', icoX(14), '', '', 'Убрать урок из курса') : ''}
         ${button('settings', icoGear()+' Настройка курса')}
-        ${lesson ? `<a class="prof-btn" href="${esc(url.href)}" target="_blank" rel="noopener">Просмотр</a>` : ''}
+        ${button('reloadCourse', '↻', '', '', 'Обновить курс с сервера')}
+        ${lesson ? `<a class="prof-btn" data-cmd="preview" href="${esc(url.href)}" target="_blank" rel="noopener">Просмотр</a>` : ''}
         ${button('save', dirty ? 'Сохранить *' : 'Сохранить', '', 'prof-btn-primary')}</header>
         ${tree(c, lesson, compact, folded)}
         <article class="mc-editor">${c.open_warning ? `<p>${esc(c.open_warning)}</p>` : ''}

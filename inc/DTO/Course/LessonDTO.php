@@ -68,6 +68,10 @@ readonly class LessonDTO {
 		);
 	}
 
+	public function stepsRevision(): string {
+		return hash( 'sha256', serialize( StepDTO::toList( $this->steps ) ) );
+	}
+
 	public function isEmpty(): bool {
 		return empty( $this->steps );
 	}

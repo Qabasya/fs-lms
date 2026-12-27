@@ -108,7 +108,7 @@ class LessonVisibilityServiceTest extends TestCase {
 		$this->groupLessons->method( 'find' )->willReturn( $row );
 		$this->groupLessons->method( 'setExtraWorkIds' )->willReturn( true );
 		$events = array();
-		$this->lessonManager->method( 'update' )->willReturnCallback( static function () use ( &$events ): bool { $events[] = 'save'; return true; } );
+		$this->lessonManager->method( 'saveSteps' )->willReturnCallback( static function () use ( &$events ): bool { $events[] = 'save'; return true; } );
 		$snapshots = $this->createMock( \Inc\Services\Course\RankingAssignmentSnapshotService::class );
 		$snapshots->method( 'synchronizedWrite' )->willReturnCallback( static function ( callable $prepare, callable $write ): void { $prepare(); $write(); } );
 		$snapshots->method( 'synchronized' )->willReturnCallback( static function ( callable $operation ): void { $operation(); } );
@@ -124,7 +124,7 @@ class LessonVisibilityServiceTest extends TestCase {
 	public function test_failed_step_write_never_confirms_issue(): void {
 		$row = GroupLessonDTO::fromArray( [ 'id' => 42, 'group_id' => 5, 'lesson_id' => 1, 'position' => 0, 'visibility' => 'open', 'work_ids_snapshot' => '[10]' ] );
 		$this->lessonManager->method( 'get' )->willReturn( $this->makeLesson( [ 10 ] ) );
-		$this->lessonManager->method( 'update' )->willReturn( false );
+		$this->lessonManager->method( 'saveSteps' )->willReturn( false );
 		$this->groupLessons->method( 'listByLessonId' )->willReturn( [ $row ] );
 		$this->groupLessons->expects( self::never() )->method( 'setExtraWorkIds' );
 		$snapshots = $this->createMock( \Inc\Services\Course\RankingAssignmentSnapshotService::class );
@@ -141,7 +141,7 @@ class LessonVisibilityServiceTest extends TestCase {
 		$old = $this->makeLesson( [ 10 ] );
 		$new = $this->makeLesson( [ 10, 30 ] );
 		$this->lessonManager->method( 'get' )->willReturn( $old, $new, $new );
-		$this->lessonManager->method( 'update' )->willReturn( true );
+		$this->lessonManager->method( 'saveSteps' )->willReturn( true );
 		$this->groupLessons->method( 'listByLessonId' )->willReturn( [ $row ] );
 		$this->groupLessons->method( 'find' )->willReturn( $row );
 		$this->groupLessons->method( 'setExtraWorkIds' )->willReturn( true );
@@ -161,7 +161,7 @@ class LessonVisibilityServiceTest extends TestCase {
 		$old = $this->makeLesson( [ 10 ] );
 		$new = $this->makeLesson( [ 10, 30 ] );
 		$this->lessonManager->method( 'get' )->willReturn( $old, $new, $new );
-		$this->lessonManager->method( 'update' )->willReturn( true );
+		$this->lessonManager->method( 'saveSteps' )->willReturn( true );
 		$this->groupLessons->method( 'listByLessonId' )->willReturn( [ $row ] );
 		$this->groupLessons->method( 'find' )->willReturn( $row );
 		$this->groupLessons->method( 'setExtraWorkIds' )->willReturn( true );

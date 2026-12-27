@@ -114,7 +114,7 @@ class LessonMetaBoxController extends BaseController implements ServiceInterface
 
 		$this->render( 'admin/metaboxes/builder-shell', array(
 			'root_class' => 'fs-lms-step-builder',
-			'data'       => array( 'lesson-id' => $post->ID, 'subject' => $subject, 'level' => 'lesson' ),
+			'data'       => array( 'lesson-id' => $post->ID, 'subject' => $subject, 'level' => 'lesson', 'steps-revision' => $lesson?->stepsRevision() ?? '' ),
 			'json'       => (string) $json,
 			'outer_wrap' => false,
 		) );

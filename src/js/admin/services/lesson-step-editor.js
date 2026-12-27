@@ -28,7 +28,7 @@ function mountOne( el ) {
 
 	createStepEditor( {
 		mount:      el,
-		lesson:     { id: lessonId, steps },
+		lesson:     { id: lessonId, steps, steps_revision: el.dataset.stepsRevision },
 		subjectKey: subject,
 	} );
 }

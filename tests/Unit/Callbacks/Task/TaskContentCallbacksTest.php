@@ -5,6 +5,8 @@ declare( strict_types=1 );
 namespace Unit\Callbacks\Task;
 
 use Inc\Callbacks\Task\TaskContentCallbacks;
+use Inc\Enums\Wp\PostMetaName;
+use Inc\Enums\Subject\TaskTemplate;
 use Inc\Managers\Wp\PostManager;
 use Inc\Managers\Wp\MetaBoxManager;
 use Inc\Services\Template\TemplateRegistry;
@@ -62,6 +64,123 @@ class TaskContentCallbacksTest extends TestCase {
 		$_POST = array( 'subject_key' => 'inf', 'template' => 'does_not_exist', 'post_id' => 5 );
 
 		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxGetTaskEditorForm() )->success );
+	}
+
+	public function test_builder_form_includes_condition_and_hint(): void {
+		$_POST = array( 'subject_key' => 'inf', 'template' => 'standard_task', 'inline_form' => 1 );
+		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxGetTaskEditorForm() );
+		self::assertTrue( $r->success );
+		self::assertStringContainsString( 'name="fs_lms_meta[common_condition]"', $r->payload['html'] );
+		self::assertStringContainsString( 'name="fs_lms_meta[task_hint]"', $r->payload['html'] );
+		self::assertStringContainsString( 'data-task-rich', $r->payload['html'] );
+	}
+
+	public function test_builder_can_render_all_registered_templates(): void {
+		foreach ( TaskTemplate::cases() as $template ) {
+			$_POST = array( 'subject_key' => 'inf', 'template' => $template->value, 'inline_form' => 1 );
+			$r = fs_test_capture_json( fn() => $this->callbacks->ajaxGetTaskEditorForm() );
+			self::assertTrue( $r->success, $template->value );
+			self::assertStringContainsString( 'name="fs_lms_meta[task_hint]"', $r->payload['html'], $template->value );
+		}
+	}
+
+	public function test_builder_rejects_code_in_survey(): void {
+		$_POST = array( 'subject_key' => 'inf', 'template' => 'code_task', 'title' => 'Code',
+			'inline_form' => 1, 'internal_problem' => 1, 'work_type' => 'survey' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() )->success );
+	}
+
+	public function test_builder_copy_preserves_source_and_records_provenance(): void {
+		fs_test_seed_post( array( 'ID' => 5, 'post_type' => 'inf_tasks', 'post_status' => 'publish', 'post_title' => 'Original' ) );
+		$_POST = array( 'subject_key' => 'inf', 'template' => 'standard_task', 'title' => 'Copy',
+			'inline_form' => 1, 'internal_problem' => 1, 'work_type' => 'practice', 'source_task_id' => 5,
+			'fs_lms_meta' => array( 'common_condition' => 'Condition', 'task_hint' => 'Hint' ) );
+		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() );
+		self::assertTrue( $r->success );
+		$id = $r->payload['id'];
+		self::assertNotSame( 5, $id );
+		self::assertSame( 'draft', get_post( $id )->post_status );
+		self::assertEquals( 5, get_post_meta( $id, PostMetaName::ForkedFrom->value, true ) );
+		self::assertSame( 'inf', get_post_meta( $id, PostMetaName::BankTaskSubject->value, true ) );
+		self::assertSame( 'Hint', get_post_meta( $id, PostMetaName::Meta->value, true )['task_hint'] );
+		self::assertSame( 'Original', get_post( 5 )->post_title );
+	}
+
+	public function test_builder_rejects_source_from_another_subject(): void {
+		fs_test_seed_post( array( 'ID' => 5, 'post_type' => 'inf_tasks', 'post_status' => 'publish', 'post_title' => 'Original' ) );
+		$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'title' => 'Copy',
+			'inline_form' => 1, 'internal_problem' => 1, 'work_type' => 'practice', 'source_task_id' => 5 );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() )->success );
+		self::assertSame( 'Original', get_post( 5 )->post_title );
+	}
+
+	public function test_builder_can_copy_foreign_task_already_in_imported_work(): void {
+		fs_test_seed_post( array( 'ID' => 5, 'post_type' => 'inf_tasks', 'post_status' => 'draft', 'post_title' => 'Original' ), array(
+			PostMetaName::Meta->value => array( 'common_condition' => 'Source condition' ),
+		) );
+		fs_test_seed_post( array( 'ID' => 7, 'post_type' => 'math_works', 'post_status' => 'draft' ), array(
+			PostMetaName::Meta->value => array( 'item_ids' => array( 5 ) ),
+		) );
+		$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'post_id' => 5,
+			'inline_form' => 1, 'source_work_id' => 7 );
+		$form = fs_test_capture_json( fn() => $this->callbacks->ajaxGetTaskEditorForm() );
+		self::assertTrue( $form->success );
+		self::assertStringContainsString( 'Source condition', $form->payload['html'] );
+		$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'title' => 'Copy',
+			'inline_form' => 1, 'internal_problem' => 1, 'work_type' => 'practice', 'source_task_id' => 5, 'source_work_id' => 7,
+			'fs_lms_meta' => array( 'common_condition' => 'Edited condition' ) );
+		$result = fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() );
+		self::assertTrue( $result->success );
+		$id = $result->payload['id'];
+		self::assertNotSame( 5, $id );
+		self::assertSame( 'math', get_post_meta( $id, PostMetaName::BankTaskSubject->value, true ) );
+		self::assertEquals( 5, get_post_meta( $id, PostMetaName::ForkedFrom->value, true ) );
+		self::assertSame( 'Edited condition', get_post_meta( $id, PostMetaName::Meta->value, true )['common_condition'] );
+		self::assertSame( 'Source condition', get_post_meta( 5, PostMetaName::Meta->value, true )['common_condition'] );
+	}
+
+	public function test_foreign_copy_requires_real_membership_in_target_subject_work(): void {
+		fs_test_seed_post( array( 'ID' => 5, 'post_type' => 'inf_tasks', 'post_status' => 'publish' ) );
+		fs_test_seed_post( array( 'ID' => 7, 'post_type' => 'math_works', 'post_status' => 'draft' ), array(
+			PostMetaName::Meta->value => array( 'item_ids' => array( 99 ) ),
+		) );
+		fs_test_seed_post( array( 'ID' => 8, 'post_type' => 'inf_works', 'post_status' => 'draft' ), array(
+			PostMetaName::Meta->value => array( 'item_ids' => array( 5 ) ),
+		) );
+		foreach ( array( 7, 8, 999 ) as $workId ) {
+			$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'post_id' => 5, 'inline_form' => 1, 'source_work_id' => $workId );
+			self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxGetTaskEditorForm() )->success );
+			$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'title' => 'Copy', 'inline_form' => 1,
+				'internal_problem' => 1, 'work_type' => 'practice', 'source_task_id' => 5, 'source_work_id' => $workId );
+			self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() )->success );
+		}
+	}
+
+	public function test_bank_copy_accepts_explicit_published_foreign_source_only(): void {
+		fs_test_seed_post( array( 'ID' => 5, 'post_type' => 'inf_tasks', 'post_status' => 'publish' ) );
+		fs_test_seed_post( array( 'ID' => 6, 'post_type' => 'inf_tasks', 'post_status' => 'draft' ) );
+		foreach ( array( array( 5, 'inf', true ), array( 6, 'inf', false ), array( 5, 'physics', false ) ) as [ $id, $subject, $allowed ] ) {
+			$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'post_id' => $id,
+				'inline_form' => 1, 'source_subject_key' => $subject, 'source_scope' => 'public' );
+			self::assertSame( $allowed, fs_test_capture_json( fn() => $this->callbacks->ajaxGetTaskEditorForm() )->success );
+			$_POST = array( 'subject_key' => 'math', 'template' => 'standard_task', 'title' => 'Copy', 'inline_form' => 1,
+				'internal_problem' => 1, 'work_type' => 'practice', 'source_task_id' => $id,
+				'source_subject_key' => $subject, 'source_scope' => 'public' );
+			self::assertSame( $allowed, fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() )->success );
+		}
+	}
+
+	public function test_builder_copy_keeps_legacy_multiple_materials_if_selection_unchanged(): void {
+		fs_test_seed_post( array( 'ID' => 5, 'post_type' => 'inf_tasks', 'post_status' => 'publish', 'post_title' => 'Original' ), array(
+			PostMetaName::TemplateType->value => 'file_answer_task',
+			PostMetaName::Meta->value => array( 'task_materials' => array( 'attachment_ids' => array( 7, 8 ) ) ),
+		) );
+		$_POST = array( 'subject_key' => 'inf', 'template' => 'file_answer_task', 'title' => 'Copy',
+			'inline_form' => 1, 'internal_problem' => 1, 'work_type' => 'practice', 'source_task_id' => 5,
+			'fs_lms_meta' => array( 'task_materials' => array( 'attachment_ids' => array( '7' ) ) ) );
+		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxSaveTaskContent() );
+		self::assertTrue( $r->success );
+		self::assertSame( array( 7, 8 ), get_post_meta( $r->payload['id'], PostMetaName::Meta->value, true )['task_materials']['attachment_ids'] );
 	}
 
 	public function test_save_task_content_creates_subject_task(): void {

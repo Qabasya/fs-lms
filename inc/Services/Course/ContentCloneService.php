@@ -68,6 +68,12 @@ class ContentCloneService {
 		);
 	}
 
+	/** Клонирование работы из банка в действующий предмет. */
+	public function cloneWorkForSubject( int $workId, string $subject ): int {
+		$target = $this->subjects->getByKey( $subject );
+		return null !== $target && ! $target->archived ? $this->cloneWork( $workId, $subject ) : 0;
+	}
+
 	/**
 	 * Клон работы: новый пост + копия item_ids[].
 	 *
@@ -159,9 +165,10 @@ class ContentCloneService {
 	 * @param int[]  $lessonIds Исходные уроки (любые предметы)
 	 * @param string $toSubject Предмет, куда копируем
 	 *
+	 * @param int[] $createdIds ID новых постов для очистки кеша после коммита/отката вызывающего.
 	 * @return array{lessons: array<int,int>, works: int, assessments: int} lessons: исходный ID → ID копии
 	 */
-	public function importLessons( array $lessonIds, string $toSubject ): array {
+	public function importLessons( array $lessonIds, string $toSubject, array &$createdIds = array() ): array {
 		$result    = array( 'lessons' => array(), 'works' => 0, 'assessments' => 0 );
 		$workMap   = array();
 		$asmMap    = array();
@@ -176,10 +183,26 @@ class ContentCloneService {
 			foreach ( $lesson->steps as $step ) {
 				$ref = (int) ( $step->payload['ref'] ?? 0 );
 				if ( StepType::Work === $step->type && $ref > 0 ) {
-					$workMap[ $ref ] ??= $this->cloneWork( $ref, $toSubject, '' );
+					if ( ! isset( $workMap[ $ref ] ) ) {
+						$workMap[ $ref ] = $this->cloneWork( $ref, $toSubject, '' );
+						if ( $workMap[ $ref ] > 0 ) {
+							$createdIds[] = $workMap[ $ref ];
+						}
+					}
+					if ( $workMap[ $ref ] <= 0 ) {
+						continue 2;
+					}
 					$step                = $this->withRef( $step, $workMap[ $ref ] );
 				} elseif ( StepType::Assessment === $step->type && $ref > 0 ) {
-					$asmMap[ $ref ] ??= $this->cloneAssessment( $ref, $toSubject, '' );
+					if ( ! isset( $asmMap[ $ref ] ) ) {
+						$asmMap[ $ref ] = $this->cloneAssessment( $ref, $toSubject, '' );
+						if ( $asmMap[ $ref ] > 0 ) {
+							$createdIds[] = $asmMap[ $ref ];
+						}
+					}
+					if ( $asmMap[ $ref ] <= 0 ) {
+						continue 2;
+					}
 					$step             = $this->withRef( $step, $asmMap[ $ref ] );
 				}
 				$steps[] = $step;
@@ -200,7 +223,11 @@ class ContentCloneService {
 				continue;
 			}
 
+			$createdIds[] = $newId;
 			$this->posts->updateMeta( $newId, PostMetaName::ImportedFrom->value, (int) $lessonId );
+			if ( (int) $this->posts->getMeta( $newId, PostMetaName::ImportedFrom->value ) !== (int) $lessonId ) {
+				throw new \RuntimeException( 'Не удалось сохранить источник импортированного урока.' );
+			}
 			$result['lessons'][ (int) $lessonId ] = $newId;
 		}
 
@@ -272,6 +299,7 @@ class ContentCloneService {
 				) ),
 				descriptionHtml: $course->descriptionHtml,
 				modules        : $modules,
+				sections       : $course->sections,
 				authorId       : get_current_user_id(),
 				status         : 'draft',
 			)
@@ -474,6 +502,7 @@ class ContentCloneService {
 				lessonIds  : $newLessonIds,
 				description: $module->description,
 				supplementary: $module->supplementary,
+				sectionId: $module->sectionId,
 			);
 		}
 

@@ -1,7 +1,7 @@
 import { hasOpenPopconfirm } from '../common/components/popconfirm.js';
 import { RowActions } from '../common/components/row-actions.js';
 import { TooltipComponent } from '../common/components/tooltip.js';
-import { initFieldPickers } from './picker.js';
+import { initFieldPickers, pickerButtonHtml, openOptionPicker } from './picker.js';
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
@@ -17,7 +17,7 @@ import { renderSummary, openSummaryFor } from './summary.js';
 import { renderWorks, openWorksFor } from './works.js';
 import { renderWorkReview, openWorkReview, getReturnTo } from './work-review.js';
 import { renderSubstitutions } from './substitutions.js';
-import { renderKTP, selectKtpGroup, refreshKtpCalendar } from './ktp.js';
+import { renderKTP, selectKtpGroup, selectKtpView, refreshKtpCalendar } from './ktp.js';
 import { renderActivity } from './activity.js';
 import { renderLearnerHome, enterHomeCustomize, renderLearnerLessons, renderLearnerGrades, renderLearnerAttendance } from './learner.js';
 import { renderLearnerExams, openLearnerExam } from './exams/learner-exams.js';
@@ -34,6 +34,8 @@ import { initNewTabLinks } from './new-tab.js';
 import { initScrollChrome, resetScrollChrome } from './scroll-chrome.js';
 import { initLiveBanner } from './live-banner.js';
 import { navParamsExcept } from './nav-state.js';
+import { groupTabs, groupTabRoute } from './group-navigation.js';
+import { scheduledEditorAddress } from './ktp/scheduled-lesson-editor.js';
 import { initTrialBanner } from './trial-banner.js';
 import { renderTeacherCourses, openTeacherCourse } from './teacher-courses.js';
 import { profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation, manageLogsLocation, manageUsersLocation } from './zone-navigation.js';
@@ -68,7 +70,7 @@ function learnerScreen(name) {
 
 /* ── Screen registry: key → renderer ─────────────────────────────────── */
 const SCREENS = {
-    'course-builder': root => { builder = mountCourseBuilder(root, zones.methodist, closeMenuOnMobile); },
+    'course-builder': root => { builder = mountCourseBuilder(root, zones.methodist, closeMenuOnMobile, () => { lastProfileAddress = window.location.href; }); },
     'manage-print':       (root) => { cleanupManagePrint = mountManageOperational(root, zones.manage.print, 'print'); },
     'manage-home':        (root) => { cleanupManageHome = renderManageHome(root, zones.manage.settings); },
     'manage-users':       (root) => { cleanupManageUsers = mountManageUsers(root, { ...zones.manage.users, navigate: url => {
@@ -88,24 +90,24 @@ const SCREENS = {
         openJournalFor,
         openKtp: (gid, date) => {
             if (!cfg.screens.includes('ktp')) return;
-            go('ktp');
-            selectKtpGroup(gid, date);
+            if (groupTabRoute(cfg, gid, 'schedule')) openGroupTab(gid, 'schedule', date);
+            else { go('ktp'); selectKtpGroup(gid, date); }
         },
         openWorks: (gid) => {
             if (!cfg.screens.includes('works')) return;
-            go('works');
-            openWorksFor(gid);
+            if (groupTabRoute(cfg, gid, 'works')) openGroupTab(gid, 'works', '', { pending: true });
+            else { go('works'); openWorksFor(gid); }
         },
         // Сеанс экзамена с «Главной» ведёт в «Проведение экзамена» этого сеанса (4.7); без права экранов экзаменов нет.
         ...(cfg.screens.includes('exam-conduct') ? { openExamConduct: (sid) => { openExamConductFor(sid); go('exam-conduct'); } } : {}),
         ...summaryLink(),
     }),
-    groups:               (root) => renderGroups(root, { openJournal: openJournalFor, ...summaryLink() }),
-    journal:              (root) => renderJournal(root, summaryLink()),
-    works:                (root) => renderWorks(root, { openWorkReview: openWorkReviewFrom('works') }),
+    groups:               (root) => renderGroups(root, { openJournal: openJournalFor, ...summaryLink(), deferLoad: !!groupContext }),
+    journal:              (root) => renderJournal(root, { ...summaryLink(), deferLoad: !!groupContext }),
+    works:                (root) => renderWorks(root, { openWorkReview: openWorkReviewFrom('works'), deferLoad: !!groupContext }),
     summary:              (root) => renderSummary(root, { openWorkReview: openWorkReviewFrom('summary') }),
     substitutions:        (root) => renderSubstitutions(root),
-    ktp:                  (root) => renderKTP(root),
+    ktp:                  (root) => renderKTP(root, { openJournal: openJournalFor, deferLoad: !!groupContext }),
     activity:             (root) => renderActivity(root, { openWorkReview: openWorkReviewFrom('activity') }),
     'teacher-courses':    renderTeacherCourses,
     ranking:              (root) => renderRanking(root, summaryLink()),
@@ -204,6 +206,8 @@ let cleanupManageHome;
 let cleanupManagePrint;
 const canLeaveManage = () => cleanupManageSettings?.canLeave?.() !== false && cleanupManageHome?.canLeave?.() !== false && cleanupManageUsers?.canLeave?.() !== false && cleanupManagePrint?.canLeave?.() !== false;
 let lastProfileAddress;
+let groupContext = null, reviewGroup = null;
+const rememberedGroupTabs = new Map();
 let restoringRoute = false;
 const zoneLocations = new Map();
 const zonePositions = new Map();
@@ -228,11 +232,11 @@ function rebuildSidebar() {
    mod.collapsed в course-builder.js — флаг переживает re-render buildSidebar()). */
 /* «Мои группы» и «Мои курсы» есть только у преподавателей/методистов/админов
    (у учеников и родителей секций нет) — у них по умолчанию свёрнуты. */
-const sidebarState = { navCollapsed: false, examsCollapsed: true, groupsCollapsed: true, coursesCollapsed: true, courseFilter: '', groupFilter: '' };
+const sidebarState = { navCollapsed: false, examsCollapsed: true, groupsCollapsed: true, coursesCollapsed: true, builderCollapsed: false, courseFilter: '', groupFilter: '' };
 
 /* Свёрнутость секций сайдбара переживает перезагрузку: хранится только булевы флаги секций, фильтр курсов не запоминается. */
 const SECTIONS_KEY = 'fsProfileSections';
-const SECTION_FLAGS = ['navCollapsed', 'examsCollapsed', 'groupsCollapsed', 'coursesCollapsed'];
+const SECTION_FLAGS = ['navCollapsed', 'examsCollapsed', 'groupsCollapsed', 'coursesCollapsed', 'builderCollapsed'];
 
 function restoreSections() {
     try {
@@ -274,10 +278,14 @@ function syncUrl(screen, extra) {
     }
     if (!cfg.screens.includes(screen)) return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get('zone') === 'manage') url.searchParams.delete('zone');
+    if (['manage', 'methodist'].includes(url.searchParams.get('zone'))) url.searchParams.delete('zone');
     url.searchParams.set('screen', screen);
     url.searchParams.delete('course');
+    url.searchParams.delete('view');
+    url.searchParams.delete('lesson');
     url.searchParams.delete('gid');
+    url.searchParams.delete('group_tab');
+    url.searchParams.delete('glid');
     url.searchParams.delete('pid');
     url.searchParams.delete('date');
     url.searchParams.delete('submission');
@@ -299,9 +307,10 @@ function trackScreen(screen) {
         .catch(() => {});
 }
 
-function go(screen) {
+function go(screen, context = null) {
     const zone = screen === 'course-builder' ? 'methodist' : manageScreens().includes(screen) ? 'manage' : 'learn';
     if (!zones[zone]) return;
+    groupContext = context;
     const changingZone = Boolean(activeZone && zone !== activeZone);
     const previous = document.querySelector('.prof-screen.active');
     if (changingZone) {
@@ -349,10 +358,10 @@ function go(screen) {
     if (home?.dataset.mounted && !home.classList.contains('active')) renderLearnerHome(home);
     mountScreen(screen);
     trackScreen(screen);
-    if (!restoringRoute) syncUrl(screen);
+    if (!restoringRoute) syncUrl(screen, context ? { gid: context.group.id, group_tab: context.tab.key } : undefined);
     document.querySelectorAll('.prof-screen').forEach(s =>
         s.classList.toggle('active', s.dataset.screen === screen));
-    if (screen === 'ktp' && previous?.dataset.screen !== 'ktp') refreshKtpCalendar();
+    if (screen === 'ktp' && !context) { selectKtpView(false); if (previous?.dataset.screen !== 'ktp') refreshKtpCalendar(); }
     document.querySelectorAll('.prof-nav-item[data-go]').forEach(n =>
         n.classList.toggle('active', n.dataset.go === screen));
     document.querySelectorAll('#profNav [data-manage-route]').forEach(link => {
@@ -365,6 +374,7 @@ function go(screen) {
         document.querySelectorAll('.prof-course-item.active').forEach(el => el.classList.remove('active'));
     }
     setTopbar(screen);
+    renderGroupTabs(context);
     closeMenuOnMobile();
     const act = document.querySelector(`.prof-screen[data-screen="${screen}"]`);
     const position = changingZone ? zonePositions.get(zone) : null;
@@ -384,7 +394,9 @@ function setTopbar(screen, override) {
    из Сводки и из «Работ» (D3). `from` — экран, на который вернёт «‹ Назад». */
 function openWorkReviewFrom(from) {
     return (sourceType, sourceId) => {
-        syncUrl(from, 'submission' === sourceType ? { submission: sourceId } : ('attempt' === sourceType ? { attempt: sourceId } : {}));
+        reviewGroup = from === 'works' && groupContext?.tab.key === 'works'
+            ? { ...groupContext, scrollTop: document.querySelector('.prof-screen[data-screen="works"]')?.scrollTop || 0 } : null;
+        syncUrl(from, { ...(reviewGroup ? { gid: reviewGroup.group.id, group_tab: 'works' } : {}), ...('submission' === sourceType ? { submission: sourceId } : ('attempt' === sourceType ? { attempt: sourceId } : {})) });
         openWorkReview(sourceType, sourceId, from);
         go('work-review');
     };
@@ -441,7 +453,8 @@ function summaryLink() {
     };
 }
 
-function openJournalFor(gid, date = '') {
+function openJournalFor(gid, date = '', glid = 0) {
+    if (groupTabRoute(cfg, gid, 'journal')) return openGroupTab(gid, 'journal', date, { glid });
     const groups = cfg.groups || [];
     const g = groups.find(x => String(x.id) === String(gid));
     if (!g) { toast('Группа недоступна', 'error'); return; }
@@ -452,21 +465,76 @@ function openJournalFor(gid, date = '') {
     if (g) setJournalGroup(g.id, date);
 }
 
-/* D10: клик по группе в сайдбаре открывает экран «Группы» (ростер), не журнал. */
+/* Group tabs are a navigation shell around the existing screens, not copies of them. */
 function openGroupsFor(gid) {
-    const groups = cfg.groups || [];
-    const g = groups.find(x => String(x.id) === String(gid)) || groups[0];
-    document.querySelectorAll('.prof-group-item').forEach(el =>
-        el.classList.toggle('active', String(el.dataset.grp) === String(gid)));
-    go('groups');
-    if (g) syncUrl('groups', { gid: g.id });
-    setTopbar('groups', { title: g ? `${g.name} · ${g.subject}` : 'Группы' });
-    if (g) setGroupsGroup(g.id);
+    openGroupTab(gid);
+}
+
+function renderGroupTabs(context) {
+    const nav = document.getElementById('profGroupTabs');
+    document.querySelectorAll('.prof-screen').forEach(el => el.classList.toggle('prof-group-scoped', !!context && el.dataset.screen === context.tab.screen));
+    document.querySelectorAll('.prof-group-item').forEach(el => {
+        const active = !!context && String(el.dataset.grp) === String(context.group.id);
+        el.classList.toggle('active', active);
+        if (active) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
+    });
+    if (!nav) return;
+    nav.hidden = !context;
+    if (!context) { nav.innerHTML = ''; return; }
+    setTopbar(context.tab.screen, { title: context.group.name + ' · ' + context.group.subject });
+    nav.innerHTML = groupTabs(cfg, context.group.id).map(t => '<button type="button" class="prof-group-tab' + (t.key === context.tab.key ? ' active' : '') + '" data-group-tab="' + t.key + '"' + (t.key === context.tab.key ? ' aria-current="page"' : '') + '>' + t.label + '</button>').join('');
+    nav.onclick = e => {
+        const tab = e.target.closest('[data-group-tab]');
+        if (tab && tab.dataset.groupTab !== context.tab.key) {
+            openGroupTab(context.group.id, tab.dataset.groupTab);
+            nav.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+        }
+    };
+}
+
+function openGroupTab(gid, key, date = '', opts = {}) {
+    const storageKey = profilePreferenceKey('fsProfileGroupTab:' + gid, 'learn');
+    let remembered = rememberedGroupTabs.get(String(gid));
+    try { remembered ||= sessionStorage.getItem(storageKey); } catch { /* storage unavailable */ }
+    const context = groupTabRoute(cfg, gid, key, remembered);
+    if (!context) { toast('Группа или вкладка недоступна', 'error'); return; }
+    const { group, tab } = context;
+    rememberedGroupTabs.set(String(group.id), tab.key);
+    try { sessionStorage.setItem(storageKey, tab.key); } catch { /* storage unavailable */ }
+    if (!restoringRoute && !opts.reuse && (groupContext?.group.id !== group.id || groupContext?.tab.key !== tab.key)) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('screen', tab.screen);
+        url.searchParams.set('gid', group.id);
+        url.searchParams.set('group_tab', tab.key);
+        url.searchParams.delete('submission');
+        url.searchParams.delete('attempt');
+        if (url.href !== window.location.href) window.history.pushState(null, '', url);
+    }
+    go(tab.screen, context);
+    const url = new URL(window.location.href);
+    url.searchParams.set('screen', tab.screen);
+    url.searchParams.set('gid', group.id);
+    url.searchParams.set('group_tab', tab.key);
+    if (opts.glid && tab.key === 'journal') url.searchParams.set('glid', opts.glid);
+    else url.searchParams.delete('glid');
+    window.history.replaceState(window.history.state, '', url);
+    if (!opts.reuse) {
+        if (tab.screen === 'ktp') selectKtpGroup(group.id, date, tab.key === 'program', opts.ktpLesson);
+        if (tab.screen === 'journal') setJournalGroup(group.id, date, opts.glid);
+        if (tab.screen === 'groups') setGroupsGroup(group.id);
+        if (tab.screen === 'works') openWorksFor(group.id, opts.pending ? 'pending' : opts.status || '', opts.type || '', opts.sort || '');
+    }
+    lastProfileAddress = window.location.href;
 }
 
 function wireGroupItems() {
-    document.querySelectorAll('.prof-group-item').forEach(el =>
-        el.addEventListener('click', () => openGroupsFor(el.dataset.grp)));
+    document.querySelectorAll('.prof-group-item').forEach(el => {
+        el.addEventListener('click', () => openGroupsFor(el.dataset.grp));
+        el.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openGroupsFor(el.dataset.grp); }
+        });
+    });
 }
 
 function groupItemsHtml() {
@@ -474,7 +542,7 @@ function groupItemsHtml() {
     const groups = (cfg.groups || []).filter(g => `${g.name} ${g.subject || ''}`.toLowerCase().includes(q));
     if (!groups.length) { return '<div class="prof-side-empty">Ничего не найдено.</div>'; }
     return groups.map(g => `
-        <div class="prof-group-item ${subjectColorClass(g.subject_key)}" data-grp="${g.id}">
+        <div class="prof-group-item ${subjectColorClass(g.subject_key)}${groupContext?.group.id === g.id ? ' active' : ''}" data-grp="${g.id}" role="button" tabindex="0"${groupContext?.group.id === g.id ? ' aria-current="page"' : ''}>
             ${chipHtml('prof-group-chip', g.subject_key || g.subject, g.name, g.id, g.avatar)}
             <div class="prof-group-meta">
                 <div class="prof-group-name">${esc(g.name)}</div>
@@ -539,12 +607,9 @@ function courseItemsHtml() {
 function buildSidebar() {
     const nav = document.getElementById('profNav');
     const learn = activeZone === 'learn';
-    const links = Object.entries(zones);
-    const switcher = links.length < 2 ? '' : `<nav class="prof-zone-switch" aria-label="Пространство кабинета">
-        ${links.map(([key, item]) => `<a href="${esc(zoneHref(key))}" data-profile-zone="${key}"${key === activeZone ? ' aria-current="page"' : ''}>${esc(item.label)}</a>`).join('')}
-    </nav>`;
+    const switcher = Object.keys(zones).length < 2 ? '' : pickerButtonHtml(zones[activeZone].label, { id: 'profZonePicker', ariaLabel: 'Рабочая зона', className: 'kp-btn--quiet' });
     if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : activeZone === 'methodist'
-        ? sectionHeader('Конструктор курсов', 'builderCollapsed') + sectionBody('builderCollapsed', '<div id="profBuilderList"></div>')
+        ? sectionHeader('Конструктор курсов', 'builderCollapsed') + sectionBody('builderCollapsed', '<div id="profBuilderList"></div>') + '<div id="profLessonLibrary"></div>'
         : manageSidebarHtml(zones.manage.nav));
 
     if (document.getElementById('profUserGear')) return;
@@ -603,6 +668,7 @@ function buildStage() {
     // work-review (D2) — не в cfg.screens (открывается только программно из
     // Сводки/«Работ»), но секция в DOM нужна всегда, наравне с остальными.
     const screens = [...cfg.screens, ...manageScreens(), ...(zones.methodist?.screens || [])];
+    stage.insertAdjacentHTML('beforebegin', '<nav id="profGroupTabs" class="prof-group-tabs" aria-label="Разделы группы" hidden></nav>');
     stage.innerHTML = screens.map(key =>
         `<section class="prof-screen" data-screen="${esc(key)}"></section>`).join('')
         + '<section class="prof-screen" data-screen="work-review"></section>'
@@ -630,7 +696,13 @@ function mountScreens() {
     const wrRoot = document.querySelector('.prof-screen[data-screen="work-review"]');
     if (wrRoot) {
         renderWorkReview(wrRoot, {
-            onBack: () => go(getReturnTo()),
+            onBack: () => {
+                if (reviewGroup && getReturnTo() === 'works') {
+                    openGroupTab(reviewGroup.group.id, 'works', '', { reuse: true });
+                    const works = document.querySelector('.prof-screen[data-screen="works"]');
+                    if (works) works.scrollTop = reviewGroup.scrollTop;
+                } else go(getReturnTo());
+            },
             // ФИО сдавшего — в шапку; деталь грузится асинхронно, ученик мог уже уйти с экрана.
             onLoaded: (d) => {
                 if (!d.student_name || !wrRoot.classList.contains('active')) return;
@@ -676,22 +748,23 @@ function openUserMenu(anchor) {
 }
 
 /* ── Wiring ──────────────────────────────────────────────────────────── */
+async function switchZone(zone) {
+    if (!zones[zone] || zone === activeZone || !canLeaveManage()) return;
+    if (activeZone === 'methodist' && !await builder.canLeave()) return;
+    const href = zoneHref(zone);
+    zoneLocations.set(activeZone, window.location.href);
+    window.history.pushState(null, '', href);
+    restoreProfileRoute();
+    if (!document.activeElement?.closest('.prof-screen.active')) {
+        const focus = document.getElementById(document.body.classList.contains('prof-menu-off') ? 'profMenuOn' : 'profZonePicker');
+        focus?.focus({ preventScroll: true });
+    }
+}
+
 function wireSidebar() {
-    document.querySelectorAll('[data-profile-zone]').forEach(link => link.addEventListener('click', event => {
-        if (!isProfileNavigation(event)) return;
-        event.preventDefault();
-        const zone = link.dataset.profileZone;
-        if (zone === activeZone) return;
-        if (!canLeaveManage()) return;
-        const href = zoneHref(zone);
-        zoneLocations.set(activeZone, window.location.href);
-        window.history.pushState(null, '', href);
-        restoreProfileRoute();
-        if (!document.activeElement?.closest('.prof-screen.active')) {
-            const focus = document.body.classList.contains('prof-menu-off') ? document.getElementById('profMenuOn') : document.querySelector('.prof-zone-switch [aria-current]');
-            focus?.focus({ preventScroll: true });
-        }
-    }));
+    const zonePicker = document.getElementById('profZonePicker');
+    zonePicker?.addEventListener('click', () => openOptionPicker(zonePicker,
+        Object.entries(zones).map(([value, item]) => ({ value, label: item.label })), activeZone, switchZone));
     wireMenuEditor(document.getElementById('profNav'), {layout: menuLayout, editing: menuEditing, mayHide: canHideMenu(cfg.role), commit: commitMenu});
     document.querySelectorAll('.prof-nav-item[data-go]').forEach(n =>
         n.addEventListener('click', () => { if (!menuEditing) go(n.dataset.go); }));
@@ -740,8 +813,10 @@ function wireSidebar() {
 
 function wire() {
     wireSidebar();
-    window.addEventListener('popstate', () => {
-        if (!canLeaveManage() && lastProfileAddress) {
+    window.addEventListener('popstate', async () => {
+        const draftAddress = scheduledEditorAddress();
+        if (draftAddress) { window.history.pushState(null, '', draftAddress); toast('Сначала вернитесь из редактора урока в расписание', 'error'); return; }
+        if ((!canLeaveManage() || (activeZone === 'methodist' && !await builder.canLeave())) && lastProfileAddress) {
             window.history.pushState(null, '', lastProfileAddress);
             return;
         }
@@ -890,6 +965,8 @@ function restoreProfileRoute() {
         if (params.get('zone') === 'methodist' && route.zone !== 'methodist') {
             url.searchParams.delete('zone');
             url.searchParams.delete('course');
+            url.searchParams.delete('view');
+            url.searchParams.delete('lesson');
             toast('Раздел «Методист» недоступен', 'error');
         }
         if (params.get('zone') === 'manage') {
@@ -904,9 +981,9 @@ function restoreProfileRoute() {
     try {
         if (route.zone === 'methodist') {
             go(route.screen);
-            builder.route(params.get('course'));
+            builder.route(params.get('course'), params.get('view'), params.get('lesson'));
         } else if (route.zone === 'manage') go(route.screen);
-        else if (remembered) go(zonePositions.get(route.zone)?.node.dataset.screen || route.screen);
+        else if (remembered && !params.get('group_tab')) go(zonePositions.get(route.zone)?.node.dataset.screen || route.screen);
         else openLearnRoute(params, route.screen);
     } finally {
         restoringRoute = false;
@@ -921,21 +998,39 @@ function openLearnRoute(params, fallbackScreen) {
     const course = params.get('course');
     const submissionLink = submissionDeepLink(params, cfg.screens);
     const attemptLink = attemptDeepLink(params, cfg.screens);
-    if ('summary' === wanted && gid && pid && cfg.screens.includes('summary')) {
+    const groupTab = params.get('group_tab');
+    const context = gid && groupTab && groupTabRoute(cfg, gid, groupTab);
+    if (groupTab && (!context || context.tab.screen !== wanted)) {
+        const url = new URL(window.location.href);
+        ['group_tab', 'gid', 'glid', 'submission', 'attempt'].forEach(key => url.searchParams.delete(key));
+        window.history.replaceState(window.history.state, '', url);
+        toast('Группа или вкладка недоступна', 'error');
+        go(fallbackScreen);
+    } else if (context && context.tab.screen === wanted) {
+        openGroupTab(gid, groupTab, params.get('date') || params.get(wanted + '_m') || '', {
+            status: params.get('works_s'), type: params.get('works_t'), sort: params.get('works_o'),
+            glid: positiveIdParam(params.get('glid')), ktpLesson: positiveIdParam(params.get('ktp_l')),
+        });
+        if (submissionLink && groupTab === 'works') openWorkReviewFrom('works')('submission', submissionLink.sourceId);
+    } else if ('summary' === wanted && gid && pid && cfg.screens.includes('summary')) {
         // Сводка ученика в новой вкладке (ссылка из «Групп», журнала и «Главной»).
         go('summary');
         openSummaryFor(gid, pid);
-    } else if ('ktp' === wanted && gid && cfg.screens.includes('ktp')) {
+    } else if ('ktp' === wanted && (gid || params.get('ktp_g')) && cfg.screens.includes('ktp')) {
         // Уведомление преподавателю («не прикреплена запись»): КТП этой группы.
-        go('ktp');
-        selectKtpGroup(gid, params.get('date') || '');
+        const groupId = gid || params.get('ktp_g');
+        const date = params.get('date') || params.get('ktp_m') || '';
+        if (groupTabRoute(cfg, groupId, 'schedule')) openGroupTab(groupId, 'schedule', date, { ktpLesson: positiveIdParam(params.get('ktp_l')) });
+        else if (gid) { go('ktp'); selectKtpGroup(gid, date); }
+        else go('ktp');
     } else if ('journal' === wanted && (gid || params.get('journal_g')) && cfg.screens.includes('journal')) {
-        openJournalFor(gid || params.get('journal_g'), params.get('date') || params.get('journal_m') || '');
-    } else if ('works' === wanted && gid && !submissionLink && cfg.screens.includes('works')) {
-        go('works');
-        openWorksFor(gid);
+        openJournalFor(gid || params.get('journal_g'), params.get('date') || params.get('journal_m') || '', positiveIdParam(params.get('glid')));
+    } else if ('works' === wanted && (gid || params.get('works_g')) && !submissionLink && cfg.screens.includes('works')) {
+        const groupId = gid || params.get('works_g');
+        if (groupTabRoute(cfg, groupId, 'works')) openGroupTab(groupId, 'works', '', { pending: !!gid && !params.has('works_s'), status: params.get('works_s'), type: params.get('works_t'), sort: params.get('works_o') });
+        else go('works');
     } else if (gid && (!wanted || wanted === 'groups') && cfg.screens.includes('groups')) {
-        openGroupsFor(gid);
+        openGroupTab(gid, wanted === 'groups' ? 'students' : undefined);
     } else if (submissionLink) {
         openWorkReviewFrom(submissionLink.from)('submission', submissionLink.sourceId);
     } else if (attemptLink) {

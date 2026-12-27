@@ -60,7 +60,10 @@ class CourseManager {
 		return true;
 	}
 
-	public function get( int $courseId ): ?CourseDTO {
+	public function get( int $courseId, bool $fresh = false ): ?CourseDTO {
+		if ( $fresh ) {
+			$this->posts->clearCache( $courseId );
+		}
 		$post = $this->posts->get( $courseId );
 		if ( null === $post || ! PostTypeResolver::isCoursePostType( $post->post_type ) ) {
 			return null;
@@ -94,12 +97,19 @@ class CourseManager {
 		return true;
 	}
 
+	/** Update only structure, never the title or description from an earlier read. */
+	public function saveStructure( int $courseId, CourseDTO $dto ): bool {
+		$this->saveMeta( $courseId, $dto );
+		return $this->get( $courseId )?->structureRevision() === $dto->structureRevision();
+	}
+
 	private function saveMeta( int $courseId, CourseDTO $dto ): void {
 		$this->posts->updateMeta(
 			$courseId,
 			PostMetaName::Meta->value,
 			array(
 				'modules' => ModuleDTO::toList( $dto->modules ),
+				... ( array() !== $dto->sections ? array( 'sections' => $dto->sections ) : array() ),
 			)
 		);
 	}

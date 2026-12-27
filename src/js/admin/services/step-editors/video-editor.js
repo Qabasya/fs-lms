@@ -22,7 +22,7 @@ export function renderChapterRows( box, step, scheduleSave ) {
 		<div class="fs-cb-chapter-row">
 			<input class="field-input fs-cb-ch-time" data-ch-time="${ i }" value="${ fmtChapterTime( ch.t ) }" placeholder="мм:сс">
 			<input class="field-input fs-cb-ch-title" data-ch-title="${ i }" value="${ esc( ch.title || '' ) }" placeholder="Название главы">
-			<button type="button" class="button fs-sb-btn-danger" data-ch-del="${ i }">✕</button>
+			<button type="button" class="button prof-btn fs-sb-btn-danger" data-ch-del="${ i }" aria-label="Удалить главу">✕</button>
 		</div>` ).join( '' );
 
 	box.querySelectorAll( '[data-ch-time]' ).forEach( ( input ) => {
@@ -52,7 +52,7 @@ export function renderAttachmentRows( box, step, scheduleSave ) {
 	box.innerHTML = ids.map( ( id, i ) => `
 		<div class="fs-cb-attach-row">
 			<span class="fs-cb-attach-title" data-att-title="${ id }">#${ id }</span>
-			<button type="button" class="button fs-sb-btn-danger" data-att-del="${ i }">✕</button>
+			<button type="button" class="button prof-btn fs-sb-btn-danger" data-att-del="${ i }" aria-label="Убрать вложение">✕</button>
 		</div>` ).join( '' );
 
 	// Название файла — лениво из медиабиблиотеки (в payload храним только id).

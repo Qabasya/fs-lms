@@ -5,7 +5,7 @@ import { fieldPickerHtml } from '../picker.js';
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, emptyState, surnameInitials, plural } from '../utils.js';
-import { icoGrip, icoCalendarBoard, icoAlert, icoCamera, icoCalendar, icoActionEdit } from '../../common/icons.js';
+import { icoGrip, icoCalendarBoard, icoAlert, icoCamera, icoCalendar, icoActionEdit, icoJournal } from '../../common/icons.js';
 
 export function groupBankHeadHtml(picker) {
     return `<div class="tb-group-head"><span class="tb-group-label">Группа:</span>${picker}</div>`;
@@ -35,13 +35,13 @@ function draftBadge(t) {
         : '';
 }
 
-export function themeCardHtml(t, draggable = true, locked = false) {
+export function themeCardHtml(t, draggable = true, locked = false, showDate = false) {
     draggable = draggable && !locked;
     return `<div class="prof-theme-card${locked ? ' ktp-drag-locked' : ''}" draggable="${draggable}" data-glid="${t.group_lesson_id}"${locked ? ' data-tooltip="Сначала снимите публикацию КТП" data-tooltip-placement="cursor" tabindex="0"' : ''}>
         <span class="tc-num">${esc(t.n)}${partLabel(t)}</span>
         <div class="tc-body">
             <div class="tc-title">${esc(t.topic || 'Без названия')}</div>
-            <div class="tc-meta">${t.is_pinned ? '<span class="tc-pinned">закреплено</span>' : ''}${draftBadge(t)}</div>
+            <div class="tc-meta">${t.is_pinned ? '<span class="tc-pinned">закреплено</span>' : ''}${draftBadge(t)}${showDate ? '<span>' + esc(t.scheduled_at ? t.scheduled_at.slice(0, 10).split('-').reverse().join('.') : 'Не назначено') + '</span>' : ''}</div>
         </div>
         ${draggable ? `<span class="tc-grip">${icoGrip(14)}</span>` : ''}
     </div>`;
@@ -78,7 +78,7 @@ export function lessonTimesHtml(day, times, themes, editable) {
     return `<div class="kd-times">${items.join('')}</div>`;
 }
 
-export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = true, locked = false) {
+export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = true, locked = false, journalLink = false) {
     const offSchedule = t.off_schedule ? ' off-schedule' : '';
     const draft = t.lesson_draft ? ' is-draft' : '';
     const isContinuation = t.part > 1;
@@ -91,6 +91,7 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     // кликабельна, только если у занятия есть контент (player_url из getCalendar).
     return `<div class="placed-theme${offSchedule}${draft}" draggable="${canTeach && !locked && t.can_move !== false}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
         <div class="pt-bar">
+            ${journalLink ? `<button type="button" class="pt-journal" data-glid="${t.group_lesson_id}" data-tooltip="Открыть в журнале" aria-label="Открыть в журнале">${icoJournal(12)}</button>` : ''}
             ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
             ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
@@ -177,17 +178,17 @@ export function ktpHelpHtml({ individual = false, locked = false, indiMode = fal
 
 /* Эпик 15: открытая группа — программа опубликована целиком и доступна ученикам
    сразу; дат/drag-drop/публикации нет, показываем темы курса списком. */
-export function openProgramHtml(themes, groupHead, changeCourse) {
+export function openProgramHtml(themes, groupHead, changeCourse, open = true) {
     return `
         <div class="prof-theme-bank ktp-open-program">
             ${groupHead}
             <div class="tb-head">
                 <h3>Темы курса</h3>
                 ${changeCourse}
-                <span class="tbh-count">${themes.length} тем · открыто ученикам сразу, расписание не ведётся</span>
+                <span class="tbh-count">${themes.length} тем${open ? ' · открыто ученикам сразу, расписание не ведётся' : ''}</span>
             </div>
             <div class="prof-theme-list">${themes.length
-                ? themes.map(t => themeCardHtml(t, false)).join('')
+                ? themes.map(t => themeCardHtml(t, false, false, !open)).join('')
                 : '<div class="tb-empty">В курсе нет уроков.</div>'}</div>
         </div>`;
 }

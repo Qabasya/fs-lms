@@ -91,26 +91,10 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 .prof-side-scroll::-webkit-scrollbar { width: rem(8); }
 .prof-side-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: rem(4); }
 
-.prof-zone-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: tokens.$spacing-xs;
+#profZonePicker {
+  width: 100%;
   margin-bottom: tokens.$spacing-sm;
-  padding: tokens.$spacing-xs;
-  background: var(--surface-2);
-  border-radius: tokens.$border-radius-lg;
-
-  a {
-    padding: tokens.$spacing-sm;
-    border-radius: tokens.$border-radius-md;
-    color: var(--ink);
-    text-align: center;
-    overflow-wrap: anywhere;
-    text-decoration: none;
-  }
-
-  a[aria-current] { background: var(--surface); color: var(--accent-700); font-weight: tokens.$font-semibold; }
-  a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  justify-content: space-between;
 }
 
 .prof-nav-label {
@@ -161,6 +145,7 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 }
 .prof-group-item.active, .prof-course-item.active { background: var(--subject-color-light, var(--surface-2)); }
 .prof-group-item:hover, .prof-course-item:hover { background: var(--subject-color-hover, var(--surface-2)); }
+.prof-group-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .prof-group-chip {
   width: rem(30); height: rem(30); border-radius: rem(8); flex-shrink: 0;
@@ -344,3 +329,39 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
 .prof-menu-eye { position: absolute; top: rem(4); right: rem(4); }
 .prof-menu-arrows { position: absolute; right: rem(4); bottom: rem(4); display: flex; gap: rem(3); }
 .prof-menu-title { min-width: 0; }
+
+.prof-group-tabs {
+  flex-shrink: 0;
+  display: flex;
+  gap: rem(4);
+  padding: 0 rem(16);
+  overflow-x: auto;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+
+  &[hidden] { display: none; }
+}
+
+.prof-group-tab {
+  flex-shrink: 0;
+  padding: rem(10) rem(12);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-2);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover { color: var(--accent-700); }
+  &:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  &.active { color: var(--accent-700); border-bottom-color: var(--accent-700); font-weight: 600; }
+}
+
+.prof-group-scoped {
+  .tb-group-head,
+  #jGroupBtn,
+  .wk-filter:has(#wkGroupBtn),
+  .pr-head-actions { display: none; }
+}
+
+.group-journal-target .hd-date { color: var(--accent-700); font-weight: 700; }

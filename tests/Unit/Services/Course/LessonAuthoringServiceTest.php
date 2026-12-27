@@ -62,6 +62,14 @@ class LessonAuthoringServiceTest extends TestCase {
 		self::assertSame( 'homework', $candidates[0]['work_type'] );
 	}
 
+	public function test_lesson_candidates_exclude_group_specific_forks(): void {
+		$this->seedLesson( 10, 'inf', array( 's1' ) );
+		$this->seedLesson( 11, 'inf', array( 's2' ) );
+		update_post_meta( 11, \Inc\Enums\Wp\PostMetaName::ForkedForGroup->value, 4 );
+		$this->seedLesson( 12, 'math', array( 's3' ) );
+		self::assertSame( array( 10 ), array_column( $this->service->getStepCandidates( 'inf', 'lesson' ), 'id' ) );
+	}
+
 	public function test_work_candidates_filter_by_type(): void {
 		fs_test_seed_post( array( 'ID' => 1, 'post_type' => 'inf_works' ), array( 'fs_lms_meta' => array( 'work_type' => 'homework' ) ) );
 		fs_test_seed_post( array( 'ID' => 2, 'post_type' => 'inf_works' ), array( 'fs_lms_meta' => array( 'work_type' => 'practice' ) ) );
@@ -69,6 +77,19 @@ class LessonAuthoringServiceTest extends TestCase {
 		$ids = array_column( $this->service->getWorkCandidates( 'inf', 'practice', 'subject' ), 'id' );
 
 		self::assertSame( array( 2 ), $ids );
+	}
+
+	public function test_filtered_work_candidates_paginate_after_filtering(): void {
+		for ( $id = 1; $id <= 105; $id++ ) {
+			fs_test_seed_post( array( 'ID' => $id, 'post_type' => 'inf_works', 'post_title' => sprintf( 'Work %03d', $id ) ), array(
+				'fs_lms_meta' => array( 'work_type' => 51 > $id ? 'homework' : 'practice' ),
+			) );
+		}
+		$first = $this->service->getWorkCandidates( 'inf', 'practice', 'subject', '', 1 );
+		$second = $this->service->getWorkCandidates( 'inf', 'practice', 'subject', '', 2 );
+		self::assertCount( 50, $first );
+		self::assertCount( 5, $second );
+		self::assertSame( array(), array_intersect( array_column( $first, 'id' ), array_column( $second, 'id' ) ) );
 	}
 
 	public function test_validate_work_ids_drops_foreign(): void {

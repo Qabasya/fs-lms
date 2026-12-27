@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Unit\Callbacks\Course;
 
 use Inc\Callbacks\Course\CourseBuilderCallbacks;
+use Inc\Enums\Access\UserRole;
 use Inc\Managers\Course\CourseManager;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Wp\PostManager;
@@ -38,6 +39,8 @@ class CourseBuilderCallbacksTest extends TestCase {
 		$this->courses      = new CourseManager( $posts );
 		$this->lessons      = new LessonManager( $posts );
 		$this->cloneService = $this->createMock( ContentCloneService::class );
+		$groups = $this->createMock( GroupsRepository::class );
+		$groups->method( 'withCourseTransaction' )->willReturnCallback( static fn( int $id, callable $fn ): mixed => $fn() );
 		$this->usage        = new ContentUsageService( $posts, $this->createMock( SubjectRepository::class ) );
 		$this->callbacks    = new CourseBuilderCallbacks(
 			new CourseBuilderService(
@@ -45,7 +48,7 @@ class CourseBuilderCallbacksTest extends TestCase {
 				$this->lessons,
 				$posts,
 				$this->cloneService,
-				$this->createMock( GroupsRepository::class ),
+				$groups,
 				$this->createMock( OpenCourseValidator::class ),
 				$this->usage,
 			$this->selfPacedService(),
@@ -76,6 +79,45 @@ class CourseBuilderCallbacksTest extends TestCase {
 			array( 'ID' => $id, 'post_type' => $subject . '_lessons', 'post_title' => '' !== $title ? $title : ( 'Урок ' . $id ), 'post_status' => $status ),
 			array( 'fs_lms_meta' => array( 'steps' => array() ) )
 		);
+	}
+
+	public function test_zone_catalogs_accept_methodist_and_wordpress_administrator_only_with_authoring_right(): void {
+		$builder = $this->createMock( CourseBuilderService::class );
+		$builder->expects( self::exactly( 2 ) )->method( 'lessonCatalog' )->with( 'inf', 'Python', 'draft', 2 )->willReturn( array( 'rows' => array(), 'has_more' => false ) );
+		$builder->expects( self::exactly( 2 ) )->method( 'catalog' )->with( array( 'inf' ) )->willReturn( array() );
+		$subjects = $this->createMock( SubjectRepository::class );
+		$subjects->method( 'readActive' )->willReturn( array( (object) array( 'key' => 'inf' ) ) );
+		$callbacks = new CourseBuilderCallbacks( $builder, $this->createMock( CoursePublishValidator::class ), $this->createMock( CourseAssignmentService::class ), subjects: $subjects );
+		$user = new \WP_User();
+		$GLOBALS['_fs_test_user_id'] = 920;
+		$GLOBALS['_fs_test_userdata'][920] = $user;
+		try {
+			$_POST = array( 'subject_key' => 'inf', 'search' => 'Python', 'status' => 'draft', 'page' => '2' );
+			foreach ( array( UserRole::FSTeacher->value, UserRole::FSOffice->value ) as $role ) {
+				$user->roles = array( $role );
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderCourses() )->success );
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderLessons() )->success );
+			}
+			foreach ( array( UserRole::FSMethodist->value, 'administrator' ) as $role ) {
+				$user->roles = array( $role );
+				$GLOBALS['_fs_test_can'] = false;
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderCourses() )->success );
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderLessons() )->success );
+				$GLOBALS['_fs_test_can'] = true;
+				$GLOBALS['_fs_test_nonce_ok'] = false;
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderCourses() )->success );
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderLessons() )->success );
+				$GLOBALS['_fs_test_nonce_ok'] = true;
+				self::assertTrue( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderCourses() )->success );
+				$_POST['subject_key'] = 'archived';
+				self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderLessons() )->success );
+				$_POST['subject_key'] = 'inf';
+				self::assertTrue( fs_test_capture_json( fn() => $callbacks->ajaxGetBuilderLessons() )->success );
+			}
+		} finally {
+			unset( $GLOBALS['_fs_test_userdata'][920] );
+			fs_test_reset_ajax();
+		}
 	}
 
 	public function test_access_only_json_patch_preserves_omitted_title_and_status(): void {
@@ -173,6 +215,7 @@ class CourseBuilderCallbacksTest extends TestCase {
 
 	public function test_update_lesson_meta_changes_title_and_status(): void {
 		$this->seedLesson( 10, 'inf', 'draft', 'Старое' );
+		update_post_meta( 10, 'fs_lms_meta', array( 'steps' => array( array( 'key' => 's1', 'type' => 'text', 'payload' => array( 'content' => 'Лекция' ) ) ) ) );
 		$_POST = array( 'lesson_id' => '10', 'title' => 'Новое', 'published' => '1' );
 
 		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxUpdateLessonMeta() );
@@ -222,6 +265,19 @@ class CourseBuilderCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxImportLessonsFromSubject() )->success );
 	}
 
+	public function test_lesson_import_preview_requires_author_permission_and_existing_lesson(): void {
+		$this->seedLesson( 50, 'py', 'publish', 'Source' );
+		$_POST = array( 'lesson_id' => '50' );
+		$result = fs_test_capture_json( fn() => $this->callbacks->ajaxGetBuilderLessonPreview() );
+		self::assertTrue( $result->success );
+		self::assertSame( 50, $result->payload['id'] );
+		$_POST = array( 'lesson_id' => '999' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxGetBuilderLessonPreview() )->success );
+		$GLOBALS['_fs_test_can'] = false;
+		$_POST = array( 'lesson_id' => '50' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxGetBuilderLessonPreview() )->success );
+	}
+
 	public function test_denies_without_capability(): void {
 		$GLOBALS['_fs_test_can'] = false;
 		$_POST = array( 'subject_key' => 'inf', 'title' => 'X' );
@@ -247,6 +303,14 @@ class CourseBuilderCallbacksTest extends TestCase {
 			array( 'ID' => $id, 'post_type' => $subject . '_courses', 'post_title' => 'Курс ' . $id, 'post_status' => 'draft' ),
 			array( 'fs_lms_meta' => array( 'modules' => $modules ) )
 		);
+	}
+
+	public function test_publish_lesson_with_empty_step_is_blocked(): void {
+		$this->seedLessonWithSteps( 10, 'inf', array( array( 'key' => 's1', 'type' => 'text', 'payload' => array( 'content' => '' ) ) ), 'Пустой урок' );
+		$_POST = array( 'lesson_id' => '10', 'title' => 'New title', 'published' => '1' );
+		$result = fs_test_capture_json( fn() => $this->callbacks->ajaxUpdateLessonMeta() );
+		self::assertFalse( $result->success );
+		self::assertNotSame( 'publish', get_post( 10 )->post_status );
 	}
 
 	public function test_publish_course_with_empty_text_step_is_blocked(): void {

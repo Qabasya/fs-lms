@@ -171,6 +171,22 @@ class ContentUsageService {
 		return $result;
 	}
 
+	/** Index course references once for a page of the lesson library. */
+	public function lessonCourseIndex( string $subjectKey ): array {
+		$index = array();
+		foreach ( $this->consumers( PostTypeResolver::courses( $subjectKey ) ) as $post ) {
+			$meta = $this->posts->getMeta( $post->ID, PostMetaName::Meta->value );
+			foreach ( $this->moduleLessonIds( is_array( $meta ) ? $meta : array() ) as $id ) {
+				$index[ $id ][ $post->ID ] = array(
+					'id' => $post->ID,
+					'title' => $post->post_title,
+					'status' => $post->post_status,
+				);
+			}
+		}
+		return array_map( 'array_values', $index );
+	}
+
 	/**
 	 * Уроки предмета, в шагах которых стоит работа или контрольная: `"{work|assessment}:{ref}" => [lessonId, …]`.
 	 * Один проход по урокам — для пометки «общая работа» во всём дереве конструктора, а не по запросу на шаг.

@@ -59,10 +59,10 @@ class GroupLessonRepository {
 	 *
 	 * @return GroupLessonDTO[]
 	 */
-	public function listByGroup( int $groupId, bool $strict = false ): array {
+	public function listByGroup( int $groupId, bool $strict = false, bool $forUpdate = false ): array {
 		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT ' . $this->topicColumns() . ' FROM %i gl WHERE gl.group_id = %d ORDER BY gl.position ASC, gl.id ASC',
+				'SELECT ' . $this->topicColumns() . ' FROM %i gl WHERE gl.group_id = %d ORDER BY gl.position ASC, gl.id ASC' . ( $forUpdate ? ' FOR UPDATE' : '' ),
 				TableName::Attendance->prefixed(),
 				$this->table,
 				$groupId
@@ -231,7 +231,7 @@ class GroupLessonRepository {
 	 * `position >= $fromPosition` сдвигаются на одну вниз.
 	 */
 	public function shiftPositions( int $groupId, int $fromPosition ): void {
-		$this->wpdb->query(
+		$result = $this->wpdb->query(
 			$this->wpdb->prepare(
 				'UPDATE %i SET position = position + 1 WHERE group_id = %d AND position >= %d',
 				$this->table,
@@ -239,6 +239,9 @@ class GroupLessonRepository {
 				$fromPosition
 			)
 		);
+		if ( false === $result ) {
+			throw new \RuntimeException( 'Не удалось сдвинуть позиции программы группы.' );
+		}
 	}
 
 	/** Bulk-update position по упорядоченному массиву ID. */

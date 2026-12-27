@@ -8,6 +8,7 @@ use Inc\Contracts\ClockInterface;
 use Inc\Contracts\LogEventDispatcherInterface;
 use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Course\GroupLessonInputDTO;
+use Inc\DTO\Course\CourseDTO;
 use Inc\DTO\Log\Events\LearningEvent;
 use Inc\Enums\Course\AccessMode;
 use Inc\Enums\Course\AssignmentPolicy;
@@ -65,12 +66,37 @@ class CourseAssignmentService {
 	 * @param AssignmentPolicy $policy Append — дописать; Replace — заменить (удаляет текущие строки без данных учеников).
 	 * @return int  Число добавленных строк.
 	 */
-	public function assign( int $groupId, int $courseId, int $actorUserId, AssignmentPolicy $policy = AssignmentPolicy::Append, bool $recordAssignment = true ): int {
-		$group  = $this->groups->findById( $groupId );
-		$course = $this->courseManager->get( $courseId );
+	public function assign( int $groupId, int $courseId, int $actorUserId, AssignmentPolicy $policy = AssignmentPolicy::Append, bool $recordAssignment = true, ?int $expectedCourseId = null, bool $withinCourseTransaction = false ): int {
+		if ( ! $this->courseManager->get( $courseId ) ) {
+			throw new \InvalidArgumentException( 'Группа или курс не найдены.' );
+		}
+		$operation = fn(): array => $this->assignRows( $groupId, $courseId, $actorUserId, $policy, $expectedCourseId );
+		$result = $withinCourseTransaction ? $operation() : $this->groups->withCourseTransaction( $courseId, $operation );
+		if ( $recordAssignment ) {
+			$this->dispatcher->dispatch(
+				LogEvent::CourseAssigned,
+				new LearningEvent(
+					event       : LogEvent::CourseAssigned,
+					actorUserId : $actorUserId,
+					subjectKey  : $result['subject'],
+					groupId     : $groupId,
+					entityType  : 'course',
+					entityId    : (string) $courseId,
+				)
+			);
+		}
+		return $result['added'];
+	}
+
+	private function assignRows( int $groupId, int $courseId, int $actorUserId, AssignmentPolicy $policy, ?int $expectedCourseId ): array {
+		$group  = $this->groups->findById( $groupId, true );
+		$course = $this->courseManager->get( $courseId, true );
 
 		if ( ! $group || ! $course ) {
 			throw new \InvalidArgumentException( 'Группа или курс не найдены.' );
+		}
+		if ( null !== $expectedCourseId && ( (int) ( $group->course_id ?? 0 ) !== $expectedCourseId || ! empty( $group->deleted_at ) || ! empty( $group->program_locked_at ) ) ) {
+			throw new \InvalidArgumentException( 'Назначение группы изменилось. Обновите страницу и повторите.' );
 		}
 		if ( (int) ( $group->self_paced_course_id ?? 0 ) > 0 && (int) $group->self_paced_course_id !== $courseId ) {
 			throw new \InvalidArgumentException( 'Служебная группа закреплена за своим самостоятельным курсом.' );
@@ -103,27 +129,13 @@ class CourseAssignmentService {
 			$added++;
 		}
 
-		$this->program->removeDuplicateTopics( $groupId );
+		$this->program->removeDuplicateTopics( $groupId, true );
 
 		if ( ! $this->groups->update( $groupId, array( 'course_id' => $courseId ) ) ) {
 			throw new \RuntimeException( 'Не удалось связать курс с группой.' );
 		}
 
-		if ( $recordAssignment ) {
-		$this->dispatcher->dispatch(
-			LogEvent::CourseAssigned,
-			new LearningEvent(
-				event       : LogEvent::CourseAssigned,
-				actorUserId : $actorUserId,
-				subjectKey  : $course->subjectKey,
-				groupId     : $groupId,
-				entityType  : 'course',
-				entityId    : (string) $courseId,
-			)
-		);
-
-		}
-		return $added;
+		return array( 'added' => $added, 'subject' => $course->subjectKey );
 	}
 
 	/**
@@ -161,18 +173,49 @@ class CourseAssignmentService {
 	 * @return int Число добавленных строк group_lessons.
 	 */
 	public function syncCourseLessons( int $courseId, int $actorUserId ): int {
-		$course = $this->courseManager->get( $courseId );
-		if ( ! $course ) {
-			return 0;
-		}
+		return $this->synchronizeCourse( $courseId, $actorUserId, false )['added'];
+	}
 
+	/** The same course row serializes structure writes and delivery/reconciliation. */
+	private function synchronizeCourse( int $courseId, int $actorUserId, bool $reconcile ): array {
+		if ( ! $this->courseManager->get( $courseId ) ) {
+			return array( 'added' => 0, 'removed' => 0 );
+		}
+		$changes = $this->groups->withCourseTransaction( $courseId, function () use ( $courseId, $actorUserId, $reconcile ): array {
+			$course = $this->courseManager->get( $courseId, true );
+			if ( ! $course ) {
+				return array( 'new' => array(), 'removed' => array(), 'duplicates' => 0, 'subject' => '' );
+			}
+			$groups = $this->groups->findByCourse( $courseId, true );
+			$new = $this->syncCourseRows( $course, $groups, $actorUserId );
+			$removed = $reconcile ? $this->removeOrphanCourseLessons( $course, $groups ) : array();
+			$duplicates = 0;
+			if ( $reconcile ) {
+				foreach ( $groups as $group ) {
+					$duplicates += $this->program->removeDuplicateTopics( (int) $group->id, true );
+				}
+			}
+			return array( 'new' => $new, 'removed' => $removed, 'duplicates' => $duplicates, 'subject' => $course->subjectKey );
+		} );
+		// External hooks and notifications must run only after successful commit.
+		foreach ( $changes['new'] as [ $groupId, $lessonId ] ) {
+			$this->events->lessonAdded( $groupId, $lessonId, $changes['subject'], $actorUserId );
+			$this->notifyProgramUpdated( $groupId, added: 1 );
+		}
+		foreach ( $changes['removed'] as $groupId ) {
+			$this->notifyProgramUpdated( $groupId, removed: 1 );
+		}
+		return array( 'added' => count( $changes['new'] ), 'removed' => count( $changes['removed'] ) + $changes['duplicates'] );
+	}
+
+	private function syncCourseRows( CourseDTO $course, array $groups, int $actorUserId ): array {
 		$courseLessonIds = array_map( 'intval', $course->lessonIds() );
 		if ( empty( $courseLessonIds ) ) {
-			return 0;
+			return array();
 		}
 
-		$added = 0;
-		foreach ( $this->groups->findByCourse( $courseId ) as $group ) {
+		$added = array();
+		foreach ( $groups as $group ) {
 			$groupId  = (int) $group->id;
 			$openMode = $this->isOpenGroup( $group );
 			$rows     = $this->programRows( $groupId );
@@ -189,11 +232,8 @@ class CourseAssignmentService {
 				$this->groupLessons->shiftPositions( $groupId, $position );
 				$this->groupLessons->add( $this->programRow( $groupId, $lessonId, $position, $actorUserId, $openMode ) );
 
-				$this->events->lessonAdded( $groupId, $lessonId, $course->subjectKey, $actorUserId );
-
 				$rows = $this->programRows( $groupId );
-				$this->notifyProgramUpdated( $groupId, added: 1 );
-				$added++;
+				$added[] = array( $groupId, $lessonId );
 			}
 		}
 
@@ -235,7 +275,7 @@ class CourseAssignmentService {
 	 */
 	private function programRows( int $groupId ): array {
 		return array_values( array_filter(
-			$this->groupLessons->listByGroup( $groupId ),
+			$this->groupLessons->listByGroup( $groupId, true, true ),
 			static fn( GroupLessonDTO $r ): bool => ! $r->kind->isIndividual()
 		) );
 	}
@@ -265,15 +305,7 @@ class CourseAssignmentService {
 	 * @return array{added: int, removed: int}
 	 */
 	public function reconcileCourseLessons( int $courseId, int $actorUserId ): array {
-		$added   = $this->syncCourseLessons( $courseId, $actorUserId );
-		$removed = $this->removeOrphanCourseLessons( $courseId );
-
-		// Пустые копии уроков, оставшиеся после смены курса, тоже лишние.
-		foreach ( $this->groups->findByCourse( $courseId ) as $group ) {
-			$removed += $this->program->removeDuplicateTopics( (int) $group->id );
-		}
-
-		return array( 'added' => $added, 'removed' => $removed );
+		return $this->synchronizeCourse( $courseId, $actorUserId, true );
 	}
 
 	/**
@@ -281,19 +313,16 @@ class CourseAssignmentService {
 	 * КТП групп этого курса (включая опубликованные) — только строки без
 	 * вовлечённости: за строкой с данными журнала стоит проведённый урок.
 	 *
-	 * @return int Число удалённых строк.
+	 * @return int[] Группы удалённых строк для уведомлений после коммита.
 	 */
-	private function removeOrphanCourseLessons( int $courseId ): int {
-		$course = $this->courseManager->get( $courseId );
-		if ( ! $course ) {
-			return 0;
-		}
-
+	private function removeOrphanCourseLessons( CourseDTO $course, array $groups ): array {
 		$courseLessonIds = array_flip( array_map( 'intval', $course->lessonIds() ) );
 
-		$removed = 0;
-		foreach ( $this->groups->findByCourse( $courseId ) as $group ) {
-			foreach ( $this->groupLessons->listByGroup( (int) $group->id ) as $row ) {
+		$removed = array();
+		foreach ( $groups as $group ) {
+			$rows = $this->groupLessons->listByGroup( (int) $group->id, true, true );
+			$continued = array_column( $rows, 'continuedFromId' );
+			foreach ( $rows as $row ) {
 				$lessonId = (int) ( $row->lessonId ?? 0 );
 				if ( $lessonId <= 0 || $row->kind->isIndividual() ) {
 					continue; // индивидуальные/безурочные строки — не из курса.
@@ -301,12 +330,15 @@ class CourseAssignmentService {
 				if ( isset( $courseLessonIds[ $lessonId ] ) ) {
 					continue; // урок всё ещё в курсе — это реальная доставка.
 				}
+				// Catalogue changes must not erase a scheduled meeting or legacy continuation.
+				if ( null !== $row->scheduledAt || $row->isFact() || $row->hasRecording() || null !== $row->continuedFromId || in_array( $row->id, $continued, true ) || ( ! $this->isOpenGroup( $group ) && null !== $row->openedAt ) ) {
+					continue;
+				}
 				if ( ! $this->usageGuard->isSafeToRemove( (int) $row->id ) ) {
 					continue; // за строкой есть данные журнала — не трогаем.
 				}
 				if ( $this->groupLessons->remove( (int) $row->id ) ) {
-					$this->notifyProgramUpdated( (int) $group->id, removed: 1 );
-					$removed++;
+					$removed[] = (int) $group->id;
 				}
 			}
 		}

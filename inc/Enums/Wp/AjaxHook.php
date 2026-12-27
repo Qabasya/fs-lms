@@ -228,6 +228,8 @@ enum AjaxHook: string {
 	case GetBuilderCourses = 'get_builder_courses';
 	case CreateCourseDraft   = 'create_course_draft';   // params: subject_key, title
 	case GetCourseBuilder    = 'get_course_builder';    // params: course_id
+	case GetBuilderLessons = 'get_builder_lessons';
+	case GetBuilderLessonPreview = 'get_builder_lesson_preview'; // params: lesson_id
 	case SaveCourseStructure = 'save_course_structure'; // params: course_id, modules[] ({id,title,lesson_ids[]})
 	case CreateLessonInModule = 'create_lesson_in_module'; // params: course_id, module_id, title, after_lesson_id?
 	case ImportLessonsFromSubject = 'import_lessons_from_subject'; // params: course_id, module_id, lesson_ids[], after_lesson_id?, force?
@@ -300,6 +302,10 @@ enum AjaxHook: string {
 	case UnpublishProgram        = 'unpublish_program'; // params: group_id — снять публикацию КТП (T1.8)
 
 	// ==== КТП / расписание (ЛК преподавателя, Эпик 1) ====
+	case GetScheduledLessonContext = 'get_scheduled_lesson_context';
+	case CreateScheduledLessonDraft = 'create_scheduled_lesson_draft';
+	case GetScheduledLessonDraft = 'get_scheduled_lesson_draft';
+	case FinishScheduledLessonDraft = 'finish_scheduled_lesson_draft';
 	case PinLesson               = 'pin_lesson';         // params: group_lesson_id, scheduled_at — закрепить тему на дату
 	case UnpinLesson             = 'unpin_lesson';       // params: group_lesson_id — вернуть тему в пул, хвост сдвинуть на её место
 	case GetGroupCalendar        = 'get_group_calendar'; // params: group_id — слоты периода + выходные + размещённые темы

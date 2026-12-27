@@ -261,6 +261,9 @@ if (!function_exists('add_option')) {
         return true;
     }
 }
+if (!function_exists('clean_post_cache')) {
+    function clean_post_cache(int $id): void {}
+}
 if (!function_exists('wp_cache_delete')) {
     function wp_cache_delete(string|int $key, string $group = ''): bool { return true; }
 }
@@ -359,7 +362,7 @@ if (!class_exists('WP_Post')) {
         public string $post_modified = '';
         public int $post_parent = 0;
         public int $menu_order = 0;
-        public function __construct(array $data = []) {
+        public function __construct(array|object $data = []) {
             foreach ($data as $k => $v) {
                 if (property_exists($this, $k)) { $this->$k = $v; }
             }
@@ -438,6 +441,11 @@ if (!function_exists('get_posts')) {
             $meta_ok = true;
             foreach ($meta_query as $clause) {
                 if (!is_array($clause) || !isset($clause['key'])) { continue; }
+                if (in_array($clause['compare'] ?? '', ['EXISTS', 'NOT EXISTS'], true)) {
+                    $exists = array_key_exists($clause['key'], $GLOBALS['_fs_test_meta'][$post->ID] ?? []);
+                    if ($exists !== ('EXISTS' === $clause['compare'])) { $meta_ok = false; break; }
+                    continue;
+                }
                 $actual = $GLOBALS['_fs_test_meta'][$post->ID][$clause['key']] ?? null;
                 if ((string) $actual !== (string) ($clause['value'] ?? '')) { $meta_ok = false; break; }
             }
@@ -476,6 +484,13 @@ if (!function_exists('update_post_meta')) {
         // Как в ядре: update_metadata() снимает слэши со значения.
         $GLOBALS['_fs_test_meta'][$id][$key] = wp_unslash($value);
         return true;
+    }
+}
+if (!function_exists('update_metadata')) {
+    function update_metadata(string $type, int $id, string $key, mixed $value, mixed $previous = ''): bool {
+        if ('post' !== $type) return false;
+        if (!empty($previous) && ( $GLOBALS['_fs_test_meta'][$id][$key] ?? null ) !== $previous) return false;
+        return update_post_meta($id, $key, $value);
     }
 }
 if (!function_exists('wp_insert_post')) {

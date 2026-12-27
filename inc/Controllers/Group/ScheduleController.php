@@ -42,6 +42,10 @@ class ScheduleController extends AjaxController {
 			array( AjaxHook::UnpublishProgram,        $this->program ),
 
 			// Ручное управление датами
+			array( AjaxHook::GetScheduledLessonContext, $this->schedule ),
+			array( AjaxHook::CreateScheduledLessonDraft, $this->schedule ),
+			array( AjaxHook::GetScheduledLessonDraft, $this->schedule ),
+			array( AjaxHook::FinishScheduledLessonDraft, $this->schedule ),
 			array( AjaxHook::PinLesson,               $this->schedule ),
 			array( AjaxHook::UnpinLesson,             $this->schedule ),
 			array( AjaxHook::GetGroupCalendar,        $this->schedule ),

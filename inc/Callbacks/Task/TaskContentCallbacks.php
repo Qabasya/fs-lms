@@ -9,6 +9,9 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
 use Inc\Enums\Wp\PostMetaName;
 use Inc\Managers\Wp\MetaBoxManager;
+use Inc\Enums\Course\WorkType;
+use Inc\Enums\Subject\TaskTemplate;
+use Inc\MetaBoxes\Fields\HintField;
 use Inc\Managers\Wp\PostManager;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Template\TemplateRegistry;
@@ -47,9 +50,10 @@ class TaskContentCallbacks extends BaseController {
 		$subjectKey = $this->requireKey( 'subject_key' );
 		$templateId = $this->requireKey( 'template' );
 		$postId     = $this->sanitizeInt( 'post_id' );
+		$inline     = $this->sanitizeBool( 'inline_form' );
 
 		$template = $this->templateRegistry->get( $templateId );
-		if ( ! $template ) {
+		if ( ! $template || ( $inline && ! TaskTemplate::tryFrom( $templateId ) ) ) {
 			$this->error( 'Неизвестный шаблон задания' );
 			return;
 		}
@@ -58,8 +62,8 @@ class TaskContentCallbacks extends BaseController {
 
 		if ( $postId > 0 ) {
 			$post = get_post( $postId );
-			if ( ! $post ) {
-				$this->error( 'Задание не найдено' );
+			if ( ! $post || ( $inline && ! $this->validCopySource( $post, $subjectKey, $templateId, $this->sanitizeInt( 'source_work_id' ) ) ) ) {
+				$this->error( 'Задание не найдено или шаблон не совпадает' );
 				return;
 			}
 		} else {
@@ -68,10 +72,72 @@ class TaskContentCallbacks extends BaseController {
 		}
 
 		ob_start();
-		$template->render( $post, $this->posts->taskMeta( $post->ID ) );
+		$values = $this->posts->taskMeta( $post->ID );
+		if ( $inline ) {
+			// В SPA wp.editor.initialize() создаёт редактор после вставки HTML.
+			// Все поля, включая отдельные метабоксы, берём из того же шаблона.
+			foreach ( $this->inlineFields( $template->get_fields() ) as $id => $config ) {
+				$field = $config['object'];
+				$value = $values[ $id ] ?? $config['default'] ?? '';
+				if ( in_array( $field->editorType(), array( 'rich_text', 'editor', 'hint' ), true ) ) {
+					$editorId = 'mc-task-' . $id;
+					printf( '<div class="fs-lms-field-group"><label for="%1$s" class="fs-lms-label">%2$s</label><textarea id="%1$s" name="%3$s" rows="8" data-task-rich>%4$s</textarea></div>',
+						esc_attr( $editorId ), esc_html( $config['label'] ),
+						esc_attr( PostMetaName::Meta->value . '[' . $id . ']' ), esc_textarea( (string) $value ) );
+				} else {
+					$field->render( $post, $id, $config['label'], $value );
+				}
+			}
+		} else {
+			$template->render( $post, $values );
+		}
 		$html = (string) ob_get_clean();
 
 		$this->success( array( 'html' => $html ) );
+	}
+
+	private function inlineFields( array $fields ): array {
+		return $fields + array( 'task_hint' => array( 'label' => 'Подсказка', 'object' => new HintField() ) );
+	}
+
+	private function validCopySource( ?\WP_Post $post, string $subjectKey, string $templateId, int $workId = 0 ): bool {
+		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			return false;
+		}
+		$isSubjectTask = PostTypeResolver::tasks( $subjectKey ) === $post->post_type;
+		$isBankTask = PostTypeResolver::isProblemPostType( $post->post_type )
+			&& $subjectKey === (string) $this->posts->getMeta( $post->ID, PostMetaName::BankTaskSubject->value );
+		$stored = (string) $this->posts->getMeta( $post->ID, PostMetaName::TemplateType->value );
+		if ( ( $stored ?: TaskTemplate::Standard->value ) !== $templateId ) {
+			return false;
+		}
+		if ( $isSubjectTask || $isBankTask ) {
+			return true;
+		}
+		// Источник из банка должен совпадать с предметом задачи; чужие subject-задачи — только опубликованные.
+		$sourceSubject = $this->sanitizeKey( 'source_subject_key' );
+		$sourceScope = $this->sanitizeKey( 'source_scope' );
+		if ( $this->sanitizeInt( 'inline_form' ) && '' !== $sourceSubject && in_array( $sourceScope, array( 'subject', 'all', 'public' ), true ) ) {
+			if ( 'publish' === $post->post_status && PostTypeResolver::tasks( $sourceSubject ) === $post->post_type ) {
+				return true;
+			}
+			if ( 'public' !== $sourceScope && PostTypeResolver::isProblemPostType( $post->post_type )
+				&& ( 'all' === $sourceScope || $sourceSubject === (string) $this->posts->getMeta( $post->ID, PostMetaName::BankTaskSubject->value ) ) ) {
+				return true;
+			}
+		}
+		// Импортированные работы могут содержать задания другого предмета. Разрешаем
+		// копию только если задание уже входит в работу целевого предмета, не произвольный ID.
+		if ( $workId <= 0 || ( ! PostTypeResolver::isTaskPostType( $post->post_type ) && ! PostTypeResolver::isProblemPostType( $post->post_type ) ) ) {
+			return false;
+		}
+		$work = $this->posts->get( $workId );
+		if ( ! $work || PostTypeResolver::works( $subjectKey ) !== $work->post_type || in_array( $work->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			return false;
+		}
+		$meta = $this->posts->getMeta( $workId, PostMetaName::Meta->value );
+		$ids = is_array( $meta['item_ids'] ?? null ) ? $meta['item_ids'] : array();
+		return in_array( $post->ID, array_map( 'intval', $ids ), true );
 	}
 
 	/**
@@ -93,7 +159,8 @@ class TaskContentCallbacks extends BaseController {
 			return;
 		}
 
-		$fields = $template->get_fields();
+		$inline = $this->sanitizeBool( 'inline_form' );
+		$fields = $inline ? $this->inlineFields( $template->get_fields() ) : $template->get_fields();
 		if ( isset( $rawMeta['task_criteria'], $fields['task_criteria']['object'] ) ) {
 			try {
 				$fields['task_criteria']['object']->sanitize( $rawMeta['task_criteria'] );
@@ -106,9 +173,31 @@ class TaskContentCallbacks extends BaseController {
 		$postType = PostTypeResolver::tasks( $subjectKey );
 
 		$internal = $this->sanitizeBool( 'internal_problem' );
+		$sourceId = $this->sanitizeInt( 'source_task_id' );
+		if ( $sourceId > 0 && ( ! $internal || ! $this->validCopySource( $this->posts->get( $sourceId ), $subjectKey, $templateId, $inline ? $this->sanitizeInt( 'source_work_id' ) : 0 ) ) ) {
+			$this->error( 'Нельзя создать копию этого задания.' );
+			return;
+		}
+		if ( $inline ) {
+			$workType = WorkType::tryFrom( $this->sanitizeKey( 'work_type' ) );
+			if ( ! $internal || ! $workType || ! in_array( TaskTemplate::tryFrom( $templateId ), $workType->allowedTemplates(), true ) ) {
+				$this->error( 'Шаблон не подходит для выбранного типа работы.' );
+				return;
+			}
+		}
 		if ( $internal && $postId > 0 ) {
 			$this->error( 'Для внутренней копии требуется новое задание.' );
 			return;
+		}
+		if ( $inline && $sourceId > 0 && isset( $rawMeta['task_materials']['attachment_ids'] ) ) {
+			// The existing materials field displays one attachment, but older tasks can have multiple.
+			$sourceMeta = $this->posts->taskMeta( $sourceId );
+			$oldIds = $sourceMeta['task_materials']['attachment_ids'] ?? array();
+			$newIds = $rawMeta['task_materials']['attachment_ids'];
+			if ( is_array( $oldIds ) && is_array( $newIds ) && count( $newIds ) === 1
+				&& (int) ( $oldIds[0] ?? 0 ) === (int) $newIds[0] ) {
+				$rawMeta['task_materials']['attachment_ids'] = $oldIds;
+			}
 		}
 		if ( $postId > 0 ) {
 			$this->posts->update( $postId, array( 'post_title' => $title ) );
@@ -129,6 +218,9 @@ class TaskContentCallbacks extends BaseController {
 			$this->posts->updateMeta( $postId, PostMetaName::TemplateType->value, $templateId );
 			if ( $internal ) {
 				$this->posts->updateMeta( $postId, PostMetaName::BankTaskSubject->value, $subjectKey );
+				if ( $sourceId > 0 ) {
+					$this->posts->updateMeta( $postId, PostMetaName::ForkedFrom->value, $sourceId );
+				}
 			}
 		}
 

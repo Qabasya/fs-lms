@@ -11,6 +11,8 @@ use Inc\Services\Course\GroupAccessGuard;
 use Inc\Services\Group\GroupCalendarService;
 use Inc\Services\Group\ProgramCompositionService;
 use Inc\Services\Group\LessonScheduleService;
+use Inc\Services\Group\ScheduledLessonAuthoringService;
+use Inc\Shared\PluginLogger;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\ProgramAccess;
 use Inc\Shared\Traits\Sanitizer;
@@ -42,8 +44,56 @@ class LessonScheduleCallbacks extends BaseController {
 		private readonly GroupCalendarService      $calendar,
 		private readonly ProgramCompositionService $program,
 		private readonly GroupAccessGuard          $guard,
+		private readonly ?ScheduledLessonAuthoringService $authoring = null,
 	) {
 		parent::__construct();
+	}
+
+	private function authoringGroup( bool $write = true ): int {
+		$this->authorizeAll( Nonce::SaveSchedule, array( Capability::ManageLmsTeaching, Capability::AuthorLmsCourses ) );
+		$groupId = $this->requireInt( 'group_id' );
+		$this->requireGroupAccess( $groupId, teachingOnly: true );
+		if ( $write ) {
+			$this->denyIfProgramLocked( $groupId );
+		}
+		if ( ! $this->authoring ) {
+			$this->error( 'Редактор недоступен.' );
+		}
+		return $groupId;
+	}
+
+	public function ajaxGetScheduledLessonContext(): void {
+		$groupId = $this->authoringGroup();
+		$this->authoringResponse( fn() => $this->authoring->context( $groupId, $this->requireInt( 'course_id' ), $this->requireText( 'scheduled_at' ), get_current_user_id() ) );
+	}
+
+	public function ajaxCreateScheduledLessonDraft(): void {
+		$groupId = $this->authoringGroup();
+		$this->authoringResponse( fn() => $this->authoring->create( $groupId, $this->requireInt( 'course_id' ), $this->requireKey( 'module_id' ), $this->requireText( 'scheduled_at' ), $this->requireText( 'title' ), get_current_user_id() ) );
+	}
+
+	public function ajaxGetScheduledLessonDraft(): void {
+		$groupId = $this->authoringGroup( false );
+		$this->authoringResponse( fn() => $this->authoring->resume( $groupId, $this->requireInt( 'lesson_id' ), get_current_user_id() ) );
+	}
+
+	public function ajaxFinishScheduledLessonDraft(): void {
+		$groupId = $this->authoringGroup();
+		$this->authoringResponse( fn() => $this->authoring->finish( $groupId, $this->requireInt( 'lesson_id' ), get_current_user_id(), $this->sanitizeBool( 'publish_requested' ) ) );
+	}
+
+	private function authoringResponse( callable $action ): void {
+		try {
+			$data = $action();
+		} catch ( \InvalidArgumentException $e ) {
+			$this->error( $e->getMessage() );
+			return;
+		} catch ( \Throwable $e ) {
+			PluginLogger::exception( 'ScheduledLessonAuthoring', $e );
+			$this->error( 'Не удалось сохранить урок. Повторите операцию.' );
+			return;
+		}
+		$this->success( $data );
 	}
 
 	protected function accessGuard(): GroupAccessGuard {

@@ -90,7 +90,7 @@ const item = (lessonId, workId, extra = {}) => ({
 });
 
 /** Подготавливает окружение и запускает экран; `handler(action, params)` отвечает вместо сервера. */
-async function setup(handler, { groups = [], selected = 1, dashboard = false, type = '' } = {}) {
+async function setup(handler, { groups = [], selected = 1, dashboard = false, type = '', deferLoad = false } = {}) {
     const calls = [];
     globalThis.window = {
         location: { href: `http://localhost/profile/${selected === null ? '' : `?works_g=${selected}${type ? `&works_t=${type}` : ''}`}` },
@@ -110,7 +110,7 @@ async function setup(handler, { groups = [], selected = 1, dashboard = false, ty
         return handler(action, params);
     };
     const root = new FakeRoot();
-    renderWorks(root);
+    renderWorks(root, { deferLoad });
     await tick();
 
     return { root, calls, applyWorksStatus, openWorksFor, menu };
@@ -126,6 +126,16 @@ test('без выбора группы список не запрашивает�
     const { root, calls } = await setup(() => { throw new Error('unexpected request'); }, { selected: 0 });
     assert.equal(calls.length, 0);
     assert.match(root.html, /Выберите группу/);
+});
+
+test('при открытии вкладки группы запрос ждёт выбранную группу, а не использует старый фильтр', async () => {
+    const groups = [{ id: 1, name: 'Первая' }, { id: 2, name: 'Вторая' }];
+    const { calls, openWorksFor } = await setup(() => ({ items: [], next: null }), { groups, deferLoad: true });
+    assert.equal(calls.length, 0);
+    openWorksFor(2, '');
+    await tick();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].params.group_id, 2);
 });
 
 test('идущая сейчас группа выбирается с самостоятельной работой', async () => {
@@ -284,6 +294,44 @@ test('открытая работа показывает учеников; «О�
     root.refresh.fire('click');
     await tick();
     assert.match(root.html, /Иванов Иван/, 'после неудачного обновления показаны прежние ученики');
+});
+
+test('ручное обновление списка сохраняет данные и отметку времени при сетевой ошибке, повтор заменяет список', async () => {
+    let response = { items: [item(5, 3)], next: null, pending_total: 1 };
+    let fail = false;
+    const { root, calls } = await setup(() => {
+        if (fail) throw new Error('Сеть недоступна');
+        return response;
+    });
+    assert.match(root.html, /Обновлено: \d{2}:\d{2}:\d{2}/);
+    fail = true;
+    root.refresh.fire('click');
+    root.refresh.fire('click');
+    await tick();
+    assert.equal(calls.length, 2);
+    assert.match(root.html, /Работа 3/);
+    assert.match(root.html, /Сеть недоступна/);
+    assert.match(root.html, /Обновлено:/);
+    fail = false;
+    response = { items: [item(7, 9)], next: null, pending_total: 0 };
+    root.more.fire('click');
+    await tick();
+    assert.equal(calls.length, 3);
+    assert.match(root.html, /Работа 9/);
+    assert.doesNotMatch(root.html, /Работа 3/);
+});
+
+test('отказ в доступе при обновлении скрывает прежние результаты', async () => {
+    let denied = false;
+    const { root } = await setup(() => {
+        if (denied) throw Object.assign(new Error('Группа недоступна'), { status: 403 });
+        return { items: [item(5, 3)], next: null };
+    });
+    denied = true;
+    root.refresh.fire('click');
+    await tick();
+    assert.doesNotMatch(root.html, /Работа 3|Обновлено:/);
+    assert.match(root.html, /Группа недоступна/);
 });
 
 test('карточка ученика в продолжении показывает новые задачи и общий итог', async () => {

@@ -1,6 +1,5 @@
 import { renderChapterRows, renderAttachmentRows } from './video-editor.js';
 import { registerBlockButtons } from '../../../tinymce/editor-blocks.js';
-import { registerLectureBlocks } from './lecture-blocks.js';
 
 /**
  * inline-editor.js — тело инлайнового шага (text / video):
@@ -68,39 +67,61 @@ function cleanPastedNode( root ) {
 	}
 }
 
+let editorSequence = 0;
+
+/** Read the active mode, including changes made in WordPress's HTML tab. */
+export function readInlineContent( textarea, editor ) {
+	return editor && ! editor.isHidden() ? editor.getContent() : textarea.value;
+}
+
 export function destroyTiny( tinyState ) {
 	if ( tinyState.id ) {
-		if ( window.wp?.editor ) {
-			window.wp.editor.remove( tinyState.id );
-		} else if ( window.tinymce?.get( tinyState.id ) ) {
-			window.tinymce.get( tinyState.id ).remove();
-		}
+		tinyState.flush?.();
+		const id = tinyState.id;
 		tinyState.id = null;
+		tinyState.flush = null;
+		if ( window.wp?.editor ) {
+			window.wp.editor.remove( id );
+		} else if ( window.tinymce?.get( id ) ) {
+			window.tinymce.get( id ).remove();
+		}
 	}
 }
 
 export function inlineEditor( ed, step, ctx ) {
-	const { tinyState, scheduleSave } = ctx;
+	const { tinyState, scheduleSave, registerLectureBlocks } = ctx;
 	if ( 'text' === step.type ) {
-		const tid = `fs-se-rte-${ Date.now() }`;
+		const tid = `fs-se-rte-${ ++editorSequence }`;
 		tinyState.id = tid;
 		ed.innerHTML ='<textarea id="' + tid + '" class="fs-cb-rte-target"></textarea>';
-		ed.querySelector( '#' + tid ).value = step.payload.content || '';
+		const area = ed.querySelector( '#' + tid );
+		area.value = step.payload.content || '';
+		area.rows = 16;
+		area.setAttribute( 'aria-label', 'Текст лекции' );
+		let lastContent = area.value;
+		let ready = false;
 		ed.classList.add( 'fs-rte-loading' ); // анти-флэш: снимется по событию init редактора
 
 		function onEditorChange() {
+			if ( tinyState.id !== tid ) { return; }
 			const mc = window.tinymce?.get( tid );
-			step.payload.content = mc ? mc.getContent() : ( ed.querySelector( '#' + tid )?.value ?? '' );
+			if ( mc && ! ready && ! mc.isHidden() ) { return; }
+			const value = readInlineContent( area, mc );
+			if ( value === lastContent ) { return; }
+			lastContent = value;
+			step.payload.content = value;
 			scheduleSave();
 		}
+		tinyState.flush = onEditorChange;
+		area.addEventListener( 'input', onEditorChange );
 
 		// Добавляет кнопки плагина в тулбар TinyMCE 4: блоки (таблица, код,
 		// формула) — общие с редактором задания, остальное — своё.
 		function setupButtons( editor ) {
 			// Таблица и формула — общие с заданием; «Код» и «Изображение» — блоки
 			// как в статье, со своими модалками (lecture-blocks.js).
-			registerBlockButtons( editor, { latex: 'mathjax', code: false } );
-			registerLectureBlocks( editor );
+			registerBlockButtons( editor, { latex: 'mathjax', code: ! registerLectureBlocks } );
+			registerLectureBlocks?.( editor );
 
 			editor.addButton( 'code_inline', {
 				text   : '</>',
@@ -115,6 +136,8 @@ export function inlineEditor( ed, step, ctx ) {
 			} );
 			editor.on( 'init', () => {
 				editor.formatter.register( 'code_inline', { inline: 'code' } );
+				lastContent = readInlineContent( area, editor );
+				ready = true;
 				ed.classList.remove( 'fs-rte-loading' );
 			} );
 			// Медиатека целиком (файлы, видео, картинка «как есть»); картинку как в
@@ -122,11 +145,12 @@ export function inlineEditor( ed, step, ctx ) {
 			editor.addButton( 'fs_media', {
 				icon   : 'dashicon dashicons-admin-media',
 				tooltip: 'Добавить медиафайл',
+				disabled: ! window.wp?.media,
 				onclick() {
 					window.wp?.media?.editor?.open( editor.id );
 				},
 			} );
-			editor.on( 'NodeChange change', onEditorChange );
+			editor.on( 'NodeChange change input undo redo', onEditorChange );
 		}
 
 		// TinyMCE вычищает класс у `<pre>` и `<table>` при переключении вкладок
@@ -135,6 +159,7 @@ export function inlineEditor( ed, step, ctx ) {
 		// У листинга класс и язык висят на `<code>`, у картинки — класс на `<figure>`:
 		// их тоже бережём.
 		const extendedElements = 'pre[class|id|style],code[class|data-lang],table[class|id|style],figure[class],figcaption';
+		const blocks = `fs_table fs_code_block ${ registerLectureBlocks ? 'fs_image ' : '' }fs_formula`;
 
 		if ( window.wp?.editor ) {
 			window.wp.editor.initialize( tid, {
@@ -142,7 +167,7 @@ export function inlineEditor( ed, step, ctx ) {
 					wpautop                : true,
 					plugins                : 'charmap colorpicker fullscreen hr lists paste tabfocus textcolor wordpress wpautoresize wpeditimage wplink wptextpattern',
 					toolbar1               : 'bold italic underline strikethrough code_inline | formatselect | forecolor | bullist numlist | blockquote hr | alignleft aligncenter alignright | link unlink | fs_media | removeformat | undo redo | fullscreen',
-					toolbar2               : 'fs_table fs_code_block fs_image fs_formula | charmap',
+					toolbar2               : blocks + ' | charmap',
 					// Второй ряд WordPress прячет до нажатия «Показать/скрыть панель», а
 					// этой кнопки у нас нет — без флага блоки было не достать вовсе.
 					wordpress_adv_hidden   : false,
@@ -157,7 +182,7 @@ export function inlineEditor( ed, step, ctx ) {
 		} else if ( window.tinymce ) {
 			window.tinymce.init( {
 				selector               : '#' + tid,
-				toolbar                : 'bold italic underline strikethrough code_inline | formatselect | bullist numlist | blockquote hr | alignleft aligncenter alignright | link | charmap | fs_table fs_code_block fs_image fs_formula | removeformat | undo redo | fullscreen',
+				toolbar                : 'bold italic underline strikethrough code_inline | formatselect | bullist numlist | blockquote hr | alignleft aligncenter alignright | link | charmap | ' + blocks + ' | removeformat | undo redo | fullscreen',
 				menubar                : false,
 				statusbar              : false,
 				plugins                : 'link lists hr charmap fullscreen',
@@ -168,26 +193,24 @@ export function inlineEditor( ed, step, ctx ) {
 				setup                  : setupButtons,
 			} );
 		} else {
-			const area = ed.querySelector( '#' + tid );
-			area.setAttribute( 'style', 'display:none' );
-			const div = document.createElement( 'div' );
-			div.className = 'rte-area';
-			div.contentEditable = 'true';
-			div.innerHTML = step.payload.content || '';
-			div.addEventListener( 'input', () => { step.payload.content = div.innerHTML; scheduleSave(); } );
-			ed.appendChild( div );
+			ed.classList.remove( 'fs-rte-loading' );
 		}
+	} else if ( 'broadcast' === step.type ) {
+		ed.innerHTML = '<div class="field-row"><label>Ссылка на трансляцию</label><input class="field-input" data-stream-url placeholder="https://…"></div>';
+		const url = ed.querySelector( '[data-stream-url]' );
+		url.value = step.payload.stream_url || '';
+		url.addEventListener( 'input', () => { step.payload.stream_url = url.value; scheduleSave(); } );
 	} else if ( 'video' === step.type ) {
 		ed.innerHTML = `
 			<div class="field-row"><label>Ссылка на видео</label><input class="field-input" data-url placeholder="https://…mp4 (нативный плеер) или YouTube/VK/Rutube (встраивание)"></div>
 			<div class="field-row"><label>Описание под видео</label><textarea class="field-input" data-desc placeholder="Краткое описание…"></textarea></div>
 			<div class="field-row"><label>Таймкоды с главами</label>
 				<div class="fs-cb-chapters" data-chapters></div>
-				<button type="button" class="button" data-chapter-add>+ Глава</button>
+				<button type="button" class="button prof-btn" data-chapter-add>+ Глава</button>
 			</div>
 			<div class="field-row"><label>Вложения-конспекты (скачивание под плеером)</label>
 				<div class="fs-cb-attachments" data-attach-list></div>
-				<button type="button" class="button" data-attach-add>+ Файл из медиабиблиотеки</button>
+				<button type="button" class="button prof-btn" data-attach-add>+ Файл из медиабиблиотеки</button>
 			</div>`;
 		const url  = ed.querySelector( '[data-url]' );
 		const desc = ed.querySelector( '[data-desc]' );
@@ -206,10 +229,13 @@ export function inlineEditor( ed, step, ctx ) {
 			scheduleSave();
 		} );
 
-		ed.querySelector( '[data-attach-add]' ).addEventListener( 'click', () => {
+		const attach = ed.querySelector( '[data-attach-add]' );
+		attach.disabled = ! window.wp?.media;
+		attach.addEventListener( 'click', () => {
 			if ( ! window.wp?.media ) { return; }
 			const frame = window.wp.media( { title: 'Вложения к видео', multiple: true } );
 			frame.on( 'select', () => {
+				if ( ! ed.isConnected ) { return; }
 				const picked = frame.state().get( 'selection' ).toJSON().map( ( a ) => a.id );
 				const ids    = ( step.payload.attachments || [] ).concat( picked );
 				step.payload.attachments = ids.filter( ( v, i ) => ids.indexOf( v ) === i );

@@ -22,6 +22,9 @@ class CourseBuilderServiceTest extends TestCase {
 	private LessonManager        $lessons;
 	private ContentCloneService  $cloneService;
 	private ContentUsageService  $usage;
+	private GroupsRepository $groups;
+	private \Inc\Services\Course\SelfPacedContentGuard $guard;
+	private ?\Closure $beforeStructureLock = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -30,17 +33,31 @@ class CourseBuilderServiceTest extends TestCase {
 		$this->courses      = new CourseManager( $posts );
 		$this->lessons      = new LessonManager( $posts );
 		$this->cloneService = $this->createMock( ContentCloneService::class );
+		$this->groups = $this->createMock( GroupsRepository::class );
+		$this->groups->method( 'withCourseTransaction' )->willReturnCallback( function ( int $id, callable $fn ): mixed {
+			if ( $this->beforeStructureLock ) ( $this->beforeStructureLock )();
+			$posts = $GLOBALS['_fs_test_posts'];
+			$meta = $GLOBALS['_fs_test_meta'];
+			try {
+				return $fn();
+			} catch ( \Throwable $error ) {
+				$GLOBALS['_fs_test_posts'] = $posts;
+				$GLOBALS['_fs_test_meta'] = $meta;
+				throw $error;
+			}
+		} );
 		$this->usage        = new ContentUsageService( $posts, $this->createMock( SubjectRepository::class ) );
+		$this->guard        = $this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class );
 		$this->service      = new CourseBuilderService(
 			$this->courses,
 			$this->lessons,
 			$posts,
 			$this->cloneService,
-			$this->createMock( GroupsRepository::class ),
+			$this->groups,
 			$this->createMock( OpenCourseValidator::class ),
 			$this->usage,
 			$this->selfPacedService(),
-			$this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ),
+			$this->guard,
 		);
 	}
 
@@ -64,6 +81,114 @@ class CourseBuilderServiceTest extends TestCase {
 			array( 'ID' => $id, 'post_type' => $subject . '_lessons', 'post_title' => '' !== $title ? $title : ( 'Урок ' . $id ), 'post_status' => $status ),
 			array( 'fs_lms_meta' => array( 'steps' => $steps ) )
 		);
+	}
+
+	public function test_sections_survive_legacy_structure_save_and_can_be_removed(): void {
+		$module = array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() );
+		$sections = array( array( 'id' => 'sec1', 'title' => 'Раздел' ) );
+		$this->seedCourse( 1, 'inf', array( $module ) );
+		$this->service->saveStructure( 1, array( $module + array( 'section_id' => 'sec1' ) ), $sections );
+		$before = $this->service->structureRevision( 1 );
+		self::assertTrue( $this->service->saveStructure( 1, array( $module ) ) );
+		self::assertSame( $before, $this->service->structureRevision( 1 ) );
+		$tree = $this->service->buildTree( 1 );
+		self::assertSame( $sections, $tree['sections'] );
+		self::assertSame( 'sec1', $tree['modules'][0]['section_id'] );
+		self::assertTrue( $this->service->saveStructure( 1, array( $module ), array(), $before ) );
+		self::assertSame( '', $this->courses->get( 1 )->modules[0]->sectionId );
+		self::assertNotSame( $before, $this->service->structureRevision( 1 ) );
+	}
+
+	public function test_detached_draft_is_attached_only_once(): void {
+		$this->seedCourse( 1, 'inf', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
+		$GLOBALS['_fs_test_user_id'] = 42;
+		try {
+			$draft = $this->service->createDetachedLesson( 'inf', 'New lesson' );
+			self::assertNotNull( $draft );
+			self::assertSame( array(), $this->courses->get( 1 )->lessonIds() );
+			self::assertSame( 'draft', $this->lessons->get( $draft['id'] )->status );
+			$this->service->attachDraftLesson( 1, 'm1', $draft['id'], 42 );
+			$this->service->attachDraftLesson( 1, 'm1', $draft['id'], 42 );
+			self::assertSame( array( $draft['id'] ), $this->courses->get( 1 )->lessonIds() );
+			$this->expectException( \InvalidArgumentException::class );
+			$this->service->attachDraftLesson( 1, 'm1', $draft['id'], 99 );
+		} finally {
+			unset( $GLOBALS['_fs_test_user_id'] );
+		}
+	}
+
+	public function test_stale_structure_revision_is_rejected(): void {
+		$module = array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() );
+		$this->seedCourse( 1, 'inf', array( $module ) );
+		$revision = $this->service->structureRevision( 1 );
+		$this->service->saveStructure( 1, array(), array(), $revision );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->saveStructure( 1, array( $module ), array(), $revision );
+	}
+
+	public function test_structure_rechecks_version_inside_lock_after_another_writer(): void {
+		$module = array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() );
+		$this->seedCourse( 1, 'inf', array( $module ) );
+		$revision = $this->service->structureRevision( 1 );
+		$this->beforeStructureLock = static function () use ( $module ): void {
+			update_post_meta( 1, 'fs_lms_meta', array( 'modules' => array( array_replace( $module, array( 'title' => 'Другой редактор' ) ) ) ) );
+		};
+		try {
+			$this->service->saveStructure( 1, array(), array(), $revision );
+			self::fail( 'Concurrent edit must not be overwritten.' );
+		} catch ( \InvalidArgumentException $expected ) {
+			self::assertSame( 'Другой редактор', $this->courses->get( 1 )->modules[0]->title );
+		}
+	}
+
+	public function test_structure_save_preserves_concurrent_title_and_returns_its_own_revision(): void {
+		$this->seedCourse( 1, 'inf', array() );
+		$this->beforeStructureLock = static fn() => wp_update_post( array( 'ID' => 1, 'post_title' => 'Новое название' ) );
+		$revision = null;
+		self::assertTrue( $this->service->saveStructure( 1, array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ), null, $this->service->structureRevision( 1 ), $revision ) );
+		self::assertSame( 'Новое название', $this->courses->get( 1 )->title );
+		self::assertSame( $this->service->structureRevision( 1 ), $revision );
+	}
+
+	public function test_lesson_catalog_excludes_forks_and_reports_readiness_and_course_usage(): void {
+		$this->seedLesson( 10, 'inf', array( array( 'key' => 's1', 'type' => 'text', 'payload' => array( 'content' => 'Theory' ) ) ), 'publish' );
+		$this->seedLesson( 11, 'inf', array(), 'draft' );
+		$this->seedLesson( 12, 'inf', array(), 'publish' );
+		update_post_meta( 12, \Inc\Enums\Wp\PostMetaName::ForkedForGroup->value, 42 );
+		$this->seedLesson( 13, 'math', array(), 'publish' );
+		$this->seedLesson( 14, 'inf', array( array( 'key' => 's1', 'type' => 'work', 'payload' => array( 'ref' => 0 ) ) ), 'private' );
+		$this->seedCourse( 1, 'inf', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array( 10, 10 ) ) ) );
+		$data = $this->service->lessonCatalog( 'inf' );
+		$rows = array_column( $data['rows'], null, 'id' );
+		self::assertEqualsCanonicalizing( array( 10, 11, 14 ), array_keys( $rows ) );
+		self::assertTrue( $rows[10]['ready'] );
+		self::assertCount( 1, $rows[10]['courses'] );
+		self::assertSame( 1, $rows[10]['courses'][0]['id'] );
+		self::assertFalse( $rows[11]['ready'] );
+		self::assertSame( array(), $rows[11]['courses'] );
+		self::assertFalse( $rows[14]['ready'] );
+		self::assertNotEmpty( $rows[14]['readiness_error'] );
+		self::assertSame( array( 10 ), array_column( $this->service->lessonCatalog( 'inf', '', 'publish' )['rows'], 'id' ) );
+		self::assertFalse( $data['has_more'] );
+	}
+
+	public function test_lesson_catalog_paginates(): void {
+		for ( $id = 100; $id < 153; $id++ ) {
+			$this->seedLesson( $id, 'inf', array() );
+		}
+		$first = $this->service->lessonCatalog( 'inf' );
+		$second = $this->service->lessonCatalog( 'inf', '', '', 2 );
+		self::assertCount( 50, $first['rows'] );
+		self::assertTrue( $first['has_more'] );
+		self::assertCount( 3, $second['rows'] );
+		self::assertFalse( $second['has_more'] );
+		self::assertSame( array(), array_intersect( array_column( $first['rows'], 'id' ), array_column( $second['rows'], 'id' ) ) );
+	}
+
+	public function test_catalog_keeps_private_courses_accessible_to_authoring(): void {
+		fs_test_seed_post( array( 'ID' => 1, 'post_type' => 'inf_courses', 'post_status' => 'private', 'post_title' => 'Private' ) );
+		fs_test_seed_post( array( 'ID' => 2, 'post_type' => 'inf_courses', 'post_status' => 'trash', 'post_title' => 'Trash' ) );
+		self::assertSame( array( 1 ), array_column( $this->service->catalog( array( 'inf' ) ), 'id' ) );
 	}
 
 	public function test_build_tree_marks_work_and_assessment_steps_shared_with_another_lesson(): void {
@@ -231,6 +356,32 @@ class CourseBuilderServiceTest extends TestCase {
 		self::assertSame( array( 10, 20, $node['id'] ), $this->courses->get( 1 )->modules[0]->lessonIds );
 	}
 
+	public function test_create_lesson_does_not_leave_draft_on_structure_conflict(): void {
+		$module = array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() );
+		$this->seedCourse( 1, 'inf', array( $module ) );
+		$revision = $this->service->structureRevision( 1 );
+		$this->beforeStructureLock = static fn() => update_post_meta( 1, 'fs_lms_meta', array( 'modules' => array() ) );
+		try {
+			$this->service->createLessonInModule( 1, 'm1', 'New', 0, $revision );
+			self::fail( 'Stale create must fail.' );
+		} catch ( \InvalidArgumentException $expected ) {
+			self::assertSame( array( 1 ), array_keys( $GLOBALS['_fs_test_posts'] ) );
+			self::assertSame( array(), $this->courses->get( 1 )->modules );
+		}
+	}
+
+	public function test_create_lesson_rolls_back_draft_when_structure_is_rejected(): void {
+		$this->seedCourse( 1, 'inf', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
+		$this->guard->method( 'assertCourse' )->willThrowException( new \InvalidArgumentException( 'Rejected' ) );
+		try {
+			$this->service->createLessonInModule( 1, 'm1', 'New' );
+			self::fail( 'Rejected structure must fail.' );
+		} catch ( \InvalidArgumentException $expected ) {
+			self::assertSame( array( 1 ), array_keys( $GLOBALS['_fs_test_posts'] ) );
+			self::assertSame( array(), $this->courses->get( 1 )->modules[0]->lessonIds );
+		}
+	}
+
 	public function test_update_lesson_meta_changes_title_and_status(): void {
 		$this->seedLesson( 10, 'inf', array(), 'draft', 'Старое' );
 
@@ -317,10 +468,49 @@ class CourseBuilderServiceTest extends TestCase {
 		);
 		$this->seedCourse( 1, 'oge', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
 		$this->cloneService->method( 'importedCopies' )->willReturn( array() );
+		$this->seedLesson( 60, 'oge', array() );
 		$this->cloneService->expects( self::once() )->method( 'importLessons' )->with( array( 50 ), 'oge' )
-			->willReturn( array( 'lessons' => array(), 'works' => 0, 'assessments' => 0 ) );
+			->willReturn( array( 'lessons' => array( 50 => 60 ), 'works' => 0, 'assessments' => 0 ) );
 
 		$this->service->importLessonsFromSubject( 1, 'm1', array( 50, 70, 71, 999 ), 0, false );
+		self::assertSame( array( 60 ), $this->courses->get( 1 )->modules[0]->lessonIds );
+	}
+
+	public function test_import_rechecks_revision_before_creating_copies(): void {
+		$this->seedLesson( 50, 'py', array() );
+		$module = array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() );
+		$this->seedCourse( 1, 'oge', array( $module ) );
+		$revision = $this->service->structureRevision( 1 );
+		$this->beforeStructureLock = static function () use ( $module ): void {
+			update_post_meta( 1, 'fs_lms_meta', array( 'modules' => array( array_replace( $module, array( 'title' => 'Changed' ) ) ) ) );
+		};
+		$this->cloneService->expects( self::never() )->method( 'importLessons' );
+		try {
+			$this->service->importLessonsFromSubject( 1, 'm1', array( 50 ), 0, true, $revision );
+			self::fail( 'Stale import must fail.' );
+		} catch ( \InvalidArgumentException $expected ) {
+			self::assertSame( 'Changed', $this->courses->get( 1 )->modules[0]->title );
+		}
+	}
+
+	public function test_partial_import_rolls_back_copies_and_structure(): void {
+		$this->seedLesson( 50, 'py', array() );
+		$this->seedLesson( 51, 'py', array() );
+		$this->seedCourse( 1, 'oge', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
+		$this->cloneService->method( 'importLessons' )->willReturnCallback( function ( array $ids, string $subject, array &$createdIds ): array {
+			$this->seedLesson( 60, 'oge', array() );
+			fs_test_seed_post( array( 'ID' => 61, 'post_type' => 'oge_works' ) );
+			$createdIds = array( 60, 61 );
+			return array( 'lessons' => array( 50 => 60 ), 'works' => 1, 'assessments' => 0 );
+		} );
+		try {
+			$this->service->importLessonsFromSubject( 1, 'm1', array( 50, 51 ), 0, true );
+			self::fail( 'Partial import must fail.' );
+		} catch ( \InvalidArgumentException $expected ) {
+			self::assertNull( get_post( 60 ) );
+			self::assertNull( get_post( 61 ) );
+			self::assertSame( array(), $this->courses->get( 1 )->modules[0]->lessonIds );
+		}
 	}
 
 	public function test_import_lessons_null_for_missing_course_or_nothing_to_import(): void {
@@ -328,5 +518,25 @@ class CourseBuilderServiceTest extends TestCase {
 
 		$this->seedCourse( 1, 'oge', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
 		self::assertNull( $this->service->importLessonsFromSubject( 1, 'm1', array( 999 ), 0, false ) );
+	}
+
+	public function test_import_does_not_create_copies_for_missing_destination_module(): void {
+		$this->seedLesson( 50, 'py', array(), 'publish', 'Source' );
+		$this->seedCourse( 1, 'oge', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
+		$this->cloneService->expects( self::never() )->method( 'importLessons' );
+		self::assertNull( $this->service->importLessonsFromSubject( 1, 'missing', array( 50 ), 0, true ) );
+		self::assertSame( array(), $this->courses->get( 1 )->modules[0]->lessonIds );
+	}
+
+	public function test_import_preview_only_returns_readable_summary_for_library_lesson(): void {
+		$this->seedLesson( 50, 'py', array( array( 'key' => 's1', 'type' => 'text', 'payload' => array( 'title' => 'Theory', 'content' => '<p>Text &amp; examples</p>' ) ) ), 'publish', 'Source' );
+		$preview = $this->service->previewLesson( 50 );
+		self::assertSame( 50, $preview['id'] );
+		self::assertTrue( $preview['published'] );
+		self::assertSame( 'Text & examples', $preview['steps'][0]['excerpt'] );
+		self::assertArrayNotHasKey( 'payload', $preview['steps'][0] );
+		update_post_meta( 50, \Inc\Enums\Wp\PostMetaName::ForkedForGroup->value, 4 );
+		self::assertNull( $this->service->previewLesson( 50 ) );
+		self::assertNull( $this->service->previewLesson( 999 ) );
 	}
 }

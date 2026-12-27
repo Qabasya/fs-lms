@@ -52,12 +52,28 @@ class SelfPacedCourseServiceTest extends TestCase {
 		$this->groups->method( 'findBySelfPacedCourse' )->willReturn( (object) array(
 			'id' => 27, 'self_paced_course_id' => 15, 'course_id' => 15, 'access_mode' => 'open', 'is_shared' => 0, 'deleted_at' => null,
 		) );
-		$this->assignment->expects( self::once() )->method( 'assign' )->with( 27, 15, 7, \Inc\Enums\Course\AssignmentPolicy::Append, false );
+		$this->assignment->expects( self::once() )->method( 'assign' )->with( 27, 15, 7, \Inc\Enums\Course\AssignmentPolicy::Append, false, null, true );
 		self::assertTrue( $this->service->save( 15, null, null, 7, static fn(): bool => true ) );
 		$course = $this->courses->get( 15 );
 		self::assertTrue( $course->selfPacedEnabled );
 		self::assertSame( array( 'inf' ), $course->audienceSubjectKeys );
 		self::assertSame( 27, $course->serviceGroupId );
+	}
+
+	public function test_stale_settings_revision_rejects_before_writing(): void {
+		$revision = SelfPacedCourseService::settingsRevision( $this->courses->get( 15 ) );
+		$this->posts->update( 15, array( 'post_title' => 'Updated elsewhere' ) );
+		$this->groups->expects( self::never() )->method( 'create' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( 'Настройки курса изменились' );
+		$this->service->save( 15, true, array( 'inf' ), 7, static function (): bool {
+			self::fail( 'Stale request must not save details' );
+		}, $revision );
+	}
+
+	public function test_matching_settings_revision_allows_save(): void {
+		$revision = SelfPacedCourseService::settingsRevision( $this->courses->get( 15 ) );
+		self::assertTrue( $this->service->save( 15, null, null, 7, static fn(): bool => true, $revision ) );
 	}
 
 	public function test_unknown_audience_fails_before_any_group_creation(): void {

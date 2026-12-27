@@ -115,6 +115,12 @@ class BundleLoader extends BaseController {
 	 */
 	public function enqueueProfile(): void {
 		$config = $this->profileResolver->jsConfig( get_current_user_id() );
+		if ( isset( $config['zones']['methodist'] ) || isset( $config['scheduleAuthor'] ) ) {
+			wp_enqueue_editor();
+			if ( current_user_can( Capability::UploadFiles->value ) && ! did_action( 'wp_enqueue_media' ) ) {
+				wp_enqueue_media();
+			}
+		}
 		$this->enqueueBundle( 'profile', 'fsProfile', $config, ( isset( $config['zones']['manage']['groups'] ) || isset( $config['zones']['manage']['users'] ) ) ? array( 'jquery' ) : array() );
 		$this->enqueueMathJax();
 	}

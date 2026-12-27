@@ -54,7 +54,8 @@ class CloneCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
 
 		$id    = $this->requireInt( 'work_id' );
-		$newId = $this->cloneService->cloneWork( $id );
+		$target = $this->sanitizeKey( 'target_subject' );
+		$newId = '' === $target ? $this->cloneService->cloneWork( $id ) : $this->cloneService->cloneWorkForSubject( $id, $target );
 
 		if ( $newId <= 0 ) {
 			$this->error( __( 'Не удалось клонировать работу.', 'fs-lms' ) );

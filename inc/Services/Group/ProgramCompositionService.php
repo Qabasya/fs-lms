@@ -104,10 +104,10 @@ readonly class ProgramCompositionService {
 	 *
 	 * @return int Сколько строк убрано
 	 */
-	public function removeDuplicateTopics( int $groupId ): int {
+	public function removeDuplicateTopics( int $groupId, bool $forUpdate = false ): int {
 		$continued = array();
 		$byLesson  = array();
-		foreach ( $this->groupLessons->listByGroup( $groupId ) as $row ) {
+		foreach ( $this->groupLessons->listByGroup( $groupId, $forUpdate, $forUpdate ) as $row ) {
 			if ( $row->kind->isIndividual() || ! $row->lessonId ) {
 				continue;
 			}

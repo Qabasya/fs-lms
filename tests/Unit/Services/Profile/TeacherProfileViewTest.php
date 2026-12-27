@@ -141,6 +141,8 @@ class TeacherProfileViewTest extends TestCase {
 		$navKeys = array_column( $built['nav'], 'key' );
 		self::assertNotContains( 'groups', $navKeys );
 		self::assertContains( 'groups', $built['screens'] );
+		self::assertNotContains( 'journal', $navKeys );
+		self::assertContains( 'journal', $built['screens'] );
 	}
 
 	public function test_office_gets_substitutions_screen_groups_still_hidden_from_nav(): void {

@@ -36,7 +36,7 @@ export function appendParam(body, key, value) {
     if (typeof Blob !== 'undefined' && value instanceof Blob) {
         body.append(key, value);
     } else if (Array.isArray(value)) {
-        value.forEach((item, i) => appendParam(body, item !== null && typeof item === 'object' ? `${key}[${i}]` : `${key}[]`, item));
+        value.forEach((item, i) => appendParam(body, item !== null && typeof item === 'object' ? `${key}[${i}]` : key.endsWith('[]') ? key : `${key}[]`, item));
     } else if (value !== null && typeof value === 'object') {
         Object.entries(value).forEach(([field, item]) => appendParam(body, `${key}[${field}]`, item));
     } else if (value !== undefined && value !== null) {
@@ -59,6 +59,7 @@ async function request(action, nonce, params) {
         // Код и номер обращения (`ref`) нужны экранам, различающим причину отказа (X-FULL, X-CLOSED …);
         // существующие вызовы читают только `message` и не ломаются.
         const err = new Error(json?.data?.message || (typeof json?.data === 'string' ? json.data : '') || 'Ошибка запроса');
+        err.status = res.status;
         err.code = json?.data?.code || '';
         err.ref = json?.data?.ref || '';
         throw err;

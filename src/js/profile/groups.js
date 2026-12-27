@@ -17,6 +17,7 @@ const STATUS_LABEL = { scheduled: 'запланировано', done: 'пров�
 let root = null;
 let state = null;
 let api = null;
+let rosterRequest = 0;
 
 export function renderGroups(r, handlers = {}) {
     root = r;
@@ -30,21 +31,28 @@ export function renderGroups(r, handlers = {}) {
     };
     api = createApi(state.cfg);
     if (!state.groups.length || !state.cfg) { root.innerHTML = empty('Нет групп', 'За вами не закреплены группы.'); return; }
+    if (handlers.deferLoad) return;
     load();
 }
 
 /** Вызывается из сайдбара (app.js) при выборе группы. */
 export function setGroupsGroup(gid) {
     if (!state) return;
+    if (!state.groups.some(g => String(g.id) === String(gid))) return;
     state.groupId = gid;
     load();
 }
 
 async function load() {
     if (!state.groupId) { root.innerHTML = empty('Нет группы', ''); return; }
+    const request = ++rosterRequest;
+    root.innerHTML = '<div class="rev-loading">Загрузка…</div>';
     try {
-        state.data = await api('getRoster', { group_id: state.groupId });
+        const data = await api('getRoster', { group_id: state.groupId });
+        if (request !== rosterRequest) return;
+        state.data = data;
     } catch (e) {
+        if (request !== rosterRequest) return;
         root.innerHTML = empty('Не удалось загрузить ростер', e.message);
         return;
     }

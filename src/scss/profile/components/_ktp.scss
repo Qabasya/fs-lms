@@ -47,6 +47,23 @@
 .kp-btn[aria-busy="true"] { cursor: progress; }
 .kp-btn[aria-invalid="true"] { border-color: var(--err); color: var(--err); }
 .kp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+// Спокойный пикер в меню и таблицах: при взаимодействии выглядит как обычный.
+.kp-btn.kp-btn--quiet,
+.fs-manage table .kp-btn {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+
+  &:where(:not(:disabled)):is(:hover, :focus-visible, [aria-expanded="true"]) {
+    border-color: var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  &[aria-invalid="true"] { border-color: var(--err); }
+}
+
 .kp-chip { width: rem(28); height: rem(26); border-radius: rem(7); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: rem(11); font-weight: 700; color: var(--ink-inverse); }
 .kp-btn-sm .kp-chip { height: min(#{rem(26)}, calc(#{$control-height} - 2px)); }
 .kp-txt { @include rows.single-line; }
@@ -254,13 +271,16 @@
 
 /* Этап 2 (★): дедлайны работ (T12.3, D13) переехали с клика по всей карточке
    (теперь ведёт в плеер курса) на отдельную иконку верхней строки карточки (.pt-bar). */
-.placed-theme .pt-deadlines {
+.placed-theme .pt-deadlines,
+.placed-theme .pt-journal {
   width: rem(16); height: rem(16);
   display: flex; align-items: center; justify-content: center;
   border: none; background: transparent; padding: 0; color: var(--muted-2);
   cursor: pointer; transition: color $tr, background $tr; border-radius: rem(3);
 }
-.placed-theme .pt-deadlines:hover { color: var(--accent-700); background: var(--accent-soft); }
+
+.placed-theme .pt-deadlines:hover,
+.placed-theme .pt-journal:hover { color: var(--accent-700); background: var(--accent-soft); }
 
 /* T11.1: курс-пикер в пустом состоянии КТП */
 .ke-assign { display: flex; align-items: center; gap: rem(8); margin-top: rem(14); flex-wrap: wrap; justify-content: center; }
@@ -388,3 +408,5 @@
 .ktp-disabled-control { display: inline-flex; }
 .ktp-disabled-control > :disabled { pointer-events: none; }
 .indi-slot .indi-edit:focus-visible { opacity: 1; }
+
+.placed-theme.ktp-return-target { outline: 2px solid var(--accent-700); outline-offset: -2px; }

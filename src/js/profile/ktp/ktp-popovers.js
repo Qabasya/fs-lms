@@ -22,10 +22,10 @@ export function attachDeadlinesClick(el, api) {
 /** Клик по карточке занятия — переход в плеер курса (Этап 2, ★): та же ссылка,
     что у ученика (LearnerService::playerUrl). Занятие без контента — некликабельно.
     getThemes — колбек ядра, читает актуальные темы на момент клика. */
-export function attachPlacedThemeClick(el, getThemes) {
+export function attachPlacedThemeClick(el, getThemes, beforeOpen = () => {}) {
     el.addEventListener('click', () => {
         const t = getThemes().find(x => String(x.group_lesson_id) === el.dataset.glid);
-        if (t && t.player_url) { window.location.href = t.player_url; }
+        if (t && t.player_url) { beforeOpen(t); window.location.href = t.player_url; }
     });
 }
 
@@ -112,11 +112,11 @@ function openRecordingPopover(glid, anchorEl, currentUrl, currentLink, api, relo
     clearBtn?.addEventListener('click', () => save(true));
 }
 
-export function openTopicPicker(anchor, themes, onPick) {
+export function openTopicPicker(anchor, themes, onPick, onCreate = null) {
     const { next, main, supplementary } = topicChoices(themes, anchor.dataset.start);
     const label = t => `${t.n} · ${t.topic || 'Без названия'}${t.lesson_draft ? ' (черновик)' : ''}`;
     const show = topics => openCtxMenu(anchor, topics.map(t => ({ v: t.group_lesson_id, label: label(t) })), onPick);
-    if (!next && !supplementary.length) {
+    if (!onCreate && !next && !supplementary.length) {
         if (main.length) show(main);
         else toast('Нет свободных тем');
         return;
@@ -127,8 +127,10 @@ export function openTopicPicker(anchor, themes, onPick) {
         <button type="button" class="ctx-item on" data-next>${esc(label(next))}</button>`);
     if (others.length) entries.push(`<button type="button" class="ctx-item" data-main>${next ? 'Выбрать другую' : 'Основные темы'}</button>`);
     if (supplementary.length) entries.push('<button type="button" class="ctx-item" data-extra-topics>Дополнительные темы</button>');
+    if (onCreate) entries.push('<button type="button" class="ctx-item" data-create-lesson>＋ Создать новый урок</button>');
     openCtxMenuRaw(entries.join(''), anchor);
     const menu = document.getElementById('profCtxMenu');
+    menu?.querySelector('[data-create-lesson]')?.addEventListener('click', () => { closeCtxMenu(); onCreate(); });
     menu?.querySelector('[data-next]')?.addEventListener('click', () => {
         closeCtxMenu();
         onPick(next.group_lesson_id);

@@ -74,7 +74,9 @@ class ProgramCallbacks extends BaseController {
 		$this->denyIfProgramLocked( $groupId );
 
 		try {
-			$added = $this->assignmentService->assign( $groupId, $courseId, $userId, $policy );
+			$added = $this->hasParam( 'expected_course_id' )
+				? $this->assignmentService->assign( $groupId, $courseId, $userId, $policy, true, $this->sanitizeInt( 'expected_course_id' ) )
+				: $this->assignmentService->assign( $groupId, $courseId, $userId, $policy );
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;

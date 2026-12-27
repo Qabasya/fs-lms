@@ -25,6 +25,7 @@ import { openIndiModal } from './indi-modal.js';
 import { openOffScheduleModal } from './ktp/ktp-offschedule-modal.js';
 import { readNav, saveNav } from './nav-state.js';
 import { ordinaryGroups } from './ordinary-groups.js';
+import { openScheduledLessonEditor, scheduledEditorAddress } from './ktp/scheduled-lesson-editor.js';
 
 let root = null;
 let state = null;
@@ -35,7 +36,7 @@ let calendarRefreshBound = false;
 /* Контекст модуля инд. занятий: общий стейт + колбек меню групп (см. ktp-individual). */
 let indiCtx = null;
 
-export function renderKTP(r) {
+export function renderKTP(r, handlers = {}) {
     root = r;
     const p = window.fsProfile || {};
     state = {
@@ -47,6 +48,8 @@ export function renderKTP(r) {
         groupId: null,
         data:    null,
         changeCourseOpen: false,
+        programView: false,
+        openJournal: handlers.openJournal,
         months:  [],
         cursor:  0,
         dragGlid: null,
@@ -72,10 +75,12 @@ export function renderKTP(r) {
         root.innerHTML = noGroupsHtml();
         return;
     }
+    if (handlers.deferLoad) return;
 
     // Состояние из адреса (nav-state.js): группа и месяц, на которых остановились до ухода в плеер.
     const nav = readNav('ktp');
     state.pendingMonth = nav.m || null;
+    state.selectedLesson = Number(nav.l) || 0;
     if (state.canTeach && nav.g && String(INDI_ID) === nav.g) {
         saveNav('ktp', { g: INDI_ID });
         loadIndividual(indiCtx);
@@ -88,7 +93,7 @@ export function renderKTP(r) {
 
 /** Не оставляем открытым выбор тем со снимком расписания из другой вкладки. */
 export function refreshKtpCalendar() {
-    if (!root?.classList.contains('active') || !state?.groupId || state.groupId === INDI_ID || !state.data) return;
+    if (scheduledEditorAddress() || !root?.classList.contains('active') || !state?.groupId || state.groupId === INDI_ID || !state.data) return;
     closeCtxMenu();
     return reloadCalendar();
 }
@@ -98,15 +103,24 @@ function persistNav() {
     const month = state.months[state.cursor];
     saveNav('ktp', {
         g: state.groupId,
+        l: state.selectedLesson || '',
         m: month && !state.data?.individual ? `${month.y}-${String(month.m + 1).padStart(2, '0')}` : '',
     });
 }
 
 /* Ссылка `?screen=ktp&gid=N` (уведомление «не прикреплена запись»): открыть КТП на этой группе. */
-export function selectKtpGroup(gid, date = '') {
+export function selectKtpView(program) {
+    if (!state || state.programView === program) return;
+    state.programView = program;
+    if (state.data) render();
+}
+
+export function selectKtpGroup(gid, date = '', program = false, lessonId = 0) {
     const g = state && state.groups.find(x => String(x.id) === String(gid));
     if (!g) { toast('Группа недоступна', 'error'); return; }
-    if (g.id === state.groupId && !date) { return; }
+    if (g.id === state.groupId && !date && !lessonId && state.data) { selectKtpView(program); persistNav(); return; }
+    state.programView = program;
+    state.selectedLesson = Number(lessonId) || 0;
     state.groupId = g.id;
     state.changeCourseOpen = false;
     renderGroupLoading();
@@ -177,6 +191,7 @@ function render() {
     const assigned = state.data.assigned;
     const locked = isLocked();
     const open = !!state.data.open;
+    const program = open || state.programView;
     const individual = !!state.data.individual;
     const groupHead = groupBankHeadHtml(groupPickerBtnHtml(g, 'ktpGroupBtn'));
     const changeCourse = assigned ? changeCourseButtonHtml(state.canAssignCourse, locked) : '';
@@ -185,7 +200,7 @@ function render() {
     root.innerHTML = `
     <div class="prof-ktp">
         ${assigned && state.canAssignCourse && state.changeCourseOpen && !locked ? changeCourseHtml() : ''}
-        ${assigned && open ? openProgramHtml(state.data.themes || [], groupHead, changeCourse) : `
+        ${assigned && program ? openProgramHtml(state.data.themes || [], groupHead, changeCourse, open) : `
         <div class="prof-ktp-grid">
             <div class="prof-theme-bank">
                 ${groupHead}
@@ -230,12 +245,13 @@ function render() {
         return changePublication(g.id, locked, publicationBtn);
     };
 
-    if (assigned && !open) {
+    if (assigned && !program) {
         document.getElementById('ktpPrev').onclick = () => shiftMonthBy(-1);
         document.getElementById('ktpNext').onclick = () => shiftMonthBy(1);
         renderBank();
         renderCalendar();
     }
+    if (assigned && program) persistNav();
     if (assigned && state.canAssignCourse && state.changeCourseOpen && !locked) {
         document.getElementById('ktpCancelChange').onclick = () => {
             state.changeCourseOpen = false;
@@ -353,6 +369,7 @@ function renderCalendar() {
         (extraByDate[ds] = extraByDate[ds] || []).push(x);
     });
 
+    const journalLink = canTeachCalendar() && typeof state.openJournal === 'function' && (window.fsProfile?.screens || []).includes('journal') && ordinaryGroups(window.fsProfile?.groups).some(g => String(g.id) === String(state.groupId));
     let cells = '';
     for (const cell of monthCells(y, m)) {
         if ('empty' === cell.type) { cells += `<div class="kal-cell empty"></div>`; continue; }
@@ -374,16 +391,25 @@ function renderCalendar() {
                 ${isHol ? `<span class="kd-tag hol">вых</span>` : ''}
                 ${isLesson && !isHol ? lessonTimesHtml(ds, times, dayThemes, editable) : ''}
             </div>
-            ${dayThemes.map(t => placedThemeHtml(t, state.data.video_enabled, individual, canTeachCalendar(), isLocked())).join('')}
+            ${dayThemes.map(t => placedThemeHtml(t, state.data.video_enabled, individual, canTeachCalendar(), isLocked(), journalLink)).join('')}
             ${(extraByDate[ds] || []).map(x => extraCardHtml(x, canTeachCalendar())).join('')}
         </div>`;
     }
 
     const grid = document.getElementById('ktpGrid');
     grid.innerHTML = cells;
+    grid.querySelectorAll('.pt-journal').forEach(button => button.addEventListener('click', event => {
+        event.stopPropagation();
+        const theme = state.data.themes.find(t => String(t.group_lesson_id) === button.dataset.glid);
+        if (theme) state.openJournal(state.groupId, theme.scheduled_at, theme.group_lesson_id);
+    }));
+    if (state.selectedLesson) {
+        const card = grid.querySelector('.placed-theme[data-glid="' + state.selectedLesson + '"]');
+        if (card) { card.classList.add('ktp-return-target'); card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    }
     // Этап 2 (★): клик по карточке занятия — переход в плеер курса (teacher-режим).
     // Навигация к контенту, не правка структуры/расписания — доступна даже при lock КТП.
-    if (canTeachCalendar()) grid.querySelectorAll('.placed-theme:not(.placed-extra)').forEach(el => attachPlacedThemeClick(el, () => state.data.themes || []));
+    if (canTeachCalendar()) grid.querySelectorAll('.placed-theme:not(.placed-extra)').forEach(el => attachPlacedThemeClick(el, () => state.data.themes || [], t => { state.selectedLesson = Number(t.group_lesson_id); persistNav(); }));
     // Доп. занятие — тот же вход в плеер; ссылку отдаёт сервер в data-url карточки.
     grid.querySelectorAll('.placed-extra[data-url]').forEach(el => el.addEventListener('click', () => { window.location.href = el.dataset.url; }));
     // T12.3: дедлайны — delivery, не структура/расписание — доступны даже при lock КТП (T1.8).
@@ -398,7 +424,15 @@ function renderCalendar() {
         const start = btn.dataset.start;
         openTopicPicker(btn, state.data.themes, glid => {
             if (btn.isConnected) doPin(glid, start.slice(0, 10), start);
-        });
+        }, !individual && !state.data.open && state.data.course_id && !isLocked() && canTeachCalendar() && window.fsProfile?.scheduleAuthor && state.sched.actions?.createScheduledDraft ? () => {
+            if (!btn.isConnected || isLocked() || !canTeachCalendar()) return;
+            const groupId = state.groupId;
+            openScheduledLessonEditor({ api, config: window.fsProfile.scheduleAuthor, groupId, courseId: state.data.course_id, start, onDone: async result => {
+                if (state.groupId !== groupId) return;
+                state.selectedLesson = Number(result.group_lesson_id);
+                await reloadCalendar();
+            } });
+        } : null);
     }));
     // Доп. занятие вне расписания для части группы: не трогает программу и расписание, доступно и при lock КТП.
     if (canTeachCalendar() && !individual && !state.data.open) {
@@ -423,6 +457,7 @@ function renderCalendar() {
 
 /* ── Interactions ─────────────────────────────────────────────────────── */
 function shiftMonthBy(d) {
+    state.selectedLesson = 0;
     state.cursor = shiftMonth(state.cursor, state.months.length, d);
     renderCalendar();
 }
@@ -436,6 +471,7 @@ function openExtraLesson(anchor, day) {
 function openGroupMenu() {
     openGroupPicker(document.getElementById('ktpGroupBtn'), state.groups, state.groupId, id => {
         state.groupId = id;
+        state.selectedLesson = 0;
         state.changeCourseOpen = false;
         state.pendingMonth = null;
         saveNav('ktp', { g: id });

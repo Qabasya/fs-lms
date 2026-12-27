@@ -47,7 +47,6 @@ function createApp( mount ) {
 	let stepEditor    = null; // активный экземпляр createStepEditor() для выбранного урока
 	let initialStepRef = 0;  // step_ref из URL — используется однократно при первом renderLessonEditor
 	let initialStepKey = ''; // step_key из URL (#15-E, deep-link на text/video-шаг без ref)
-	let structureReady = Promise.resolve(); // последнее сохранение структуры (новый модуль)
 	const persist  = createPersistence( { courseId, mount, state, onPublishToggle: () => renderEditor() } );
 
 	if ( courseId > 0 ) {
@@ -691,21 +690,26 @@ function createApp( mount ) {
 		if ( ! point ) { showToast( 'Сначала добавьте модуль', 'error' ); return; }
 		const { mod, afterId } = point;
 		// Модуль мог быть создан только что — ждём, пока структура доедет до сервера.
-		structureReady
-			.then( () => ajax( acts().createLessonInModule, { course_id: courseId, module_id: mod.id, title: 'Новый урок', after_lesson_id: afterId } ) )
+		mount.inert = true;
+		persist.flushStructure()
+			.then( ok => {
+				if ( ! ok ) throw 'Сначала устраните ошибку сохранения структуры.';
+				return persist.mutateStructure( revision => ajax( acts().createLessonInModule, { course_id: courseId, module_id: mod.id, title: 'Новый урок', after_lesson_id: afterId, expected_structure_revision: revision } ) );
+			} )
 			.then( ( node ) => {
 				mod.lessons.splice( insertIndex( mod, afterId ), 0, node );
 				mod.collapsed = false;
 				selectLesson( node.id );
 				showToast( 'Урок добавлен', 'success' );
 			} )
-			.catch( ( msg ) => showToast( msg, 'error' ) );
+			.catch( ( msg ) => showToast( msg, 'error' ) )
+			.finally( () => { mount.inert = false; } );
 	}
 	function addModule() {
 		const mod = { id: tmpKey( 'm' ), title: 'Новый модуль', description: '', collapsed: false, lessons: [] };
 		state.course.modules.push( mod );
 		selectModule( mod.id ); // открыть страницу модуля — задать имя/описание
-		structureReady = persist.saveStructure( 'Модуль добавлен' );
+		persist.saveStructure( 'Модуль добавлен' );
 	}
 
 	async function removeLesson( lesson, module ) {
@@ -764,13 +768,15 @@ function createApp( mount ) {
 			showToast( 'Урок уже в этом модуле', 'info' );
 			return;
 		}
+		mount.inert = true;
 		mod.lessons.splice( insertIndex( mod, afterId ), 0, { id: lessonId, title: '…', published: false, steps: [] } );
 		mod.collapsed = false;
 		renderTree();
-		ajax( acts().saveCourseStructure, { course_id: courseId, modules: persist.structurePayload() } )
-			.then( () => reloadTree( lessonId ) )
+		persist.saveStructure()
+			.then( ok => { if ( ! ok ) throw 'Структура не сохранена.'; return reloadTree( lessonId ); } )
 			.then( () => showToast( 'Урок добавлен в курс', 'success' ) )
-			.catch( ( msg ) => showToast( msg, 'error' ) );
+			.catch( ( msg ) => showToast( msg, 'error' ) )
+			.finally( () => { mount.inert = false; } );
 	}
 
 	// ── импорт уроков из другого предмета: копии с работами и контрольными ──
@@ -798,21 +804,32 @@ function createApp( mount ) {
 	}
 
 	function importLessonsFromSubject( point, lessonIds, force ) {
-		return ajax( acts().importLessonsFromSubject, {
+		mount.inert = true;
+		return persist.flushStructure().then( ok => {
+			if ( ! ok ) throw 'Сначала устраните ошибку сохранения структуры.';
+			return persist.mutateStructure( revision => ajax( acts().importLessonsFromSubject, {
 			course_id:       courseId,
 			module_id:       point.mod.id,
 			lesson_ids:      lessonIds,
 			after_lesson_id: point.afterId,
 			force:           force ? 1 : 0,
+			expected_structure_revision: revision,
+			} ) );
 		} ).then( ( res ) => {
-			if ( 'duplicates' === res.status ) { return confirmRepeatedImport( point, lessonIds, res.duplicates ); }
+			if ( 'duplicates' === res.status ) {
+				mount.inert = false;
+				return confirmRepeatedImport( point, lessonIds, res.duplicates );
+			}
 
 			const first = res.nodes[ 0 ]?.id;
+			// Retain the acknowledged additions even if the follow-up tree read fails.
+			point.mod.lessons.splice( insertIndex( point.mod, point.afterId ), 0, ...res.nodes );
+			if ( first ) selectLesson( first );
 			return reloadTree( first ).then( () => showToast(
 				`Импортировано уроков: ${ res.nodes.length } (копии работ: ${ res.works }, контрольных: ${ res.assessments })`,
 				'success'
 			) );
-		} ).catch( ( msg ) => showToast( msg, 'error' ) );
+		} ).catch( ( msg ) => showToast( msg, 'error' ) ).finally( () => { mount.inert = false; } );
 	}
 
 	// Урок уже импортировался в этот предмет — копия получится ещё одна, спрашиваем автора.

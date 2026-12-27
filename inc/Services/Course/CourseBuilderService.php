@@ -41,10 +41,38 @@ class CourseBuilderService {
 		private readonly SelfPacedContentGuard $selfPacedGuard,
 	) {}
 
+	/** Paginated lesson bank; group forks are excluded by LessonManager. */
+	public function lessonCatalog( string $subject, string $search = '', string $status = '', int $page = 1 ): array {
+		$limit = 50;
+		$allowed = array( 'publish', 'draft', 'private' );
+		$lessons = $this->lessons->getBankBySubject( $subject, array(
+			'status' => in_array( $status, $allowed, true ) ? array( $status ) : $allowed,
+			'search' => $search,
+			'limit' => $limit + 1,
+			'offset' => ( max( 1, $page ) - 1 ) * $limit,
+			'orderby' => array( 'title' => 'ASC', 'ID' => 'ASC' ),
+		) );
+		$index = $this->usage->lessonCourseIndex( $subject );
+		$rows = array();
+		foreach ( array_slice( $lessons, 0, $limit ) as $lesson ) {
+			$error = CoursePublishValidator::lessonContentError( $lesson );
+			$rows[] = array(
+				'id' => $lesson->id,
+				'title' => $lesson->topic,
+				'status' => $lesson->status,
+				'steps_count' => count( $lesson->steps ),
+				'ready' => null === $error,
+				'readiness_error' => $error,
+				'courses' => $index[ $lesson->id ] ?? array(),
+			);
+		}
+		return array( 'rows' => $rows, 'has_more' => count( $lessons ) > $limit );
+	}
+
 	public function catalog( array $subjectKeys ): array {
 		$items = array();
 		foreach ( $subjectKeys as $key ) {
-			foreach ( $this->posts->search( PostTypeResolver::courses( $key ), array( 'limit' => -1 ) ) as $post ) {
+			foreach ( $this->posts->search( PostTypeResolver::courses( $key ), array( 'limit' => -1, 'status' => array( 'publish', 'draft', 'private' ) ) ) as $post ) {
 				$items[] = array( 'id' => $post->ID, 'title' => $post->post_title, 'subject' => $key, 'status' => $post->post_status );
 			}
 		}
@@ -103,6 +131,7 @@ class CourseBuilderService {
 				'title'       => $module->title,
 				'description' => $module->description,
 				'supplementary' => $module->supplementary,
+				'section_id' => $module->sectionId,
 				'lessons'     => $lessons,
 			);
 		}
@@ -118,11 +147,15 @@ class CourseBuilderService {
 			'self_paced_enabled'    => $course->selfPacedEnabled,
 			'audience_subject_keys' => $course->audienceSubjectKeys,
 			'service_group_id'      => $course->serviceGroupId,
+			'meta_revision'        => SelfPacedCourseService::settingsRevision( $course ),
+			'can_edit_access'       => $this->selfPaced->canEditAccess( $course, get_current_user_id() ),
 			'author_id'             => $course->authorId,
 			'author_name'           => $author_name,
 			'thumbnail'             => get_the_post_thumbnail_url( $course->id, 'medium' ) ?: '',
 			'thumbnail_id'          => (int) get_post_thumbnail_id( $course->id ), // аватар курса: 0 — не задан
 			'modules'               => $modules,
+			'sections'              => $course->sections,
+			'structure_revision'    => $course->structureRevision(),
 			// Эпик 15 (follow-up П6): курс уже ведётся открытой группой, но содержит
 			// контент без автопроверки — предупреждение автору (новые уроки в открытую
 			// группу не дозальются, syncCourseLessons такую группу пропускает).
@@ -161,20 +194,30 @@ class CourseBuilderService {
 	 *
 	 * @return bool
 	 */
-	public function saveStructure( int $courseId, array $rawModules ): bool {
+	public function saveStructure( int $courseId, array $rawModules, ?array $sections = null, ?string $expectedRevision = null, ?string &$savedRevision = null ): bool {
 		$course = $this->courses->get( $courseId );
 		if ( null === $course ) {
 			return false;
 		}
 
+		$this->assertStructureRevision( $course, $expectedRevision );
+		$sections ??= $course->sections;
+		$sectionIds = array_column( $sections, 'id' );
+		$previous = array_column( $course->modules, null, 'id' );
 		$modules = array();
 		foreach ( $rawModules as $raw ) {
 			if ( ! is_array( $raw ) ) {
 				continue;
 			}
+			$id = (string) ( $raw['id'] ?? '' ) ?: $this->generateId( 'm' );
+			$section = (string) ( $raw['section_id'] ?? ( $previous[ $id ]->sectionId ?? '' ) );
+			if ( ! in_array( $section, $sectionIds, true ) || ! empty( $raw['supplementary'] ) ) {
+				$section = '';
+			}
 			$modules[] = ModuleDTO::fromArray(
 				array(
-					'id'          => (string) ( $raw['id'] ?? '' ) ?: $this->generateId( 'm' ),
+					'id'          => $id,
+					'section_id'  => $section,
 					'title'       => (string) ( $raw['title'] ?? '' ),
 					'description' => (string) ( $raw['description'] ?? '' ),
 					'supplementary' => ! empty( $raw['supplementary'] ),
@@ -183,7 +226,44 @@ class CourseBuilderService {
 			);
 		}
 
-		return $this->courses->update( $courseId, $this->withModules( $course, $modules ) );
+		$savedRevision = $this->persistModules( $course, $modules, $sections );
+		return null !== $savedRevision;
+	}
+
+	/** Recheck the read snapshot under the same row lock as course settings. */
+	private function persistModules( CourseDTO $snapshot, array $modules, ?array $sections = null ): ?string {
+		$id = $snapshot->id;
+		try {
+			return $this->groups->withCourseTransaction( $id, function () use ( $id, $snapshot, $modules, $sections ): ?string {
+				$this->posts->clearCache( $id );
+				$current = $this->courses->get( $id );
+				if ( null === $current ) {
+					return null;
+				}
+				$this->assertStructureRevision( $current, $snapshot->structureRevision() );
+				return $this->saveModulesLocked( $current, $modules, $sections );
+			} );
+		} finally {
+			$this->posts->clearCache( $id );
+		}
+	}
+
+	private function saveModulesLocked( CourseDTO $current, array $modules, ?array $sections = null ): string {
+		$candidate = $this->withModules( $current, $modules, $sections );
+		if ( ! $this->courses->saveStructure( $current->id, $candidate ) ) {
+			throw new \RuntimeException( 'Не удалось сохранить структуру курса.' );
+		}
+		return $candidate->structureRevision();
+	}
+
+	public function structureRevision( int $courseId ): ?string {
+		return $this->courses->get( $courseId )?->structureRevision();
+	}
+
+	private function assertStructureRevision( CourseDTO $course, ?string $expected ): void {
+		if ( null !== $expected && ! hash_equals( $course->structureRevision(), $expected ) ) {
+			throw new \InvalidArgumentException( 'Структура курса изменилась в другой вкладке. Обновите курс.' );
+		}
 	}
 
 	/**
@@ -196,15 +276,55 @@ class CourseBuilderService {
 	 *
 	 * @return array<string, mixed>|null Нода урока для дерева, либо null.
 	 */
-	public function createLessonInModule( int $courseId, string $moduleId, string $title, int $afterLessonId = 0 ): ?array {
+	public function createLessonInModule( int $courseId, string $moduleId, string $title, int $afterLessonId = 0, ?string $expectedRevision = null ): ?array {
 		$course = $this->courses->get( $courseId );
 		if ( null === $course ) {
 			return null;
 		}
 
+		$this->assertStructureRevision( $course, $expectedRevision );
+		if ( ! in_array( $moduleId, array_column( $course->modules, 'id' ), true ) ) {
+			return null;
+		}
+		$lessonId = 0;
+		try {
+			return $this->groups->withCourseTransaction( $courseId, function () use ( $course, $moduleId, $title, $afterLessonId, &$lessonId ): ?array {
+				$current = $this->courses->get( $course->id, true );
+				if ( null === $current ) {
+					return null;
+				}
+				$this->assertStructureRevision( $current, $course->structureRevision() );
+				$lessonId = $this->createLessonDraft( $current->subjectKey, $title );
+				if ( $lessonId <= 0 ) {
+					return null;
+				}
+				$modules = $this->insertLessonIds( $current, $moduleId, array( $lessonId ), $afterLessonId );
+				$revision = $this->saveModulesLocked( $current, $modules );
+				$created = $this->lessons->get( $lessonId );
+				if ( null === $created ) {
+					throw new \RuntimeException( 'Не удалось загрузить созданный урок.' );
+				}
+				return $this->lessonNode( $created ) + array( 'structure_revision' => $revision );
+			} );
+		} finally {
+			$this->posts->clearCache( $courseId );
+			if ( $lessonId > 0 ) {
+				$this->posts->clearCache( $lessonId );
+			}
+		}
+	}
+
+	/** Create an editable draft without adding it to a shared course or group. */
+	public function createDetachedLesson( string $subjectKey, string $title ): ?array {
+		$lessonId = $this->createLessonDraft( $subjectKey, $title );
+		$lesson = $lessonId > 0 ? $this->lessons->get( $lessonId ) : null;
+		return $lesson ? $this->lessonNode( $lesson ) : null;
+	}
+
+	private function createLessonDraft( string $subjectKey, string $title ): int {
 		$lessonDto = LessonDTO::fromArray(
 			array(
-				'subject_key' => $course->subjectKey,
+				'subject_key' => $subjectKey,
 				'topic'       => '' !== $title ? $title : 'Новый урок',
 				'steps'       => array(
 					array(
@@ -221,36 +341,53 @@ class CourseBuilderService {
 			)
 		);
 
-		$lessonId = $this->lessons->create( $course->subjectKey, $lessonDto );
-		if ( $lessonId <= 0 ) {
-			return null;
-		}
+		return $this->lessons->create( $subjectKey, $lessonDto );
+	}
 
+	private function insertLessonIds( CourseDTO $course, string $moduleId, array $newIds, int $afterLessonId ): array {
 		$modules = array();
-		$added   = false;
 		foreach ( $course->modules as $module ) {
 			$lessonIds = $module->lessonIds;
 			if ( $module->id === $moduleId ) {
 				$pos = $afterLessonId > 0 ? array_search( $afterLessonId, $lessonIds, true ) : false;
-				if ( false === $pos ) {
-					$lessonIds[] = $lessonId;
-				} else {
-					array_splice( $lessonIds, $pos + 1, 0, array( $lessonId ) );
-				}
-				$added = true;
+				array_splice( $lessonIds, false === $pos ? count( $lessonIds ) : $pos + 1, 0, $newIds );
 			}
 			$modules[] = $module->withLessonIds( $lessonIds );
 		}
+		return $modules;
+	}
 
-		if ( ! $added && ! empty( $modules ) ) {
-			$last                                  = $modules[ array_key_last( $modules ) ];
-			$modules[ array_key_last( $modules ) ] = $last->withLessonIds( array_merge( $last->lessonIds, array( $lessonId ) ) );
+	/** Append the same authored draft on retry, never create a second lesson. */
+	public function attachDraftLesson( int $courseId, string $moduleId, int $lessonId, int $actor ): void {
+		$course = $this->courses->get( $courseId );
+		$lesson = $this->lessons->get( $lessonId );
+		if ( ! $course || ! $lesson || $lesson->subjectKey !== $course->subjectKey || $lesson->authorId !== $actor || 'draft' !== $lesson->status ) {
+			throw new \InvalidArgumentException( 'Черновик недоступен.' );
 		}
+		$modules = array();
+		$found = false;
+		foreach ( $course->modules as $module ) {
+			if ( in_array( $lessonId, $module->lessonIds, true ) ) {
+				if ( $module->id !== $moduleId ) {
+					throw new \InvalidArgumentException( 'Урок уже находится в другом модуле.' );
+				}
+				return;
+			}
+			if ( $module->id === $moduleId ) {
+				$found = true;
+				$module = $module->withLessonIds( array_merge( $module->lessonIds, array( $lessonId ) ) );
+			}
+			$modules[] = $module;
+		}
+		if ( ! $found || null === $this->persistModules( $course, $modules ) ) {
+			throw new \InvalidArgumentException( 'Модуль или структура курса изменились. Черновик сохранён, повторите операцию.' );
+		}
+	}
 
-		$this->courses->update( $courseId, $this->withModules( $course, $modules ) );
-
-		$created = $this->lessons->get( $lessonId );
-		return null !== $created ? $this->lessonNode( $created ) : null;
+	/** Use the same step node and shared-reference rules as in the main editor. */
+	public function detachedLessonNode( int $lessonId ): ?array {
+		$lesson = $this->lessons->get( $lessonId );
+		return $lesson ? $this->lessonNode( $lesson, $this->usage->sharedStepRefs( $lesson->subjectKey ) ) : null;
 	}
 
 	/**
@@ -270,12 +407,32 @@ class CourseBuilderService {
 	 * @return array{status: string, duplicates?: array<int, array{id: int, title: string}>, nodes?: array<int, array<string, mixed>>, works?: int, assessments?: int}|null
 	 *         null — курса нет или импортировать нечего.
 	 */
-	public function importLessonsFromSubject( int $courseId, string $moduleId, array $sourceLessonIds, int $afterLessonId = 0, bool $force = false ): ?array {
+	public function importLessonsFromSubject( int $courseId, string $moduleId, array $sourceLessonIds, int $afterLessonId = 0, bool $force = false, ?string $expectedRevision = null ): ?array {
 		$course = $this->courses->get( $courseId );
-		if ( null === $course ) {
+		if ( null === $course || ! in_array( $moduleId, array_map( static fn( ModuleDTO $module ): string => $module->id, $course->modules ), true ) ) {
 			return null;
 		}
 
+		$this->assertStructureRevision( $course, $expectedRevision );
+		$createdIds = array();
+		try {
+			return $this->groups->withCourseTransaction( $courseId, function () use ( $course, $moduleId, $sourceLessonIds, $afterLessonId, $force, &$createdIds ): ?array {
+				$current = $this->courses->get( $course->id, true );
+				if ( null === $current ) {
+					return null;
+				}
+				$this->assertStructureRevision( $current, $course->structureRevision() );
+				return $this->importLessonsLocked( $current, $moduleId, $sourceLessonIds, $afterLessonId, $force, $createdIds );
+			} );
+		} finally {
+			$this->posts->clearCache( $courseId );
+			foreach ( $createdIds as $id ) {
+				$this->posts->clearCache( $id );
+			}
+		}
+	}
+
+	private function importLessonsLocked( CourseDTO $course, string $moduleId, array $sourceLessonIds, int $afterLessonId, bool $force, array &$createdIds ): ?array {
 		$sources = $this->importableLessons( $sourceLessonIds );
 		if ( array() === $sources ) {
 			return null;
@@ -300,40 +457,28 @@ class CourseBuilderService {
 			}
 		}
 
-		$imported = $this->cloneService->importLessons( $ids, $course->subjectKey );
+		$imported = $this->cloneService->importLessons( $ids, $course->subjectKey, $createdIds );
 		$newIds   = array_values( $imported['lessons'] );
-		if ( array() === $newIds ) {
-			return null;
+		if ( array_diff( $ids, array_keys( $imported['lessons'] ) ) ) {
+			throw new \InvalidArgumentException( 'Не удалось импортировать все выбранные уроки. Изменения не сохранены.' );
 		}
 
-		$modules = array();
-		$added   = false;
-		foreach ( $course->modules as $module ) {
-			$lessonIds = $module->lessonIds;
-			if ( $module->id === $moduleId ) {
-				$pos = $afterLessonId > 0 ? array_search( $afterLessonId, $lessonIds, true ) : false;
-				array_splice( $lessonIds, false === $pos ? count( $lessonIds ) : $pos + 1, 0, $newIds );
-				$added = true;
-			}
-			$modules[] = $module->withLessonIds( $lessonIds );
-		}
-		if ( ! $added && ! empty( $modules ) ) {
-			$last                                  = $modules[ array_key_last( $modules ) ];
-			$modules[ array_key_last( $modules ) ] = $last->withLessonIds( array_merge( $last->lessonIds, $newIds ) );
-		}
-
-		$this->courses->update( $courseId, $this->withModules( $course, $modules ) );
+		$modules = $this->insertLessonIds( $course, $moduleId, $newIds, $afterLessonId );
+		$revision = $this->saveModulesLocked( $course, $modules );
 
 		$nodes = array();
+		$sharedRefs = $this->usage->sharedStepRefs( $course->subjectKey );
 		foreach ( $newIds as $newId ) {
 			$created = $this->lessons->get( $newId );
-			if ( null !== $created ) {
-				$nodes[] = $this->lessonNode( $created );
+			if ( null === $created ) {
+				throw new \RuntimeException( 'Не удалось загрузить импортированный урок.' );
 			}
+			$nodes[] = $this->lessonNode( $created, $sharedRefs );
 		}
 
 		return array(
 			'status'      => 'imported',
+			'structure_revision' => $revision,
 			'nodes'       => $nodes,
 			'works'       => $imported['works'],
 			'assessments' => $imported['assessments'],
@@ -351,7 +496,7 @@ class CourseBuilderService {
 		$result = array();
 		foreach ( array_unique( array_map( 'intval', $lessonIds ) ) as $id ) {
 			$post = $id > 0 ? $this->posts->get( $id ) : null;
-			if ( ! $post instanceof \WP_Post || ! PostTypeResolver::isLessonPostType( $post->post_type ) ) {
+			if ( ! $post instanceof \WP_Post || ! PostTypeResolver::isLessonPostType( $post->post_type ) || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
 				continue;
 			}
 			if ( '' !== (string) $this->posts->getMeta( $id, PostMetaName::ForkedForGroup->value ) ) {
@@ -361,6 +506,29 @@ class CourseBuilderService {
 		}
 
 		return $result;
+	}
+
+	/** Только доступные для импорта уроки; групповые копии и удалённые уроки не показываем. */
+	public function previewLesson( int $lessonId ): ?array {
+		if ( array() === $this->importableLessons( array( $lessonId ) ) ) {
+			return null;
+		}
+		$lesson = $this->lessons->get( $lessonId );
+		if ( null === $lesson ) {
+			return null;
+		}
+		$node = $this->lessonNode( $lesson );
+		foreach ( $node['steps'] as &$step ) {
+			$text = match ( $step['type'] ) {
+				'text' => $step['payload']['content'] ?? '',
+				'video' => $step['payload']['description'] ?? '',
+				default => '',
+			};
+			$step['excerpt'] = trim( html_entity_decode( wp_strip_all_tags( (string) $text ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+			unset( $step['payload'] );
+		}
+		unset( $step );
+		return $node;
 	}
 
 	/**
@@ -378,10 +546,9 @@ class CourseBuilderService {
 			return false;
 		}
 
-		$this->posts->update( $lessonId, array( 'post_title' => '' !== $title ? $title : 'Без названия' ) );
-		$this->posts->updateStatus( $lessonId, $published ? 'publish' : 'draft' );
-
-		return true;
+		$status = $published ? 'publish' : 'draft';
+		return $this->posts->update( $lessonId, array( 'post_title' => '' !== $title ? $title : 'Без названия', 'post_status' => $status ) )
+			&& $status === $this->posts->get( $lessonId )?->post_status;
 	}
 
 	/**
@@ -391,7 +558,7 @@ class CourseBuilderService {
 	 *
 	 * @return bool
 	 */
-	public function updateCourseMeta( int $courseId, ?string $title, ?string $status, int $authorId = 0, ?int $thumbnailId = null, ?bool $selfPacedEnabled = null, ?array $audienceSubjectKeys = null ): bool {
+	public function updateCourseMeta( int $courseId, ?string $title, ?string $status, int $authorId = 0, ?int $thumbnailId = null, ?bool $selfPacedEnabled = null, ?array $audienceSubjectKeys = null, ?string $expectedRevision = null ): bool {
 		$post = $this->posts->get( $courseId );
 		if ( null === $post || ! PostTypeResolver::isCoursePostType( $post->post_type ) ) {
 			return false;
@@ -430,7 +597,8 @@ class CourseBuilderService {
 				}
 
 				return true;
-			}
+			},
+			$expectedRevision
 		);
 	}
 
@@ -468,6 +636,7 @@ class CourseBuilderService {
 			'id'        => $lesson->id,
 			'title'     => $lesson->topic,
 			'published' => 'publish' === $lesson->status,
+			'steps_revision' => $lesson->stepsRevision(),
 			'steps'     => array_map( fn( StepDTO $step ): array => $this->stepNode( $step, $this->isSharedStep( $step, $lesson->id, $sharedRefs ) ), $lesson->steps ),
 		);
 	}
@@ -559,7 +728,7 @@ class CourseBuilderService {
 	 *
 	 * @return CourseDTO
 	 */
-	private function withModules( CourseDTO $course, array $modules ): CourseDTO {
+	private function withModules( CourseDTO $course, array $modules, ?array $sections = null ): CourseDTO {
 		$candidate = new CourseDTO(
 			id             : $course->id,
 			subjectKey     : $course->subjectKey,
@@ -571,6 +740,7 @@ class CourseBuilderService {
 			selfPacedEnabled: $course->selfPacedEnabled,
 			audienceSubjectKeys: $course->audienceSubjectKeys,
 			serviceGroupId: $course->serviceGroupId,
+			sections: $sections ?? $course->sections,
 		);
 		$this->selfPacedGuard->assertCourse( $candidate );
 		return $candidate;

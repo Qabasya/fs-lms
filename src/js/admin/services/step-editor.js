@@ -1,3 +1,4 @@
+import { createWriteQueue } from '../../common/write-queue.js';
 import { WORK_NAMES, suggestWorkTitle } from '../modules/work-title.js';
 import '../_types.js';
 import { stepIcon, icoPlus, icoX } from '../../common/icons.js';
@@ -7,6 +8,16 @@ import { ConfirmModal } from '../modals/confirm-modal.js';
 import { openPicker } from '../modules/picker.js';
 import { ajax, acts, tmpKey } from './step-ajax.js';
 import { inlineEditor, destroyTiny } from './step-editors/inline-editor.js';
+import { registerLectureBlocks as wireLectureBlocks } from './step-editors/lecture-blocks.js';
+import { LectureCodeModal } from '../modals/lecture-code-modal.js';
+import { LectureImageModal } from '../modals/lecture-image-modal.js';
+
+const lessonQueues = new WeakMap();
+
+const registerLectureBlocks = editor => wireLectureBlocks(editor, {
+	openCode: initial => LectureCodeModal.open(initial),
+	openImage: initial => LectureImageModal.open(initial),
+});
 import { refEditor } from './step-editors/ref-editor.js';
 
 /* global fs_lms_vars */
@@ -102,6 +113,8 @@ export function createStepEditor( opts ) {
 	let saveTimer = null;
 	// Держатель id активного TinyMCE — общий с inlineEditor/destroyTiny (step-editors/inline-editor.js).
 	const tinyState = { id: null };
+	if ( ! lessonQueues.has( lesson ) ) lessonQueues.set( lesson, createWriteQueue() );
+	const queue = lessonQueues.get( lesson );
 	let dragKey   = null;
 
 	if ( opts.initialStepRef ) {
@@ -117,7 +130,10 @@ export function createStepEditor( opts ) {
 
 	render();
 
-	return { destroy: () => destroyTiny( tinyState ) };
+	return { destroy: () => {
+		destroyTiny( tinyState );
+		if ( saveTimer ) saveSteps();
+	} };
 
 	// ── статус ──
 	function setStatus( text ) {
@@ -220,7 +236,7 @@ export function createStepEditor( opts ) {
 
 		const ed = body.querySelector( '[data-step-editor]' );
 		if ( meta.inline ) {
-			inlineEditor( ed, step, { tinyState, scheduleSave } );
+			inlineEditor( ed, step, { tinyState, scheduleSave, registerLectureBlocks } );
 		} else {
 			refEditor( ed, step, {
 				stepMeta,
@@ -334,13 +350,26 @@ export function createStepEditor( opts ) {
 
 	// ══════════ PERSISTENCE ══════════
 	function payloadForSave() {
-		return lesson.steps.map( ( s ) => ( { key: s.key, type: s.type, payload: s.payload } ) );
+		return lesson.steps.map( ( s ) => ( { key: s.key, type: s.type, payload: s.payload, work_type: s.work_type } ) );
 	}
 	function saveSteps() {
 		if ( ! lesson.id ) { return; }
+		if ( ! lesson.steps_revision ) {
+			showToast( 'Обновите страницу, чтобы загрузить актуальные шаги урока.', 'error' );
+			return;
+		}
+		clearTimeout( saveTimer );
+		saveTimer = null;
+		tinyState.flush?.();
+		clearTimeout( saveTimer );
+		saveTimer = null;
 		setStatus( 'Сохранение…' );
-		ajax( acts().saveLessonSteps, { lesson_id: lesson.id, subject_key: subjectKey, steps: payloadForSave() } )
-			.then( () => setStatus( 'Все изменения сохранены' ) )
+		queue( async () => {
+			const data = await ajax( acts().saveLessonSteps, { lesson_id: lesson.id, subject_key: subjectKey,
+				steps: payloadForSave(), expected_steps_revision: lesson.steps_revision } );
+			lesson.steps_revision = data.steps_revision;
+			setStatus( 'Все изменения сохранены' );
+		} )
 			.catch( ( msg ) => { setStatus( 'Ошибка сохранения' ); showToast( msg || 'Ошибка', 'error' ); } );
 	}
 	function scheduleSave() {

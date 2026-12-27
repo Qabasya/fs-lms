@@ -21,11 +21,16 @@ final class ProfileNavigation {
 	/** @return array<string,array{label:string,start:string,nav:array,screens?:array,settings?:array,logs?:array,users?:array}> */
 	public function zones( int $userId, array $screens, array $nav ): array {
 		$zones = array();
-		if ( array() !== $screens ) {
-			$zones['learn'] = array( 'label' => 'Обучение', 'start' => $screens[0], 'nav' => $nav );
-		}
 		$roles = (array) ( get_userdata( $userId )->roles ?? array() );
-		if ( in_array( UserRole::FSMethodist->value, $roles, true ) && user_can( $userId, Capability::AuthorLmsCourses->value ) ) {
+		if ( array() !== $screens ) {
+			$label = match ( true ) {
+				in_array( UserRole::FSTeacher->value, $roles, true ) || in_array( 'administrator', $roles, true ) => 'Преподаватель',
+				$screens === array( 'ktp' ) => 'КТП и расписание',
+				default => 'Обучение',
+			};
+			$zones['learn'] = array( 'label' => $label, 'start' => $screens[0], 'nav' => $nav );
+		}
+		if ( UserRole::hasMethodistRole( $roles ) && user_can( $userId, Capability::AuthorLmsCourses->value ) ) {
 			$zones['methodist'] = array(
 				'label'   => 'Методист',
 				'start'   => 'course-builder',
@@ -60,7 +65,7 @@ final class ProfileNavigation {
 			);
 		}
 		$zones['manage'] = array(
-			'label'    => 'Управление',
+			'label'    => 'Администратор',
 			'start'    => 'manage-home',
 			'nav'      => $links,
 			'screens'  => array( 'manage-home', 'manage-settings', 'manage-print' ),

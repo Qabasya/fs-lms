@@ -52,7 +52,7 @@ class LessonCallbacks extends BaseController {
 		}
 
 		$this->success(
-			$this->authoringService->getWorkCandidates( $subject_key, $work_type, $scope, $search )
+			$this->authoringService->getWorkCandidates( $subject_key, $work_type, $scope, $search, max( 1, $this->sanitizeInt( 'page' ) ) )
 		);
 	}
 
@@ -177,6 +177,11 @@ class LessonCallbacks extends BaseController {
 			return;
 		}
 
+		$expected = $this->hasParam( 'expected_steps_revision' ) ? $this->sanitizeText( 'expected_steps_revision' ) : null;
+		if ( null !== $expected && ! hash_equals( $lesson->stepsRevision(), $expected ) ) {
+			$this->error( 'Шаги урока изменились в другой вкладке. Обновите урок перед сохранением.' );
+			return;
+		}
 		$sanitized = array_map( array( $this->authoringService, 'sanitizeStep' ), $raw_steps );
 		// Предмет берём из самого урока (тип поста), а не из клиентского subject_key —
 		// чтобы проверка принадлежности ref не опиралась на подделываемый ввод (Р0.7).
@@ -194,23 +199,31 @@ class LessonCallbacks extends BaseController {
 
 		$dto = new LessonDTO(
 			id        : $lesson_id,
-			subjectKey: $subject_key,
+			subjectKey: $lesson->subjectKey,
 			topic     : $lesson->topic,
 			steps     : $steps,
 			authorId  : $lesson->authorId,
 			status    : $lesson->status,
 		);
-		if ( $this->visibilityService->capturesRankingAssignments() ) {
-			if ( ! $this->visibilityService->saveStepsWithHistory( $lesson_id, $dto ) ) {
-				$this->error( 'Не удалось сохранить шаги урока.' );
-				return;
+		try {
+			if ( $this->visibilityService->capturesRankingAssignments() ) {
+				if ( ! $this->visibilityService->saveStepsWithHistory( $lesson_id, $dto, $lesson->stepsRevision() ) ) {
+					$this->error( 'Не удалось сохранить шаги урока.' );
+					return;
+				}
+			} else {
+				if ( ! $this->lessonManager->saveSteps( $lesson_id, $dto, $lesson->stepsRevision() ) ) {
+					$this->error( 'Не удалось сохранить шаги урока.' );
+					return;
+				}
+				// Уже открытым для групп занятиям — доложить новые работы урока (copy-on-publish).
+				$this->visibilityService->syncExtraWorksForOpenOccurrences( $lesson_id );
 			}
-		} else {
-			$this->lessonManager->update( $lesson_id, $dto );
-			// Уже открытым для групп занятиям — доложить новые работы урока (copy-on-publish).
-			$this->visibilityService->syncExtraWorksForOpenOccurrences( $lesson_id );
-		}
 
-		$this->success( array( 'count' => count( $steps ) ) );
+		} catch ( \InvalidArgumentException $error ) {
+			$this->error( $error->getMessage() );
+			return;
+		}
+		$this->success( array( 'count' => count( $steps ), 'steps_revision' => $dto->stepsRevision() ) );
 	}
 }

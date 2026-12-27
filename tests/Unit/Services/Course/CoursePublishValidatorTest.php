@@ -52,6 +52,15 @@ class CoursePublishValidatorTest extends TestCase {
 		self::assertNull( $this->validator->firstEmptyStepError( 1 ) );
 	}
 
+	public function test_lesson_without_steps_blocks_course_and_lesson_publication(): void {
+		$this->courseWithLesson();
+		$this->lessons->method( 'get' )->willReturn( new LessonDTO(
+			id: 10, subjectKey: 'inf', topic: 'Урок', steps: array(), authorId: 1, status: 'draft',
+		) );
+		self::assertNotNull( $this->validator->firstEmptyStepError( 1 ) );
+		self::assertSame( $this->validator->firstEmptyStepError( 1 ), $this->validator->firstEmptyLessonStepError( 10 ) );
+	}
+
 	public function test_video_step_with_url_ok(): void {
 		$this->courseWithLesson();
 		$this->lessonWithStep( new StepDTO( 's1', StepType::Video, array( 'url' => 'https://s3.example.com/v.mp4' ) ) );

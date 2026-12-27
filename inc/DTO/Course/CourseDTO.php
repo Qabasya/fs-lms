@@ -37,6 +37,7 @@ readonly class CourseDTO {
 		public bool $selfPacedEnabled = false,
 		public array $audienceSubjectKeys = array(),
 		public int $serviceGroupId = 0,
+		public array $sections = array(),
 	) {}
 
 	public static function fromPost( \WP_Post $post, array $meta, array $access = array() ): self {
@@ -51,6 +52,7 @@ readonly class CourseDTO {
 			selfPacedEnabled: (bool) ( $access['self_paced_enabled'] ?? false ),
 			audienceSubjectKeys: (array) ( $access['audience_subject_keys'] ?? array() ),
 			serviceGroupId: (int) ( $access['service_group_id'] ?? 0 ),
+			sections: is_array( $meta['sections'] ?? null ) ? $meta['sections'] : array(),
 		);
 	}
 
@@ -66,6 +68,7 @@ readonly class CourseDTO {
 			selfPacedEnabled: (bool) ( $data['self_paced_enabled'] ?? false ),
 			audienceSubjectKeys: is_array( $data['audience_subject_keys'] ?? null ) ? array_values( $data['audience_subject_keys'] ) : array(),
 			serviceGroupId: (int) ( $data['service_group_id'] ?? 0 ),
+			sections: is_array( $data['sections'] ?? null ) ? $data['sections'] : array(),
 		);
 	}
 
@@ -81,7 +84,12 @@ readonly class CourseDTO {
 			'self_paced_enabled'    => $this->selfPacedEnabled,
 			'audience_subject_keys' => $this->audienceSubjectKeys,
 			'service_group_id'      => $this->serviceGroupId,
+			... ( array() !== $this->sections ? array( 'sections' => $this->sections ) : array() ),
 		);
+	}
+
+	public function structureRevision(): string {
+		return hash( 'sha256', serialize( array( $this->sections, ModuleDTO::toList( $this->modules ) ) ) );
 	}
 
 	public function isEmpty(): bool {

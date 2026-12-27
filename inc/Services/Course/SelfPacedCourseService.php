@@ -39,28 +39,40 @@ class SelfPacedCourseService {
 	 * @throws \InvalidArgumentException Editor is outside the course scope.
 	 */
 	public function assertEditor( CourseDTO $course, int $userId ): void {
-		if ( $course->authorId !== $userId
-			&& ! user_can( $userId, Capability::Admin->value ) ) {
+		if ( ! $this->canEditAccess( $course, $userId ) ) {
 			throw new \InvalidArgumentException( 'Изменять доступ может только автор курса или администратор.' );
 		}
 	}
 
-	/** Save an optional access patch and course details in the same transaction. */
-	public function save( int $courseId, ?bool $enabled, ?array $audience, int $actorId, callable $saveDetails ): bool {
-		return $this->groups->withSelfPacedLifecycleLock( fn(): bool => $this->saveLocked( $courseId, $enabled, $audience, $actorId, $saveDetails ) );
+	public function canEditAccess( CourseDTO $course, int $userId ): bool {
+		return $course->authorId === $userId || user_can( $userId, Capability::Admin->value );
 	}
 
-	private function saveLocked( int $courseId, ?bool $enabled, ?array $audience, int $actorId, callable $saveDetails ): bool {
+	/** Revision of the fields editable in the course settings, independent of lesson content. */
+	public static function settingsRevision( CourseDTO $course ): string {
+		return hash( 'sha256', serialize( array( $course->title, $course->status, $course->authorId,
+			$course->selfPacedEnabled, $course->audienceSubjectKeys, $course->serviceGroupId, (int) get_post_thumbnail_id( $course->id ) ) ) );
+	}
+
+	/** Save an optional access patch and course details in the same transaction. */
+	public function save( int $courseId, ?bool $enabled, ?array $audience, int $actorId, callable $saveDetails, ?string $expectedRevision = null ): bool {
+		return $this->groups->withSelfPacedLifecycleLock( fn(): bool => $this->saveLocked( $courseId, $enabled, $audience, $actorId, $saveDetails, $expectedRevision ) );
+	}
+
+	private function saveLocked( int $courseId, ?bool $enabled, ?array $audience, int $actorId, callable $saveDetails, ?string $expectedRevision ): bool {
 		$this->subjects->refreshCache();
 		$this->periods->refreshCache();
 		try {
 			return $this->groups->withCourseTransaction(
 				$courseId,
-				function () use ( $courseId, $enabled, $audience, $actorId, $saveDetails ): bool {
+				function () use ( $courseId, $enabled, $audience, $actorId, $saveDetails, $expectedRevision ): bool {
 					$this->posts->clearCache( $courseId );
 					$course = $this->courses->get( $courseId );
 					if ( null === $course ) {
 						throw new \InvalidArgumentException( 'Курс не найден.' );
+					}
+					if ( null !== $expectedRevision && ! hash_equals( self::settingsRevision( $course ), $expectedRevision ) ) {
+						throw new \InvalidArgumentException( 'Настройки курса изменились в другой вкладке. Закройте настройки, обновите курс и повторите.' );
 					}
 					if ( null !== $enabled || null !== $audience || $course->selfPacedEnabled ) {
 						$this->assertEditor( $course, $actorId );
@@ -114,7 +126,7 @@ class SelfPacedCourseService {
 						|| (int) $group->self_paced_course_id !== $courseId ) {
 							throw new \RuntimeException( 'Служебная группа несовместима с курсом.' );
 						}
-						$this->assignment->assign( $groupId, $courseId, $actorId, AssignmentPolicy::Append, false );
+						$this->assignment->assign( $groupId, $courseId, $actorId, AssignmentPolicy::Append, false, withinCourseTransaction: true );
 						$present = array_map( static fn( $row ): int => $row->lessonId, $this->lessons->listByGroup( $groupId ) );
 						if ( array_diff( $course->lessonIds(), $present ) ) {
 							throw new \RuntimeException( 'Программа служебной группы подготовлена не полностью.' );

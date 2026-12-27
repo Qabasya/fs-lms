@@ -1,17 +1,27 @@
 import { createApi } from '../api.js';
 import { esc, toast, openCtxMenuRaw, closeCtxMenu } from '../utils.js';
-import { openOptionPicker } from '../picker.js';
+import { openOptionPicker, pickerButtonHtml } from '../picker.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { wireSortable } from '../home-customization.js';
-import { courseStructure } from '../../common/course-structure.js';
+import { courseStructure, moveCourseLesson, orderCourseModules } from '../../common/course-structure.js';
 import { builderView, button, field, types, stepPicker } from './view.js';
 import { workPanel } from './work.js';
+import { lessonBank } from './lesson-bank.js';
+import { mountLessonLibrary } from './lesson-library.js';
+import { materialBank } from './material-bank.js';
+import { courseStatuses, courseSettingsPatch, mountAssignmentPanel } from './course-settings.js';
+import { lectureDialogs } from './lecture-dialogs.js';
+import { registerLectureBlocks } from '../../admin/services/step-editors/lecture-blocks.js';
+import { inlineEditor, destroyTiny } from '../../admin/services/step-editors/inline-editor.js';
 
-export function mountCourseBuilder(root, config, closeMenu) {
+export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {}) {
     const api = Object.fromEntries(['course','work','lesson','previewApi','copy','task'].map(k => [k, createApi(config[k])]));
+    const assignmentApi = config.assignment ? createApi(config.assignment) : null;
     const folded = new Set();
+    const tinyState = { id: null };
     let courses, course, lesson, index = 0, compact = false, busy = false, dirty = false;
-    let routeId, generation = 0;
+    let routeId, generation = 0, libraryActive = false, disposeLibrary;
+    const libraryState = { subject: config.subjects[0]?.key, status: '', search: '', page: 1 };
     const step = () => lesson?.steps[index];
     const query = selector => root.querySelector(selector);
     const list = () => document.getElementById('profBuilderList');
@@ -30,14 +40,22 @@ export function mountCourseBuilder(root, config, closeMenu) {
     function sidebar() {
         const nav = list();
         if (!nav) return;
+        const libraryNav = document.getElementById('profLessonLibrary');
+        if (libraryNav) {
+            libraryNav.innerHTML = button('library', 'Уроки', '', 'mc-side ' + (libraryActive ? 'mc-selected' : ''));
+            libraryNav.onclick = async () => {
+                if (!await canLeave()) return;
+                closeMenu();
+                showLibrary(true);
+            };
+        }
         nav.innerHTML = courses.map(c => button('open', esc(c.title), c.id,
-            'mc-side '+(course?.id === c.id ? 'mc-selected' : ''), c.title)).join('') +
+            'mc-side '+(!libraryActive && course?.id === c.id ? 'mc-selected' : ''), c.title)).join('') +
             button('new', '+ Создать курс', '', 'mc-side');
-        nav.onclick = e => {
+        nav.onclick = async e => {
             const b = e.target.closest('[data-cmd]');
-            if (!b) return;
+            if (!b || !await canLeave()) return;
             run(async () => {
-                await save();
                 closeMenu();
                 if (b.dataset.cmd === 'new') createForm();
                 else await open(Number(b.dataset.value));
@@ -45,11 +63,20 @@ export function mountCourseBuilder(root, config, closeMenu) {
         };
     }
 
-    function route(value) {
+    function route(value, view, selected = 0) {
         routeId = Number(value);
+        const wantsLibrary = view === 'lessons';
+        selected = Number(selected);
         if (courses) {
             sidebar();
-            if (routeId && routeId !== course?.id && !busy) run(async () => { await save(); await open(routeId); });
+            if (wantsLibrary) { showLibrary(); return; }
+            if (routeId && !courses.some(c => c.id === routeId)) {
+                toast('Курс недоступен', 'error');
+                routeId = course?.id || courses[0]?.id;
+            }
+            if ((libraryActive || routeId !== course?.id || (selected && lesson?.id !== selected)) && !busy && (routeId || courses.length)) run(async () => { await save(); await open(routeId || course?.id || courses[0].id, selected, false); });
+            else if (course) setCourseUrl(course.id);
+            else if (libraryActive) { leaveLibrary(); sidebar(); createForm(); }
             return;
         }
         root.innerHTML = '<p>Загрузка курсов…</p>';
@@ -57,8 +84,11 @@ export function mountCourseBuilder(root, config, closeMenu) {
             try {
                 courses = await api.course('getList');
                 sidebar();
-                if (courses.length) await open(routeId || courses[0].id);
-                else createForm();
+                if (wantsLibrary) { showLibrary(); return; }
+                if (courses.length) {
+                    if (routeId && !courses.some(c => c.id === routeId)) toast('Курс недоступен', 'error');
+                    await open(courses.find(c => c.id === routeId)?.id || courses[0].id, selected);
+                } else createForm();
             } catch (err) {
                 root.innerHTML = button('retry', 'Повторить загрузку');
                 throw err;
@@ -66,43 +96,120 @@ export function mountCourseBuilder(root, config, closeMenu) {
         });
     }
 
-    async function open(id, selected = 0) {
+    function leaveLibrary() {
+        disposeLibrary?.();
+        disposeLibrary = undefined;
+        libraryActive = false;
+    }
+
+    function showLibrary(push = false) {
+        destroyTiny(tinyState);
+        closeDrawer();
+        disposeLibrary?.();
+        libraryActive = true;
+        const title = document.getElementById('profTbTitle');
+        if (title) title.textContent = 'Уроки';
+        const url = new URL(window.location.href);
+        url.searchParams.set('view', 'lessons');
+        url.searchParams.delete('lesson');
+        if (url.href !== window.location.href) window.history[push ? 'pushState' : 'replaceState'](window.history.state, '', url);
+        onLocation();
+        sidebar();
+        disposeLibrary = mountLessonLibrary(root, { api, subjects: config.subjects, courses, state: libraryState, onOpen: (id, selected) => run(() => open(id, selected, true)) });
+    }
+
+    async function open(id, selected = 0, push = libraryActive) {
         if (!courses.some(c => c.id === id)) throw new Error('Курс недоступен');
         const tree = await api.course('getTree', { course_id: id });
+        leaveLibrary();
         course = tree;
         const lessons = course.modules.flatMap(m => m.lessons);
         lesson = lessons.find(l => l.id === selected) || lessons[0];
         index = 0;
         dirty = false;
         folded.clear();
-        if (root.classList.contains('active')) {
-            const url = new URL(window.location.href);
-            url.searchParams.set('course', id);
-            window.history.replaceState(window.history.state, '', url);
-        }
+        setCourseUrl(id, push);
         sidebar();
         render();
     }
 
+    function setCourseUrl(id, push = false) {
+        if (!root.classList.contains('active')) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set('course', id);
+        url.searchParams.delete('view');
+        if (lesson) url.searchParams.set('lesson', lesson.id);
+        else url.searchParams.delete('lesson');
+        if (url.href !== window.location.href) window.history[push ? 'pushState' : 'replaceState'](window.history.state, '', url);
+        onLocation();
+    }
+
     async function save() {
+        tinyState.flush?.();
         if (!dirty) return;
         const steps = lesson.steps.map(({ key, type, payload, work_type }) => ({ key, type, payload, work_type }));
-        const saved = await api.lesson('save', { ...subject(), lesson_id: lesson.id, steps });
+        const saved = await api.lesson('save', { ...subject(), lesson_id: lesson.id, steps, expected_steps_revision: lesson.steps_revision });
         if (saved.count !== steps.length) throw new Error('Число сохранённых шагов не совпало. Проверьте урок.');
+        lesson.steps_revision = saved.steps_revision;
         dirty = false;
         const b = query('[data-cmd="save"]');
-        if (b) b.textContent = 'Сохранить';
+        if (b) b.textContent = config.scheduledDraft ? 'Сохранить черновик' : 'Сохранить';
     }
 
     function changed() {
         dirty = true;
-        query('[data-cmd="save"]').textContent = 'Сохранить *';
+        const saveButton = query('[data-cmd="save"]');
+        if (saveButton) saveButton.textContent = config.scheduledDraft ? 'Сохранить черновик *' : 'Сохранить *';
+    }
+
+    async function updateStructure(modules, sections = course.sections || []) {
+        await save();
+        modules = orderCourseModules(modules, sections);
+        const saved = await api.course('structure', { course_id: course.id, modules: courseStructure(modules),
+            sections_json: JSON.stringify(sections), expected_structure_revision: course.structure_revision });
+        course.structure_revision = saved.structure_revision;
+        course.sections = sections;
+        course.modules = modules;
+        const lessons = modules.flatMap(m => m.lessons);
+        if (!lessons.includes(lesson)) {
+            lesson = lessons[0];
+            index = 0;
+        }
     }
 
     function render() {
+        leaveLibrary();
+        if (!config.scheduledDraft) {
+            setCourseUrl(course.id);
+            const title = document.getElementById('profTbTitle');
+            if (title) title.textContent = 'Конструктор курсов';
+        }
+        destroyTiny(tinyState);
         const version = ++generation;
+        closeDrawer();
         root.innerHTML = builderView(course, lesson, index, compact, folded, config, dirty);
         const s = step();
+        const inline = query('[data-inline-step]');
+        if (inline) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)) });
+        const saveOrder = modules => run(async () => {
+            try { await updateStructure(modules); }
+            finally { render(); }
+        });
+        wireSortable(query('.mc-tree'), '.mc-module', rows => {
+            if (busy || version !== generation) return;
+            const modules = rows.map(r => course.modules[Number(r.dataset.index)]);
+            if (modules.every((m,i) => m === course.modules[i])) return;
+            saveOrder(modules);
+        });
+        query('.mc-tree')?.querySelectorAll('.mc-module').forEach(el => {
+            const m = course.modules[Number(el.dataset.index)];
+            wireSortable(el.querySelector('.mc-lessons'), '[data-cmd="lesson"]', rows => {
+                if (busy || version !== generation) return;
+                const lessons = rows.map(r => m.lessons.find(l => l.id === Number(r.dataset.value)));
+                if (lessons.every((l,i) => l === m.lessons[i])) return;
+                saveOrder(course.modules.map(mod => mod === m ? { ...m, lessons } : mod));
+            });
+        });
         wireSortable(query('.mc-steps'), '.mc-chip', rows => {
             if (busy || version !== generation) return;
             lesson.steps = rows.map(r => lesson.steps[Number(r.dataset.index)]);
@@ -111,14 +218,20 @@ export function mountCourseBuilder(root, config, closeMenu) {
             render();
         }, { grid: true });
         const target = query('[data-ref]');
-        if (target) workPanel({ target, s, api, subject: subject(), run, drawer, render, bank, attach })
+        if (target) workPanel({ target, s, api, subject: subject(), templates: config.taskTemplates[s.work_type || 'practice'], run, drawer, render, bank, attach })
             .catch(err => { target.textContent = err.message; });
     }
 
+    function closeDrawer() {
+        const form = query('.mc-drawer');
+        form?.dispatchEvent(new Event('mc:close'));
+        form?.parentElement?.remove();
+    }
+
     function drawer(title, html, label, submit) {
-        query('.mc-overlay')?.remove();
+        closeDrawer();
         root.insertAdjacentHTML('beforeend', `<div class="mc-overlay"><form class="mc-drawer" role="dialog" aria-label="${esc(title)}">
-            <div class="mc-row"><strong>${esc(title)}</strong>${button('dismiss','×','','','Закрыть')}</div>
+            <div class="mc-row"><strong>${esc(title)}</strong><div class="mc-row">${button('expandDrawer','⛶','','','Развернуть или свернуть редактор')}${button('dismiss','×','','','Закрыть')}</div></div>
             <div class="mc-fields">${html}</div>
             ${label ? `<button type="submit" class="prof-btn prof-btn-primary">${esc(label)}</button>` : ''}</form></div>`);
         const form = query('.mc-drawer');
@@ -126,8 +239,8 @@ export function mountCourseBuilder(root, config, closeMenu) {
             e.preventDefault();
             if (!submit) return;
             run(async () => {
-                await submit(new FormData(form));
-                form.parentElement?.remove();
+                const done = await submit(new FormData(form));
+                if (done !== false && form.isConnected) closeDrawer();
             });
         };
         form.querySelector('input,textarea')?.focus();
@@ -135,7 +248,7 @@ export function mountCourseBuilder(root, config, closeMenu) {
     }
 
     function createForm() {
-        if (!course) root.innerHTML = button('new', '+ Создать курс');
+        if (!course && !libraryActive) root.innerHTML = button('new', '+ Создать курс');
         let selected = config.subjects[0];
         if (!selected) return toast('Нет активных предметов', 'error');
         const form = drawer('Создать курс', button('subject', esc(selected.name))+field('name','Название курса'), 'Создать черновик', async data => {
@@ -153,58 +266,198 @@ export function mountCourseBuilder(root, config, closeMenu) {
     }
 
     function required(data) {
-        const title = data.get('name').trim();
+        const title = String(data.get('name') || '').trim();
         if (!title) throw new Error('Введите название');
         return title;
     }
 
+    async function reloadCourseSettings() {
+        const selected = lesson?.id;
+        const currentStepKey = step()?.key;
+        const tree = await api.course('getTree', { course_id: course.id });
+        destroyTiny(tinyState);
+        course = tree;
+        dirty = false;
+        lesson = tree.modules.flatMap(m => m.lessons).find(l => l.id === selected) || tree.modules.flatMap(m => m.lessons)[0];
+        index = Math.max(0, lesson?.steps.findIndex(s => s.key === currentStepKey) ?? 0);
+        Object.assign(courses.find(c => c.id === course.id), { title: course.title, status: course.status });
+        sidebar();
+        render();
+    }
+
     function settings(forLesson) {
         const item = forLesson ? lesson : course;
-        const published = forLesson ? lesson.published : course.status === 'publish';
-        const access = forLesson ? '' : `<label><input type="checkbox" name="paced" ${course.self_paced_enabled ? 'checked' : ''}> Самостоятельное прохождение</label>
-            <strong>Направления учеников</strong>${config.subjects.map(x => `<label><input type="checkbox" name="audience" value="${esc(x.key)}" ${course.audience_subject_keys.includes(x.key) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}`;
-        drawer(forLesson ? 'Настройка урока' : 'Настройка курса', field('name','Название',item.title)+
-            `<label><input type="checkbox" name="published" ${published ? 'checked' : ''}> Опубликовать</label>`+access, 'Сохранить', async data => {
+        let status = course.status;
+        let thumbnailId = Number(course.thumbnail_id || 0);
+        let thumbnail = course.thumbnail || '';
+        const cover = forLesson ? '' : `<div class="mc-cover"><strong>Обложка курса</strong>
+            <img data-cover-preview alt="" ${thumbnail ? `src="${esc(thumbnail)}"` : 'hidden'}>
+            <div class="mc-row">${button('pickCover', thumbnailId ? 'Заменить обложку' : 'Выбрать обложку')}
+            ${button('clearCover', 'Убрать обложку')}</div></div>`;
+        const canAccess = course.can_edit_access;
+        const audienceSubjects = (config.audienceSubjects || config.subjects).filter(x => !x.archived || course.audience_subject_keys.includes(x.key));
+        const locked = !forLesson && course.self_paced_enabled && !canAccess;
+        const access = forLesson ? '' : `<fieldset class="mc-access" ${canAccess ? '' : 'disabled'}><legend>Доступ к курсу</legend>
+            <label><input type="checkbox" name="paced" ${course.self_paced_enabled ? 'checked' : ''}> Самостоятельное прохождение</label>
+            <p>После публикации курс доступен ученикам выбранных направлений. Только задания с автоматической проверкой, без контрольных.</p>
+            <strong>Направления учеников</strong>${audienceSubjects.map(x => `<label><input type="checkbox" name="audience" value="${esc(x.key)}" ${course.audience_subject_keys.includes(x.key) ? 'checked' : ''}> ${esc(x.name)}${x.archived ? ' (архив)' : ''}</label>`).join('')}
+            <p>Без выбранных направлений самостоятельная запись недоступна. Существующие зачисления сохраняются.</p></fieldset>
+            ${canAccess ? '' : '<p>Доступ может изменить только автор курса или администратор.</p>'}
+            ${assignmentApi ? '<section class="mc-assignment" data-assignment></section>' : ''}`;
+        const statusField = forLesson ? `<label><input type="checkbox" name="published" ${lesson.published ? 'checked' : ''}> Опубликовать</label>`
+            : '<strong>Статус курса</strong>' + pickerButtonHtml(courseStatuses.find(o => o.value === status)?.label || status, { ariaLabel: 'Статус курса', attrs: 'data-cmd="courseStatus"', disabled: locked })
+                + '<p data-status-hint></p>';
+        const form = drawer(forLesson ? 'Настройка урока' : 'Настройка курса', field('name','Название',item.title)
+            + (forLesson ? '' : `<div class="mc-course-info">Предмет: ${esc(config.subjects.find(x => x.key === course.subject_key)?.name || course.subject_key)}${course.author_name ? ' · Автор: ' + esc(course.author_name) : ''}</div>`)
+            + cover+statusField+access
+            + (forLesson ? '' : button('reloadSettings', 'Обновить настройки с сервера')), 'Сохранить', async data => {
             const title = required(data);
-            const publish = data.has('published');
-            const args = { course_id: course.id, title };
             if (forLesson) {
-                await api.course('updateLesson', { ...args, lesson_id: lesson.id, published: Number(publish) });
+                const publish = data.has('published');
+                await api.course('updateLesson', { course_id: course.id, title, lesson_id: lesson.id, published: Number(publish) });
                 lesson.published = publish;
-            } else {
-                const status = publish ? 'publish' : 'draft';
-                const audience = data.getAll('audience');
-                const paced = data.has('paced');
-                const patch = {};
-                if (paced !== course.self_paced_enabled || JSON.stringify(audience) !== JSON.stringify(course.audience_subject_keys)) {
-                    patch.self_paced_enabled = Number(paced);
-                    patch.audience_subject_keys = JSON.stringify(audience);
-                }
-                await api.course('save', { ...args, status, ...patch });
-                Object.assign(course, { status, self_paced_enabled: paced, audience_subject_keys: audience });
-                Object.assign(courses.find(c => c.id === course.id), { title, status });
-                sidebar();
+                lesson.title = title;
+                render();
+                return;
             }
-            item.title = title;
-            render();
+            if (locked) throw new Error('Параметры самостоятельного курса доступны автору или администратору.');
+            const patch = courseSettingsPatch(course, { title, status, thumbnailId, paced: data.has('paced'), audience: data.getAll('audience') });
+            if (Object.keys(patch).length === 2) return;
+            await api.course('save', patch);
+            try { await reloadCourseSettings(); }
+            catch (err) {
+                // Сервер подтвердил запись: не оставляем форму, которую можно отправить повторно.
+                course.title = title; course.status = status;
+                if (patch.status === 'publish') course.modules.flatMap(m => m.lessons).forEach(l => { l.published = true; });
+                course.meta_revision = '';
+                Object.assign(courses.find(c => c.id === course.id), { title, status });
+                sidebar(); render();
+                toast('Настройки сохранены, но не удалось обновить курс. Обновите страницу. ' + err.message, 'error');
+            }
         });
+        if (forLesson) return;
+        const trigger = form.querySelector('[data-cmd="courseStatus"]');
+        const hint = form.querySelector('[data-status-hint]');
+        const refreshStatus = () => {
+            trigger.querySelector('.kp-txt').textContent = courseStatuses.find(o => o.value === status)?.label || status;
+            hint.textContent = status === 'publish' && course.status !== 'publish' ? 'Публикация курса опубликует все его уроки. Пустые шаги нужно заполнить.' : '';
+            hint.hidden = !hint.textContent;
+        };
+        trigger.onclick = () => openOptionPicker(trigger, courseStatuses, status, value => { status = value; refreshStatus(); });
+        refreshStatus();
+        const refresh = form.querySelector('[data-cmd="reloadSettings"]');
+        refresh.onclick = async () => {
+            if (await confirmPopover(refresh, 'Обновить настройки? Несохранённые изменения формы будут потеряны.', 'Обновить') && form.isConnected) run(reloadCourseSettings);
+        };
+        const assignment = form.querySelector('[data-assignment]');
+        if (assignment) mountAssignmentPanel(assignment, { course, groups: config.assignmentGroups || [], api: assignmentApi, run });
+        if (locked) {
+            form.elements.name.disabled = true;
+            form.querySelector('button[type="submit"]').disabled = true;
+        }
+        const image = form.querySelector('[data-cover-preview]');
+        const pick = form.querySelector('[data-cmd="pickCover"]');
+        const clear = form.querySelector('[data-cmd="clearCover"]');
+        const refreshCover = () => {
+            image.hidden = !thumbnail;
+            if (thumbnail) image.src = thumbnail;
+            else image.removeAttribute('src');
+            pick.textContent = thumbnailId ? 'Заменить обложку' : 'Выбрать обложку';
+            clear.hidden = !thumbnailId;
+        };
+        pick.disabled = locked || !window.wp?.media;
+        clear.disabled = locked;
+        if (pick.disabled) pick.title = 'Нет доступа к медиатеке';
+        pick.onclick = () => {
+            if (!window.wp?.media) return;
+            const frame = window.wp.media({ title: 'Обложка курса', library: { type: 'image' }, multiple: false });
+            frame.on('select', () => {
+                if (!form.isConnected) return;
+                const attachment = frame.state().get('selection').first()?.toJSON();
+                if (!attachment) return;
+                thumbnailId = Number(attachment.id);
+                thumbnail = attachment.sizes?.medium?.url || attachment.url || '';
+                refreshCover();
+            });
+            frame.open();
+        };
+        clear.onclick = () => { thumbnailId = 0; thumbnail = ''; refreshCover(); };
+        refreshCover();
     }
 
     function moduleForm(n) {
         const m = course.modules[n];
-        drawer(m ? 'Настройка модуля' : 'Добавить модуль', field('name','Название', m?.title)+
-            field('description','Описание',m?.description,true)+
+        const options = [{ value: '', label: 'Без раздела' }, ...(course.sections || []).map(s => ({ value: s.id, label: s.title }))];
+        let section = m?.section_id || '';
+        const form = drawer(m ? 'Настройка модуля' : 'Добавить модуль', field('name','Название', m?.title)+
+            field('description','Описание',m?.description,true)+ '<strong>Раздел</strong>' + pickerButtonHtml(options.find(o => o.value === section)?.label || 'Без раздела', { ariaLabel: 'Раздел курса', attrs: 'data-cmd="moduleSection"' })+
             `<label><input type="checkbox" name="extra" ${m?.supplementary ? 'checked' : ''}> Дополнительные темы</label>`,
         'Сохранить', async data => {
             const next = { id: 'm_'+Date.now(), lessons: [], ...m, title: required(data),
-                description: data.get('description'), supplementary: data.has('extra') };
+                description: data.get('description'), supplementary: data.has('extra'), section_id: data.has('extra') ? '' : section };
             const modules = course.modules.slice();
             modules[m ? n : modules.length] = next;
-            modules.sort((a,b) => Number(a.supplementary) - Number(b.supplementary));
-            await api.course('structure', { course_id: course.id, modules: courseStructure(modules) });
-            course.modules = modules;
+            await updateStructure(modules);
             render();
         });
+        const trigger = form.querySelector('[data-cmd="moduleSection"]');
+        const extra = form.elements.extra;
+        trigger.disabled = extra.checked;
+        extra.onchange = () => { trigger.disabled = extra.checked; };
+        trigger.onclick = () => openOptionPicker(trigger, options, section, key => {
+            section = key;
+            trigger.querySelector('.kp-txt').textContent = options.find(o => o.value === key).label;
+        });
+    }
+
+    function sectionForm(n) {
+        const sections = course.sections || [];
+        const item = sections[n];
+        const max = sections.length + Number(!item);
+        drawer(item ? 'Настройка раздела' : 'Добавить раздел', field('name', 'Название', item?.title)
+            + `<label class="mc-field">Позиция<input name="position" type="number" min="1" max="${max}" value="${item ? n + 1 : max}" required></label>`, 'Сохранить', async data => {
+            const next = sections.filter(s => s !== item);
+            const position = Math.max(0, Math.min(next.length, Number(data.get('position')) - 1));
+            next.splice(position, 0, { id: item?.id || 'section_' + Date.now(), title: required(data) });
+            await updateStructure(course.modules, next);
+            render();
+        });
+    }
+
+    function addLesson(module) {
+        drawer('Новый урок', field('name','Название урока'), 'Создать', async data => {
+            lesson = await api.course('addLesson', { course_id: course.id, module_id: module.id, title: required(data), expected_structure_revision: course.structure_revision });
+            course.structure_revision = lesson.structure_revision;
+            module.lessons.push(lesson);
+            folded.delete(module.id);
+            index = 0;
+            render();
+        });
+    }
+
+    function importLessons(module) {
+        lessonBank({ api, course, module, subjects: config.subjects, drawer, onImported: async (result, requested) => {
+            // Сначала отражаем подтверждённые сервером изменения, чтобы при сбое повторной
+            // загрузки не потерять только что импортированные уроки при сохранении дерева.
+            module.lessons.push(...result.nodes);
+            course.structure_revision = result.structure_revision;
+            lesson = result.nodes[0];
+            index = 0;
+            folded.delete(module.id);
+            let refreshError = '';
+            try {
+                const tree = await api.course('getTree', { course_id: course.id });
+                const selected = tree.modules.flatMap(m => m.lessons).find(l => l.id === lesson.id);
+                if (!selected) throw new Error('Импортированный урок не найден в дереве');
+                course = tree;
+                lesson = selected;
+            } catch (err) {
+                refreshError = ' Не удалось обновить дерево: ' + err.message;
+            }
+            render();
+            toast(`Импортировано уроков: ${result.nodes.length} из ${requested}. Работы: ${result.works}, контрольные: ${result.assessments}.${refreshError}`,
+                result.nodes.length === requested && !refreshError ? 'success' : 'error');
+        } });
     }
     async function attach(item) {
         const s = step();
@@ -218,37 +471,14 @@ export function mountCourseBuilder(root, config, closeMenu) {
 
     function bank(forTask = false, picked = null) {
         const s = step();
-        const form = drawer(forTask ? 'Банк заданий' : 'Выбор из банка', field('search','Поиск')+'<div data-results></div>');
-        const results = form.querySelector('[data-results]');
-        let seq = 0;
-        async function search() {
-            const id = ++seq;
-            results.textContent = 'Загрузка…';
-            const args = { ...subject(), search: form.elements.search.value, scope: 'subject', work_type: s.work_type, source: 'subject' };
-            const rows = await (forTask ? api.work('getItems', args) : s.type === 'work'
-                ? api.lesson('getWorks', args) : api.lesson('getCandidates', { ...args, kind: s.type }));
-            if (seq !== id) return;
-            results.innerHTML = rows.map((r,i) => button('choose',esc(r.title),i)).join('') || 'Ничего не найдено';
-            results.onclick = e => {
-                const b = e.target.closest('button');
-                if (!b) return;
-                const item = rows[Number(b.dataset.value)];
-                run(async () => {
-                    if (picked) await picked(item);
-                    else if (s.type === 'work') {
-                        const copy = await api.copy('clone', { work_id: item.id });
-                        await attach({ ...item, id: copy.id });
-                    } else await attach(item);
-                    form.parentElement?.remove();
-                });
-            };
-        }
-        let timer;
-        form.elements.search.oninput = () => {
-            clearTimeout(timer);
-            timer = setTimeout(() => search().catch(error), 250);
-        };
-        search().catch(error);
+        materialBank({ api, course, subjects: config.subjects, step: s, kind: forTask ? 'task' : s.type,
+            drawer, run, choose: async item => {
+                if (picked) await picked(item);
+                else if (s.type === 'work') {
+                    const copy = await api.copy('clone', { work_id: item.id, target_subject: course.subject_key });
+                    await attach({ ...item, id: copy.id, title: item.title + ' (копия)' });
+                } else await attach(item);
+            } });
     }
 
     function picker(anchor) {
@@ -273,22 +503,110 @@ export function mountCourseBuilder(root, config, closeMenu) {
         changed();
     });
     root.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && !busy) query('.mc-overlay')?.remove();
+        if (e.key === 'Escape' && !busy && !e.defaultPrevented && !document.getElementById('profCtxMenu')?.classList.contains('open')) closeDrawer();
     });
     root.addEventListener('click', e => {
         const b = e.target.closest('[data-cmd]');
         if (!b || busy) return;
         const cmd = b.dataset.cmd;
         const n = Number(b.dataset.value);
-        if (cmd === 'retry') { courses = null; route(routeId); return; }
+        if (cmd === 'scheduleBack' || cmd === 'scheduleFinish' || cmd === 'schedulePublish') {
+            if (!config.scheduledDraft) return;
+            run(async () => {
+                await save();
+                if (cmd === 'scheduleBack') config.scheduledDraft.close();
+                else await config.scheduledDraft.finish(lesson, cmd === 'schedulePublish');
+            });
+            return;
+        }
+        if (cmd === 'preview') {
+            tinyState.flush?.();
+            if (!dirty) return;
+            e.preventDefault();
+            const preview = window.open('about:blank', '_blank');
+            if (!preview) { toast('Разрешите открытие новой вкладки для просмотра', 'error'); return; }
+            preview.opener = null;
+            const url = b.href;
+            run(async () => {
+                try { await save(); preview.location.href = url; }
+                catch (err) { preview.close(); throw err; }
+            });
+            return;
+        }
+        if (cmd === 'moveLesson') {
+            const source = course.modules.find(m => m.lessons.includes(lesson));
+            const current = lesson;
+            openOptionPicker(b, course.modules.map(m => ({ value: m.id, label: m.title })), source.id, moduleId => {
+                if (current !== lesson || busy) return;
+                const modules = moveCourseLesson(course.modules, lesson, moduleId);
+                if (modules === course.modules) return;
+                run(async () => {
+                    await updateStructure(modules);
+                    folded.delete(moduleId);
+                    render();
+                });
+            });
+            return;
+        }
+        if (cmd === 'addLesson') {
+            const module = course.modules[n];
+            openOptionPicker(b, [{ value: 'new', label: 'Создать урок' }, { value: 'import', label: 'Импортировать из библиотеки' }], '', action => {
+                if (busy || !course.modules.includes(module)) return;
+                run(async () => {
+                    await save();
+                    if (action === 'new') addLesson(module);
+                    else importLessons(module);
+                });
+            });
+            return;
+        }
+        if (cmd === 'reloadCourse') {
+            confirmPopover(b, 'Обновить курс? Несохранённые изменения будут потеряны.', 'Обновить').then(ok => {
+                if (ok && !busy) run(reloadCourseSettings);
+            });
+            return;
+        }
+        if (cmd === 'removeSection') {
+            const sections = course.sections || [];
+            const section = sections[n];
+            confirmPopover(b, `Удалить раздел «${section.title}»? Модули и уроки сохранятся.`, 'Убрать', { danger: true }).then(ok => {
+                if (!ok || busy || course.sections !== sections) return;
+                run(async () => {
+                    await updateStructure(course.modules.map(m => m.section_id === section.id ? { ...m, section_id: '' } : m), sections.filter(s => s !== section));
+                    render();
+                });
+            });
+            return;
+        }
+        if (cmd === 'retry') { courses = null; const p = new URLSearchParams(location.search); route(routeId, p.get('view'), p.get('lesson')); return; }
         if (cmd === 'picker') { picker(b); return; }
-        if (cmd === 'dismiss') { query('.mc-overlay')?.remove(); return; }
+        if (cmd === 'dismiss') { closeDrawer(); return; }
+        if (cmd === 'expandDrawer') { query('.mc-drawer')?.classList.toggle('mc-wide'); return; }
         if (cmd === 'step') { index = n; render(); return; }
         if (cmd === 'compact') { compact = !compact; render(); return; }
         if (cmd === 'fold') {
             const id = course.modules[n].id;
             if (folded.has(id)) folded.delete(id); else folded.add(id);
             render();
+            return;
+        }
+        if (cmd === 'removeLesson' || cmd === 'removeModule') {
+            const oldCourse = course;
+            const oldLesson = lesson;
+            const module = cmd === 'removeModule' ? course.modules[n] : course.modules.find(m => m.lessons.includes(lesson));
+            const message = cmd === 'removeModule'
+                ? `Убрать модуль «${module.title}»? Уроки останутся в библиотеке.`
+                : `Убрать урок «${lesson.title}» из курса? Он останется в библиотеке.`;
+            confirmPopover(b, message, 'Убрать', { danger: true }).then(ok => {
+                if (!ok || busy || course !== oldCourse || lesson !== oldLesson) return;
+                run(async () => {
+                    const modules = cmd === 'removeModule'
+                        ? course.modules.filter(m => m !== module)
+                        : course.modules.map(m => m === module ? { ...m, lessons: m.lessons.filter(l => l !== oldLesson) } : m);
+                    await updateStructure(modules);
+                    render();
+                });
+            });
             return;
         }
         if (cmd === 'remove') {
@@ -304,27 +622,19 @@ export function mountCourseBuilder(root, config, closeMenu) {
             });
             return;
         }
-        if (!['save','new','settings','lessonSettings','addModule','editModule','addLesson','lesson','bank','createWork'].includes(cmd)) return;
+        if (!['save','new','settings','lessonSettings','addModule','editModule','addSection','editSection','lesson','bank','createWork'].includes(cmd)) return;
         run(async () => {
             await save();
             if (cmd === 'new') createForm();
             if (cmd === 'save') toast('Сохранено');
             if (cmd === 'settings' || cmd === 'lessonSettings') settings(cmd === 'lessonSettings');
             if (cmd === 'addModule' || cmd === 'editModule') moduleForm(cmd === 'editModule' ? n : -1);
+            if (cmd === 'addSection' || cmd === 'editSection') sectionForm(cmd === 'editSection' ? n : -1);
             if (cmd === 'lesson') {
                 lesson = course.modules.flatMap(m => m.lessons).find(l => l.id === n);
+                setCourseUrl(course.id);
                 index = 0;
                 render();
-            }
-            if (cmd === 'addLesson') {
-                const m = course.modules[n];
-                drawer('Новый урок', field('name','Название урока'), 'Создать', async data => {
-                    lesson = await api.course('addLesson', { course_id: course.id, module_id: m.id, title: required(data) });
-                    m.lessons.push(lesson);
-                    folded.delete(m.id);
-                    index = 0;
-                    render();
-                });
             }
             if (cmd === 'bank') bank();
             if (cmd === 'createWork') {
@@ -334,9 +644,41 @@ export function mountCourseBuilder(root, config, closeMenu) {
             }
         });
     });
-    window.addEventListener('beforeunload', e => {
-        if (dirty || busy) { e.preventDefault(); e.returnValue = true; }
-    });
-    return { route };
+    const beforeUnload = e => {
+        tinyState.flush?.();
+        if (dirty || busy || query('.mc-drawer button[type="submit"]')) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    async function canLeave() {
+        if (busy) {
+            toast('Дождитесь завершения операции', 'error');
+            return false;
+        }
+        if (query('.mc-drawer button[type="submit"]')) {
+            toast('Сохраните или закройте открытый редактор', 'error');
+            return false;
+        }
+        await run(save);
+        if (dirty) return false;
+        closeDrawer();
+        return true;
+    }
+
+    function openScheduled(data) {
+        course = data.course;
+        lesson = course.modules[0].lessons[0];
+        index = 0;
+        render();
+    }
+    function dispose() {
+        window.removeEventListener('beforeunload', beforeUnload);
+        destroyTiny(tinyState);
+        closeDrawer();
+        leaveLibrary();
+    }
+    return { route, canLeave, openScheduled, dispose };
 }
 

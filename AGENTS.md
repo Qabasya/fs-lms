@@ -1,5 +1,20 @@
 # AGENTS.md
 
+## Ponytail
+
+Use the Ponytail approach in full mode for all coding tasks in FS LMS. See
+`.docs/Ponytail.md` before editing. Existing project rules and user requirements
+remain in effect.
+
+## FS LMS interface work
+
+For UI design, prototypes, redesign, implementation and UX review, read
+`.docs/design/FS-LMS-Design.md` before starting. Apply the project workflows
+`.docs/design/Frontend-Design.md` for layouts and visual changes and
+`.docs/design/UI-UX-Audit.md` for reviews and verification of changed flows.
+These are local project guides. Follow the user's scope, including plan-only
+and no-browser requests. Keep Ponytail active.
+
 This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
 
 ## Build Commands

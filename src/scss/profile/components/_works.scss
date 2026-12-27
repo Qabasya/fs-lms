@@ -20,6 +20,19 @@
   margin-bottom: rem(16);
 }
 
+.wk-refresh-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: rem(6);
+}
+
+.wk-refresh-time {
+  color: var(--muted);
+  font-size: rem(12);
+  white-space: nowrap;
+}
+
 /* Число сдач, ждущих проверки, у быстрого фильтра «Ждут проверки». */
 .wk-badge {
   @include ui.cab-badge(8);
@@ -147,7 +160,7 @@
 
 @media (max-width: $breakpoint-mobile) {
   .prof-works { padding: rem(16) rem(14) rem(32); }
-  .wk-step-head { margin-inline: rem(-14); padding-inline: rem(14); }
+  .wk-step-head { flex-wrap: wrap; margin-inline: rem(-14); padding-inline: rem(14); }
   .wk-filters .kp-btn { max-width: none; width: 100%; }
 }
 

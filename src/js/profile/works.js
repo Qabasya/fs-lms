@@ -81,11 +81,15 @@ export function renderWorks(r, opts = {}) {
         selected:     null,  // выбранная работа (шаг 2)
         students:     null,
         refreshing:   false,
+        refreshError: false,
+        listUpdatedAt: null,
+        studentsUpdatedAt: null,
         scrollTop:    0,
     };
     // Кеш чтения отключён (решение 2026-11): экраны всегда читают свежие данные с сервера.
     api = createApi(state.cfg);
     if (!state.cfg) { root.innerHTML = empty('Проверка недоступна', 'Экран «Работы» не настроен.'); return; }
+    if (opts.deferLoad) return;
 
     if (state.autoSelect && p.dashboard) {
         const current = state;
@@ -115,14 +119,15 @@ export function applyWorksStatus(status) {
 }
 
 /** Переход с главной: группа и тип не должны наследоваться от прежнего фильтра. */
-export function openWorksFor(groupId) {
+export function openWorksFor(groupId, status = 'pending', type = '', sort = '') {
     if (!state?.cfg) return;
     const g = state.groups.find(group => Number(group.id) === Number(groupId));
     if (!g) { toast('Группа недоступна', 'error'); return; }
     state.autoSelect = false;
     state.filterGroupId = Number(g.id);
-    state.filterType = '';
-    state.filterStatus = 'pending';
+    state.filterType = WORK_TYPE_OPTIONS.some(o => o.value === type) ? type : '';
+    state.filterStatus = STATUS_FILTERS.some(o => o.key === status) ? status : '';
+    state.sortBy = SORT_OPTIONS.some(o => o.key === sort) ? sort : '';
     state.pendingTotal = null;
     loadFirstPage();
 }
@@ -139,6 +144,8 @@ async function loadFirstPage() {
     state.loaded = false;
     state.loading = state.filterGroupId > 0;
     state.error = '';
+    state.refreshError = false;
+    state.listUpdatedAt = null;
     state.selected = null;
     state.students = null;
     if (!state.filterGroupId) { state.loaded = true; render(); return; }
@@ -148,7 +155,7 @@ async function loadFirstPage() {
 
 /** Следующая порция (по метке из прошлой). */
 async function loadMore() {
-    if (state.loading || !state.next) { return; }
+    if (state.loading || state.refreshing || !state.next) { return; }
     const requestId = ++listRequest;
     state.loading = true;
     state.error = '';
@@ -156,7 +163,7 @@ async function loadMore() {
     await fetchPage(state.next, requestId);
 }
 
-async function fetchPage(cursor, requestId) {
+async function fetchPage(cursor, requestId, replacing = false) {
     try {
         const page = await api('getPassedWorks', {
             group_id: state.filterGroupId,
@@ -166,14 +173,21 @@ async function fetchPage(cursor, requestId) {
             cursor,
         });
         if (requestId !== listRequest) { return; }
+        if (replacing) { state.items = []; state.next = null; }
         // Данные могли сместиться между порциями (новое занятие, зачёт): повторов в списке не держим.
         const known = new Set(state.items.map(rowKey));
         state.items.push(...(page.items || []).filter((it) => !known.has(rowKey(it))));
         state.next = page.next || null;
         if (null !== page.pending_total && undefined !== page.pending_total) { state.pendingTotal = page.pending_total; }
+        if (!cursor) state.listUpdatedAt = new Date();
     } catch (e) {
         if (requestId !== listRequest) { return; }
+        // Явный отказ сервера может означать отзыв доступа. Старые данные не показываем.
+        if (replacing && e.status && e.status < 500) {
+            state.items = []; state.next = null; state.pendingTotal = null; state.listUpdatedAt = null;
+        }
         state.error = e.message || 'Не удалось загрузить список работ.';
+        state.refreshError = replacing;
         if (state.refreshing) { toast(state.error, 'error'); }
     }
     state.loading = false;
@@ -188,6 +202,7 @@ async function loadStudents(item, keep = false) {
         state.scrollTop = scrollPosition();
         state.selected = item;
         state.students = null;
+        state.studentsUpdatedAt = null;
         render();
         setScrollPosition(0);
     }
@@ -195,10 +210,11 @@ async function loadStudents(item, keep = false) {
         const students = await api('getPassedStudents', { group_lesson_id: item.group_lesson_id, work_id: item.work_id });
         if (requestId !== studentsRequest) { return; }
         state.students = students;
+        state.studentsUpdatedAt = new Date();
         patchSelected(students);
     } catch (e) {
         if (requestId !== studentsRequest) { return; }
-        if (!keep) { state.students = []; }
+        if (!keep || (e.status && e.status < 500)) { state.students = []; state.studentsUpdatedAt = null; }
         toast(e.message || 'Не удалось загрузить учеников.', 'error');
     }
     render();
@@ -217,15 +233,31 @@ function patchSelected(students) {
 
 /** «Обновить»: перезагрузка списка с первой порции либо учеников открытой работы. */
 async function refresh() {
-    if (state.refreshing) { return; }
+    if (state.refreshing || state.loading || (state.selected && state.students === null) || !state.filterGroupId) { return; }
+    const current = state;
+    const top = scrollPosition();
+    const selection = state.selected;
+    const request = selection ? studentsRequest + 1 : listRequest + 1;
     state.refreshing = true;
+    state.error = '';
+    state.refreshError = false;
     render(); // «Обновление…» сразу, не дожидаясь ответа сервера
     try {
-        if (state.selected) { await loadStudents(state.selected, true); } else { await loadFirstPage(); }
+        if (state.selected) { await loadStudents(state.selected, true); }
+        else { await fetchPage('', ++listRequest, true); }
     } finally {
-        state.refreshing = false;
-        render();
+        if (state === current) {
+            state.refreshing = false;
+            render();
+            if (state.selected === selection && request === (selection ? studentsRequest : listRequest)) setScrollPosition(top);
+        }
     }
+}
+
+function refreshButtonHtml() {
+    const updated = state.selected ? state.studentsUpdatedAt : state.listUpdatedAt;
+    const disabled = state.refreshing || state.loading || (state.selected && state.students === null) || !state.filterGroupId;
+    return `<div class="wk-refresh-control"><button type="button" class="prof-btn prof-btn-sm wk-refresh" data-refresh${disabled ? ' disabled' : ''}>${state.refreshing ? 'Обновление…' : 'Обновить'}</button>${updated ? `<span class="wk-refresh-time" role="status">Обновлено: ${esc(updated.toLocaleTimeString('ru-RU'))}</span>` : ''}</div>`;
 }
 
 /* ── Scroll ───────────────────────────────────────────────────────────── */
@@ -278,7 +310,7 @@ function filtersHtml() {
         </div>
         <div class="prof-seg" role="group" aria-label="Сортировка работ">${sort}</div>
         <div class="prof-seg" role="group" aria-label="Статус работ">${statuses}</div>
-        <button type="button" class="prof-btn prof-btn-sm wk-refresh" data-refresh${state.refreshing ? ' disabled' : ''}>${state.refreshing ? 'Обновление…' : 'Обновить'}</button>
+        ${refreshButtonHtml()}
     </div>`;
 }
 
@@ -343,7 +375,7 @@ function stepTwoHtml() {
     const head = `<div class="wk-step-head">
         <button type="button" class="wk-back">‹ К списку работ</button>
         <div class="wk-step-title">${esc(it.title)}<span class="wk-row-sub">${esc(sub)}</span></div>
-        <button type="button" class="prof-btn prof-btn-sm wk-refresh" data-refresh${state.refreshing ? ' disabled' : ''}>${state.refreshing ? 'Обновление…' : 'Обновить'}</button>
+        ${refreshButtonHtml()}
     </div>`;
 
     if (null === state.students) {
@@ -485,12 +517,14 @@ function wireListArea() {
     const more = root.querySelector('[data-more]');
     if (!more) { return; }
     more.addEventListener('click', () => {
+        if (state.refreshing) return;
+        if (state.refreshError) { refresh(); return; }
         if (state.error && !state.items.length) { loadFirstPage(); return; }
         state.error = '';
         loadMore();
     });
     // Подгрузка по прокрутке: кнопка у нижнего края списка нажимается сама. После ошибки — только вручную.
-    if (typeof IntersectionObserver === 'function' && !state.error) {
+    if (typeof IntersectionObserver === 'function' && !state.error && !state.refreshing) {
         observer = new IntersectionObserver((entries) => {
             if (entries.some((e) => e.isIntersecting)) { loadMore(); }
         }, { rootMargin: '300px' });

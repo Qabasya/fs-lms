@@ -129,6 +129,26 @@ class ContentCloneServiceTest extends TestCase {
 		self::assertSame( 'draft', $cloned->status );
 	}
 
+	public function test_bank_clone_into_active_subject_keeps_items_and_source(): void {
+		$option = \Inc\Enums\Settings\OptionName::Subjects->value;
+		$previous = get_option( $option, array() );
+		update_option( $option, array( 'math' => array( 'key' => 'math', 'name' => 'Math' ),
+			'old' => array( 'key' => 'old', 'name' => 'Old', 'archived' => true ) ) );
+		try {
+			fs_test_seed_post( array( 'ID' => 10, 'post_type' => 'inf_works', 'post_title' => 'Work', 'post_status' => 'publish' ),
+				array( PostMetaName::Meta->value => array( 'work_type' => 'practice', 'item_ids' => array( 5 ) ) ) );
+			self::assertSame( 0, $this->service->cloneWorkForSubject( 10, 'missing' ) );
+			self::assertSame( 0, $this->service->cloneWorkForSubject( 10, 'old' ) );
+			$id = $this->service->cloneWorkForSubject( 10, 'math' );
+			self::assertGreaterThan( 0, $id );
+			self::assertSame( 'math', $this->works->get( $id )->subjectKey );
+			self::assertSame( array( 5 ), $this->works->get( $id )->itemIds );
+			self::assertSame( 'inf', $this->works->get( 10 )->subjectKey );
+		} finally {
+			update_option( $option, $previous );
+		}
+	}
+
 	/** Префикс названий задач работы («1.12. ДЗ») живёт в мете работы вне WorkDTO — копия его не теряет. */
 	public function test_clone_work_keeps_task_number_prefix(): void {
 		fs_test_seed_post(
@@ -241,7 +261,8 @@ class ContentCloneServiceTest extends TestCase {
 	public function test_import_lesson_copies_assessment_and_keeps_task_refs(): void {
 		$this->seedPythonLesson();
 
-		$result = $this->service->importLessons( array( 100 ), 'oge' );
+		$createdIds = array();
+		$result = $this->service->importLessons( array( 100 ), 'oge', $createdIds );
 
 		$copy = $this->lessons->get( $result['lessons'][100] );
 		$asm  = (int) $copy->steps[2]->payload['ref'];
@@ -249,6 +270,7 @@ class ContentCloneServiceTest extends TestCase {
 		self::assertSame( 'oge_assessments', get_post( $asm )->post_type );
 		self::assertSame( array( 7, 8 ), $GLOBALS['_fs_test_meta'][ $asm ][ PostMetaName::Meta->value ]['task_ids'] );
 		self::assertSame( 1, $result['assessments'] );
+		self::assertEqualsCanonicalizing( array( $copy->id, (int) $copy->steps[1]->payload['ref'], $asm ), $createdIds );
 		// Задания — общий тренажёр, на них остаётся ссылка.
 		self::assertCount( 3, $copy->steps ); // Устаревший отдельный шаг задачи пропускается.
 	}
@@ -278,6 +300,18 @@ class ContentCloneServiceTest extends TestCase {
 
 		self::assertArrayHasKey( 100, $result['lessons'] );
 		self::assertArrayNotHasKey( 999, $result['lessons'] );
+	}
+
+	public function test_import_skips_lesson_if_referenced_work_cannot_be_copied(): void {
+		fs_test_seed_post(
+			array( 'ID' => 100, 'post_type' => 'py_lessons', 'post_title' => 'Source', 'post_status' => 'publish' ),
+			array( PostMetaName::Meta->value => array( 'steps' => array(
+				array( 'key' => 's1', 'type' => 'work', 'payload' => array( 'ref' => 999 ) ),
+			) ) )
+		);
+		$result = $this->service->importLessons( array( 100 ), 'oge' );
+		self::assertSame( array(), $result['lessons'] );
+		self::assertSame( 999, $this->lessons->get( 100 )->steps[0]->payload['ref'] );
 	}
 
 	public function test_imported_copies_finds_earlier_imports_in_target_subject(): void {

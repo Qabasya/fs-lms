@@ -79,6 +79,11 @@ enum UserRole: string {
 		return self::primary( $slugs );
 	}
 
+	/** Администратор WordPress считается обладателем всех ролей сотрудников в кабинете. */
+	public static function hasMethodistRole( array $slugs ): bool {
+		return in_array( self::FSMethodist->value, $slugs, true ) || in_array( 'administrator', $slugs, true );
+	}
+
 	/**
 	 * То же, что primary(), но возвращает строку-слаг.
 	 * Для пользователей без LMS-роли (например, administrator) — возвращает первый сырой слаг.

@@ -4,6 +4,11 @@
 
 @use '../_variables' as v;
 
+$field-danger: v.$color-danger !default;
+$field-muted: v.$color-text-secondary !default;
+$field-background: v.$wp-admin-gray-bg-light !default;
+$field-border: v.$color-border-input !default;
+
 // ── Общие плейсхолдеры строк-полей (options/pairs/order) ──────────────────────
 
 %task-list-reset {
@@ -28,7 +33,7 @@
 }
 
 %task-row-remove {
-	color: v.$color-danger;
+	color: $field-danger;
 	cursor: pointer;
 	flex-shrink: 0;
 }
@@ -40,7 +45,7 @@
 
 	.description {
 		margin-bottom: v.$spacing-sm;
-		color: v.$color-text-secondary;
+		color: $field-muted;
 	}
 }
 
@@ -101,7 +106,7 @@
 		@extend %task-field-row;
 
 		.fs-task-pairs__sep {
-			color: v.$color-text-secondary;
+			color: $field-muted;
 			flex-shrink: 0;
 		}
 
@@ -163,7 +168,7 @@
 		@extend %task-field-row;
 
 		.fs-task-order__handle {
-			color: v.$color-text-secondary;
+			color: $field-muted;
 			cursor: grab;
 			flex-shrink: 0;
 		}
@@ -183,8 +188,8 @@
 		gap: v.$spacing-md;
 		margin-bottom: v.$spacing-md;
 		padding: v.$spacing-sm v.$spacing-md;
-		background: v.$wp-admin-gray-bg-light;
-		border: 1px solid v.$color-border-input;
+		background: $field-background;
+		border: 1px solid $field-border;
 		border-radius: v.$border-radius-sm;
 
 		audio {
@@ -192,7 +197,7 @@
 		}
 
 		.js-audio-title {
-			color: v.$color-text-secondary;
+			color: $field-muted;
 			font-size: v.$font-size-2xs;
 		}
 	}
@@ -203,7 +208,7 @@
 		gap: v.$spacing-sm;
 
 		.js-audio-remove {
-			color: v.$color-danger;
+			color: $field-danger;
 		}
 	}
 }

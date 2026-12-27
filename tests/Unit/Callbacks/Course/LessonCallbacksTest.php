@@ -89,6 +89,52 @@ class LessonCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxCreateTaskDraft() )->success );
 	}
 
+	public function test_step_save_does_not_replace_a_concurrently_renamed_lesson(): void {
+		$this->seedLesson( 5, 'inf', array( 's1' ) );
+		$previous = $this->lessons->get( 5 );
+		wp_update_post( array( 'ID' => 5, 'post_title' => 'Исправленное имя' ) );
+		self::assertTrue( $this->lessons->saveSteps( 5, $previous, $previous->stepsRevision() ) );
+		self::assertSame( 'Исправленное имя', $this->lessons->get( 5 )->topic );
+	}
+
+	public function test_step_compare_and_swap_rejects_a_write_between_read_and_update(): void {
+		$this->seedLesson( 5, 'inf', array( 's1' ) );
+		$posts = $this->getMockBuilder( PostManager::class )->onlyMethods( array( 'updateMetaChecked' ) )->getMock();
+		$posts->expects( self::once() )->method( 'updateMetaChecked' )->willReturnCallback(
+			static function ( int $id, string $key, mixed $next, mixed $previous ): bool {
+				update_post_meta( $id, $key, array( 'steps' => array( array( 'key' => 'other', 'type' => 'text', 'payload' => array() ) ) ) );
+				return update_metadata( 'post', $id, $key, $next, $previous );
+			}
+		);
+		$manager = new LessonManager( $posts );
+		$old = $manager->get( 5 );
+		$replacement = \Inc\DTO\Course\LessonDTO::fromArray( array_replace( $old->toArray(), array( 'steps' => array() ) ) );
+		try {
+			$manager->saveSteps( 5, $replacement, $old->stepsRevision() );
+			self::fail( 'Concurrent edit must not be overwritten.' );
+		} catch ( \InvalidArgumentException $expected ) {
+			self::assertSame( array( 'other' ), $this->stepKeys( 5 ) );
+		}
+	}
+
+	public function test_save_lesson_steps_rejects_stale_revision(): void {
+		$this->seedLesson( 5, 'inf', array( 's1' ) );
+		$revision = $this->lessons->get( 5 )->stepsRevision();
+		$_POST = array(
+			'lesson_id' => '5',
+			'subject_key' => 'inf',
+			'expected_steps_revision' => $revision,
+			'steps' => array( array( 'key' => 's2', 'type' => 'text', 'payload' => array( 'title' => 'New text' ) ) ),
+		);
+		$saved = fs_test_capture_json( fn() => $this->callbacks->ajaxSaveLessonSteps() );
+		self::assertTrue( $saved->success );
+		self::assertSame( $this->lessons->get( 5 )->stepsRevision(), $saved->payload['steps_revision'] );
+		self::assertNotSame( $revision, $saved->payload['steps_revision'] );
+		$_POST['steps'][0]['key'] = 's3';
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxSaveLessonSteps() )->success );
+		self::assertSame( array( 's2' ), $this->stepKeys( 5 ) );
+	}
+
 	public function test_save_lesson_steps_drops_legacy_needs_review_flag(): void {
 		$this->seedLesson( 5, 'inf', array( 's1' ) );
 		$_POST = array(

@@ -56,6 +56,41 @@ class LessonManager {
 		return true;
 	}
 
+	/** Replace only lesson steps, with a compare-and-swap on the stored metadata. */
+	public function saveSteps( int $lessonId, LessonDTO $dto, ?string $expectedRevision = null ): bool {
+		$this->posts->clearCache( $lessonId );
+		$post = $this->posts->get( $lessonId );
+		if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) ) {
+			return false;
+		}
+		$key = PostMetaName::Meta->value;
+		$previous = $this->posts->getMeta( $lessonId, $key );
+		$current = LessonDTO::fromPost( $post, is_array( $previous ) ? $previous : array() );
+		if ( null !== $expectedRevision && ! hash_equals( $current->stepsRevision(), $expectedRevision ) ) {
+			throw new \InvalidArgumentException( 'Шаги урока изменились в другой вкладке. Обновите урок перед сохранением.' );
+		}
+		$candidate = array( 'steps' => StepDTO::toList( $dto->steps ) );
+		$this->selfPacedGuard?->assertMetadata( $lessonId, $key, $candidate );
+		if ( $previous === $candidate ) {
+			return true;
+		}
+		// Existing lessons normally have a non-empty meta envelope, even for zero steps.
+		// WordPress uses its previous-value condition for this atomic replacement.
+		$saved = $this->posts->updateMetaChecked( $lessonId, $key, $candidate, $previous );
+		$this->posts->clearCache( $lessonId );
+		if ( false !== $saved ) {
+			return true;
+		}
+		$stored = $this->get( $lessonId );
+		if ( $stored && $stored->stepsRevision() === $dto->stepsRevision() ) {
+			return true;
+		}
+		if ( $stored && $stored->stepsRevision() !== $current->stepsRevision() ) {
+			throw new \InvalidArgumentException( 'Шаги урока изменились в другой вкладке. Обновите урок перед сохранением.' );
+		}
+		return false;
+	}
+
 	public function get( int $lessonId ): ?LessonDTO {
 		$post = $this->posts->get( $lessonId );
 		if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) ) {

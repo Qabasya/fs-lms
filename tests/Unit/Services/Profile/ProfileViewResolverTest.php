@@ -76,6 +76,8 @@ class ProfileViewResolverTest extends TestCase {
 			$GLOBALS['_test_user_can'][21][ Capability::ManageLmsPlatform->value ] = true;
 			$config = $resolver->jsConfig( 21 );
 			self::assertSame( array( 'learn', 'manage' ), array_keys( $config['zones'] ) );
+			self::assertSame( 'Преподаватель', $config['zones']['learn']['label'] );
+			self::assertSame( 'Администратор', $config['zones']['manage']['label'] );
 			self::assertSame( $config['screens'][0], $config['zones']['learn']['start'] );
 			self::assertCount( 5, $config['zones']['manage']['nav'] );
 			self::assertSame( 'manage-home', $config['zones']['manage']['start'] );
@@ -100,8 +102,82 @@ class ProfileViewResolverTest extends TestCase {
 		}
 	}
 
+	public function test_methodist_zone_requires_role_and_authoring_capability(): void {
+		$resolver = $this->resolverFor( UserRole::FSTeacher );
+		try {
+			$GLOBALS['_test_user_can'][21] = array( Capability::AuthorLmsCourses->value => true, Capability::ManageLmsPlatform->value => true );
+			self::assertSame( array( 'learn', 'manage' ), array_keys( $resolver->jsConfig( 21 )['zones'] ) );
+			$GLOBALS['_fs_test_userdata'][21]->roles[] = UserRole::FSMethodist->value;
+			$config = $resolver->jsConfig( 21 );
+			self::assertSame( array( 'learn', 'methodist', 'manage' ), array_keys( $config['zones'] ) );
+			self::assertSame( 'Преподаватель', $config['zones']['learn']['label'] );
+			self::assertSame( 'Методист', $config['zones']['methodist']['label'] );
+			$GLOBALS['_test_user_can'][21][ Capability::AuthorLmsCourses->value ] = false;
+			self::assertArrayNotHasKey( 'methodist', $resolver->jsConfig( 21 )['zones'] );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
+		}
+	}
+
+	public function test_wordpress_administrator_has_methodist_zone_without_separate_lms_role(): void {
+		$resolver = $this->resolverFor( UserRole::FSOffice );
+		try {
+			$GLOBALS['_fs_test_userdata'][21]->roles = array( 'administrator' );
+			$GLOBALS['_test_user_can'][21] = array( Capability::AuthorLmsCourses->value => true, Capability::ManageLmsPlatform->value => true );
+			$config = $resolver->jsConfig( 21 );
+			self::assertSame( array( 'learn', 'methodist', 'manage' ), array_keys( $config['zones'] ) );
+			self::assertSame( 'Методист', $config['zones']['methodist']['label'] );
+			self::assertSame( 'course-builder', $config['zones']['methodist']['start'] );
+			self::assertSame( 'Преподаватель', $config['zones']['learn']['label'] );
+			self::assertSame( 'get_builder_courses', $config['zones']['methodist']['course']['actions']['getList'] );
+			$GLOBALS['_fs_test_userdata'][21]->roles = array( UserRole::FSOffice->value );
+			self::assertArrayNotHasKey( 'methodist', $resolver->jsConfig( 21 )['zones'] );
+			$GLOBALS['_fs_test_userdata'][21]->roles = array( 'administrator' );
+			$GLOBALS['_test_user_can'][21][ Capability::AuthorLmsCourses->value ] = false;
+			self::assertArrayNotHasKey( 'methodist', $resolver->jsConfig( 21 )['zones'] );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
+		}
+	}
+
+	public function test_builder_settings_serialize_keyed_subjects_as_a_list_including_archived(): void {
+		$subjects = $this->createStub( SubjectRepository::class );
+		$subjects->method( 'readAll' )->willReturn( array(
+			'inf' => new \Inc\DTO\Subject\SubjectDTO( 'inf', 'Информатика' ),
+			'old' => new \Inc\DTO\Subject\SubjectDTO( 'old', 'Архив', archived: true ),
+		) );
+		$resolver = $this->resolverFor( UserRole::FSMethodist, subjects: $subjects );
+		try {
+			$GLOBALS['_test_user_can'][21] = array( Capability::AuthorLmsCourses->value => true );
+			$list = $resolver->jsConfig( 21 )['zones']['methodist']['audienceSubjects'];
+			self::assertTrue( array_is_list( $list ) );
+			self::assertSame( array( 'inf', 'old' ), array_column( $list, 'key' ) );
+			self::assertTrue( $list[1]['archived'] );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
+		}
+	}
+
+	public function test_methodist_assignment_groups_follow_ktp_scope_and_exclude_service_groups(): void {
+		$groups = $this->createMock( GroupsRepository::class );
+		$own = (object) array( 'id' => 1, 'name' => 'Own', 'subject_key' => 'inf', 'course_id' => 0 );
+		$other = (object) array( 'id' => 2, 'name' => 'Other', 'subject_key' => 'math', 'course_id' => 0 );
+		$service = (object) array( 'id' => 3, 'name' => 'Service', 'subject_key' => 'inf', 'self_paced_course_id' => 4 );
+		$groups->method( 'findByTeacherId' )->willReturn( array( $own, $service ) );
+		$groups->method( 'findAll' )->willReturn( array( $own, $other, $service ) );
+		$resolver = $this->resolverFor( UserRole::FSMethodist, builderGroups: $groups );
+		try {
+			$GLOBALS['_test_user_can'][21] = array( Capability::AuthorLmsCourses->value => true, Capability::AssignGroupCourses->value => true );
+			self::assertSame( array( 1 ), array_column( $resolver->jsConfig( 21 )['zones']['methodist']['assignmentGroups'], 'id' ) );
+			$GLOBALS['_fs_test_userdata'][21]->roles[] = 'administrator';
+			self::assertSame( array( 1, 2 ), array_column( $resolver->jsConfig( 21 )['zones']['methodist']['assignmentGroups'], 'id' ) );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
+		}
+	}
+
 	/** Резолвер с заранее известным контекстом пользователя (роль и «только чтение»). */
-	private function resolverFor( UserRole $role, ?PersonDTO $person = null, ?SubjectRepository $subjects = null ): ProfileViewResolver {
+	private function resolverFor( UserRole $role, ?PersonDTO $person = null, ?SubjectRepository $subjects = null, ?GroupsRepository $builderGroups = null ): ProfileViewResolver {
 		$user             = new \WP_User();
 		$user->ID         = 21;
 		$user->roles      = array( $role->value );
@@ -116,9 +192,9 @@ class ProfileViewResolverTest extends TestCase {
 			$this->createMock( StudentRecordRepository::class ),
 			$this->createMock( GroupsRepository::class ),
 			new TeacherProfileView(
-				$this->createMock( GroupsRepository::class ),
+				$builderGroups ?? $this->createMock( GroupsRepository::class ),
 				$this->createMock( CourseManager::class ),
-				$this->createMock( SubjectRepository::class ),
+				$subjects ?? $this->createMock( SubjectRepository::class ),
 				$this->createMock( ExamAccessGuard::class ),
 				$this->createStub( \Inc\Services\Profile\RankingAccessService::class ),
 				$this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ),

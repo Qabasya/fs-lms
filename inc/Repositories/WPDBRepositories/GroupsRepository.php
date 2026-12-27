@@ -117,10 +117,10 @@ class GroupsRepository {
 	 *
 	 * @return object|null
 	 */
-	public function findById( int $id ): ?object {
+	public function findById( int $id, bool $forUpdate = false ): ?object {
 		$row = $this->wpdb->get_row(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE id = %d LIMIT 1',
+				'SELECT * FROM %i WHERE id = %d LIMIT 1' . ( $forUpdate ? ' FOR UPDATE' : '' ),
 				$this->table,
 				$id
 			)
@@ -279,14 +279,18 @@ class GroupsRepository {
 	 *
 	 * @return array
 	 */
-	public function findByCourse( int $courseId ): array {
-		return $this->wpdb->get_results(
+	public function findByCourse( int $courseId, bool $forUpdate = false ): array {
+		$rows = $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				'SELECT * FROM %i WHERE course_id = %d ORDER BY name ASC',
+				'SELECT * FROM %i WHERE course_id = %d ORDER BY name ASC' . ( $forUpdate ? ' FOR UPDATE' : '' ),
 				$this->table,
 				$courseId
 			)
-		) ?: array();
+		);
+		if ( $forUpdate && ( '' !== $this->wpdb->last_error || ! is_array( $rows ) ) ) {
+			throw new \RuntimeException( 'Не удалось прочитать группы курса.' );
+		}
+		return $rows ?: array();
 	}
 
 	/**

@@ -56,35 +56,39 @@ class LessonAuthoringService {
 		string $subjectKey,
 		string $workType = '',
 		string $scope    = 'mine',
-		string $search   = ''
+		string $search   = '',
+		int    $page     = 1
 	): array {
-		$posts = $this->posts->search( PostTypeResolver::works( $subjectKey ), array(
-			'limit'  => 50,
+		$filter_type = WorkType::tryFrom( $workType );
+		$page        = max( 1, $page );
+		$limit       = 50;
+		$opts        = array(
+			'limit'  => $limit,
 			'author' => 'mine' === $scope ? get_current_user_id() : 0,
 			'search' => $search,
-		) );
-
-		// Фильтр по типу работы — на стороне PHP (тип лежит в сериализованной мете).
-		$filter_type = WorkType::tryFrom( $workType );
-
+		);
 		$result = array();
-		foreach ( $posts as $post ) {
-			$meta      = $this->posts->getMeta( $post->ID, PostMetaName::Meta->value );
-			$post_type = is_array( $meta ) ? (string) ( $meta['work_type'] ?? '' ) : '';
-
-			if ( null !== $filter_type && $post_type !== $filter_type->value ) {
-				continue;
+		// Тип находится в сериализованной мете: сначала фильтруем, затем режем страницу.
+		for ( $offset = 0; count( $result ) < $page * $limit; $offset += $limit ) {
+			$posts = $this->posts->search( PostTypeResolver::works( $subjectKey ), $opts + array( 'offset' => $offset ) );
+			foreach ( $posts as $post ) {
+				$meta      = $this->posts->getMeta( $post->ID, PostMetaName::Meta->value );
+				$post_type = is_array( $meta ) ? (string) ( $meta['work_type'] ?? '' ) : '';
+				if ( null !== $filter_type && $post_type !== $filter_type->value ) {
+					continue;
+				}
+				$result[] = array(
+					'id'        => $post->ID,
+					'title'     => $post->post_title,
+					'work_type' => $post_type,
+					'author'    => (int) $post->post_author,
+				);
 			}
-
-			$result[] = array(
-				'id'        => $post->ID,
-				'title'     => $post->post_title,
-				'work_type' => $post_type,
-				'author'    => (int) $post->post_author,
-			);
+			if ( count( $posts ) < $limit ) {
+				break;
+			}
 		}
-
-		return $result;
+		return array_slice( $result, ( $page - 1 ) * $limit, $limit );
 	}
 
 	/**
@@ -139,7 +143,12 @@ class LessonAuthoringService {
 			return array();
 		}
 
-		$candidates = $this->candidatesFrom( $post_type, $search );
+		$filter = 'lesson' === $kind ? array( 'meta_query' => array(
+			'relation' => 'OR',
+			array( 'key' => PostMetaName::ForkedForGroup->value, 'compare' => 'NOT EXISTS' ),
+			array( 'key' => PostMetaName::ForkedForGroup->value, 'value' => '' ),
+		) ) : array();
+		$candidates = $this->candidatesFrom( $post_type, $search, '', false, $filter );
 
 		// Тип работы нужен пикеру, чтобы шаг получил значок по типу (практика / СР / ДЗ / опрос).
 		if ( 'work' === $kind ) {

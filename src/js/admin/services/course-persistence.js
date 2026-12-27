@@ -1,5 +1,6 @@
 import { escapeHtml as esc } from '../modules/utils.js';
 import { ajax } from './step-ajax.js';
+import { createWriteQueue } from '../../common/write-queue.js';
 import { courseStructure } from '../../common/course-structure.js';
 import { showToast } from '../modules/toast.js';
 
@@ -17,6 +18,8 @@ export function createPersistence( { courseId, mount, state, onPublishToggle } )
 	let lessonMetaTimer = null;
 	let structureTimer  = null;
 	let courseMetaTimer = null;
+	let lastStructure = Promise.resolve( true );
+	const queue = createWriteQueue();
 
 	function setStatus( text ) {
 		const s = mount.querySelector( '[data-status]' );
@@ -27,28 +30,45 @@ export function createPersistence( { courseId, mount, state, onPublishToggle } )
 		return courseStructure( state.course.modules );
 	}
 
+	// All structure mutations share one queue and use the revision of the last acknowledged write.
+	function mutateStructure( operation ) {
+		const result = queue( async () => {
+			const data = await operation( state.course.structure_revision );
+			if ( data?.structure_revision ) state.course.structure_revision = data.structure_revision;
+			return data;
+		} );
+		lastStructure = result.then( () => true, () => false );
+		return result;
+	}
+
 	function saveStructure( okMsg ) {
-		// Промис возвращается наружу: операции, которым нужен уже сохранённый
-		// на сервере модуль (создание/импорт урока), ждут завершения.
-		return ajax( acts().saveCourseStructure, { course_id: courseId, modules: structurePayload() } )
-			.then( () => {
-				if ( okMsg ) { showToast( okMsg, 'success' ); }
-				const mc = mount.querySelector( '[data-module-count]' );
-				const lc = mount.querySelector( '[data-lesson-count]' );
-				if ( mc ) { mc.textContent = state.course.modules.length; }
-				if ( lc ) { lc.textContent = state.course.modules.reduce( ( n, m ) => n + m.lessons.length, 0 ); }
-			} )
-			.catch( ( msg ) => showToast( msg, 'error' ) );
+		clearTimeout( structureTimer );
+		structureTimer = null;
+		return mutateStructure( revision => ajax( acts().saveCourseStructure, {
+			course_id: courseId, modules: structurePayload(), expected_structure_revision: revision,
+		} ) ).then( () => {
+			setStatus( 'Все изменения сохранены' );
+			if ( okMsg ) showToast( okMsg, 'success' );
+			const mc = mount.querySelector( '[data-module-count]' );
+			const lc = mount.querySelector( '[data-lesson-count]' );
+			if ( mc ) mc.textContent = state.course.modules.length;
+			if ( lc ) lc.textContent = state.course.modules.reduce( ( n, m ) => n + m.lessons.length, 0 );
+			return true;
+		} ).catch( msg => {
+			setStatus( 'Ошибка сохранения' );
+			showToast( msg, 'error' );
+			return false;
+		} );
 	}
 
 	function scheduleStructure() {
 		setStatus( 'Изменения…' );
 		clearTimeout( structureTimer );
-		structureTimer = setTimeout( () => {
-			ajax( acts().saveCourseStructure, { course_id: courseId, modules: structurePayload() } )
-				.then( () => setStatus( 'Все изменения сохранены' ) )
-				.catch( ( msg ) => { setStatus( 'Ошибка сохранения' ); showToast( msg, 'error' ); } );
-		}, 800 );
+		structureTimer = setTimeout( () => saveStructure(), 800 );
+	}
+
+	function flushStructure() {
+		return structureTimer ? saveStructure() : lastStructure;
 	}
 
 	function saveCourseMeta() {
@@ -92,5 +112,5 @@ export function createPersistence( { courseId, mount, state, onPublishToggle } )
 			.catch( ( msg ) => showToast( msg, 'error' ) );
 	}
 
-	return { setStatus, structurePayload, saveStructure, saveCourseMeta, scheduleStructure, scheduleCourseMeta, scheduleLessonMeta, togglePublish };
+	return { setStatus, structurePayload, saveStructure, mutateStructure, flushStructure, saveCourseMeta, scheduleStructure, scheduleCourseMeta, scheduleLessonMeta, togglePublish };
 }

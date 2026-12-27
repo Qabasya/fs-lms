@@ -37,6 +37,7 @@ enum PostMetaName: string {
 	 * Форки с этим значением скрыты из общей библиотеки предмета.
 	 */
 	case ForkedForGroup = 'fs_lms_forked_for_group';
+	case ScheduledLessonDraft = 'fs_lms_scheduled_lesson_draft';
 
 	/** Плоский ключ типа работы — дублирует fs_lms_meta['work_type'] для фильтрации в list table. */
 	case WorkType = 'fs_lms_work_type';

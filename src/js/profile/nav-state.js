@@ -13,7 +13,7 @@
 
 /** Экран → поля состояния, которые он помнит. Новый экран добавляется строкой здесь. */
 export const NAV_SCREENS = {
-    ktp:     ['g', 'm'],
+    ktp:     ['g', 'm', 'l'],
     journal: ['g', 'm'],
     ranking: ['s', 'g', 'p'],
     'student-ranking': ['s', 'g', 'p'],

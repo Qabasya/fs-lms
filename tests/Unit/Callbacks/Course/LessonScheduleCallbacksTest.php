@@ -5,10 +5,12 @@ declare( strict_types=1 );
 namespace Unit\Callbacks\Course;
 
 use Inc\Callbacks\Course\LessonScheduleCallbacks;
+use Inc\Enums\Access\Capability;
 use Inc\Services\Course\GroupAccessGuard;
 use Inc\Services\Group\GroupCalendarService;
 use Inc\Services\Group\ProgramCompositionService;
 use Inc\Services\Group\LessonScheduleService;
+use Inc\Services\Group\ScheduledLessonAuthoringService;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\ProgramRowFixtures;
 
@@ -39,6 +41,32 @@ class LessonScheduleCallbacksTest extends TestCase {
 	public function test_bulk_scheduling_actions_are_not_available(): void {
 		self::assertFalse( method_exists( $this->cb, 'ajaxReflowSchedule' ) );
 		self::assertFalse( method_exists( $this->cb, 'ajaxUnscheduleGroup' ) );
+	}
+
+	public function test_scheduled_authoring_requires_both_caps_group_access_and_unlocked_program(): void {
+		$authoring = $this->createMock( ScheduledLessonAuthoringService::class );
+		$authoring->expects( self::once() )->method( 'finish' )->with( 5, 10, 42, true )->willReturn( array( 'group_lesson_id' => 11 ) );
+		$cb = new LessonScheduleCallbacks( $this->schedule, $this->calendar, $this->program, $this->guard, $authoring );
+		$this->guard->method( 'canTeachGroup' )->willReturnCallback( static fn( int $groupId ): bool => 6 !== $groupId );
+		$this->program->method( 'isProgramLocked' )->willReturnCallback( static fn( int $groupId ): bool => 7 === $groupId );
+		$GLOBALS['_fs_test_user_id'] = 42;
+		$_POST = array( 'group_id' => '5', 'lesson_id' => '10', 'publish_requested' => '1' );
+		try {
+			foreach ( array( Capability::ManageLmsTeaching, Capability::AuthorLmsCourses ) as $only ) {
+				$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => $cap === $only->value;
+				self::assertFalse( fs_test_capture_json( fn() => $cb->ajaxFinishScheduledLessonDraft() )->success );
+			}
+			$GLOBALS['_fs_test_can_callback'] = static fn(): bool => true;
+			foreach ( array( 6, 7 ) as $groupId ) {
+				$_POST['group_id'] = (string) $groupId;
+				self::assertFalse( fs_test_capture_json( fn() => $cb->ajaxFinishScheduledLessonDraft() )->success );
+			}
+			$_POST['group_id'] = '5';
+			self::assertTrue( fs_test_capture_json( fn() => $cb->ajaxFinishScheduledLessonDraft() )->success );
+		} finally {
+			unset( $GLOBALS['_fs_test_can_callback'] );
+			fs_test_reset_ajax();
+		}
 	}
 
 	public function test_pin_lesson_rejects_legacy_together_without_modifying_schedule(): void {

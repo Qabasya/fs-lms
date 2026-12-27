@@ -44,6 +44,7 @@ export async function renderJournal(r, handlers = {}) {
     };
     api = createApi(state.cfg);
     if (!state.groups.length || !state.cfg) { root.innerHTML = emptyHtml('Нет групп', 'За вами не закреплены группы.'); return; }
+    if (handlers.deferLoad) return;
     const initial = state;
     if (initial.autoSelect && p.dashboard) {
         try {
@@ -62,18 +63,21 @@ export async function renderJournal(r, handlers = {}) {
 }
 
 /** Вызывается из сайдбара (app.js) при выборе группы. */
-export function setJournalGroup(gid, date = '') {
+export function setJournalGroup(gid, date = '', glid = 0) {
     const group = state?.groups.find(g => Number(g.id) === Number(gid));
     if (!group) return;
     state.autoSelect = false;
     state.groupId = group.id;
     state.pendingMonth = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7) : null;
+    state.pendingLesson = Number(glid) || 0;
     load();
 }
 
 async function load() {
     if (!state.groupId) { root.innerHTML = emptyHtml('Нет группы', ''); return; }
     const request = ++journalRequest;
+    state.data = null;
+    root.innerHTML = '<div class="rev-loading">Загрузка…</div>';
     try {
         const data = await api('getJournal', { group_id: state.groupId });
         if (request !== journalRequest) return;
@@ -111,7 +115,8 @@ function computeMonths() {
         }
     }
     state.monthIdx = state.months.length ? Math.max(0, idx) : 0;
-    const wanted = state.months.indexOf(state.pendingMonth);
+    const target = (state.data.lessons || []).find(l => Number(l.group_lesson_id) === state.pendingLesson);
+    const wanted = state.months.indexOf(target?.date?.slice(0, 7) || state.pendingMonth);
     if (wanted >= 0) { state.monthIdx = wanted; }
     state.pendingMonth = null;
 }
@@ -194,6 +199,11 @@ function render() {
     // Вход с клавиатуры: Tab попадает в первую ячейку, дальше — стрелки.
     const first = grid.querySelector('td.gc[data-r="0"][data-c="0"]');
     if (first) first.tabIndex = 0;
+    if (state.pendingLesson) {
+        const column = grid.querySelector('th[data-glid="' + state.pendingLesson + '"]');
+        if (column) { column.classList.add('group-journal-target'); column.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+        state.pendingLesson = 0;
+    }
     bindChrome();
 }
 

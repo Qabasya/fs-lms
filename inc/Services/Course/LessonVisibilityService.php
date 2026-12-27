@@ -118,18 +118,21 @@ class LessonVisibilityService {
 	}
 
 	/** Фиксирует неопределённость до WP-записи и подтверждает выдачу после неё. */
-	public function saveStepsWithHistory( int $lessonId, LessonDTO $lesson ): bool {
+	public function saveStepsWithHistory( int $lessonId, LessonDTO $lesson, ?string $expectedRevision = null ): bool {
 		if ( ! $this->capturesRankingAssignments() ) {
 			return false;
 		}
 		$result = false;
 		$started = $this->clock->now();
 		$this->rankingSnapshots->synchronizedWrite(
-			function () use ( $lessonId, $lesson ): void {
+			function () use ( $lessonId, $lesson, $expectedRevision ): void {
 				wp_cache_delete( $lessonId, 'post_meta' );
 				$previous = $this->lessonManager->get( $lessonId );
 				if ( ! $previous ) {
 					throw new \InvalidArgumentException( 'Урок не найден.' );
+				}
+				if ( null !== $expectedRevision && ! hash_equals( $previous->stepsRevision(), $expectedRevision ) ) {
+					throw new \InvalidArgumentException( 'Шаги урока изменились в другой вкладке. Обновите урок.' );
 				}
 				foreach ( $this->groupLessons->listByLessonId( $lessonId, true ) as $row ) {
 					if ( LessonVisibility::Hidden->value === $this->effectiveVisibility( $row ) ) {
@@ -141,13 +144,13 @@ class LessonVisibilityService {
 					$this->rankingSnapshots->markPublicationUnconfirmed( $row->id, $added, RankingAssignmentOrigin::Lesson );
 				}
 			},
-			function () use ( $lessonId, $lesson, $started, &$result ): void {
-				if ( ! $this->lessonManager->update( $lessonId, $lesson ) ) {
+			function () use ( $lessonId, $lesson, $started, $expectedRevision, &$result ): void {
+				if ( ! $this->lessonManager->saveSteps( $lessonId, $lesson, $expectedRevision ) ) {
 					return;
 				}
 				wp_cache_delete( $lessonId, 'post_meta' );
 				$saved = $this->lessonManager->get( $lessonId );
-				if ( ! $saved || $saved->workIds() !== $lesson->workIds() ) {
+				if ( ! $saved || $saved->stepsRevision() !== $lesson->stepsRevision() ) {
 					return;
 				}
 				$confirmed = $this->rankingPublication->samePeriod( $started, $this->clock->now() );

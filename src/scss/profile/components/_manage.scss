@@ -274,14 +274,6 @@
     max-width: 100%;
     font-size: inherit;
     font-weight: 400;
-    border: 1px solid transparent;
-    border-radius: $border-radius-md;
-    background: transparent;
-    box-shadow: none;
-
-    .kp-caret { color: var(--muted); }
-    &:hover:not(:disabled) { background: var(--surface); border-color: var(--muted); }
-    &[aria-invalid="true"] { border-color: var(--err); }
   }
 
   .fs-directory-dialog {

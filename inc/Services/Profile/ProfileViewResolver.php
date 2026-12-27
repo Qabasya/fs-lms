@@ -113,7 +113,7 @@ class ProfileViewResolver {
 		$config['profileUrl'] = PageRoutes::UserProfile->url();
 		$config['zones'] = $this->navigation->zones( $wpUserId, $config['screens'], array_merge( $config['nav'], $config['examNav'] ?? array() ) );
 		if ( isset( $config['zones']['methodist'] ) ) {
-			$config['zones']['methodist'] += $this->teacherView->builderConfig();
+			$config['zones']['methodist'] += $this->teacherView->builderConfig( $ctx );
 		}
 
 		// Колокольчик уведомлений — общий для всех ролей кабинета (не только препода/ученика).

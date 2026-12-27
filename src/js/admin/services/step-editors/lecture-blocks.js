@@ -1,5 +1,3 @@
-import { LectureCodeModal } from '../../modals/lecture-code-modal.js';
-import { LectureImageModal } from '../../modals/lecture-image-modal.js';
 
 /**
  * lecture-blocks.js — кнопки «Код» и «Изображение» редактора шага «Лекция».
@@ -17,6 +15,9 @@ import { LectureImageModal } from '../../modals/lecture-image-modal.js';
  * Курсор внутри уже вставленного блока — кнопка открывает его на правку.
  */
 
+/** Языки плашки — одинаковые для обоих редакторов. */
+export const LECTURE_CODE_LANGUAGES = [ 'Python', 'C++', 'C#', 'Java', 'Pascal', 'JavaScript', 'SQL', 'Текст' ];
+
 /** Класс листинга — как у блока «Код» статьи. */
 const LISTING_CLASS = 'js-code';
 
@@ -31,17 +32,17 @@ const CUSTOM_WIDTH_CLASS = 'fs-img-custom-width';
  *
  * @param {Object} editor Экземпляр TinyMCE.
  */
-export function registerLectureBlocks( editor ) {
+export function registerLectureBlocks( editor, { openCode, openImage } ) {
 	editor.addButton( 'fs_code_block', {
 		icon:    'code',
 		tooltip: 'Код',
-		onclick: () => editCode( editor ),
+		onclick: () => editCode( editor, openCode ),
 	} );
 
 	editor.addButton( 'fs_image', {
 		icon:    'image',
 		tooltip: 'Изображение',
-		onclick: () => editImage( editor ),
+		onclick: () => editImage( editor, openImage ),
 	} );
 }
 
@@ -52,7 +53,7 @@ function currentCode( editor ) {
 	return editor.dom.getParent( editor.selection.getNode(), 'pre' );
 }
 
-function editCode( editor ) {
+function editCode( editor, openCode ) {
 	const pre      = currentCode( editor );
 	const bookmark = editor.selection.getBookmark();
 	const initial  = pre
@@ -60,7 +61,7 @@ function editCode( editor ) {
 		// Выделенный текст — обычный сценарий: код вставили абзацем, выделили, нажали кнопку.
 		: { code: editor.selection.getContent( { format: 'text' } ) };
 
-	LectureCodeModal.open( initial ).then( ( result ) => {
+	openCode( initial ).then( ( result ) => {
 		if ( ! result ) {
 			return;
 		}
@@ -96,7 +97,7 @@ function currentImage( editor ) {
 	};
 }
 
-function editImage( editor ) {
+function editImage( editor, openImage ) {
 	const current  = currentImage( editor );
 	const bookmark = editor.selection.getBookmark();
 
@@ -105,7 +106,7 @@ function editImage( editor ) {
 		? fetchAttachment( current.id )
 		: Promise.resolve( null );
 
-	attachment.then( ( data ) => LectureImageModal.open( {
+	attachment.then( ( data ) => openImage( {
 		attachment: data,
 		size:       current?.size,
 		width:      current?.width,
@@ -167,6 +168,7 @@ function imageHtml( editor, { attachment, size, width, caption } ) {
  * до открытия модалки (фокус уходил в модалку, выделение восстанавливаем).
  */
 function replaceOrInsert( editor, existing, bookmark, html ) {
+	if ( editor.removed || ! editor.getBody()?.isConnected ) return;
 	editor.focus();
 
 	if ( existing && editor.getBody().contains( existing ) ) {

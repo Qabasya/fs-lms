@@ -40,11 +40,27 @@ class CourseAssignmentServiceTest extends TestCase {
 	private NotificationService&\PHPUnit\Framework\MockObject\MockObject $notifications;
 	private ProgramCompositionService&\PHPUnit\Framework\MockObject\MockObject $program;
 	private CourseAssignmentService $service;
+	private bool $courseLocked = false;
+	private bool $failCommit = false;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->courseManager       = $this->createMock( CourseManager::class );
 		$this->groups              = $this->createMock( GroupsRepository::class );
+		$this->groups->method( 'withCourseTransaction' )->willReturnCallback( function ( int $courseId, callable $operation ): mixed {
+			self::assertSame( 5, $courseId );
+			self::assertFalse( $this->courseLocked );
+			$this->courseLocked = true;
+			try {
+				$result = $operation();
+				if ( $this->failCommit ) {
+					throw new \RuntimeException( 'Commit failed' );
+				}
+				return $result;
+			} finally {
+				$this->courseLocked = false;
+			}
+		} );
 		$this->groups->method( 'update' )->willReturn( true );
 		$this->groupLessons        = $this->createMock( GroupLessonRepository::class );
 		$this->dispatcher          = $this->createMock( LogEventDispatcherInterface::class );
@@ -118,6 +134,28 @@ class CourseAssignmentServiceTest extends TestCase {
 			->with( LogEvent::CourseAssigned, self::anything() );
 
 		$this->service->assign( 1, 5, 99 );
+	}
+
+	public function test_assignment_checks_current_group_inside_course_transaction(): void {
+		$this->courseManager->method( 'get' )->willReturn( $this->makeCourse() );
+		$this->groups->expects( self::once() )->method( 'findById' )->with( 1, true )->willReturnCallback( function (): object {
+			self::assertTrue( $this->courseLocked );
+			return (object) array( 'subject_key' => 'inf', 'course_id' => 7 );
+		} );
+		$this->groupLessons->expects( self::never() )->method( 'add' );
+		$this->dispatcher->expects( self::never() )->method( 'dispatch' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->assign( 1, 5, 99, expectedCourseId: 0 );
+	}
+
+	public function test_stale_assignment_snapshot_does_not_mutate_program(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'subject_key' => 'inf', 'course_id' => 7 ) );
+		$this->courseManager->method( 'get' )->willReturn( $this->makeCourse() );
+		$this->groupLessons->expects( self::never() )->method( 'add' );
+		$this->groups->expects( self::never() )->method( 'update' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( 'Назначение группы изменилось' );
+		$this->service->assign( 1, 5, 99, AssignmentPolicy::Append, true, 0 );
 	}
 
 	public function test_assign_append_does_not_delete_existing(): void {
@@ -342,7 +380,7 @@ class CourseAssignmentServiceTest extends TestCase {
 		$this->groupLessons->method( 'listByGroup' )->willReturn( array( $this->glRow( id: 100, lessonId: 10 ) ) );
 
 		$this->program->expects( self::exactly( 2 ) )->method( 'removeDuplicateTopics' )
-			->willReturnMap( array( array( 1, 2 ), array( 2, 0 ) ) );
+			->willReturnMap( array( array( 1, true, 2 ), array( 2, true, 0 ) ) );
 
 		$res = $this->service->reconcileCourseLessons( 5, 99 );
 
@@ -365,6 +403,49 @@ class CourseAssignmentServiceTest extends TestCase {
 		$res = $this->service->reconcileCourseLessons( 5, 99 );
 
 		self::assertSame( 0, $res['removed'] );
+	}
+
+	public function test_reconcile_keeps_scheduled_and_opened_orphans_without_engagement(): void {
+		$this->courseManager->method( 'get' )->willReturn( $this->makeCourse( lessonIds: [ 10 ] ) );
+		$this->groups->method( 'findByCourse' )->willReturn( array( (object) array( 'id' => 1, 'access_mode' => 'scheduled' ) ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->glRow( id: 100, lessonId: 10 ),
+			GroupLessonDTO::fromArray( array( 'id' => 200, 'group_id' => 1, 'lesson_id' => 99, 'position' => 1, 'scheduled_at' => self::NOW ) ),
+			GroupLessonDTO::fromArray( array( 'id' => 201, 'group_id' => 1, 'lesson_id' => 98, 'position' => 2, 'opened_at' => self::NOW ) ),
+			GroupLessonDTO::fromArray( array( 'id' => 202, 'group_id' => 1, 'lesson_id' => 97, 'position' => 3, 'status' => 'held' ) ),
+		) );
+		$this->usageGuard->method( 'isSafeToRemove' )->willReturn( true );
+		$this->groupLessons->expects( self::never() )->method( 'remove' );
+		self::assertSame( array( 'added' => 0, 'removed' => 0 ), $this->service->reconcileCourseLessons( 5, 99 ) );
+	}
+
+	public function test_sync_reads_fresh_course_under_lock_and_emits_only_after_commit(): void {
+		$this->courseManager->method( 'get' )->willReturnCallback( function ( int $id, bool $fresh = false ): CourseDTO {
+			self::assertSame( $this->courseLocked, $fresh );
+			return $this->makeCourse( lessonIds: $fresh ? [ 20 ] : [ 10 ] );
+		} );
+		$this->groups->method( 'findByCourse' )->willReturn( array( (object) array( 'id' => 1, 'access_mode' => 'scheduled' ) ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
+		$this->groupLessons->expects( self::once() )->method( 'add' )->willReturnCallback( function ( GroupLessonInputDTO $dto ): int {
+			self::assertTrue( $this->courseLocked );
+			self::assertSame( 20, $dto->lessonId );
+			return 300;
+		} );
+		$this->events->expects( self::once() )->method( 'lessonAdded' )->willReturnCallback( function (): void {
+			self::assertFalse( $this->courseLocked );
+		} );
+		self::assertSame( 1, $this->service->syncCourseLessons( 5, 99 ) );
+	}
+
+	public function test_sync_does_not_notify_after_failed_commit(): void {
+		$this->failCommit = true;
+		$this->courseManager->method( 'get' )->willReturn( $this->makeCourse() );
+		$this->groups->method( 'findByCourse' )->willReturn( array( (object) array( 'id' => 1, 'access_mode' => 'scheduled' ) ) );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array() );
+		$this->events->expects( self::never() )->method( 'lessonAdded' );
+		$this->notifications->expects( self::never() )->method( 'pushAccumulated' );
+		$this->expectException( \RuntimeException::class );
+		$this->service->syncCourseLessons( 5, 99 );
 	}
 
 	public function test_reconcile_cleans_locked_program_too(): void {

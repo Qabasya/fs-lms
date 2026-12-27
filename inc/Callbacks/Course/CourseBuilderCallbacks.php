@@ -6,6 +6,7 @@ namespace Inc\Callbacks\Course;
 
 use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Access\UserRole;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Course\CourseAssignmentService;
 use Inc\Services\Course\CourseBuilderService;
@@ -39,10 +40,25 @@ class CourseBuilderCallbacks extends BaseController {
 		parent::__construct();
 	}
 
+	public function ajaxGetBuilderLessons(): void {
+		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
+		$user = get_userdata( get_current_user_id() );
+		if ( ! UserRole::hasMethodistRole( (array) ( $user->roles ?? array() ) ) ) {
+			$this->error( 'Зона доступна только методистам.' );
+			return;
+		}
+		$subject = $this->requireKey( 'subject_key' );
+		if ( ! in_array( $subject, array_column( $this->subjects?->readActive() ?? array(), 'key' ), true ) ) {
+			$this->error( 'Предмет недоступен.' );
+			return;
+		}
+		$this->success( $this->builder->lessonCatalog( $subject, $this->sanitizeText( 'search' ), $this->sanitizeKey( 'status' ), max( 1, min( 10000, $this->sanitizeInt( 'page' ) ) ) ) );
+	}
+
 	public function ajaxGetBuilderCourses(): void {
 		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
 		$user = get_userdata( get_current_user_id() );
-		if ( ! in_array( \Inc\Enums\Access\UserRole::FSMethodist->value, (array) ( $user->roles ?? array() ), true ) ) {
+		if ( ! UserRole::hasMethodistRole( (array) ( $user->roles ?? array() ) ) ) {
 			$this->error( 'Зона доступна только методистам.' );
 			return;
 		}
@@ -117,11 +133,24 @@ class CourseBuilderCallbacks extends BaseController {
 		$course_id = $this->requireInt( 'course_id' );
 		$modules   = $this->sanitizeModules( $this->unslashArray( 'modules' ) );
 
-		if ( $this->builder->saveStructure( $course_id, $modules ) ) {
+		$expected = $this->hasParam( 'expected_structure_revision' ) ? $this->sanitizeText( 'expected_structure_revision' ) : null;
+		try {
+			$sections = $this->hasParam( 'sections_json' ) ? $this->sanitizeSections( $this->sanitizeText( 'sections_json' ) ) : null;
+			$revision = null;
+			$saved = $this->builder->saveStructure( $course_id, $modules, $sections, $expected, $revision );
+		} catch ( \InvalidArgumentException | \JsonException $error ) {
+			$this->error( $error->getMessage() );
+			return;
+		} catch ( \Throwable $error ) {
+			PluginLogger::exception( 'CourseBuilder', $error, array( 'course_id' => $course_id ) );
+			$this->error( 'Не удалось сохранить структуру. Обновите курс перед повторной попыткой.' );
+			return;
+		}
+		if ( $saved ) {
 			// D17.3: урок мог быть убран из курса — ре-синк снимает осиротевшие
 			// строки доставки (иначе они ложно блокируют удаление урока).
 			$this->reconcileCourseToGroups( $course_id );
-			$this->success( array( 'saved' => true ) );
+			$this->success( array( 'saved' => true, 'structure_revision' => $revision ) );
 		} else {
 			$this->error( 'Не удалось сохранить структуру.' );
 		}
@@ -138,7 +167,17 @@ class CourseBuilderCallbacks extends BaseController {
 		$title     = $this->sanitizeText( 'title' );
 		$after_id  = $this->sanitizeInt( 'after_lesson_id' );
 
-		$node = $this->builder->createLessonInModule( $course_id, $module_id, $title, $after_id );
+		try {
+			$expected = $this->hasParam( 'expected_structure_revision' ) ? $this->sanitizeText( 'expected_structure_revision' ) : null;
+			$node = $this->builder->createLessonInModule( $course_id, $module_id, $title, $after_id, $expected );
+		} catch ( \InvalidArgumentException $error ) {
+			$this->error( $error->getMessage() );
+			return;
+		} catch ( \Throwable $error ) {
+			PluginLogger::exception( 'CourseBuilder', $error, array( 'course_id' => $course_id ) );
+			$this->error( 'Не удалось создать урок. Обновите курс перед повторной попыткой.' );
+			return;
+		}
 		if ( null === $node ) {
 			$this->error( 'Не удалось создать урок.' );
 			return;
@@ -167,9 +206,19 @@ class CourseBuilderCallbacks extends BaseController {
 		$after_id   = $this->sanitizeInt( 'after_lesson_id' );
 		$force      = $this->sanitizeBool( 'force' );
 
-		$result = $this->builder->importLessonsFromSubject( $course_id, $module_id, $lesson_ids, $after_id, $force );
+		try {
+			$expected = $this->hasParam( 'expected_structure_revision' ) ? $this->sanitizeText( 'expected_structure_revision' ) : null;
+			$result = $this->builder->importLessonsFromSubject( $course_id, $module_id, $lesson_ids, $after_id, $force, $expected );
+		} catch ( \InvalidArgumentException $error ) {
+			$this->error( $error->getMessage() );
+			return;
+		} catch ( \Throwable $error ) {
+			PluginLogger::exception( 'CourseBuilder', $error, array( 'course_id' => $course_id ) );
+			$this->error( 'Не удалось завершить импорт. Обновите курс перед повторной попыткой.' );
+			return;
+		}
 		if ( null === $result ) {
-			$this->error( 'Не удалось импортировать уроки: выберите существующие уроки.' );
+			$this->error( 'Не удалось импортировать уроки: проверьте выбранные уроки и модуль курса.' );
 			return;
 		}
 
@@ -177,6 +226,16 @@ class CourseBuilderCallbacks extends BaseController {
 			$this->syncCourseToGroups( $course_id );
 		}
 		$this->success( $result );
+	}
+
+	public function ajaxGetBuilderLessonPreview(): void {
+		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
+		$lesson = $this->builder->previewLesson( $this->requireInt( 'lesson_id' ) );
+		if ( null === $lesson ) {
+			$this->error( 'Урок недоступен для импорта.' );
+			return;
+		}
+		$this->success( $lesson );
 	}
 
 	/**
@@ -193,6 +252,13 @@ class CourseBuilderCallbacks extends BaseController {
 		$published = $this->sanitizeBool( 'published' );
 		$course_id = $this->sanitizeInt( 'course_id' );
 
+		if ( $published ) {
+			$error = $this->publishValidator->firstEmptyLessonStepError( $lesson_id );
+			if ( null !== $error ) {
+				$this->error( $error );
+				return;
+			}
+		}
 		$save = fn(): bool => $this->builder->updateLessonMeta( $lesson_id, $title, $published );
 		$saved = $published && $this->captureRankingAssignments && $this->rankingPublication
 			? $this->rankingPublication->publish( $lesson_id, $save )
@@ -244,7 +310,10 @@ class CourseBuilderCallbacks extends BaseController {
 				}
 				$audience = array_map( fn( $key ): string => $this->sanitizeKeyValue( $key ), $raw );
 			}
-			$saved = $this->builder->updateCourseMeta( $course_id, $title, $status, $author_id, $thumbnail_id, $enabled, $audience );
+			$expected = $this->hasParam( 'expected_meta_revision' ) ? $this->sanitizeText( 'expected_meta_revision' ) : null;
+			$saved = null === $expected
+				? $this->builder->updateCourseMeta( $course_id, $title, $status, $author_id, $thumbnail_id, $enabled, $audience )
+				: $this->builder->updateCourseMeta( $course_id, $title, $status, $author_id, $thumbnail_id, $enabled, $audience, $expected );
 		} catch ( \Throwable $error ) {
 			$this->error( $error->getMessage() );
 			return;
@@ -257,6 +326,26 @@ class CourseBuilderCallbacks extends BaseController {
 			$this->syncCourseToGroups( $course_id );
 		}
 		$this->success( array( 'saved' => true ) );
+	}
+
+	private function sanitizeSections( string $json ): array {
+		$raw = json_decode( $json, true, 512, JSON_THROW_ON_ERROR );
+		if ( ! is_array( $raw ) || ! array_is_list( $raw ) ) {
+			throw new \InvalidArgumentException( 'Некорректный список разделов.' );
+		}
+		$sections = array();
+		foreach ( $raw as $row ) {
+			if ( ! is_array( $row ) ) {
+				throw new \InvalidArgumentException( 'Некорректный раздел.' );
+			}
+			$id = $this->sanitizeKeyValue( $row['id'] ?? '' );
+			$title = $this->sanitizeTextValue( $row['title'] ?? '' );
+			if ( '' === $id || '' === $title || isset( $sections[ $id ] ) ) {
+				throw new \InvalidArgumentException( 'У каждого раздела должны быть уникальный ID и название.' );
+			}
+			$sections[ $id ] = array( 'id' => $id, 'title' => $title );
+		}
+		return array_values( $sections );
 	}
 
 	/**
@@ -287,6 +376,7 @@ class CourseBuilderCallbacks extends BaseController {
 
 			$modules[] = array(
 				'id'          => $this->sanitizeKeyValue( $module['id'] ?? '' ),
+				... ( array_key_exists( 'section_id', $module ) ? array( 'section_id' => $this->sanitizeKeyValue( $module['section_id'] ) ) : array() ),
 				'title'       => $this->sanitizeTextValue( $module['title'] ?? '' ),
 				'description' => $this->sanitizeTextValue( $module['description'] ?? '' ),
 				'lesson_ids'  => $lesson_ids,
