@@ -19,7 +19,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const assignmentApi = config.assignment ? createApi(config.assignment) : null;
     const folded = new Set();
     const tinyState = { id: null };
-    let courses, course, lesson, index = 0, compact = false, busy = false, dirty = false;
+    let courses, course, lesson, index = 0, compact = window.matchMedia('(max-width: 760px)').matches, busy = false, dirty = false;
     let routeId, generation = 0, libraryActive = false, disposeLibrary;
     const libraryState = { subject: config.subjects[0]?.key, status: '', search: '', page: 1 };
     const step = () => lesson?.steps[index];
@@ -188,6 +188,11 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         const version = ++generation;
         closeDrawer();
         root.innerHTML = builderView(course, lesson, index, compact, folded, config, dirty);
+        const activeChip = query('.mc-chip .mc-selected');
+        if (activeChip) {
+            const steps = query('.mc-steps');
+            if (steps.scrollWidth > steps.clientWidth) steps.scrollLeft = Math.max(0, activeChip.offsetLeft - steps.offsetLeft - steps.clientWidth / 2);
+        }
         const s = step();
         const inline = query('[data-inline-step]');
         if (inline) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)) });
@@ -548,16 +553,41 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             });
             return;
         }
-        if (cmd === 'addLesson') {
-            const module = course.modules[n];
-            openOptionPicker(b, [{ value: 'new', label: 'Создать урок' }, { value: 'import', label: 'Импортировать из библиотеки' }], '', action => {
-                if (busy || !course.modules.includes(module)) return;
+        if (cmd === 'addStructure' || cmd === 'addLesson') {
+            const selectedCourse = course;
+            const module = cmd === 'addLesson' ? course.modules[n] : course.modules.find(m => m.lessons.includes(lesson)) || course.modules[0];
+            const options = [
+                ...(module ? [{ value: 'new', label: 'Создать урок · ' + module.title }, { value: 'import', label: 'Импорт уроков · ' + module.title }] : []),
+                ...(cmd === 'addStructure' ? [{ value: 'module', label: 'Добавить модуль' }, { value: 'section', label: 'Добавить раздел' }] : []),
+            ];
+            openOptionPicker(b, options, '', action => {
+                if (busy || course !== selectedCourse) return;
                 run(async () => {
                     await save();
-                    if (action === 'new') addLesson(module);
-                    else importLessons(module);
+                    if (action === 'module') moduleForm(-1);
+                    else if (action === 'section') sectionForm(-1);
+                    else if (course.modules.includes(module)) {
+                        if (action === 'new') addLesson(module);
+                        else importLessons(module);
+                    }
                 });
-            });
+            }, { keyboard: true });
+            return;
+        }
+        if (cmd === 'moduleActions') {
+            const selectedCourse = course;
+            const module = course.modules[n];
+            openOptionPicker(b, [
+                { value: 'edit', label: 'Настроить модуль' },
+                { value: 'remove', label: 'Убрать модуль из курса' },
+            ], '', async action => {
+                if (busy || course !== selectedCourse || !course.modules.includes(module)) return;
+                if (action === 'edit') run(async () => { await save(); moduleForm(course.modules.indexOf(module)); });
+                else if (await confirmPopover(b, `Убрать модуль «${module.title}»? Уроки останутся в библиотеке.`, 'Убрать', { danger: true })
+                    && !busy && course === selectedCourse && course.modules.includes(module)) {
+                    run(async () => { await updateStructure(course.modules.filter(m => m !== module)); render(); });
+                }
+            }, { keyboard: true });
             return;
         }
         if (cmd === 'reloadCourse') {
@@ -634,6 +664,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 lesson = course.modules.flatMap(m => m.lessons).find(l => l.id === n);
                 setCourseUrl(course.id);
                 index = 0;
+                if (window.matchMedia('(max-width: 760px)').matches) compact = true;
                 render();
             }
             if (cmd === 'bank') bank();

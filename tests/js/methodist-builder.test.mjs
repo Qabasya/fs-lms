@@ -203,7 +203,9 @@ test('конструктор показывает 15 шагов, пикер и �
         assert.match(html, /step=14/);
         assert.match(html, /data-cmd="picker"/);
         assert.match(html, /data-cmd="removeLesson"/);
-        assert.match(html, /data-cmd="removeModule"/);
+        assert.match(html, /data-cmd="moduleActions"/);
+        assert.match(html, /data-cmd="addStructure"/);
+        assert.match(html, /mc-type-lecture/);
         assert.match(html, /Настройка курса/);
         assert.doesNotMatch(html, /<select|Префикс нумерации|Максимум попыток/);
         assert.match(stepPicker(), /data-value="survey"/);

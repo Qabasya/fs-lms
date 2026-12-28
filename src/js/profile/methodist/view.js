@@ -21,9 +21,11 @@ export const field = (name, label, value = '', multiline = false) =>
         ? `<textarea name="${name}" rows="12">${esc(value)}</textarea>`
         : `<input name="${name}" value="${esc(value)}">`}</label>`;
 
+const visualType = key => key === 'text' ? 'lecture' : Object.hasOwn(types, key) ? key : 'practice';
+
 export function stepPicker() {
     return `<div class="mc-pick">${Object.entries(types).filter(([key]) => key !== 'broadcast').map(([key, [title, icon, hint]]) =>
-        button('insert', `${icon(19)}<span>${title}<small>${hint}</small></span>`, key)).join('')}</div>`;
+        button('insert', `${icon(19)}<span>${title}<small>${hint}</small></span>`, key, 'mc-type-' + visualType(key))).join('')}</div>`;
 }
 
 function tree(c, active, compact, folded) {
@@ -37,15 +39,13 @@ function tree(c, active, compact, folded) {
                 : m.supplementary && !c.modules[n - 1]?.supplementary ? '<div class="mc-section"><strong>Дополнительные темы</strong></div>' : '';
             return label + `<div class="mc-module" data-index="${n}">
             <div class="mc-row">${button('fold', `${n+1}<span>${esc(m.title)}</span>`, n, 'mc-module-title', m.title)}
-            ${button('editModule', icoPencil(), n, 'mc-tools', 'Настроить модуль')}
-            ${button('removeModule', icoX(12), n, 'mc-tools', 'Убрать модуль из курса')}</div>
+            ${button('moduleActions', '⋯', n, 'mc-module-actions', 'Действия модуля: ' + m.title)}</div>
             ${folded.has(m.id) ? '' : `<div class="mc-lessons">${m.lessons.map((l,i) =>
                 button('lesson', `${n+1}.${i+1}<span>${esc(l.title)}</span><small>${l.steps.length}</small>`,
                     l.id, l === active ? 'mc-selected' : '', l.title)).join('')}</div>
-            ${button('addLesson', '+ Урок', n, 'mc-tools')}`}</div>`; }).join('')}
+            ${button('addLesson', icoPlus(14), n, 'mc-add-lesson', 'Добавить урок в ' + m.title)}`}</div>`; }).join('')}
         ${sections.map((section,i) => c.modules.some(m => m.section_id === section.id) ? '' : header(section,i)).join('')}
-        ${button('addSection', icoPlus()+'<span>Раздел</span>', '', '', 'Добавить раздел')}
-        ${button('addModule', icoPlus()+'<span>Модуль</span>', '', '', 'Добавить модуль')}</aside>`;
+        <div class="mc-tree-footer">${button('addStructure', icoPlus()+'<span>Добавить</span>', '', '', 'Добавить в структуру курса')}</div></aside>`;
 }
 
 function editor(lesson, current, maxSteps) {
@@ -53,7 +53,7 @@ function editor(lesson, current, maxSteps) {
     const chips = lesson.steps.map((x, i) => {
         const [label, icon] = types[x.work_type || x.type] || types.practice;
         const tip = `${i+1}. ${label}${x.title && x.title !== label ? ' · '+x.title : ''}`;
-        return `<div class="mc-chip" data-index="${i}">${button('step', `<small>${i+1}</small>${icon(18)}`, i, i === current ? 'mc-selected' : '', tip)}
+        return `<div class="mc-chip mc-type-${visualType(x.work_type || x.type)}" data-index="${i}">${button('step', `<small>${i+1}</small>${icon(18)}`, i, i === current ? 'mc-selected' : '', tip)}
             ${button('remove', icoX(12), i, 'mc-remove', 'Удалить шаг')}</div>`;
     }).join('');
     const row = `<div class="mc-steps">${chips}${lesson.steps.length < maxSteps ? button('picker', icoPlus(17), '', 'mc-plus', 'Добавить шаг') : ''}</div>`;
@@ -86,7 +86,7 @@ export function builderView(c, lesson, index, compact, folded, config, dirty) {
     return `<div class="mc-layout ${compact ? 'mc-compact' : ''}">
         <header class="mc-row"><div class="mc-title"><small>${esc(c.title)}${module ? ' / '+esc(module.title) : ''}</small>
         <strong>${esc(lesson?.title || 'Структура курса')}</strong></div>
-        ${lesson ? button('lessonSettings', lesson.published ? 'Опубликован' : 'Черновик', '', '', 'Настроить урок')
+        ${lesson ? '<span class="mc-lesson-status">' + (lesson.published ? 'Опубликован' : 'Черновик') + '</span>' + button('lessonSettings', icoPencil(16), '', '', 'Настроить урок')
             + (c.modules.length > 1 ? button('moveLesson', icoSwap(), '', '', 'Переместить урок в другой модуль') : '')
             + button('removeLesson', icoX(14), '', '', 'Убрать урок из курса') : ''}
         ${button('settings', icoGear()+' Настройка курса')}

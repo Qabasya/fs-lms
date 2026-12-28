@@ -1,5 +1,7 @@
 
 @use 'sass:meta';
+@use '../../shared/tokens' as tokens;
+@use 'sass:map';
 
 #profBuilderList,
 #profLessonLibrary {
@@ -25,7 +27,7 @@
   > header {
     grid-column: 1 / -1;
     flex-wrap: wrap;
-    padding: 12px;
+    padding: 8px;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -35,7 +37,7 @@
     flex: 1;
     min-width: 160px;
 
-    strong { display: block; font-size: 20px; }
+    strong { display: block; font-size: 18px; }
     small { color: var(--muted-2); }
   }
 }
@@ -64,6 +66,14 @@
   button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
   button small { color: var(--muted-2); }
   .mc-tools { font-size: 12px; }
+  .mc-module-title, .mc-lessons button { border-color: transparent; background: transparent; padding: 5px 6px; }
+  .mc-module-title:hover, .mc-lessons button:hover { background: var(--surface-2); }
+  .mc-module-actions, .mc-add-lesson { border-color: transparent; padding: 4px; background: transparent; }
+  .mc-add-lesson { margin-left: 12px; }
+  .mc-tree-footer { position: sticky; bottom: 0; background: var(--surface); padding-top: 8px; }
+  .mc-tree-footer button { width: 100%; }
+  button span { white-space: normal; overflow-wrap: anywhere; }
+
 }
 
 .mc-compact {
@@ -72,13 +82,15 @@
   .mc-tree {
     padding: 6px;
 
-    .mc-row { justify-content: center; }
+    .mc-row { justify-content: center; gap: 2px; }
 
     .mc-row > strong,
     .mc-tools,
+    .mc-add-lesson,
     button span,
     button small { display: none; }
     .mc-lessons { padding: 0; }
+    .mc-module-actions { min-width: 20px; padding: 2px; }
 
     .mc-lessons button,
     .mc-module-title { justify-content: center; padding: 6px 2px; }
@@ -151,7 +163,8 @@
   min-width: 220px;
   padding: 6px;
 
-  button { justify-content: flex-start; text-align: left; }
+  button { justify-content: flex-start; text-align: left; border-color: transparent; background: transparent; }
+  button:hover { background: var(--surface-2); }
   small { display: block; color: var(--muted-2); font-weight: 400; }
 }
 
@@ -351,13 +364,15 @@
   .fs-lms-input-wrapper > input { min-width: 0; }
 }
 
-@container (max-width: 460px) {
-  .mc-steps { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+@container (max-width: 560px) {
+  .mc-steps { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 35px; overflow-x: auto; padding: 4px; }
 }
 
 @media (max-width: 760px) {
   .mc-layout { grid-template-columns: minmax(0, 1fr); }
   .mc-layout.mc-compact { grid-template-columns: 60px minmax(0, 1fr); }
+  .mc-layout:not(.mc-compact, .mc-schedule-layout) .mc-tree { max-height: 48vh; overflow-y: auto; }
+  .mc-layout.mc-compact .mc-tree { max-height: 75vh; overflow-y: auto; }
   .mc-chip .mc-remove { display: inline-flex; }
 }
 
@@ -483,4 +498,14 @@
 
   .mc-row { flex-wrap: wrap; }
   [data-draft] { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+}
+
+.mc-lesson-status { font-size: 12px; color: var(--muted-2); }
+
+@each $type, $color in tokens.$step-type-palette {
+  .mc-type-#{$type} {
+    > [data-cmd="step"], &.prof-btn[data-cmd="insert"] { color: $color; }
+    > [data-cmd="step"] { background: map.get(tokens.$step-type-palette-soft, $type); }
+    > [data-cmd="step"].mc-selected { outline: 2px solid $color; outline-offset: -2px; }
+  }
 }

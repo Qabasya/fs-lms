@@ -186,6 +186,11 @@ class ContentCloneServiceTest extends TestCase {
 				'max_attempts'       => 3,
 				'pass_score'         => 70.0,
 				'shuffle'            => true,
+				'score_map'          => array( 1 => 10, 2 => 20 ),
+				'task_numbers'       => array( 7 => '1', 8 => '3', 9 => '4' ),
+				'task_slots'         => array( 7, 0, 8, 9 ),
+				'intro_html'         => '<p>Инструкция</p>',
+				'hide_intro'         => true,
 				'scoring_policy'     => 'highest',
 			) )
 		);
@@ -197,6 +202,11 @@ class ContentCloneServiceTest extends TestCase {
 		self::assertSame( array( 7, 8, 9 ), $meta['task_ids'] );
 		self::assertSame( 60, $meta['time_limit_minutes'] );
 		self::assertSame( 'highest', $meta['scoring_policy'] );
+		self::assertSame( array( 1 => 10, 2 => 20 ), $meta['score_map'] );
+		self::assertSame( array( 7 => '1', 8 => '3', 9 => '4' ), $meta['task_numbers'] );
+		self::assertSame( array( 7, 0, 8, 9 ), $meta['task_slots'] );
+		self::assertSame( '<p>Инструкция</p>', $meta['intro_html'] );
+		self::assertTrue( $meta['hide_intro'] );
 	}
 
 	// ── importLessons: копия урока в другой предмет ─────────────────────────

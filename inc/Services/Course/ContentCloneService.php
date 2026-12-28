@@ -149,6 +149,11 @@ class ContentCloneService {
 				'pass_score'         => $assessment->passScore,
 				'scoring_policy'     => $assessment->scoringPolicy->value,
 				'task_points'        => $assessment->taskPoints,
+				'score_map'          => $assessment->scoreMap,
+				'task_numbers'       => $assessment->taskNumbers,
+				'intro_html'         => $assessment->introHtml,
+				'hide_intro'         => $assessment->hideIntro,
+				'task_slots'         => $this->assessments->slotLayout( $assessmentId ),
 			) );
 		}
 
