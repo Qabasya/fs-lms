@@ -6,6 +6,7 @@ namespace Inc\Callbacks\Course;
 
 use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Log\ErrorCode;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Course\GroupAccessGuard;
 use Inc\Services\Course\StudentSummaryService;
@@ -77,6 +78,26 @@ class GroupRosterCallbacks extends BaseController {
 			return;
 		}
 		$this->success( $this->summary->forStudent( $groupId, $personId ) );
+	}
+
+	/** Group-scoped student picker and selected student's summary in one request. */
+	public function ajaxGetGroupWorkStudent(): void {
+		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
+		$groupId = $this->requireInt( 'group_id' );
+		if ( ! $this->guard->canManage( $groupId, get_current_user_id() ) ) {
+			$this->fail( ErrorCode::WorkAccess, 'Нет доступа к группе.' );
+			return;
+		}
+		$userId = get_current_user_id();
+		$directory = $this->directory->forTeacher( $userId, $this->isOffice( $userId ), $groupId );
+		$students = $directory['students'];
+		usort( $students, static fn( array $a, array $b ): int => strcmp( $a['name'], $b['name'] ) );
+		$personId = $this->sanitizeInt( 'student_person_id' ) ?: (int) ( $students[0]['person_id'] ?? 0 );
+		if ( 0 !== $personId && ! in_array( $personId, array_column( $students, 'person_id' ), true ) ) {
+			$this->fail( ErrorCode::WorkAccess, 'Ученик недоступен.' );
+			return;
+		}
+		$this->success( array( 'students' => $students, 'person_id' => $personId, 'summary' => $personId ? $this->summary->forStudent( $groupId, $personId ) : array( 'lessons' => array() ) ) );
 	}
 
 	/**

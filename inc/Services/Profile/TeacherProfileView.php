@@ -135,18 +135,9 @@ final class TeacherProfileView implements ProfileViewInterface {
 		// вход теперь только кликом по группе в сайдбарном блоке «Мои группы» (D10, openGroupsFor).
 		$nav = array(
 			array( 'key' => 'dashboard', 'label' => 'Главная' ),
-			array( 'key' => 'journal',   'label' => 'Журнал' ),
 			array( 'key' => 'ranking', 'label' => 'Рейтинг' ),
-			// D3: основной вход в проверку — сразу после «Журнала», до «Сводки».
-			array( 'key' => 'works',     'label' => 'Работы' ),
-			array( 'key' => 'summary',   'label' => 'Сводка по ученику' ),
-			array( 'key' => 'ktp',       'label' => 'КТП и расписание' ),
-			array( 'key' => 'activity',  'label' => 'Активность' ),
+			array( 'key' => 'activity', 'label' => 'Активность' ),
 		);
-		if ( UserRole::FSTeacher === $context->role ) {
-			// Журнал доступен из вкладки конкретной группы; отдельный вход не нужен.
-			$nav = array_values( array_filter( $nav, static fn( array $item ): bool => 'journal' !== $item['key'] ) );
-		}
 		// teacher-courses — страница курса (Tasks.md З4): вход кликом по курсу в сайдбаре, не из меню.
 		$screens = array( 'dashboard', 'groups', 'journal', 'works', 'summary', 'ktp', 'activity', 'teacher-courses', 'ranking' );
 
@@ -344,6 +335,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'nonce'   => Nonce::SaveSchedule->create(),
 				'actions' => array(
 					'getSummary'  => AjaxHook::GetStudentSummary->jsAction(),
+					'getGroupWorkStudent' => AjaxHook::GetGroupWorkStudent->jsAction(),
 					'getStudents' => AjaxHook::GetTeacherStudents->jsAction(),
 				),
 			),
@@ -352,6 +344,8 @@ final class TeacherProfileView implements ProfileViewInterface {
 			'works'    => array(
 				'nonce'   => Nonce::GradeWork->create(),
 				'actions' => array(
+					'getLessonMatrix'    => AjaxHook::GetGroupLessonMatrix->jsAction(),
+					'getLessonTaskPreview' => AjaxHook::GetGroupLessonTaskPreview->jsAction(),
 					'getPassedWorks'     => AjaxHook::GetPassedWorks->jsAction(),
 					'getPassedStudents'  => AjaxHook::GetPassedWorkStudents->jsAction(),
 					'creditWork'         => AjaxHook::CreditWork->jsAction(),

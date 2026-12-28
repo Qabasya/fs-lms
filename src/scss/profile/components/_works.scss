@@ -164,3 +164,66 @@
   .wk-filters .kp-btn { max-width: none; width: 100%; }
 }
 
+
+// Group lesson matrix and individual work progress.
+.gw-workspace { display: grid; gap: 16px; min-width: 0; }
+
+.gw-toolbar, .gw-controls, .gw-lesson-nav, .gw-refresh, .gw-counts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gw-toolbar { justify-content: space-between; }
+.gw-tabs.sum-tabs { margin: 0; }
+.gw-controls { gap: 12px; }
+.gw-lesson-nav { min-width: 0; }
+.gw-lesson-nav .kp-btn { max-width: 420px; min-width: 0; }
+.gw-work { width: fit-content; min-width: min(100%, 640px); max-width: 100%; overflow: hidden; }
+.gw-student-card { width: 100%; }
+.gw-work-head { justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.gw-work-head > div:first-child { min-width: 0; }
+.gw-work-head strong { overflow-wrap: anywhere; }
+
+.gw-work-head small, .gw-name small, .gw-drawer-head small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.gw-counts, .gw-refresh { color: var(--muted); font-size: 12px; }
+.gw-counts b { color: var(--ink); margin-left: 2px; }
+.gw-table-scroll { overflow: auto; max-height: 490px; }
+
+.gw-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-size: 13px;
+  text-align: center;
+
+  th, td { padding: 6px; border-bottom: 1px solid var(--line); min-width: 52px; }
+  th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); }
+  th small { display: block; font-size: 11px; font-weight: normal; color: var(--muted); }
+  th .gw-not-started { white-space: nowrap; }
+  .gw-name { position: sticky; left: 0; z-index: 1; background: var(--surface); min-width: 170px; max-width: 240px; text-align: left; padding-left: 12px; border-right: 1px solid var(--line); }
+  th.gw-name { z-index: 3; background: var(--surface-2); }
+  .wmark { width: 25px; height: 25px; margin: auto; border: 0; cursor: pointer; }
+  .wmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .gw-task-number, .gw-person { background: none; border: 0; color: var(--ink); cursor: pointer; font-weight: 600; }
+  .gw-person { text-align: left; overflow-wrap: anywhere; }
+  .gw-task-number:hover, .gw-person:hover { color: var(--accent); }
+  .gw-result { font-weight: 600; min-width: 65px; }
+}
+.gw-error { padding: 12px; color: var(--err-ink); background: var(--err-soft); border-radius: var(--radius); }
+.gw-empty { color: var(--muted); }
+.gw-workspace .wk-sub-list { padding: 10px 12px; }
+.gw-drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.gw-drawer-body { min-width: 0; padding-top: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .gw-lesson-nav { flex: 1 1 100%; }
+  .gw-lesson-nav .kp-btn { max-width: 200px; }
+  .gw-table .gw-name { min-width: 130px; max-width: 150px; }
+}

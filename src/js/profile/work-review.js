@@ -688,7 +688,7 @@ function wireAttemptGrading(root, d) {
    пересчитывает агрегат (итог работы = сумма по заданиям), полная деталь
    перезапрашивается через reload() — проще инкрементального обновления шапки
    и достаточно (список заданий работы короткий). */
-function wireSubmissionTaskGrading(root) {
+export function wireSubmissionTaskGrading(root, { gradeApi = batchGradeApi, detailApi = reviewApi, onSaved = reload } = {}) {
     root.querySelectorAll('.sum-task-grade--batch').forEach((box) => {
         const btn = box.querySelector('.stg-save');
         btn.addEventListener('click', async () => {
@@ -702,9 +702,9 @@ function wireSubmissionTaskGrading(root) {
 
             btn.disabled = true;
             try {
-                await batchGradeApi('gradeTask', { submission_id: submissionId, score, feedback, review_revision: box.dataset.reviewRevision || '' });
+                await gradeApi('gradeTask', { submission_id: submissionId, score, feedback, review_revision: box.dataset.reviewRevision || '' });
                 toast('Оценка сохранена');
-                reload();
+                onSaved();
             } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
         });
         const returnBtn = box.querySelector('.stg-return');
@@ -715,9 +715,9 @@ function wireSubmissionTaskGrading(root) {
             returnBtn.disabled = true;
             btn.disabled = true;
             try {
-                await reviewApi('returnSubmission', { submission_id: +box.dataset.submissionId, feedback, review_revision: box.dataset.reviewRevision || '' });
+                await detailApi('returnSubmission', { submission_id: +box.dataset.submissionId, feedback, review_revision: box.dataset.reviewRevision || '' });
                 toast('Задание возвращено на доработку');
-                reload();
+                onSaved();
             } catch (e) { toast(e.message, 'error'); returnBtn.disabled = false; btn.disabled = false; }
         });
     });
@@ -733,11 +733,11 @@ function wireSubmissionTaskGrading(root) {
    авторитетным и для листа ответов станции.
 
    Комментарий не трогаем — если учитель его уже оставил, зачёт его не стирает. */
-function wireTaskCredit(root, d) {
+export function wireTaskCredit(root, d, { gradeApi = batchGradeApi, onSaved = reload, onFailure = reportFailure } = {}) {
     root.querySelectorAll('.sum-task-credit').forEach((box) => {
         const undo = box.querySelector('.stg-uncredit');
         if (undo) {
-            wireCreditRevoke(box, undo, d);
+            wireCreditRevoke(box, undo, d, { gradeApi, onSaved, onFailure });
             return;
         }
         const btn = box.querySelector('.stg-credit');
@@ -760,7 +760,7 @@ function wireTaskCredit(root, d) {
                         ...versionParams(d),
                     });
                 } else {
-                    await batchGradeApi('gradeTask', {
+                    await gradeApi('gradeTask', {
                         submission_id: +box.dataset.submissionId,
                         review_revision: box.dataset.reviewRevision || '',
                         score: box.dataset.max || '1',
@@ -768,7 +768,7 @@ function wireTaskCredit(root, d) {
                     });
                 }
                 toast('Задание засчитано');
-                reload();
+                onSaved();
             } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
         });
     });
@@ -802,7 +802,7 @@ function wireWorkCredit(root, d, tasks, canComplete) {
 
 /* «Отменить зачёт»: зачёт выставили по ошибке — задание возвращается к автоматической проверке.
    Работа — тот же GradeBatchTask с `revoke_credit=1`, экзамен — GradeAttempt с тем же флагом. */
-function wireCreditRevoke(box, btn, d) {
+function wireCreditRevoke(box, btn, d, { gradeApi = batchGradeApi, onSaved = reload, onFailure = reportFailure } = {}) {
     btn.addEventListener('click', async () => {
         const ok = await confirmPopover(btn,
             'Зачёт будет отменён: задание снова оценится автоматически, по ответу ученика.',
@@ -820,11 +820,11 @@ function wireCreditRevoke(box, btn, d) {
                     ...versionParams(d),
                 });
             } else {
-                await batchGradeApi('gradeTask', { submission_id: +box.dataset.submissionId, revoke_credit: '1', review_revision: box.dataset.reviewRevision || '' });
+                await gradeApi('gradeTask', { submission_id: +box.dataset.submissionId, revoke_credit: '1', review_revision: box.dataset.reviewRevision || '' });
             }
             toast('Зачёт отменён');
-            reload();
-        } catch (e) { reportFailure(e); btn.disabled = false; }
+            onSaved();
+        } catch (e) { onFailure(e); btn.disabled = false; }
     });
 }
 

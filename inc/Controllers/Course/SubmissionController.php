@@ -37,6 +37,8 @@ class SubmissionController extends AjaxController {
 			array( AjaxHook::SavePracticeCode, $this->batchCallbacks ),
 			array( AjaxHook::CheckWorkTask,         $this->batchCallbacks ),
 			array( AjaxHook::GradeBatchTask,        $this->batchCallbacks ),
+			array( AjaxHook::GetGroupLessonMatrix, $this->passedWorksCallbacks ),
+			array( AjaxHook::GetGroupLessonTaskPreview, $this->passedWorksCallbacks ),
 			array( AjaxHook::GetPassedWorks,        $this->passedWorksCallbacks ),
 			array( AjaxHook::GetPassedWorkStudents, $this->passedWorksCallbacks ),
 			array( AjaxHook::CreditWork,            $this->passedWorksCallbacks ),

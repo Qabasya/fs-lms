@@ -37,10 +37,13 @@ class StudentDirectoryService {
 	 *     students: array<int, array{person_id:int, name:string, groups:int[]}>
 	 * }
 	 */
-	public function forTeacher( int $userId, bool $allGroups ): array {
+	public function forTeacher( int $userId, bool $allGroups, ?int $onlyGroup = null ): array {
 		$groups   = array();
 		$students = array();
 		foreach ( $this->teacherGroups->idsFor( $userId, $allGroups ) as $groupId ) {
+			if ( null !== $onlyGroup && $onlyGroup !== $groupId ) {
+				continue;
+			}
 			$group = $this->groups->findById( $groupId );
 			$records = ! empty( $group->self_paced_course_id )
 				? $this->records->findAllByGroup( $groupId )

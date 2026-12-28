@@ -63,6 +63,7 @@ class ScheduleController extends AjaxController {
 			// Ростер группы
 			array( AjaxHook::GetGroupRoster,          $this->roster ),
 			array( AjaxHook::GetStudentSummary,       $this->roster ),
+			array( AjaxHook::GetGroupWorkStudent,     $this->roster ),
 			array( AjaxHook::GetTeacherStudents,      $this->roster ),
 
 			// Доставка занятия: работы, дедлайны, запись

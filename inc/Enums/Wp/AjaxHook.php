@@ -331,6 +331,7 @@ enum AjaxHook: string {
 	case GetGroupRoster          = 'get_group_roster'; // params: group_id — активные ученики + их индивидуальные занятия
 
 	// ==== «Сводка по ученику» (ЛК преподавателя, Эпик 10 T10.8) ====
+	case GetGroupWorkStudent     = 'get_group_work_student';
 	case GetStudentSummary       = 'get_student_summary'; // params: group_id, student_person_id — занятия ученика (посещаемость + работы)
 	case GetTeacherStudents      = 'get_teacher_students'; // без params — доступные пользователю группы (с направлением) и их активные ученики
 
@@ -344,6 +345,8 @@ enum AjaxHook: string {
 	case ResetAttempts           = 'reset_attempts'; // params: source_type (submission|attempt), source_id — удаляет попытки/сдачи ученика по этой работе/экзамену
 
 	// ==== Экран «Работы» (D3, .docs/Tasks.md): один список работ прошедших занятий ====
+	case GetGroupLessonMatrix = 'get_group_lesson_matrix';
+	case GetGroupLessonTaskPreview = 'get_group_lesson_task_preview';
 	case GetPassedWorks        = 'get_passed_works';         // params: group_id?, type?, status? (pending|missing), sort? (''|submissions), cursor? — порция списка работ: по дате выдачи или по свежести сдач
 	case GetPassedWorkStudents = 'get_passed_work_students'; // params: group_lesson_id, work_id — ученики работы занятия (сдали / ждут проверки / не сдали)
 	case CreditWork            = 'credit_work';              // params: group_lesson_id, work_id, person_ids[]? — засчитать работу несдавшим (макс. балл)

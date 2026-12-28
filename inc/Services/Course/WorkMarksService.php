@@ -106,6 +106,9 @@ class WorkMarksService {
 				'mark'         => $this->submissionMark( $row, $verdict ),
 				'submitted_at' => $row?->submittedAt,
 				'recorded'     => null !== $row || ( isset( $verdict['verdict'] ) && 'unanswered' !== $verdict['verdict'] ),
+				'answer'       => null !== $row?->answerText ? mb_substr( $row->answerText, 0, 180 ) : null,
+				'score'        => $row?->score,
+				'max_score'    => $row?->maxScore,
 			);
 		}
 		return $tasks;

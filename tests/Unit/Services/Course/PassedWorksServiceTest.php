@@ -92,6 +92,9 @@ class PassedWorksServiceTest extends TestCase {
 			$this->marks,
 			$clock,
 			$this->continuations = $this->createStub( ContinuationWorkProgressService::class ),
+			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\AttendanceRepository::class ),
+			$this->createStub( \Inc\Services\Assessment\TaskPreviewService::class ),
 		);
 	}
 
@@ -129,6 +132,29 @@ class PassedWorksServiceTest extends TestCase {
 
 	private function submission( int $personId, SubmissionStatus $status = SubmissionStatus::Graded, int $workId = 3 ): SubmissionDTO {
 		return new SubmissionDTO( 70 + $personId, $personId, 5, $workId, WorkType::Practice, null, '{}', null, null, $status, 2.0, 2.0, null, null, '2026-10-19 11:00:00', null, '', '' );
+	}
+
+	public function test_lesson_matrix_selects_latest_started_lesson_and_previous_homework(): void {
+		$past = $this->row( 5, 1, '2026-10-19 10:00:00' );
+		$current = $this->row( 6, 1, '2026-10-20 11:00:00' );
+		$future = $this->row( 7, 1, '2026-10-20 13:00:00' );
+		$this->groupLessons->method( 'listByGroup' )->with( 1 )->willReturn( array( $future, $past, $current ) );
+		$this->groupLessons->method( 'find' )->willReturnCallback( static fn( int $id ): ?GroupLessonDTO => array( 5 => $past, 6 => $current )[ $id ] ?? null );
+		$homework = $this->work( 4, WorkType::Homework );
+		$practice = $this->work( 3 );
+		$this->deadlines->method( 'assignedWorks' )->willReturnCallback( static fn( GroupLessonDTO $row ): array => 5 === $row->id ? array( $practice, $homework ) : array( $practice ) );
+		$this->works->method( 'get' )->willReturnCallback( static fn( int $id ): ?WorkDTO => array( 3 => $practice, 4 => $homework )[ $id ] ?? null );
+		$this->submissionsByRow( array() );
+		$matrix = $this->service->lessonMatrix( 1, 0, 7, false );
+		self::assertSame( 6, $matrix['selected_id'] );
+		self::assertSame( array( 5, 6 ), array_column( $matrix['lessons'], 'id' ) );
+		self::assertSame( array( 4, 3 ), array_column( $matrix['works'], 'work_id' ) );
+		self::assertTrue( $matrix['works'][0]['previous_homework'] );
+		self::assertFalse( $matrix['works'][1]['previous_homework'] );
+		self::assertSame( array( 10, 11 ), array_column( $matrix['works'][1]['students'], 'student_person_id' ) );
+		self::assertSame( array( 101, 102 ), array_column( $matrix['works'][1]['tasks'], 'id' ) );
+		self::assertNull( $this->service->lessonMatrix( 1, 7, 7, false ) );
+		self::assertNull( $this->service->lessonMatrix( 2, 0, 7, false ) );
 	}
 
 	// ── feed(): состав и счётчики ─────────────────────────────────────────────
@@ -330,6 +356,7 @@ class PassedWorksServiceTest extends TestCase {
 		$this->groupLessons->method( 'find' )->willReturn( $second );
 		$this->groupLessons->method( 'listExtraSiblings' )->willReturn( array( $second, $first ) );
 		$this->submissionsByRow( array() );
+		$this->deadlines->method( 'assignedWorks' )->willReturn( array( $this->work() ) );
 
 		$calls = array();
 		$this->submissionService->method( 'creditWork' )->willReturnCallback( static function ( int $personId, int $rowId ) use ( &$calls ): bool {

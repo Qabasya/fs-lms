@@ -9,10 +9,14 @@ use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Course\SubmissionDTO;
 use Inc\DTO\Course\WorkDTO;
 use Inc\Enums\Course\GradeBadge;
+use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Course\SubmissionStatus;
 use Inc\Enums\Course\WorkType;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\WorkManager;
+use Inc\Managers\Wp\PostManager;
+use Inc\Repositories\WPDBRepositories\AttendanceRepository;
+use Inc\Services\Assessment\TaskPreviewService;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
@@ -63,7 +67,115 @@ class PassedWorksService {
 		private readonly WorkMarksService         $marks,
 		private readonly ClockInterface           $clock,
 		private readonly ContinuationWorkProgressService $continuations,
+		private readonly PostManager $posts,
+		private readonly AttendanceRepository $attendance,
+		private readonly TaskPreviewService $preview,
 	) {}
+
+	/** One request returns the selected meeting, its works and previous homework with student progress. */
+	public function lessonMatrix( int $groupId, int $lessonId, int $userId, bool $allGroups ): ?array {
+		if ( ! in_array( $groupId, $this->teacherGroups->idsFor( $userId, $allGroups ), true ) ) {
+			return null;
+		}
+		$now = $this->clock->now();
+		$meetings = array();
+		foreach ( $this->groupLessons->listByGroup( $groupId ) as $row ) {
+			$at = $row->scheduledAt ?? $row->openedAt;
+			if ( null === $at || $at > $now || LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
+				continue;
+			}
+			$key = null !== $row->extraKey ? 'extra:' . $row->extraKey . ':' . $at : 'lesson:' . ( $row->sessionHeadId ?? $row->id );
+			$meetings[ $key ][] = $row;
+		}
+		$catalog = array();
+		foreach ( $meetings as $rows ) {
+			usort( $rows, static fn( GroupLessonDTO $a, GroupLessonDTO $b ): int => array( $a->position, $a->id ) <=> array( $b->position, $b->id ) );
+			$first = $rows[0];
+			$topics = array();
+			foreach ( $rows as $row ) {
+				$topic = $row->lessonId ? $this->lessons->get( $row->lessonId )?->topic : $row->label;
+				if ( $topic ) {
+					$topics[] = $topic;
+				}
+			}
+			$catalog[] = array( 'id' => $first->id, 'at' => $first->scheduledAt ?? $first->openedAt, 'topic' => implode( ' / ', array_unique( $topics ) ) ?: 'Занятие', 'rows' => $rows );
+		}
+		usort( $catalog, static fn( array $a, array $b ): int => array( $a['at'], $a['id'] ) <=> array( $b['at'], $b['id'] ) );
+		$index = count( $catalog ) - 1;
+		if ( $lessonId > 0 ) {
+			$index = array_search( $lessonId, array_column( $catalog, 'id' ), true );
+			if ( false === $index ) {
+				return null;
+			}
+		}
+		$navigation = array_map( static fn( array $meeting ): array => array_diff_key( $meeting, array( 'rows' => true ) ), $catalog );
+		if ( $index < 0 ) {
+			return array( 'lessons' => array(), 'selected_id' => 0, 'works' => array() );
+		}
+		$current = $catalog[ $index ];
+		$previous = $catalog[ $index - 1 ] ?? null;
+		$items = $previous ? $this->matrixWorks( $previous, true, $userId, $allGroups ) : array();
+		array_push( $items, ...$this->matrixWorks( $current, false, $userId, $allGroups ) );
+		return array( 'lessons' => $navigation, 'selected_id' => $current['id'], 'works' => $items );
+	}
+
+	private function matrixWorks( array $meeting, bool $homeworkOnly, int $userId, bool $allGroups ): array {
+		$context = $this->feedContext( $meeting['rows'] );
+		$items = array();
+		$seen = array();
+		foreach ( $meeting['rows'] as $row ) {
+			$unit = $context['units'][ $row->id ];
+			if ( isset( $seen[ $unit[0]->id ] ) ) {
+				continue;
+			}
+			$seen[ $unit[0]->id ] = true;
+			$attendance = array();
+			foreach ( $unit as $member ) {
+				foreach ( $this->attendance->listByGroupLesson( $member->id ) as $mark ) {
+					$attendance[ $mark->studentPersonId ] = $mark->isPresent ? 'present' : 'absent';
+				}
+			}
+			foreach ( array_reverse( $this->lessonItems( $unit, $meeting['at'], $homeworkOnly ? WorkType::Homework->value : '', '', $context ) ) as $item ) {
+				$work = $this->works->get( $item['work_id'] );
+				if ( ! $work ) {
+					continue;
+				}
+				$students = $this->students( $item['group_lesson_id'], $item['work_id'], $userId, $allGroups, true ) ?? array();
+				$this->posts->primePostCache( $work->itemIds );
+				$item['tasks'] = array_map( fn( int $id ): array => array( 'id' => $id, 'title' => $this->posts->get( $id )?->post_title ?? 'Задание' ), $work->itemIds );
+				$item['previous_homework'] = $homeworkOnly;
+				$item['students'] = array_map( static function ( array $student ) use ( $attendance, $row, $homeworkOnly ): array {
+					$student['attendance'] = $attendance[ $student['student_person_id'] ] ?? 'none';
+					if ( ! $homeworkOnly ) {
+						foreach ( $student['lesson_results'] as $result ) {
+							if ( $row->id === $result['group_lesson_id'] ) {
+								$student['marks'] = $result['marks'];
+								break;
+							}
+						}
+					}
+					return $student;
+				}, $students );
+				$items[] = $item;
+			}
+		}
+		return $items;
+	}
+
+	/** Material preview only for a task in a work actually issued in the accessible lesson. */
+	public function lessonTaskPreview( int $lessonId, int $workId, int $taskId, int $userId, bool $allGroups ): ?array {
+		$row = $this->accessibleRow( $lessonId, $userId, $allGroups );
+		if ( ! $row ) {
+			return null;
+		}
+		$unit = $this->unitRows( $row );
+		$context = $this->feedContext( $unit );
+		$items = $this->lessonItems( $unit, $row->scheduledAt ?? $row->openedAt ?? $this->clock->now(), '', '', $context, array( $workId ) );
+		if ( ! $items || ! in_array( $taskId, $this->works->get( $workId )?->itemIds ?? array(), true ) ) {
+			return null;
+		}
+		return $this->preview->getTaskPreview( $taskId );
+	}
 
 	/**
 	 * Порция списка работ.
@@ -203,7 +315,7 @@ class PassedWorksService {
 	 *
 	 * @return array<int, array{student_person_id:int, student_name:string, group_lesson_id:int, submission_id:int, status:string, score:?float, max_score:?float, credited:bool, marks:string[], submitted_at:?string, duration_sec:?int}>|null null — занятие вне доступных групп
 	 */
-	public function students( int $groupLessonId, int $workId, int $userId, bool $allGroups ): ?array {
+	public function students( int $groupLessonId, int $workId, int $userId, bool $allGroups, bool $includeTaskDetails = false ): ?array {
 		$row = $this->accessibleRow( $groupLessonId, $userId, $allGroups );
 		if ( null === $row ) {
 			return null;
@@ -213,6 +325,15 @@ class PassedWorksService {
 		$active   = $this->activeStudents( $row->groupId );
 		$owners   = $this->studentRows( $unit, $active );
 		$byPerson = $this->unitSubmissions( $unit )[ $workId ] ?? array();
+		if ( ! $byPerson ) {
+			$assigned = array();
+			foreach ( $unit as $member ) {
+				array_push( $assigned, ...array_column( $this->deadlines->assignedWorks( $member ), 'id' ) );
+			}
+			if ( ! in_array( $workId, $assigned, true ) ) {
+				return null;
+			}
+		}
 		$dates    = $this->continuations->datesFor( $row );
 
 		$out = array();
@@ -234,6 +355,12 @@ class PassedWorksService {
 				'submitted_at'      => $sub?->submittedAt,
 				'duration_sec'      => $sub?->durationSec,
 			);
+			if ( $includeTaskDetails ) {
+				$last = array_key_last( $out );
+				$out[ $last ]['attempts'] = $sub?->attemptCount ?? 0;
+				$out[ $last ]['task_details'] = $sub ? $this->marks->submissionTasks( $sub ) : array();
+			}
+
 		}
 		usort( $out, static fn( array $a, array $b ): int => strcmp( $a['student_name'], $b['student_name'] ) );
 
@@ -282,7 +409,10 @@ class PassedWorksService {
 			return null;
 		}
 
-		$owner = $this->studentRows( $this->unitRows( $row ), $this->activeStudents( $row->groupId ) )[ $personId ] ?? $row;
+		$owner = $this->studentRows( $this->unitRows( $row ), $this->activeStudents( $row->groupId ) )[ $personId ] ?? null;
+		if ( ! $owner ) {
+			return null;
+		}
 
 		return $this->submissionService->revokeWorkCredit( $personId, $owner->progressId(), $workId );
 	}

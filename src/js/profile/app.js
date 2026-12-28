@@ -14,7 +14,8 @@ import { renderDashboard, enterDashboardCustomize } from './dashboard.js';
 import { renderJournal, setJournalGroup } from './journal.js';
 import { renderGroups, setGroupsGroup } from './groups.js';
 import { renderSummary, openSummaryFor } from './summary.js';
-import { renderWorks, openWorksFor } from './works.js';
+import { renderWorks, openWorksFor, pausePassedWorks } from './works.js';
+import { renderGroupWorks, stopGroupWorks } from './group-works.js';
 import { renderWorkReview, openWorkReview, getReturnTo } from './work-review.js';
 import { renderSubstitutions } from './substitutions.js';
 import { renderKTP, selectKtpGroup, selectKtpView, refreshKtpCalendar } from './ktp.js';
@@ -444,11 +445,11 @@ export function attemptDeepLink(params, screens) {
 /* Tasks.md п. 3: «Сводка» конкретного ученика — из карточки в «Группах» и
    из имени в журнале. Только там, где экран сводки есть (преподаватель/офис). */
 function summaryLink() {
-    if (!cfg.screens.includes('summary')) return {};
+    if (!cfg.screens.includes('summary') && !cfg.screens.includes('works')) return {};
     return {
         openSummary: (gid, pid) => {
-            go('summary');
-            openSummaryFor(gid, pid);
+            if (groupTabRoute(cfg, gid, 'works')) openGroupTab(gid, 'works', '', { mode: 'students', personId: pid });
+            else { go('summary'); openSummaryFor(gid, pid); }
         },
     };
 }
@@ -525,7 +526,15 @@ function openGroupTab(gid, key, date = '', opts = {}) {
         if (tab.screen === 'ktp') selectKtpGroup(group.id, date, tab.key === 'program', opts.ktpLesson);
         if (tab.screen === 'journal') setJournalGroup(group.id, date, opts.glid);
         if (tab.screen === 'groups') setGroupsGroup(group.id);
-        if (tab.screen === 'works') openWorksFor(group.id, opts.pending ? 'pending' : opts.status || '', opts.type || '', opts.sort || '');
+        if (tab.screen === 'works') {
+            pausePassedWorks();
+            const worksRoot = document.querySelector('.prof-screen[data-screen="works"]');
+            const queue = opts.pending || opts.status || opts.sort;
+            if (queue || !renderGroupWorks(worksRoot, group, { openWorkReview: openWorkReviewFrom('works'), mode: opts.mode, personId: opts.personId })) {
+                stopGroupWorks();
+                openWorksFor(group.id, opts.pending ? 'pending' : opts.status || '', opts.type || '', opts.sort || '');
+            }
+        }
     }
     lastProfileAddress = window.location.href;
 }
@@ -1020,10 +1029,16 @@ function openLearnRoute(params, fallbackScreen) {
             glid: positiveIdParam(params.get('glid')), ktpLesson: positiveIdParam(params.get('ktp_l')),
         });
         if (submissionLink && groupTab === 'works') openWorkReviewFrom('works')('submission', submissionLink.sourceId);
-    } else if ('summary' === wanted && gid && pid && cfg.screens.includes('summary')) {
-        // Сводка ученика в новой вкладке (ссылка из «Групп», журнала и «Главной»).
-        go('summary');
-        openSummaryFor(gid, pid);
+    } else if ('summary' === wanted && (gid || params.get('summary_g')) && (pid || params.get('summary_p')) && cfg.screens.includes('summary')) {
+        const groupId = gid || params.get('summary_g');
+        const personId = pid || params.get('summary_p');
+        if (groupTabRoute(cfg, groupId, 'works')) {
+            openGroupTab(groupId, 'works', '', { mode: 'students', personId });
+            if (submissionLink) openWorkReviewFrom('works')('submission', submissionLink.sourceId);
+        } else {
+            go('summary'); openSummaryFor(groupId, personId);
+            if (submissionLink) openWorkReviewFrom('summary')('submission', submissionLink.sourceId);
+        }
     } else if ('ktp' === wanted && (gid || params.get('ktp_g')) && cfg.screens.includes('ktp')) {
         // Уведомление преподавателю («не прикреплена запись»): КТП этой группы.
         const groupId = gid || params.get('ktp_g');

@@ -7,6 +7,7 @@ namespace Inc\Callbacks\Course;
 use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Course\WorkType;
+use Inc\Enums\Log\ErrorCode;
 use Inc\Enums\Wp\Nonce;
 use Inc\Services\Course\PassedWorksService;
 use Inc\Shared\Traits\AjaxResponse;
@@ -30,6 +31,28 @@ class PassedWorksCallbacks extends BaseController {
 		private readonly PassedWorksService $passed,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxGetGroupLessonMatrix(): void {
+		$this->authorize( Nonce::GradeWork, Capability::ManageLmsTeaching );
+		$userId = get_current_user_id();
+		$data = $this->passed->lessonMatrix( $this->requireInt( 'group_id' ), $this->sanitizeInt( 'group_lesson_id' ), $userId, $this->isOffice( $userId ) );
+		if ( null === $data ) {
+			$this->fail( ErrorCode::WorkAccess, 'Занятие недоступно.' );
+			return;
+		}
+		$this->success( $data );
+	}
+
+	public function ajaxGetGroupLessonTaskPreview(): void {
+		$this->authorize( Nonce::GradeWork, Capability::ManageLmsTeaching );
+		$userId = get_current_user_id();
+		$data = $this->passed->lessonTaskPreview( $this->requireInt( 'group_lesson_id' ), $this->requireInt( 'work_id' ), $this->requireInt( 'task_id' ), $userId, $this->isOffice( $userId ) );
+		if ( null === $data ) {
+			$this->fail( ErrorCode::WorkAccess, 'Задание недоступно.' );
+			return;
+		}
+		$this->success( $data );
 	}
 
 	/**

@@ -104,6 +104,13 @@ export function renderWorks(r, opts = {}) {
     }
 }
 
+export function pausePassedWorks() {
+    ++listRequest;
+    ++studentsRequest;
+    observer?.disconnect();
+    if (state) state = { ...state, autoSelect: false, loading: false, refreshing: false };
+}
+
 /**
  * Открывает список с быстрым фильтром по статусу (ссылка с главной «Работы без проверки»).
  *

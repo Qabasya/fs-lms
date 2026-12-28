@@ -129,6 +129,15 @@ function durationHtml(sec) {
         : '';
 }
 
+export function workMarkHtml(mark, hint, attrs = '', interactive = false) {
+    const kind = MARK_ICON[mark] ? mark : 'remaining';
+    const tag = interactive ? 'button' : 'span';
+    const title = hint || MARK_TITLE[kind];
+    return `<${tag}${interactive ? ' type="button"' : ''} class="wmark wmark--${kind}" ${attrs} data-tooltip-placement="anchor" data-tooltip="${esc(title)}"${interactive ? ` aria-label="${esc(title)}"` : ''}>${MARK_ICON[kind]()}</${tag}>`;
+}
+
+export function workMarkText(mark) { return MARK_TITLE[mark] || MARK_TITLE.remaining; }
+
 /** Полоска заданий: по значку на задание, в порядке работы. */
 function marksHtml(marks) {
     // Пустой контейнер тоже нужен: он держит колонку, иначе дата съедет влево.
