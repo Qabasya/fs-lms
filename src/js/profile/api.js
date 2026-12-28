@@ -19,16 +19,6 @@ function ajaxUrl() {
 }
 
 /**
- * Низкоуровневый вызов: action + nonce + params → json.data (или throw).
- * Единственное место, знающее про admin-ajax + nonce. Замени его — сменишь
- * транспорт для всего кабинета.
- *
- * @param {string} action  WP-action (snake_case).
- * @param {string} nonce   nonce блока конфига.
- * @param {Object} [params]
- * @returns {Promise<any>} json.data
- */
-/**
  * Параметр в форме PHP: массив скаляров — `key[]=…`, вложенные массивы и объекты — `key[i][поле]=…`.
  * `URLSearchParams` из объекта склеил бы массив в строку «1,2», а объект превратил бы в «[object Object]».
  */
@@ -44,12 +34,24 @@ export function appendParam(body, key, value) {
     }
 }
 
-async function request(action, nonce, params) {
+/**
+ * Низкоуровневый вызов: action + nonce + params → json.data (или throw).
+ * Единственное место, знающее про admin-ajax + nonce. Замени его — сменишь
+ * транспорт для всего кабинета.
+ *
+ * @param {string} action  WP-action (snake_case).
+ * @param {string} nonce   nonce блока конфига.
+ * @param {Object} [params]
+ * @param {AbortSignal} [signal] Отмена отдельного запроса чтения без кеша.
+ * @returns {Promise<any>} json.data
+ */
+async function request(action, nonce, params, signal) {
     const multipart = typeof Blob !== 'undefined' && Object.values(params || {}).some(value => value instanceof Blob);
     const body = multipart ? new FormData() : new URLSearchParams();
     Object.entries(Object.assign({ action, security: nonce }, params || {})).forEach(([key, value]) => appendParam(body, key, value));
     const res = await fetch(ajaxUrl(), {
         method: 'POST',
+        signal,
         credentials: 'same-origin',
         headers: multipart ? {} : { 'Content-Type': 'application/x-www-form-urlencoded' },
         body,
@@ -156,7 +158,7 @@ export const FS_LMS_API = {
      * @param {{cache?:Object<string,number|{ttl:number,swr?:boolean}>, passive?:string[]}} [opts]
      *        cache — ключи действий, чтение которых кешируется (число = ttl в мс);
      *        passive — ключи, не читающие и не меняющие данные (не сбрасывают кеш).
-     * @returns {((actionKey:string, params?:Object, callOpts?:{onUpdate?:Function})=>Promise<any>) & {prefetch:Function}}
+     * @returns {((actionKey:string, params?:Object, callOpts?:{onUpdate?:Function,signal?:AbortSignal})=>Promise<any>) & {prefetch:Function}}
      */
     createApi(block, opts = {}) {
         const rules   = opts.cache || {};
@@ -178,7 +180,7 @@ export const FS_LMS_API = {
                 return readCached(rule, action, block.nonce, params, callOpts);
             }
             if (READ_ACTION.test(actionKey) || passive.has(actionKey)) {
-                return FS_LMS_API.request(action, block.nonce, params);
+                return FS_LMS_API.request(action, block.nonce, params, callOpts.signal);
             }
             return writeThrough(action, block.nonce, params);
         };

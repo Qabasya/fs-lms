@@ -64,7 +64,7 @@ function editor(lesson, current, maxSteps) {
     const label = types[s.work_type || s.type]?.[0] || 'Работа';
     return row + `<div class="mc-row"><strong>${esc(label)}</strong>
         ${button('bank', s.payload.ref ? 'Заменить из банка' : 'Выбрать из банка')}</div>` +
-        (s.payload.ref ? `<div data-ref>${esc(s.title)} · Загрузка…</div>` : s.type === 'work'
+        (s.payload.ref ? `<div data-ref></div>` : s.type === 'work'
             ? field('workTitle', 'Название новой работы') + button('createWork', 'Создать работу', '', 'prof-btn-primary') : '');
 }
 

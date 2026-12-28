@@ -3,8 +3,8 @@ import test from 'node:test';
 import { resolveProfileRoute, zoneUrl } from '../../src/js/profile/zone-navigation.js';
 import { courseStructure, moveCourseLesson, orderCourseModules } from '../../src/js/common/course-structure.js';
 import { builderView, stepPicker } from '../../src/js/profile/methodist/view.js';
-import { taskFieldParams } from '../../src/js/profile/methodist/work.js';
-import { appendParam } from '../../src/js/profile/api.js';
+import { taskFieldParams, workPanel } from '../../src/js/profile/methodist/work.js';
+import { appendParam, createApi } from '../../src/js/profile/api.js';
 import { courseSettingsPatch, groupsForCourse } from '../../src/js/profile/methodist/course-settings.js';
 import { materialBank, materialPreview } from '../../src/js/profile/methodist/material-bank.js';
 import { lessonLibraryRow } from '../../src/js/profile/methodist/lesson-library.js';
@@ -321,4 +321,70 @@ test('lesson library renders readiness and only links accessible courses', () =>
     assert.ok(!html.includes('data-library-course="9"'));
     assert.ok(html.includes('Archived'));
     assert.ok(lessonLibraryRow({ ...row, ready: true, courses: [] }, new Set()).includes('mc-ready'));
+});
+
+function workOptions(previewApi) {
+    const target = {
+        isConnected: true, retry: {}, addEventListener() {},
+        querySelector(selector) { return selector.includes('retryWork') ? this.retry : null; },
+    };
+    return { target, api: { previewApi }, s: { type: 'work', title: 'Домашняя работа', payload: { ref: 42 } } };
+}
+
+test('повтор после ошибки читает ту же работу один раз и отличает пустую работу от сбоя', async t => {
+    const get = t.mock.fn(async () => ({ title: 'Домашняя работа', tasks: [] }));
+    get.mock.mockImplementationOnce(async () => { throw new Error('<offline>'); });
+    const options = workOptions(get);
+    await workPanel(options);
+    const { target } = options;
+    assert.match(target.innerHTML, /Повторить/);
+    assert.match(target.innerHTML, /&lt;offline&gt;/);
+    assert.doesNotMatch(target.innerHTML, /Создать задание/);
+    await Promise.all([target.retry.onclick(), target.retry.onclick()]);
+    assert.equal(get.mock.callCount(), 2);
+    assert.deepEqual(get.mock.calls[1].arguments.slice(0, 2), ['getRef', { ref_id: 42, ref_type: 'work' }]);
+    assert.match(target.innerHTML, /В работе пока нет заданий/);
+    assert.match(target.innerHTML, /Создать задание/);
+});
+
+test('долгое чтение прерывается и оставляет повтор вместо вечной загрузки', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const before = globalThis.window;
+    globalThis.window = {};
+    t.after(() => { globalThis.window = before; });
+    t.mock.method(globalThis, 'fetch', (_url, { signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+    }));
+    const options = workOptions(createApi({ nonce: 'test', actions: { getRef: 'get_ref_preview' } }));
+    const loading = workPanel(options);
+    assert.match(options.target.innerHTML, /Загрузка заданий/);
+    t.mock.timers.tick(15000);
+    await loading;
+    assert.match(options.target.innerHTML, /Сервер долго не отвечает/);
+    assert.match(options.target.innerHTML, /Повторить/);
+});
+
+test('поздний успех или ошибка предыдущего шага не меняют открытую работу', async () => {
+    for (const fail of [true, false]) {
+        let finish;
+        const options = workOptions(() => new Promise((resolve, reject) => {
+            finish = () => fail ? reject(new Error('Ошибка')) : resolve({ title: 'Старая', tasks: [] });
+        }));
+        const pending = workPanel(options);
+        options.s.payload.ref = 43;
+        options.api.previewApi = async () => ({ title: 'Новая', tasks: [{ id: 8, title: 'Задача' }] });
+        await workPanel(options);
+        finish();
+        await pending;
+        assert.match(options.target.innerHTML, /Новая/);
+        assert.match(options.target.innerHTML, /Задача/);
+        assert.doesNotMatch(options.target.innerHTML, /Старая|Повторить/);
+    }
+});
+
+test('ответ без списка заданий нельзя сохранить как пустую работу', async () => {
+    const options = workOptions(async () => ({ title: 'Нет данных' }));
+    await workPanel(options);
+    assert.match(options.target.innerHTML, /Повторить/);
+    assert.doesNotMatch(options.target.innerHTML, /Создать задание|В работе пока нет/);
 });

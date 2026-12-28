@@ -13,11 +13,35 @@ import { materialPreview } from './material-bank.js';
  * Работа использует те же ID, порядок и баллы, что и конструктор в WP.
  * При изменении состава общей работы сначала создаётся отдельная копия.
  */
-export async function workPanel({ target, s, api, subject, templates, run, drawer, render, bank, attach }) {
+export async function workPanel(options) {
+    const { target, s, api, subject, templates, run, drawer, render, bank, attach } = options;
     const ref = Number(s.payload.ref);
-    const data = await api.previewApi('getRef', { ref_id: ref, ref_type: s.type });
-    if (!target.isConnected) return;
-    const tasks = data.tasks || [];
+    const current = () => target.isConnected && Number(s.payload.ref) === ref;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    target.innerHTML = `<div role="status">${esc(s.title)} · Загрузка заданий…</div>`;
+    let data;
+    try {
+        data = await api.previewApi('getRef', { ref_id: ref, ref_type: s.type }, { signal: controller.signal });
+        if (!Array.isArray(data?.tasks)) throw new Error('В ответе нет списка заданий.');
+    } catch (err) {
+        if (!current()) return;
+        const message = controller.signal.aborted ? 'Сервер долго не отвечает.' : err.message;
+        target.innerHTML = `<div class="mc-row"><strong>${esc(s.title)}</strong>
+            <span role="alert">Не удалось загрузить задания. ${esc(message || '')}</span>
+            ${button('retryWork', 'Повторить')}</div>`;
+        const retry = target.querySelector('[data-cmd="retryWork"]');
+        retry.onclick = () => {
+            if (retry.disabled || !current()) return;
+            retry.disabled = true;
+            return workPanel(options);
+        };
+        return;
+    } finally {
+        clearTimeout(timeout);
+    }
+    if (!current()) return;
+    const tasks = data.tasks;
     const editable = s.type === 'work';
     const ids = tasks.map(t => Number(t.id));
     const points = Object.fromEntries(tasks.map(t => [t.id, t.points ?? 1]));
