@@ -32,7 +32,7 @@ class CourseAuthorAccessService {
 	}
 
 	public function mode( CourseDTO $course, int $userId ): ?CourseAuthorAccess {
-		if ( ! in_array( $course->status, array( 'draft', 'publish', 'private' ), true )
+		if ( ! in_array( $course->status, array( 'draft', 'publish', 'private', ContentLifecycleService::STATUS_ARCHIVED ), true )
 			|| ! $this->eligibleAuthor( $userId ) ) {
 			return null;
 		}

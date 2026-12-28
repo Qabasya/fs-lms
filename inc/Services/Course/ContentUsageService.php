@@ -263,15 +263,18 @@ class ContentUsageService {
 	 * @param int    $postId
 	 * @return array<int, array{display: string, tooltip: string}>
 	 */
-	public function usagePathList( string $type, int $postId ): array {
+	public function usagePathList( string $type, int $postId, ?callable $canRead = null ): array {
 		$works = 'problem' === $type
 			? $this->problemWorkers( $postId )
 			: $this->usageList( $type, $postId );
 
-		[ $courses, $fallbacks ] = $this->coursesFromWorks( $works );
+		[ $courses, $fallbacks ] = $this->coursesFromWorks( $works, $canRead );
 
 		// Задача как вопрос контрольной: задача → контрольная → урок → курс.
 		foreach ( $this->assessmentsUsingTask( $postId ) as $assessment ) {
+			if ( null !== $canRead && ! $canRead( (int) $assessment['id'] ) ) {
+				continue;
+			}
 			$lessons = $this->usageList( 'assessment', $assessment['id'] );
 			if ( empty( $lessons ) ) {
 				$fallbacks[ 'a' . $assessment['id'] ] = array(
@@ -282,6 +285,9 @@ class ContentUsageService {
 				continue;
 			}
 			foreach ( $lessons as $lesson ) {
+				if ( null !== $canRead && ! $canRead( (int) $lesson['id'] ) ) {
+					continue;
+				}
 				$lesson_courses = $this->usageList( 'lesson', $lesson['id'] );
 				if ( empty( $lesson_courses ) ) {
 					$fallbacks[ 'l' . $lesson['id'] ] = array(
@@ -292,6 +298,9 @@ class ContentUsageService {
 					continue;
 				}
 				foreach ( $lesson_courses as $course ) {
+					if ( null !== $canRead && ! $canRead( (int) $course['id'] ) ) {
+						continue;
+					}
 					$key = (string) $course['id'];
 					if ( ! isset( $courses[ $key ] ) ) {
 						$courses[ $key ] = array(
@@ -317,10 +326,13 @@ class ContentUsageService {
 	 * @param int    $postId
 	 * @return array<int, array{display: string, tooltip: string, url: string}>
 	 */
-	public function courseLinksFor( string $type, int $postId ): array {
+	public function courseLinksFor( string $type, int $postId, ?callable $canRead = null ): array {
 		if ( 'lesson' === $type ) {
 			$links = array();
 			foreach ( $this->usageList( 'lesson', $postId ) as $course ) {
+				if ( null !== $canRead && ! $canRead( (int) $course['id'] ) ) {
+					continue;
+				}
 				$links[] = array(
 					'display' => $course['title'],
 					'tooltip' => $course['title'],
@@ -333,7 +345,13 @@ class ContentUsageService {
 		if ( 'work' === $type || 'assessment' === $type ) {
 			$courses = array();
 			foreach ( $this->usageList( $type, $postId ) as $lesson ) {
+				if ( null !== $canRead && ! $canRead( (int) $lesson['id'] ) ) {
+					continue;
+				}
 				foreach ( $this->usageList( 'lesson', $lesson['id'] ) as $course ) {
+					if ( null !== $canRead && ! $canRead( (int) $course['id'] ) ) {
+						continue;
+					}
 					$key = (string) $course['id'];
 					if ( ! isset( $courses[ $key ] ) ) {
 						$courses[ $key ] = array(
@@ -410,11 +428,14 @@ class ContentUsageService {
 	 * @param array<int, array{id: int, title: string, type: string}> $works
 	 * @return array{array<string, array{display: string, tooltip: string}>, array<string, array{display: string, tooltip: string}>}
 	 */
-	private function coursesFromWorks( array $works ): array {
+	private function coursesFromWorks( array $works, ?callable $canRead ): array {
 		$courses   = array();
 		$fallbacks = array();
 
 		foreach ( $works as $work ) {
+			if ( null !== $canRead && ! $canRead( (int) $work['id'] ) ) {
+				continue;
+			}
 			$lessons = $this->usageList( 'work', $work['id'] );
 			if ( empty( $lessons ) ) {
 				$fallbacks[ 'w' . $work['id'] ] = array(
@@ -425,6 +446,9 @@ class ContentUsageService {
 				continue;
 			}
 			foreach ( $lessons as $lesson ) {
+				if ( null !== $canRead && ! $canRead( (int) $lesson['id'] ) ) {
+					continue;
+				}
 				$lesson_courses = $this->usageList( 'lesson', $lesson['id'] );
 				if ( empty( $lesson_courses ) ) {
 					$fallbacks[ 'l' . $lesson['id'] ] = array(
@@ -435,6 +459,9 @@ class ContentUsageService {
 					continue;
 				}
 				foreach ( $lesson_courses as $course ) {
+					if ( null !== $canRead && ! $canRead( (int) $course['id'] ) ) {
+						continue;
+					}
 					$key = (string) $course['id'];
 					if ( ! isset( $courses[ $key ] ) ) {
 						$courses[ $key ] = array(

@@ -35,6 +35,7 @@ class ContentDeletionGuard extends BaseController implements ServiceInterface {
 		private readonly ContentUsageService     $usage,
 		private readonly ContentLifecycleService $lifecycle,
 		private readonly ContentDeletionPolicy   $deletion,
+		private readonly \Inc\Services\Course\CourseMaterialAccessService $access,
 	) {
 		parent::__construct();
 	}
@@ -98,7 +99,7 @@ class ContentDeletionGuard extends BaseController implements ServiceInterface {
 
 		if ( 'task' === $kind || 'problem' === $kind ) {
 			$this->render( 'admin/components/content-usage-badge', array(
-				'paths'        => $this->usage->usagePathList( $kind, $post_id ),
+				'paths'        => $this->usage->usagePathList( $kind, $post_id, fn( int $id ): bool => $this->access->canReadMaterial( $id, get_current_user_id() ) ),
 				'consumers'    => array(),
 				'post_type'    => $post->post_type,
 				'filter_param' => '',
@@ -108,7 +109,7 @@ class ContentDeletionGuard extends BaseController implements ServiceInterface {
 
 		if ( in_array( $kind, array( 'lesson', 'work', 'assessment' ), true ) ) {
 			$this->render( 'admin/components/content-usage-badge', array(
-				'paths'     => $this->usage->courseLinksFor( $kind, $post_id ),
+				'paths'     => $this->usage->courseLinksFor( $kind, $post_id, fn( int $id ): bool => $this->access->canReadMaterial( $id, get_current_user_id() ) ),
 				'consumers' => array(),
 			) );
 			return;
@@ -155,6 +156,11 @@ class ContentDeletionGuard extends BaseController implements ServiceInterface {
 			return $actions;
 		}
 
+		$cap = PostTypeResolver::isCoursePostType( $post->post_type ) ? 'delete_post' : 'edit_post';
+		if ( ! current_user_can( $cap, $post->ID ) ) {
+			return $actions;
+		}
+
 		if ( ContentLifecycleService::STATUS_ARCHIVED === $post->post_status ) {
 			$actions['fs_lms_unarchive'] = sprintf(
 				'<a href="%s">%s</a>',
@@ -194,6 +200,7 @@ class ContentDeletionGuard extends BaseController implements ServiceInterface {
 			return;
 		}
 
+		$blocked['consumers'] = array_values( array_filter( $blocked['consumers'], fn( array $entry ): bool => $this->access->canReadMaterial( (int) $entry['id'], get_current_user_id() ) ) );
 		$this->render( 'admin/components/content-delete-blocked-notice', $blocked );
 	}
 
@@ -209,7 +216,9 @@ class ContentDeletionGuard extends BaseController implements ServiceInterface {
 	private function validatedActionPost( string $action ): int {
 		$post_id = $this->sanitizeGetInt( 'post' );
 
-		if ( ! current_user_can( Capability::AuthorLmsCourses->value ) ) {
+		$post = get_post( $post_id );
+		$cap = $post && PostTypeResolver::isCoursePostType( $post->post_type ) ? 'delete_post' : 'edit_post';
+		if ( ! $post || ! PostTypeResolver::isBankPostType( $post->post_type ) || ! current_user_can( Capability::AuthorLmsCourses->value ) || ! current_user_can( $cap, $post_id ) ) {
 			wp_die( esc_html__( 'Недостаточно прав.', 'fs-lms' ) );
 		}
 		check_admin_referer( $action . '_' . $post_id );

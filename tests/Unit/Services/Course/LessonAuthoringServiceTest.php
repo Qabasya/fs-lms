@@ -22,12 +22,19 @@ class LessonAuthoringServiceTest extends TestCase {
 		fs_test_reset_posts();
 		$posts         = new PostManager();
 		$this->lessons = new LessonManager( $posts );
+		$bankAccess = $this->getMockBuilder( \Inc\Services\Course\CourseMaterialAccessService::class )
+			->setConstructorArgs( array( $posts, new \Inc\Managers\Course\CourseManager( $posts ),
+				$this->createStub( \Inc\Services\Course\ContentUsageService::class ),
+				$this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class ) ) )
+			->onlyMethods( array( 'canReadMaterial' ) )->getMock();
+		$bankAccess->method( 'canReadMaterial' )->willReturn( true );
 		$this->service = new LessonAuthoringService(
 			$posts,
 			$this->lessons,
 			new \Inc\Services\Template\TemplateRegistry(),
 			new TaskBundleService( $posts, $this->createMock( TermManager::class ) ),
-			new \Inc\Managers\Assessment\AssessmentManager( $posts )
+			new \Inc\Managers\Assessment\AssessmentManager( $posts ),
+			$bankAccess
 		);
 	}
 

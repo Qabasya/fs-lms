@@ -35,6 +35,7 @@ class WorkAuthoringService {
 		private readonly TermManager      $terms,
 		private readonly TaskBundleService $taskBundles,
 		private readonly TemplateResolver $templateResolver,
+		private readonly CourseMaterialAccessService $materialAccess,
 	) {}
 
 	/**
@@ -91,7 +92,7 @@ class WorkAuthoringService {
 			$args['status'] = array( 'publish' );
 		}
 
-		$posts = $this->posts->search( PostTypeResolver::tasks( $subjectKey ), $args );
+		$posts = $this->materialAccess->searchReadable( PostTypeResolver::tasks( $subjectKey ), $args, get_current_user_id() );
 
 		return array_map( fn( \WP_Post $post ): array => $this->withBundleChildren( array(
 			'id'     => $post->ID,
@@ -255,7 +256,7 @@ class WorkAuthoringService {
 			);
 		}
 
-		$posts = $this->posts->search( PostTypeResolver::problems(), $opts );
+		$posts = $this->materialAccess->searchReadable( PostTypeResolver::problems(), $opts, get_current_user_id() );
 
 		return array_map( fn( \WP_Post $post ): array => $this->withBundleChildren( array(
 			'id'     => $post->ID,

@@ -10,6 +10,7 @@ use Inc\Managers\Wp\TermManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Course\BankUsageIndex;
 use Inc\Services\Course\ContentUsageService;
+use Inc\Services\Course\CourseMaterialAccessService;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Shared\Traits\AuthorFilter;
 use Inc\Shared\Traits\Sanitizer;
@@ -67,6 +68,7 @@ class ProblemListFilters {
 		private readonly PostManager         $posts,
 		private readonly SubjectRepository   $subjects,
 		private readonly TermManager         $terms,
+		private readonly CourseMaterialAccessService $access,
 	) {}
 
 	/**
@@ -130,7 +132,7 @@ class ProblemListFilters {
 
 		$labels = array();
 		foreach ( $all as $post ) {
-			$paths               = $this->usage->usagePathList( 'problem', $post->ID );
+			$paths               = $this->usage->usagePathList( 'problem', $post->ID, fn( int $id ): bool => $this->access->canReadMaterial( $id, get_current_user_id() ) );
 			$labels[ $post->ID ] = mb_strtolower( implode( ', ', array_column( $paths, 'display' ) ), 'UTF-8' );
 		}
 
@@ -332,7 +334,7 @@ class ProblemListFilters {
 	 * @return array{name: string, options: array, selected: string, all_label: string}|null
 	 */
 	private function authorSelect(): ?array {
-		return $this->authorSelectFor( $this->posts->search( PostTypeResolver::problems(), array( 'status' => self::AUTHOR_LOOKUP_STATUSES ) ) );
+		return $this->authorSelectFor( $this->access->searchReadable( PostTypeResolver::problems(), array( 'status' => self::AUTHOR_LOOKUP_STATUSES, 'limit' => -1 ), get_current_user_id() ) );
 	}
 
 	/**
@@ -341,7 +343,7 @@ class ProblemListFilters {
 	 * @return array<int, array{int, string, int[]}>
 	 */
 	private function courses(): array {
-		return $this->courseIndex ??= $this->index->coursesByProblem();
+		return $this->courseIndex ??= $this->access->readableUsageIndex( $this->index->coursesByProblem(), get_current_user_id() );
 	}
 
 	/**
@@ -350,6 +352,6 @@ class ProblemListFilters {
 	 * @return array<int, array{int, string, int[]}>
 	 */
 	private function works(): array {
-		return $this->workIndex ??= $this->index->worksByProblem();
+		return $this->workIndex ??= $this->access->readableUsageIndex( $this->index->worksByProblem(), get_current_user_id() );
 	}
 }

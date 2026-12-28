@@ -27,16 +27,21 @@ class LessonCallbacksTest extends TestCase {
 		fs_test_reset_ajax();
 		$posts           = new PostManager();
 		$this->lessons   = new LessonManager( $posts );
-		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
-		$access->method( 'canEditLesson' )->willReturn( true );
+		$access = $this->getMockBuilder( \Inc\Services\Course\CourseMaterialAccessService::class )
+			->setConstructorArgs( array( $posts, new \Inc\Managers\Course\CourseManager( $posts ),
+				$this->createStub( \Inc\Services\Course\ContentUsageService::class ),
+				$this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class ) ) )
+			->onlyMethods( array( 'canReadMaterial', 'canEditLesson' ) )->getMock();
 		$access->method( 'canReadMaterial' )->willReturn( true );
+		$access->method( 'canEditLesson' )->willReturn( true );
 		$this->callbacks = new LessonCallbacks(
 			new LessonAuthoringService(
 				$posts,
 				$this->lessons,
 				new \Inc\Services\Template\TemplateRegistry(),
 				new TaskBundleService( $posts, $this->createMock( TermManager::class ) ),
-				new \Inc\Managers\Assessment\AssessmentManager( $posts )
+				new \Inc\Managers\Assessment\AssessmentManager( $posts ),
+				$access
 			),
 			$this->lessons,
 			$this->createMock( LessonVisibilityService::class ),

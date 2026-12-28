@@ -5,12 +5,17 @@ declare( strict_types=1 );
 namespace Inc\Services\Course;
 
 use Inc\Enums\Course\CourseAuthorAccess;
+use Inc\Enums\Wp\PostMetaName;
 use Inc\Managers\Course\CourseManager;
 use Inc\Managers\Wp\PostManager;
 use Inc\Services\Subject\PostTypeResolver;
 
 /** Apply the same authoring policy to standard WordPress post capabilities. */
 class CourseNativeAccessService {
+	private const LIST_STATUSES = array( 'publish', 'draft', 'pending', 'private', 'future', 'fs_archived', 'trash', 'auto-draft' );
+
+	/** One list-table request uses the same visible rows for the query and counts. */
+	private array $nativeRows = array();
 	public function __construct(
 		private readonly PostManager $posts,
 		private readonly CourseManager $courses,
@@ -26,8 +31,8 @@ class CourseNativeAccessService {
 		if ( ! $post || ! $this->isAuthoringType( $post->post_type ) ) {
 			return $caps;
 		}
-		// Student delivery and public reading have their own access policy.
-		if ( 'read_post' === $cap && ! $this->access->eligibleAuthor( $actor ) ) {
+		// Published trainer tasks remain readable through their public route.
+		if ( 'read_post' === $cap && 'publish' === $post->post_status && PostTypeResolver::isTaskPostType( $post->post_type ) ) {
 			return $caps;
 		}
 		if ( in_array( $post->post_status, array( 'auto-draft', 'trash' ), true ) && (int) $post->post_author === $actor && $this->access->eligibleAuthor( $actor ) ) {
@@ -49,13 +54,87 @@ class CourseNativeAccessService {
 		return $allowed ? $caps : array( 'do_not_allow' );
 	}
 
-	private function isAuthoringType( string $type ): bool {
+	public function isAuthoringType( string $type ): bool {
 		return PostTypeResolver::isCoursePostType( $type )
 			|| PostTypeResolver::isLessonPostType( $type )
 			|| PostTypeResolver::isWorkPostType( $type )
 			|| PostTypeResolver::isAssessmentPostType( $type )
 			|| PostTypeResolver::isTaskPostType( $type )
 			|| PostTypeResolver::isProblemPostType( $type );
+	}
+
+	/** Restrict native list queries before WordPress calculates found_posts. */
+	public function filterNativeList( \WP_Query $query ): void {
+		$type = $query->get( 'post_type' );
+		if ( ! is_admin() || wp_doing_ajax() || ! $query->is_main_query() || ! is_string( $type ) || ! $this->isAuthoringType( $type ) ) {
+			return;
+		}
+		$query->set( 'post__in', $this->restrictIds( $this->visibleNativeRows( $type, get_current_user_id() ), (array) $query->get( 'post__in' ), (array) $query->get( 'post__not_in' ) ) );
+	}
+
+	public function filterNativeCounts( object $counts, string $type ): object {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! is_admin() || 'edit' !== ( $screen->base ?? '' ) || $type !== ( $screen->post_type ?? '' ) || ! $this->isAuthoringType( $type ) ) {
+			return $counts;
+		}
+		return $this->countsFor( $counts, $type, get_current_user_id() );
+	}
+
+	public function countsFor( object $counts, string $type, int $actor ): object {
+		$result = clone $counts;
+		foreach ( $result as $status => $count ) {
+			$result->{$status} = 0;
+		}
+		foreach ( $this->visibleNativeRows( $type, $actor ) as $post ) {
+			if ( isset( $result->{$post->post_status} ) ) {
+				$result->{$post->post_status}++;
+			}
+		}
+		return $result;
+	}
+
+	/** REST collections of public task CPTs may also request drafts in edit context. */
+	public function filterRestList( array $args, \WP_REST_Request $request, string $type ): array {
+		$statuses = (array) ( $args['post_status'] ?? 'publish' );
+		if ( array( 'publish' ) === $statuses && 'edit' !== $request->get_param( 'context' ) ) {
+			return $args;
+		}
+		$rows = $this->visibleNativeRows( $type, get_current_user_id() );
+		$args['post__in'] = $this->restrictIds( $rows, (array) ( $args['post__in'] ?? array() ), (array) ( $args['post__not_in'] ?? array() ) );
+		return $args;
+	}
+
+	/** @return \WP_Post[] */
+	private function visibleNativeRows( string $type, int $actor ): array {
+		$key = $type . ':' . $actor;
+		if ( isset( $this->nativeRows[ $key ] ) ) {
+			return $this->nativeRows[ $key ];
+		}
+		$rows = array();
+		if ( $this->access->eligibleAuthor( $actor ) ) {
+			foreach ( $this->posts->search( $type, array( 'status' => self::LIST_STATUSES, 'limit' => -1 ) ) as $post ) {
+				if ( $this->posts->getMeta( $post->ID, PostMetaName::TaskBundleParentId->value ) ) {
+					continue;
+				}
+				$nativeDraft = in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) && (int) $post->post_author === $actor;
+				$allowed = PostTypeResolver::isCoursePostType( $type )
+					? null !== $this->access->forCourse( $post->ID, $actor )
+					: $this->material->canReadMaterial( $post->ID, $actor );
+				if ( $nativeDraft || $allowed ) {
+					$rows[] = $post;
+				}
+			}
+		}
+		return $this->nativeRows[ $key ] = $rows;
+	}
+
+	private function restrictIds( array $rows, array $included, array $excluded ): array {
+		$ids = array_map( static fn( \WP_Post $post ): int => $post->ID, $rows );
+		if ( array() !== $included ) {
+			$ids = array_intersect( array_map( 'intval', $included ), $ids );
+		}
+		$ids = array_values( array_diff( $ids, array_map( 'intval', $excluded ) ) );
+		return $ids ?: array( 0 );
 	}
 
 	/** Native quick edits and REST updates cannot transfer course ownership as an editor. */

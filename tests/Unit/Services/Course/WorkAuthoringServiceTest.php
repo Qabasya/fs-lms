@@ -25,11 +25,18 @@ class WorkAuthoringServiceTest extends TestCase {
 		fs_test_reset_posts();
 		$posts          = new PostManager();
 		$this->resolver = $this->createMock( TemplateResolver::class );
+		$bankAccess = $this->getMockBuilder( \Inc\Services\Course\CourseMaterialAccessService::class )
+			->setConstructorArgs( array( $posts, new \Inc\Managers\Course\CourseManager( $posts ),
+				$this->createStub( \Inc\Services\Course\ContentUsageService::class ),
+				$this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class ) ) )
+			->onlyMethods( array( 'canReadMaterial' ) )->getMock();
+		$bankAccess->method( 'canReadMaterial' )->willReturn( true );
 		$this->service  = new WorkAuthoringService(
 			$posts,
 			$this->createMock( TermManager::class ),
 			new TaskBundleService( $posts, $this->createMock( TermManager::class ) ),
-			$this->resolver
+			$this->resolver,
+			$bankAccess
 		);
 	}
 

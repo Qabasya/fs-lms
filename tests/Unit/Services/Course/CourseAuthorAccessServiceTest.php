@@ -128,6 +128,31 @@ class CourseAuthorAccessServiceTest extends TestCase {
 		}
 	}
 
+	public function test_native_counts_only_include_courses_available_to_actor(): void {
+		$posts = new PostManager();
+		$usage = new \Inc\Services\Course\ContentUsageService( $posts, $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class ) );
+		$material = new \Inc\Services\Course\CourseMaterialAccessService( $posts, $this->courses, $usage, $this->access );
+		$native = new \Inc\Services\Course\CourseNativeAccessService( $posts, $this->courses, $this->access, $material );
+		fs_test_seed_post( array( 'ID' => 81, 'post_type' => 'inf_courses', 'post_author' => 13, 'post_status' => 'publish' ) );
+		fs_test_seed_post( array( 'ID' => 82, 'post_type' => 'inf_courses', 'post_author' => 12, 'post_status' => 'trash' ) );
+		$this->access->change( 80, 11, 12, CourseAuthorAccess::View );
+		$counts = $native->countsFor( (object) array( 'draft' => 1, 'publish' => 1, 'trash' => 1 ), 'inf_courses', 12 );
+		self::assertSame( array( 'draft' => 1, 'publish' => 0, 'trash' => 1 ), (array) $counts );
+	}
+
+	public function test_task_bank_fills_pages_after_excluding_private_material(): void {
+		$posts = new PostManager();
+		$usage = new \Inc\Services\Course\ContentUsageService( $posts, $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class ) );
+		$material = new \Inc\Services\Course\CourseMaterialAccessService( $posts, $this->courses, $usage, $this->access );
+		for ( $id = 100; $id < 250; $id++ ) {
+			fs_test_seed_post( array( 'ID' => $id, 'post_type' => 'inf_tasks', 'post_author' => 11, 'post_status' => $id < 200 ? 'draft' : 'publish' ) );
+		}
+		$first = $material->searchReadable( 'inf_tasks', array( 'limit' => 40 ), 12 );
+		$second = $material->searchReadable( 'inf_tasks', array( 'limit' => 40, 'offset' => 40 ), 12 );
+		self::assertSame( range( 200, 239 ), array_column( $first, 'ID' ) );
+		self::assertSame( range( 240, 249 ), array_column( $second, 'ID' ) );
+	}
+
 	public function test_private_work_and_task_follow_course_access_even_with_separate_ids(): void {
 		$posts = new PostManager();
 		$subjects = $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class );

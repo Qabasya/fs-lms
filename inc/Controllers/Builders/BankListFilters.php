@@ -9,6 +9,7 @@ use Inc\Enums\Course\WorkType;
 use Inc\Enums\Wp\PostMetaName;
 use Inc\Managers\Wp\PostManager;
 use Inc\Services\Course\BankUsageIndex;
+use Inc\Services\Course\CourseMaterialAccessService;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Shared\Traits\AuthorFilter;
 use Inc\Shared\Traits\Sanitizer;
@@ -39,6 +40,7 @@ class BankListFilters {
 	public function __construct(
 		private readonly BankUsageIndex $usage,
 		private readonly PostManager    $posts,
+		private readonly CourseMaterialAccessService $access,
 		private readonly \Inc\Services\Exam\ExamFormatRegistry $formats = new \Inc\Services\Exam\ExamFormatRegistry(),
 	) {}
 
@@ -202,7 +204,7 @@ class BankListFilters {
 			return;
 		}
 
-		$index = $indexMaker();
+		$index = $this->access->readableUsageIndex( $indexMaker(), get_current_user_id() );
 
 		if ( 'orphan' === $usage ) {
 			$query->set( 'post__not_in', $this->usage->usedIds( $index ) );
@@ -246,7 +248,7 @@ class BankListFilters {
 	private function usageSelect( string $name, array $index, string $allLabel ): array {
 		return $this->select(
 			$name,
-			array( 'orphan' => 'Не используется' ) + $this->usage->consumerOptions( $index ),
+			array( 'orphan' => 'Не используется' ) + $this->usage->consumerOptions( $this->access->readableUsageIndex( $index, get_current_user_id() ) ),
 			$allLabel
 		);
 	}
@@ -259,6 +261,6 @@ class BankListFilters {
 	 * @return array{name: string, options: array, selected: string, all_label: string}|null
 	 */
 	private function authorSelect( string $postType ): ?array {
-		return $this->authorSelectFor( $this->posts->search( $postType, array( 'status' => self::AUTHOR_LOOKUP_STATUSES ) ) );
+		return $this->authorSelectFor( $this->access->searchReadable( $postType, array( 'status' => self::AUTHOR_LOOKUP_STATUSES, 'limit' => -1 ), get_current_user_id() ) );
 	}
 }

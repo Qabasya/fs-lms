@@ -4,7 +4,6 @@ declare( strict_types=1 );
 
 namespace Inc\Controllers\Builders;
 
-use Inc\Managers\Wp\PostManager;
 use Inc\Managers\Wp\TermManager;
 use Inc\Repositories\OptionsRepositories\TaxonomyRepository;
 use Inc\Services\Subject\PostTypeResolver;
@@ -42,12 +41,11 @@ class SubjectTaskListFilters {
 	/**
 	 * @param TaxonomyRepository $taxonomies Пользовательские таксономии предмета
 	 * @param TermManager        $terms      Термы таксономий
-	 * @param PostManager        $posts      Записи заданий (для списка авторов)
 	 */
 	public function __construct(
 		private readonly TaxonomyRepository $taxonomies,
 		private readonly TermManager        $terms,
-		private readonly PostManager        $posts,
+		private readonly \Inc\Services\Course\CourseMaterialAccessService $access,
 	) {}
 
 	/**
@@ -141,9 +139,7 @@ class SubjectTaskListFilters {
 	 * @return array{name: string, options: array<int,string>, selected: string, all_label: string}|null
 	 */
 	private function authorSelect( string $postType ): ?array {
-		// Без `limit` — значит в пределах потолка PostManager: селект авторов не
-		// стоит того, чтобы поднимать в память весь банк предмета целиком
-		// (тот же приём у банка задач, {@see ProblemListFilters::authorSelect()}).
-		return $this->authorSelectFor( $this->posts->search( $postType, array( 'status' => self::AUTHOR_LOOKUP_STATUSES, 'orderby' => 'ID' ) ) );
+		// Учитываем права автора до формирования списка.
+		return $this->authorSelectFor( $this->access->searchReadable( $postType, array( 'status' => self::AUTHOR_LOOKUP_STATUSES, 'orderby' => 'ID', 'limit' => -1 ), get_current_user_id() ) );
 	}
 }

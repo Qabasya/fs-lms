@@ -24,6 +24,7 @@ class ProblemListFiltersTest extends TestCase {
 	private SubjectRepository&\PHPUnit\Framework\MockObject\MockObject   $subjects;
 	private TermManager&\PHPUnit\Framework\MockObject\MockObject         $terms;
 	private ProblemListFilters $filters;
+	private \Inc\Services\Course\CourseMaterialAccessService $access;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -36,7 +37,9 @@ class ProblemListFiltersTest extends TestCase {
 		$this->posts->method( 'search' )->willReturn( array() );
 		$this->terms->method( 'getAll' )->willReturn( array() );
 
-		$this->filters = new ProblemListFilters( $this->index, $this->usage, $this->posts, $this->subjects, $this->terms );
+		$this->access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$this->access->method( 'readableUsageIndex' )->willReturnArgument( 0 );
+		$this->filters = new ProblemListFilters( $this->index, $this->usage, $this->posts, $this->subjects, $this->terms, $this->access );
 	}
 
 	public function test_subject_select_null_when_no_subjects(): void {
@@ -91,7 +94,7 @@ class ProblemListFiltersTest extends TestCase {
 			new \WP_Term( 1, '2' ),
 			new \WP_Term( 2, '1' ),
 		) );
-		$filters = new ProblemListFilters( $this->index, $this->usage, $this->posts, $this->subjects, $terms );
+		$filters = new ProblemListFilters( $this->index, $this->usage, $this->posts, $this->subjects, $terms, $this->access );
 
 		$_GET['fs_problem_subject'] = 'inf_ege';
 

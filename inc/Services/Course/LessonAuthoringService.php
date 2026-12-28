@@ -41,6 +41,7 @@ class LessonAuthoringService {
 		private readonly TemplateRegistry $templates,
 		private readonly TaskBundleService $taskBundles,
 		private readonly AssessmentManager $assessments,
+		private readonly CourseMaterialAccessService $materialAccess,
 	) {}
 
 	/**
@@ -70,7 +71,7 @@ class LessonAuthoringService {
 		$result = array();
 		// Тип находится в сериализованной мете: сначала фильтруем, затем режем страницу.
 		for ( $offset = 0; count( $result ) < $page * $limit; $offset += $limit ) {
-			$posts = $this->posts->search( PostTypeResolver::works( $subjectKey ), $opts + array( 'offset' => $offset ) );
+			$posts = $this->materialAccess->searchReadable( PostTypeResolver::works( $subjectKey ), $opts + array( 'offset' => $offset ), get_current_user_id() );
 			foreach ( $posts as $post ) {
 				$meta      = $this->posts->getMeta( $post->ID, PostMetaName::Meta->value );
 				$post_type = is_array( $meta ) ? (string) ( $meta['work_type'] ?? '' ) : '';
@@ -285,7 +286,10 @@ class LessonAuthoringService {
 			$byNumber ? array( 'slug_prefix' => $search ) : array(),
 			$extraQuery
 		);
-		foreach ( $this->posts->search( $post_type, $opts ) as $post ) {
+		$posts = PostTypeResolver::isArticlePostType( $post_type )
+			? $this->posts->search( $post_type, $opts )
+			: $this->materialAccess->searchReadable( $post_type, $opts, get_current_user_id() );
+		foreach ( $posts as $post ) {
 			$item = array(
 				'id'    => $post->ID,
 				'title' => $post->post_title,

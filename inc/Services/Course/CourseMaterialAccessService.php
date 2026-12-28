@@ -39,10 +39,46 @@ class CourseMaterialAccessService {
 		return $this->materialAccess( $postId, $actor, true );
 	}
 
+	/** Filter authoring references used in list-table menus without changing the deletion index. */
+	public function readableUsageIndex( array $index, int $actor ): array {
+		return array_values( array_filter( $index, fn( array $row ): bool => $this->canReadMaterial( (int) $row[0], $actor ) ) );
+	}
+
+	/** Search bank records, applying the object policy before taking the requested page. */
+	public function searchReadable( string $postType, array $opts, int $actor ): array {
+		$limit = (int) ( $opts['limit'] ?? 50 );
+		$offset = max( 0, (int) ( $opts['offset'] ?? 0 ) );
+		$batchSize = 100;
+		$visible = array();
+		$seen = 0;
+		for ( $raw = 0; ; $raw += $batchSize ) {
+			$batch = $this->posts->search( $postType, array_replace( $opts, array( 'limit' => $batchSize, 'offset' => $raw ) ) );
+			foreach ( $batch as $post ) {
+				if ( ! $this->canReadMaterial( $post->ID, $actor ) ) {
+					continue;
+				}
+				if ( $seen++ < $offset ) {
+					continue;
+				}
+				$visible[] = $post;
+				if ( $limit > 0 && count( $visible ) >= $limit ) {
+					return $visible;
+				}
+			}
+			if ( count( $batch ) < $batchSize ) {
+				return $visible;
+			}
+		}
+	}
+
 	private function materialAccess( int $postId, int $actor, bool $write ): bool {
 		$post = $this->posts->get( $postId );
 		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! $this->access->eligibleAuthor( $actor ) ) {
 			return false;
+		}
+		if ( PostTypeResolver::isCoursePostType( $post->post_type ) ) {
+			$mode = $this->access->forCourse( $postId, $actor );
+			return $write ? ( $mode?->canEdit() ?? false ) : null !== $mode;
 		}
 		$kind = PostTypeResolver::isAssessmentPostType( $post->post_type ) ? 'assessment' : ContentUsageService::kindOf( $post->post_type );
 		if ( 'lesson' === $kind ) {

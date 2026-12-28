@@ -13,5 +13,17 @@ class CourseNativeAccessController implements ServiceInterface {
 	public function register(): void {
 		add_filter( 'map_meta_cap', array( $this->access, 'mapCapabilities' ), 20, 4 );
 		add_filter( 'wp_insert_post_data', array( $this->access, 'preserveOwner' ), 20, 2 );
+		add_action( 'pre_get_posts', array( $this->access, 'filterNativeList' ), 100 );
+		add_filter( 'wp_count_posts', array( $this->access, 'filterNativeCounts' ), 100, 2 );
+		add_action( 'rest_api_init', array( $this, 'registerRestFilters' ) );
+	}
+
+	public function registerRestFilters(): void {
+		foreach ( get_post_types( array( 'show_in_rest' => true ) ) as $type ) {
+			if ( ! $this->access->isAuthoringType( $type ) ) {
+				continue;
+			}
+			add_filter( 'rest_' . $type . '_query', fn( array $args, \WP_REST_Request $request ): array => $this->access->filterRestList( $args, $request, $type ), 100, 2 );
+		}
 	}
 }
