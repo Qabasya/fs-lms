@@ -31,21 +31,23 @@ class SelfPacedCourseService {
 		private readonly SelfPacedContentGuard $guard,
 		private readonly SubjectRepository $subjects,
 		private readonly AcademicPeriodRepository $periods,
+		private readonly CourseAuthorAccessService $authorAccess,
 	) {}
 
 	/**
-	 * Access settings belong to the course author, with an administrator override.
+	 * Access settings require edit rights to the course and group assignment permission.
 	 *
 	 * @throws \InvalidArgumentException Editor is outside the course scope.
 	 */
 	public function assertEditor( CourseDTO $course, int $userId ): void {
 		if ( ! $this->canEditAccess( $course, $userId ) ) {
-			throw new \InvalidArgumentException( 'Изменять доступ может только автор курса или администратор.' );
+			throw new \InvalidArgumentException( 'Нет права изменять самостоятельный доступ к курсу.' );
 		}
 	}
 
 	public function canEditAccess( CourseDTO $course, int $userId ): bool {
-		return $course->authorId === $userId || user_can( $userId, Capability::Admin->value );
+		return user_can( $userId, Capability::AssignGroupCourses->value )
+			&& ( $this->authorAccess->mode( $course, $userId )?->canEdit() ?? false );
 	}
 
 	/** Revision of the fields editable in the course settings, independent of lesson content. */
@@ -74,7 +76,7 @@ class SelfPacedCourseService {
 					if ( null !== $expectedRevision && ! hash_equals( self::settingsRevision( $course ), $expectedRevision ) ) {
 						throw new \InvalidArgumentException( 'Настройки курса изменились в другой вкладке. Закройте настройки, обновите курс и повторите.' );
 					}
-					if ( null !== $enabled || null !== $audience || $course->selfPacedEnabled ) {
+					if ( null !== $enabled || null !== $audience ) {
 						$this->assertEditor( $course, $actorId );
 					}
 					$settings                          = $course->toArray();
@@ -92,6 +94,13 @@ class SelfPacedCourseService {
 					$settings['audience_subject_keys'] = array_values( array_unique( $settings['audience_subject_keys'] ) );
 					$candidate                         = CourseDTO::fromArray( $settings );
 					$this->guard->assertCourse( $candidate );
+					if ( ! $this->canEditAccess( $course, $actorId ) ) {
+						// The caller checks edit rights under this lock. Leave group access untouched.
+						if ( ! $saveDetails() ) {
+							throw new \RuntimeException( 'Не удалось сохранить параметры курса.' );
+						}
+						return true;
+					}
 					$groupId = $course->serviceGroupId;
 					if ( $candidate->selfPacedEnabled ) {
 						$group = $this->groups->findBySelfPacedCourse( $courseId );

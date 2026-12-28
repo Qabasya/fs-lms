@@ -42,7 +42,7 @@ export async function workPanel(options) {
     }
     if (!current()) return;
     const tasks = data.tasks;
-    const editable = s.type === 'work';
+    const editable = s.type === 'work' && !options.readOnly;
     const ids = tasks.map(t => Number(t.id));
     const points = Object.fromEntries(tasks.map(t => [t.id, t.points ?? 1]));
     const saveItems = async (next, taskPoints = points) => {
@@ -65,7 +65,7 @@ export async function workPanel(options) {
     </div>`).join('');
     target.innerHTML = `<div class="mc-row"><h3>${esc(data.title)}</h3>
         ${!editable && data.preview_url ? `<a class="prof-btn" href="${esc(data.preview_url)}" target="_blank" rel="noopener">Предпросмотр ↗</a>` : ''}</div>
-        ${s.shared ? '<p>Общая работа. При изменении состава создаётся копия.</p>' : ''}
+        ${s.shared && editable ? '<p>Общая работа. При изменении состава создаётся копия.</p>' : ''}
         <div class="mc-tasks">${rows || '<p>В работе пока нет заданий.</p>'}</div>
         ${editable ? `<div class="mc-row">${button('taskNew', icoPlus()+' Создать задание', '', 'prof-btn-primary')}
         ${button('taskBank','Из банка заданий')}</div>` : ''}`;
@@ -97,6 +97,7 @@ export async function workPanel(options) {
     target.addEventListener('click', e => {
         const b = e.target.closest('[data-cmd]');
         if (!b || !target.contains(b)) return;
+        if (!editable && b.dataset.cmd !== 'taskDetails') return;
         const task = tasks[Number(b.dataset.value)];
         switch (b.dataset.cmd) {
             case 'taskDetails':

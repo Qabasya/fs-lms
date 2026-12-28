@@ -39,11 +39,19 @@ class SelfPacedCourseServiceTest extends TestCase {
 		$subjects->method( 'readAll' )->willReturn( array( SubjectDTO::fromArray( array( 'key' => 'inf', 'name' => 'Информатика' ) ) ) );
 		$periods = $this->createMock( AcademicPeriodRepository::class );
 		$periods->method( 'getCurrentPeriod' )->willReturn( new AcademicPeriodDTO( '2026', '2026', '2026-09-01', '2027-05-31', true ) );
+		$GLOBALS['_test_user_can'][7][\Inc\Enums\Access\Capability::AssignGroupCourses->value] = true;
+		$access = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$access->method( 'mode' )->willReturnCallback( static fn( $course, int $actor ) => $course->authorId === $actor ? \Inc\Enums\Course\CourseAuthorAccess::Owner : null );
 		$this->service = new SelfPacedCourseService( $this->courses, $this->posts, $this->groups,
 			$this->createMock( GroupLessonRepository::class ), $this->assignment,
-			$this->createMock( SelfPacedContentGuard::class ), $subjects, $periods );
+			$this->createMock( SelfPacedContentGuard::class ), $subjects, $periods, $access );
 		fs_test_seed_post( array( 'ID' => 15, 'post_type' => 'inf_courses', 'post_author' => 7, 'post_status' => 'draft' ),
 			array( PostMetaName::Meta->value => array( 'modules' => array() ) ) );
+	}
+
+	protected function tearDown(): void {
+		unset( $GLOBALS['_test_user_can'][7][\Inc\Enums\Access\Capability::AssignGroupCourses->value] );
+		parent::tearDown();
 	}
 
 	public function test_old_client_preserves_access_and_existing_group_without_replacement(): void {
@@ -55,6 +63,19 @@ class SelfPacedCourseServiceTest extends TestCase {
 		$this->assignment->expects( self::once() )->method( 'assign' )->with( 27, 15, 7, \Inc\Enums\Course\AssignmentPolicy::Append, false, null, true );
 		self::assertTrue( $this->service->save( 15, null, null, 7, static fn(): bool => true ) );
 		$course = $this->courses->get( 15 );
+		self::assertTrue( $course->selfPacedEnabled );
+		self::assertSame( array( 'inf' ), $course->audienceSubjectKeys );
+		self::assertSame( 27, $course->serviceGroupId );
+	}
+
+	public function test_editor_without_assignment_permission_can_save_details_without_changing_access(): void {
+		$this->courses->saveAccess( 15, true, array( 'inf' ), 27 );
+		unset( $GLOBALS['_test_user_can'][7][\Inc\Enums\Access\Capability::AssignGroupCourses->value] );
+		$this->groups->expects( self::never() )->method( 'create' );
+		$this->assignment->expects( self::never() )->method( 'assign' );
+		self::assertTrue( $this->service->save( 15, null, null, 7, fn(): bool => $this->posts->update( 15, array( 'post_title' => 'Новое название' ) ) ) );
+		$course = $this->courses->get( 15 );
+		self::assertSame( 'Новое название', $course->title );
 		self::assertTrue( $course->selfPacedEnabled );
 		self::assertSame( array( 'inf' ), $course->audienceSubjectKeys );
 		self::assertSame( 27, $course->serviceGroupId );

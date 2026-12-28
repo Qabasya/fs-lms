@@ -39,6 +39,7 @@ const TYPE_ICON = {
     attempt_reset:       icoReplace,
     homework_submitted:  icoDocCheck,
     program_updated:     icoCalendarBoard,
+    course_access_granted: icoCalendarBoard,
     student_joined:      icoUsers,
     journal_not_filled:  icoJournal,
     recording_missing:   icoCamera,

@@ -46,6 +46,7 @@ class ContentCloneServiceTest extends TestCase {
 			$this->assessments,
 			$this->groupLessons,
 			new \Inc\Repositories\OptionsRepositories\SubjectRepository(),
+			$this->createStub( \Inc\Managers\Wp\TermManager::class ),
 		);
 	}
 
@@ -116,7 +117,7 @@ class ContentCloneServiceTest extends TestCase {
 	public function test_clone_work_creates_copy_with_same_items(): void {
 		fs_test_seed_post(
 			array( 'ID' => 10, 'post_type' => 'inf_works', 'post_title' => 'ДЗ', 'post_status' => 'publish', 'post_content' => 'Инструкция' ),
-			array( PostMetaName::Meta->value => array( 'work_type' => 'homework', 'item_ids' => array( 5, 6 ) ) )
+			array( PostMetaName::Meta->value => array( 'work_type' => 'homework', 'item_ids' => array( 5, 6 ), 'task_points' => array( 5 => 2, 6 => 3 ) ) )
 		);
 
 		$newId = $this->service->cloneWork( 10 );
@@ -213,13 +214,20 @@ class ContentCloneServiceTest extends TestCase {
 
 	/** Урок py с работой, контрольной и заданием — всё, на что урок может ссылаться. */
 	private function seedPythonLesson( int $lessonId = 100, int $workId = 101, int $assessmentId = 102 ): void {
+		foreach ( range( 5, 9 ) as $id ) {
+			fs_test_seed_post( array( 'ID' => $id, 'post_type' => 'py_tasks', 'post_title' => 'Задание ' . $id, 'post_status' => 'publish' ), array(
+				PostMetaName::TemplateType->value => 'standard_task',
+				PostMetaName::Meta->value => array( 'task_condition' => 'Условие ' . $id, 'task_answer' => (string) $id, 'task_materials' => array( 'attachment_ids' => array( 501 ) ) ),
+			) );
+		}
+
 		fs_test_seed_post(
 			array( 'ID' => $workId, 'post_type' => 'py_works', 'post_title' => 'Цикл for. ДЗ', 'post_status' => 'publish', 'post_content' => 'Инструкция' ),
-			array( PostMetaName::Meta->value => array( 'work_type' => 'homework', 'item_ids' => array( 5, 6 ) ) )
+			array( PostMetaName::Meta->value => array( 'work_type' => 'homework', 'item_ids' => array( 5, 6 ), 'task_points' => array( 5 => 2, 6 => 3 ) ) )
 		);
 		fs_test_seed_post(
 			array( 'ID' => $assessmentId, 'post_type' => 'py_assessments', 'post_title' => 'Контрольная по циклам', 'post_status' => 'publish' ),
-			array( PostMetaName::Meta->value => array( 'task_ids' => array( 7, 8 ), 'time_limit_minutes' => 45 ) )
+			array( PostMetaName::Meta->value => array( 'task_ids' => array( 7, 8 ), 'time_limit_minutes' => 45, 'task_points' => array( 7 => 4, 8 => 5 ), 'task_numbers' => array( 7 => '2', 8 => '4' ), 'task_slots' => array( 0, 7, 0, 8 ) ) )
 		);
 		fs_test_seed_post(
 			array( 'ID' => $lessonId, 'post_type' => 'py_lessons', 'post_title' => 'Цикл for', 'post_status' => 'publish' ),
@@ -260,7 +268,18 @@ class ContentCloneServiceTest extends TestCase {
 		self::assertSame( 'oge_works', get_post( $workRef )->post_type );
 		$workCopy = $this->works->get( $workRef );
 		self::assertSame( 'Цикл for. ДЗ', $workCopy->title );
-		self::assertSame( array( 5, 6 ), $workCopy->itemIds );
+		self::assertCount( 2, $workCopy->itemIds );
+		self::assertEmpty( array_intersect( array( 5, 6 ), $workCopy->itemIds ) );
+		foreach ( $workCopy->itemIds as $i => $taskId ) {
+			$sourceId = $i + 5;
+			self::assertSame( 'fs_lms_problems', get_post( $taskId )->post_type );
+			self::assertSame( 'draft', get_post( $taskId )->post_status );
+			self::assertSame( $sourceId, (int) $this->posts->getMeta( $taskId, PostMetaName::ForkedFrom->value ) );
+			self::assertSame( $this->posts->taskMeta( $sourceId ), $this->posts->taskMeta( $taskId ) );
+		}
+		self::assertEquals( array_combine( $workCopy->itemIds, array( 2, 3 ) ), $workCopy->taskPoints );
+		$this->posts->updateMeta( $workCopy->itemIds[0], PostMetaName::Meta->value, array( 'task_answer' => 'new answer' ) );
+		self::assertSame( '5', $this->posts->taskMeta( 5 )['task_answer'] );
 		self::assertSame( 1, $result['works'] );
 
 		// Исходные работа и урок не тронуты.
@@ -268,7 +287,7 @@ class ContentCloneServiceTest extends TestCase {
 		self::assertSame( 101, (int) $this->lessons->get( 100 )->steps[1]->payload['ref'] );
 	}
 
-	public function test_import_lesson_copies_assessment_and_keeps_task_refs(): void {
+	public function test_import_lesson_copies_assessment_and_remaps_tasks_slots_and_scores(): void {
 		$this->seedPythonLesson();
 
 		$createdIds = array();
@@ -278,14 +297,40 @@ class ContentCloneServiceTest extends TestCase {
 		$asm  = (int) $copy->steps[2]->payload['ref'];
 		self::assertNotSame( 102, $asm );
 		self::assertSame( 'oge_assessments', get_post( $asm )->post_type );
-		self::assertSame( array( 7, 8 ), $GLOBALS['_fs_test_meta'][ $asm ][ PostMetaName::Meta->value ]['task_ids'] );
+		$assessmentMeta = $GLOBALS['_fs_test_meta'][ $asm ][ PostMetaName::Meta->value ];
+		$tasks = $assessmentMeta['task_ids'];
+		self::assertCount( 2, $tasks );
+		self::assertEmpty( array_intersect( array( 7, 8 ), $tasks ) );
+		self::assertEquals( array_combine( $tasks, array( 4, 5 ) ), $assessmentMeta['task_points'] );
+		self::assertSame( array_combine( $tasks, array( '2', '4' ) ), $assessmentMeta['task_numbers'] );
+		self::assertSame( array( 0, $tasks[0], 0, $tasks[1] ), $assessmentMeta['task_slots'] );
 		self::assertSame( 1, $result['assessments'] );
-		self::assertEqualsCanonicalizing( array( $copy->id, (int) $copy->steps[1]->payload['ref'], $asm ), $createdIds );
-		// Задания — общий тренажёр, на них остаётся ссылка.
+		$workRef = (int) $copy->steps[1]->payload['ref'];
+		self::assertEqualsCanonicalizing( array_merge( array( $copy->id, $workRef, $asm ), $tasks, $this->works->get( $workRef )->itemIds ), $createdIds );
 		self::assertCount( 3, $copy->steps ); // Устаревший отдельный шаг задачи пропускается.
 	}
 
 	/** Одна работа в двух импортируемых уроках копируется один раз — уроки продолжают делить её. */
+	public function test_import_copies_a_bundle_as_one_private_graph_even_when_work_uses_children(): void {
+		$this->seedPythonLesson();
+		fs_test_seed_post( array( 'ID' => 12, 'post_type' => 'py_tasks', 'post_status' => 'publish' ), array(
+			PostMetaName::TemplateType->value => 'three_in_one',
+			PostMetaName::Meta->value => array( 'task_19_answer' => '5', 'task_20_answer' => '6' ),
+			PostMetaName::TaskBundleChildIds->value => array( 5, 6 ),
+		) );
+		foreach ( array( 5, 6 ) as $id ) {
+			update_post_meta( $id, PostMetaName::TaskBundleParentId->value, 12 );
+		}
+		$result = $this->service->importLessons( array( 100 ), 'oge' );
+		$lesson = $this->lessons->get( $result['lessons'][100] );
+		$children = $this->works->get( (int) $lesson->steps[1]->payload['ref'] )->itemIds;
+		$parent = (int) $this->posts->getMeta( $children[0], PostMetaName::TaskBundleParentId->value );
+		self::assertNotSame( 12, $parent );
+		self::assertSame( $parent, (int) $this->posts->getMeta( $children[1], PostMetaName::TaskBundleParentId->value ) );
+		self::assertSame( $children, $this->posts->getMeta( $parent, PostMetaName::TaskBundleChildIds->value ) );
+		self::assertSame( array( 5, 6 ), $this->posts->getMeta( 12, PostMetaName::TaskBundleChildIds->value ) );
+	}
+
 	public function test_import_lessons_copies_shared_work_once(): void {
 		$this->seedPythonLesson( 100, 101, 102 );
 		fs_test_seed_post(

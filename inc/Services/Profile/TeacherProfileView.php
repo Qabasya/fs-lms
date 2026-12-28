@@ -98,6 +98,9 @@ final class TeacherProfileView implements ProfileViewInterface {
 			'course' => array( 'nonce' => Nonce::AuthorCourse->create(), 'actions' => array(
 				'getList' => AjaxHook::GetBuilderCourses->jsAction(),
 				'getTree' => AjaxHook::GetCourseBuilder->jsAction(),
+				'getCollaborators' => AjaxHook::GetCourseCollaborators->jsAction(),
+				'searchCollaborators' => AjaxHook::SearchCourseCollaborators->jsAction(),
+				'changeCollaborator' => AjaxHook::ChangeCourseCollaborator->jsAction(),
 				'lessonPreview' => AjaxHook::GetBuilderLessonPreview->jsAction(),
 				'getLessonList' => AjaxHook::GetBuilderLessons->jsAction(),
 				'create' => AjaxHook::CreateCourseDraft->jsAction(),

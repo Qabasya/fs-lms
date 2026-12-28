@@ -6,6 +6,8 @@ import { wireSortable } from '../home-customization.js';
 import { courseStructure, moveCourseLesson, orderCourseModules } from '../../common/course-structure.js';
 import { builderView, button, field, types, stepPicker } from './view.js';
 import { workPanel } from './work.js';
+import { mountCollaborators } from './collaborators.js';
+import { mountCopyLessons } from './copy-lessons.js';
 import { lessonBank } from './lesson-bank.js';
 import { mountLessonLibrary } from './lesson-library.js';
 import { materialBank } from './material-bank.js';
@@ -23,6 +25,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     let routeId, generation = 0, libraryActive = false, disposeLibrary;
     const libraryState = { subject: config.subjects[0]?.key, status: '', search: '', page: 1 };
     const step = () => lesson?.steps[index];
+    const courseReadOnly = () => course?.access_mode === 'view';
+    const lessonReadOnly = () => courseReadOnly() || lesson?.can_edit === false;
     const query = selector => root.querySelector(selector);
     const list = () => document.getElementById('profBuilderList');
     const subject = () => ({ subject_key: course.subject_key });
@@ -33,7 +37,27 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         busy = true;
         root.inert = true;
         try { await action(); }
-        catch (err) { error(err); }
+        catch (err) {
+            error(err);
+            if (course && !config.scheduledDraft) {
+                try {
+                    const fresh = await api.course('getList');
+                    const entry = fresh.find(c => c.id === course.id);
+                    courses = fresh;
+                    if (!entry || entry.access_mode !== course.access_mode) {
+                        const id = course.id;
+                        destroyTiny(tinyState);
+                        closeDrawer();
+                        course = null;
+                        lesson = null;
+                        dirty = false;
+                        root.innerHTML = '<p role="alert">Доступ к курсу изменился. Откройте доступный курс из меню.</p>';
+                        sidebar();
+                        if (entry) await open(id);
+                    } else sidebar();
+                } catch { /* сохранение не повторяем при ошибке проверки */ }
+            }
+        }
         finally { busy = false; root.inert = false; }
     }
 
@@ -49,7 +73,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 showLibrary(true);
             };
         }
-        nav.innerHTML = courses.map(c => button('open', esc(c.title), c.id,
+        nav.innerHTML = courses.map(c => button('open', '<span>' + esc(c.title) + (c.access_mode && c.access_mode !== 'owner' ? '<small>' + esc(c.author_name || '') + ' · ' + (c.access_mode === 'view' ? 'Только чтение' : 'Полный доступ') + '</small>' : '') + '</span>', c.id,
             'mc-side '+(!libraryActive && course?.id === c.id ? 'mc-selected' : ''), c.title)).join('') +
             button('new', '+ Создать курс', '', 'mc-side');
         nav.onclick = async e => {
@@ -67,20 +91,17 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         routeId = Number(value);
         const wantsLibrary = view === 'lessons';
         selected = Number(selected);
-        if (courses) {
-            sidebar();
-            if (wantsLibrary) { showLibrary(); return; }
-            if (routeId && !courses.some(c => c.id === routeId)) {
-                toast('Курс недоступен', 'error');
-                routeId = course?.id || courses[0]?.id;
-            }
-            if ((libraryActive || routeId !== course?.id || (selected && lesson?.id !== selected)) && !busy && (routeId || courses.length)) run(async () => { await save(); await open(routeId || course?.id || courses[0].id, selected, false); });
-            else if (course) setCourseUrl(course.id);
-            else if (libraryActive) { leaveLibrary(); sidebar(); createForm(); }
-            return;
-        }
-        root.innerHTML = '<p>Загрузка курсов…</p>';
+        if (busy) return;
         run(async () => {
+            await save();
+            if (dirty) return;
+            destroyTiny(tinyState);
+            closeDrawer();
+            leaveLibrary();
+            course = null;
+            lesson = null;
+            dirty = false;
+            root.innerHTML = '<p>Загрузка курсов…</p>';
             try {
                 courses = await api.course('getList');
                 sidebar();
@@ -145,6 +166,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
 
     async function save() {
+        if (lessonReadOnly()) return;
         tinyState.flush?.();
         if (!dirty) return;
         const steps = lesson.steps.map(({ key, type, payload, work_type }) => ({ key, type, payload, work_type }));
@@ -157,12 +179,14 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
 
     function changed() {
+        if (lessonReadOnly()) return;
         dirty = true;
         const saveButton = query('[data-cmd="save"]');
         if (saveButton) saveButton.textContent = config.scheduledDraft ? 'Сохранить черновик *' : 'Сохранить *';
     }
 
     async function updateStructure(modules, sections = course.sections || []) {
+        if (courseReadOnly()) throw new Error('Курс доступен только для чтения');
         await save();
         modules = orderCourseModules(modules, sections);
         const saved = await api.course('structure', { course_id: course.id, modules: courseStructure(modules),
@@ -195,18 +219,18 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         }
         const s = step();
         const inline = query('[data-inline-step]');
-        if (inline) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)) });
+        if (inline && !lessonReadOnly()) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)) });
         const saveOrder = modules => run(async () => {
             try { await updateStructure(modules); }
             finally { render(); }
         });
-        wireSortable(query('.mc-tree'), '.mc-module', rows => {
+        if (!courseReadOnly()) wireSortable(query('.mc-tree'), '.mc-module', rows => {
             if (busy || version !== generation) return;
             const modules = rows.map(r => course.modules[Number(r.dataset.index)]);
             if (modules.every((m,i) => m === course.modules[i])) return;
             saveOrder(modules);
         });
-        query('.mc-tree')?.querySelectorAll('.mc-module').forEach(el => {
+        if (!courseReadOnly()) query('.mc-tree')?.querySelectorAll('.mc-module').forEach(el => {
             const m = course.modules[Number(el.dataset.index)];
             wireSortable(el.querySelector('.mc-lessons'), '[data-cmd="lesson"]', rows => {
                 if (busy || version !== generation) return;
@@ -215,7 +239,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 saveOrder(course.modules.map(mod => mod === m ? { ...m, lessons } : mod));
             });
         });
-        wireSortable(query('.mc-steps'), '.mc-chip', rows => {
+        if (!lessonReadOnly()) wireSortable(query('.mc-steps'), '.mc-chip', rows => {
             if (busy || version !== generation) return;
             lesson.steps = rows.map(r => lesson.steps[Number(r.dataset.index)]);
             index = lesson.steps.indexOf(s);
@@ -223,7 +247,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             render();
         }, { grid: true });
         const target = query('[data-ref]');
-        if (target) workPanel({ target, s, api, subject: subject(), templates: config.taskTemplates[s.work_type || 'practice'], run, drawer, render, bank, attach })
+        if (target) workPanel({ target, s, api, readOnly: lessonReadOnly(), subject: subject(), templates: config.taskTemplates[s.work_type || 'practice'], run, drawer, render, bank, attach })
             .catch(err => { target.textContent = err.message; });
     }
 
@@ -259,7 +283,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         const form = drawer('Создать курс', button('subject', esc(selected.name))+field('name','Название курса'), 'Создать черновик', async data => {
             const title = required(data);
             const { id } = await api.course('create', { subject_key: selected.key, title });
-            courses.unshift({ id, title, subject: selected.key, status: 'draft' });
+            courses.unshift({ id, title, subject: selected.key, status: 'draft', access_mode: 'owner' });
             sidebar();
             await open(id);
         });
@@ -291,6 +315,12 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
 
     function settings(forLesson) {
+        if (courseReadOnly()) {
+            drawer('О курсе', '<h3>' + esc(course.title) + '</h3><p>Автор: ' + esc(course.author_name || '') + '</p><p>Только чтение</p>' +
+                '<p>' + esc(courseStatuses.find(o => o.value === course.status)?.label || course.status) + '</p>' +
+                (course.thumbnail ? '<div class="mc-cover"><img alt="" src="' + esc(course.thumbnail) + '"></div>' : ''));
+            return;
+        }
         const item = forLesson ? lesson : course;
         let status = course.status;
         let thumbnailId = Number(course.thumbnail_id || 0);
@@ -301,20 +331,19 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             ${button('clearCover', 'Убрать обложку')}</div></div>`;
         const canAccess = course.can_edit_access;
         const audienceSubjects = (config.audienceSubjects || config.subjects).filter(x => !x.archived || course.audience_subject_keys.includes(x.key));
-        const locked = !forLesson && course.self_paced_enabled && !canAccess;
         const access = forLesson ? '' : `<fieldset class="mc-access" ${canAccess ? '' : 'disabled'}><legend>Доступ к курсу</legend>
             <label><input type="checkbox" name="paced" ${course.self_paced_enabled ? 'checked' : ''}> Самостоятельное прохождение</label>
             <p>После публикации курс доступен ученикам выбранных направлений. Только задания с автоматической проверкой, без контрольных.</p>
             <strong>Направления учеников</strong>${audienceSubjects.map(x => `<label><input type="checkbox" name="audience" value="${esc(x.key)}" ${course.audience_subject_keys.includes(x.key) ? 'checked' : ''}> ${esc(x.name)}${x.archived ? ' (архив)' : ''}</label>`).join('')}
             <p>Без выбранных направлений самостоятельная запись недоступна. Существующие зачисления сохраняются.</p></fieldset>
-            ${canAccess ? '' : '<p>Доступ может изменить только автор курса или администратор.</p>'}
+            ${canAccess ? '' : '<p>Для изменения самостоятельного доступа нужны права назначения курса.</p>'}
             ${assignmentApi ? '<section class="mc-assignment" data-assignment></section>' : ''}`;
         const statusField = forLesson ? `<label><input type="checkbox" name="published" ${lesson.published ? 'checked' : ''}> Опубликовать</label>`
-            : '<strong>Статус курса</strong>' + pickerButtonHtml(courseStatuses.find(o => o.value === status)?.label || status, { ariaLabel: 'Статус курса', attrs: 'data-cmd="courseStatus"', disabled: locked })
+            : '<strong>Статус курса</strong>' + pickerButtonHtml(courseStatuses.find(o => o.value === status)?.label || status, { ariaLabel: 'Статус курса', attrs: 'data-cmd="courseStatus"' })
                 + '<p data-status-hint></p>';
         const form = drawer(forLesson ? 'Настройка урока' : 'Настройка курса', field('name','Название',item.title)
             + (forLesson ? '' : `<div class="mc-course-info">Предмет: ${esc(config.subjects.find(x => x.key === course.subject_key)?.name || course.subject_key)}${course.author_name ? ' · Автор: ' + esc(course.author_name) : ''}</div>`)
-            + cover+statusField+access
+            + cover+statusField+(forLesson ? '' : '<section class="mc-access" data-collaborators><h4>Соавторы</h4></section>')+access
             + (forLesson ? '' : button('reloadSettings', 'Обновить настройки с сервера')), 'Сохранить', async data => {
             const title = required(data);
             if (forLesson) {
@@ -325,7 +354,6 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 render();
                 return;
             }
-            if (locked) throw new Error('Параметры самостоятельного курса доступны автору или администратору.');
             const patch = courseSettingsPatch(course, { title, status, thumbnailId, paced: data.has('paced'), audience: data.getAll('audience') });
             if (Object.keys(patch).length === 2) return;
             await api.course('save', patch);
@@ -354,12 +382,10 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         refresh.onclick = async () => {
             if (await confirmPopover(refresh, 'Обновить настройки? Несохранённые изменения формы будут потеряны.', 'Обновить') && form.isConnected) run(reloadCourseSettings);
         };
+        const collaborators = form.querySelector('[data-collaborators]');
+        if (collaborators && config.course.actions.getCollaborators) mountCollaborators(collaborators, course, api.course);
         const assignment = form.querySelector('[data-assignment]');
         if (assignment) mountAssignmentPanel(assignment, { course, groups: config.assignmentGroups || [], api: assignmentApi, run });
-        if (locked) {
-            form.elements.name.disabled = true;
-            form.querySelector('button[type="submit"]').disabled = true;
-        }
         const image = form.querySelector('[data-cover-preview]');
         const pick = form.querySelector('[data-cmd="pickCover"]');
         const clear = form.querySelector('[data-cmd="clearCover"]');
@@ -370,8 +396,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             pick.textContent = thumbnailId ? 'Заменить обложку' : 'Выбрать обложку';
             clear.hidden = !thumbnailId;
         };
-        pick.disabled = locked || !window.wp?.media;
-        clear.disabled = locked;
+        pick.disabled = !window.wp?.media;
         if (pick.disabled) pick.title = 'Нет доступа к медиатеке';
         pick.onclick = () => {
             if (!window.wp?.media) return;
@@ -502,7 +527,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
 
     root.addEventListener('input', e => {
-        if (!e.target.closest('.mc-editor') || !['content','description','url','title'].includes(e.target.name)) return;
+        if (lessonReadOnly() || !e.target.closest('.mc-editor') || !['content','description','url','title'].includes(e.target.name)) return;
         step().payload[e.target.name] = e.target.value;
         if (e.target.name === 'title') step().title = e.target.value;
         changed();
@@ -515,6 +540,17 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (!b || busy) return;
         const cmd = b.dataset.cmd;
         const n = Number(b.dataset.value);
+        if (cmd === 'copyLessons') {
+            run(async () => {
+                await save();
+                mountCopyLessons({ source: course, courses, api: api.course, drawer, subjects: config.subjects, onCreated: item => {
+                    courses.unshift(item); sidebar();
+                }, onImported: async (target, id) => open(target, id) });
+            });
+            return;
+        }
+        if (courseReadOnly() && !['step','lesson','compact','fold','settings','reloadCourse','preview','dismiss','expandDrawer','new','retry'].includes(cmd)) return;
+        if (lessonReadOnly() && ['save','picker','remove','bank','createWork','lessonSettings'].includes(cmd)) return;
         if (cmd === 'scheduleBack' || cmd === 'scheduleFinish' || cmd === 'schedulePublish') {
             if (!config.scheduledDraft) return;
             run(async () => {

@@ -15,6 +15,7 @@ use Inc\Managers\Assessment\AssessmentManager;
 use Inc\Managers\Course\CourseManager;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Wp\PostManager;
+use Inc\Managers\Wp\TermManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
@@ -42,6 +43,7 @@ class ContentCloneService {
 		private readonly AssessmentManager     $assessments,
 		private readonly GroupLessonRepository $groupLessons,
 		private readonly SubjectRepository     $subjects,
+		private readonly TermManager $terms,
 	) {}
 
 	/**
@@ -163,7 +165,7 @@ class ContentCloneService {
 	/**
 	 * Импорт уроков из другого предмета: независимые копии урока, его работ и контрольных в
 	 * целевом предмете. Правка копии не задевает исходный курс, поэтому работы и контрольные
-	 * копируются тоже; задания (общий тренажёр) остаются ссылками. Работа или контрольная,
+	 * копируются вместе с приватными копиями заданий. Работа или контрольная,
 	 * стоящая в нескольких импортируемых уроках, копируется один раз — уроки продолжают её делить.
 	 * Названия сохраняются, копии — черновики.
 	 *
@@ -177,6 +179,7 @@ class ContentCloneService {
 		$result    = array( 'lessons' => array(), 'works' => 0, 'assessments' => 0 );
 		$workMap   = array();
 		$asmMap    = array();
+		$taskMap   = array();
 
 		foreach ( $lessonIds as $lessonId ) {
 			$lesson = $this->lessons->get( (int) $lessonId );
@@ -192,6 +195,7 @@ class ContentCloneService {
 						$workMap[ $ref ] = $this->cloneWork( $ref, $toSubject, '' );
 						if ( $workMap[ $ref ] > 0 ) {
 							$createdIds[] = $workMap[ $ref ];
+							$this->isolateCopiedTasks( $workMap[ $ref ], 'item_ids', $toSubject, $taskMap, $createdIds );
 						}
 					}
 					if ( $workMap[ $ref ] <= 0 ) {
@@ -203,6 +207,7 @@ class ContentCloneService {
 						$asmMap[ $ref ] = $this->cloneAssessment( $ref, $toSubject, '' );
 						if ( $asmMap[ $ref ] > 0 ) {
 							$createdIds[] = $asmMap[ $ref ];
+							$this->isolateCopiedTasks( $asmMap[ $ref ], 'task_ids', $toSubject, $taskMap, $createdIds );
 						}
 					}
 					if ( $asmMap[ $ref ] <= 0 ) {
@@ -240,6 +245,99 @@ class ContentCloneService {
 		$result['assessments'] = count( array_filter( $asmMap ) );
 
 		return $result;
+	}
+
+	/** Replace all original task references in an already-created draft copy. */
+	private function isolateCopiedTasks( int $copyId, string $itemsField, string $subject, array &$map, array &$createdIds ): void {
+		$meta = $this->posts->getMeta( $copyId, PostMetaName::Meta->value );
+		if ( ! is_array( $meta ) ) {
+			throw new \RuntimeException( 'Не удалось прочитать параметры копии работы.' );
+		}
+		$ids = array_map( 'intval', (array) ( $meta[ $itemsField ] ?? array() ) );
+		foreach ( $ids as $id ) {
+			$this->copyPrivateTask( $id, $subject, $map, $createdIds );
+		}
+		$meta[ $itemsField ] = array_map( static fn( int $id ): int => $map[ $id ], $ids );
+		foreach ( array( 'task_points', 'task_numbers' ) as $field ) {
+			if ( ! is_array( $meta[ $field ] ?? null ) ) {
+				continue;
+			}
+			$remapped = array();
+			foreach ( $meta[ $field ] as $id => $value ) {
+				if ( isset( $map[ (int) $id ] ) ) {
+					$remapped[ $map[ (int) $id ] ] = $value;
+				}
+			}
+			$meta[ $field ] = $remapped;
+		}
+		if ( is_array( $meta['task_slots'] ?? null ) ) {
+			$meta['task_slots'] = array_map( static fn( $id ): int => $map[ (int) $id ] ?? 0, $meta['task_slots'] );
+		}
+		$this->posts->updateMeta( $copyId, PostMetaName::Meta->value, $meta );
+		if ( $this->posts->getMeta( $copyId, PostMetaName::Meta->value ) !== $meta ) {
+			throw new \RuntimeException( 'Не удалось сохранить независимый состав работы.' );
+		}
+	}
+
+	/**
+	 * Keep one new private post per original task within this import only.
+	 * Copy parent/child IDs together, never a reference to the original bundle.
+	 */
+	private function copyPrivateTask( int $id, string $subject, array &$map, array &$createdIds ): int {
+		if ( isset( $map[ $id ] ) ) {
+			return $map[ $id ];
+		}
+		$post = $this->posts->get( $id );
+		if ( ! $post || ( ! PostTypeResolver::isTaskPostType( $post->post_type ) && ! PostTypeResolver::isProblemPostType( $post->post_type ) )
+			|| in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			throw new \InvalidArgumentException( 'Задание #' . $id . ' недоступно для копирования.' );
+		}
+		$copy = $this->posts->insert( array(
+			'post_type' => PostTypeResolver::problems(),
+			'post_title' => wp_slash( $post->post_title ),
+			'post_content' => wp_slash( $post->post_content ),
+			'post_status' => 'draft',
+			'post_author' => get_current_user_id(),
+		) );
+		if ( $copy <= 0 ) {
+			throw new \RuntimeException( 'Не удалось создать копию задания.' );
+		}
+		$createdIds[] = $copy;
+		$map[ $id ] = $copy;
+		$number = (string) $this->posts->getMeta( $id, PostMetaName::BankTaskNumber->value );
+		if ( PostTypeResolver::isTaskPostType( $post->post_type ) ) {
+			$sourceSubject = PostTypeResolver::subjectFromTaskPostType( $post->post_type );
+			$term = $this->terms->getPostTerms( $id, PostTypeResolver::getTaskTaxonomy( $sourceSubject ) )[0] ?? null;
+			$number = $term ? (string) $term->name : $number;
+		}
+		$meta = array(
+			PostMetaName::TemplateType->value => $this->posts->getMeta( $id, PostMetaName::TemplateType->value ),
+			PostMetaName::Meta->value => $this->posts->taskMeta( $id ),
+			PostMetaName::BankTaskSubject->value => $subject,
+			PostMetaName::BankTaskNumber->value => $number,
+			PostMetaName::ForkedFrom->value => $id,
+		);
+		$parentId = (int) $this->posts->getMeta( $id, PostMetaName::TaskBundleParentId->value );
+		if ( $parentId > 0 ) {
+			$meta[ PostMetaName::TaskBundleParentId->value ] = $this->copyPrivateTask( $parentId, $subject, $map, $createdIds );
+		}
+		$children = $this->posts->getMeta( $id, PostMetaName::TaskBundleChildIds->value );
+		if ( is_array( $children ) && $children ) {
+			$meta[ PostMetaName::TaskBundleChildIds->value ] = array();
+			foreach ( $children as $childId ) {
+				$meta[ PostMetaName::TaskBundleChildIds->value ][] = $this->copyPrivateTask( (int) $childId, $subject, $map, $createdIds );
+			}
+		}
+		foreach ( $meta as $key => $value ) {
+			$this->posts->updateMeta( $copy, $key, $value );
+			if ( $this->posts->getMeta( $copy, $key ) !== $value ) {
+				// WordPress stores scalar post meta as strings.
+				if ( is_array( $value ) || (string) $this->posts->getMeta( $copy, $key ) !== (string) $value ) {
+					throw new \RuntimeException( 'Не удалось сохранить данные копии задания.' );
+				}
+			}
+		}
+		return $copy;
 	}
 
 	/**

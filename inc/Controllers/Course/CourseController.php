@@ -9,6 +9,7 @@ use Inc\Controllers\System\AjaxController;
 use Inc\Callbacks\Course\CloneCallbacks;
 use Inc\Callbacks\Course\CourseBuilderCallbacks;
 use Inc\Callbacks\Course\CourseCallbacks;
+use Inc\Callbacks\Course\CourseCollaboratorCallbacks;
 use Inc\Enums\Wp\AjaxHook;
 
 /**
@@ -24,6 +25,7 @@ class CourseController extends AjaxController {
 		private readonly CourseCallbacks        $callbacks,
 		private readonly CourseBuilderCallbacks $builderCallbacks,
 		private readonly CloneCallbacks         $cloneCallbacks,
+		private readonly CourseCollaboratorCallbacks $collaborators,
 	) {
 		parent::__construct();
 	}
@@ -35,6 +37,9 @@ class CourseController extends AjaxController {
 			array( AjaxHook::GetCourseBuilder,          $this->builderCallbacks ),
 			array( AjaxHook::GetBuilderLessonPreview,   $this->builderCallbacks ),
 			array( AjaxHook::GetBuilderCourses,         $this->builderCallbacks ),
+			array( AjaxHook::GetCourseCollaborators, $this->collaborators ),
+			array( AjaxHook::SearchCourseCollaborators, $this->collaborators ),
+			array( AjaxHook::ChangeCourseCollaborator, $this->collaborators ),
 			array( AjaxHook::GetBuilderLessons,         $this->builderCallbacks ),
 			array( AjaxHook::SaveCourseStructure,       $this->builderCallbacks ),
 			array( AjaxHook::CreateLessonInModule,      $this->builderCallbacks ),

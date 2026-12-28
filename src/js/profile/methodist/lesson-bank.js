@@ -23,7 +23,7 @@ export function lessonBank({ api, course, module, subjects, drawer, onImported }
     const form = drawer(`Импорт в модуль «${module.title}»`,
         pickerButtonHtml(subject.label, { ariaLabel: 'Предмет источника', attrs: 'data-cmd="sourceSubject"' })
         + field('search', 'Поиск уроков')
-        + '<p>Уроки, работы и контрольные будут скопированы в конец модуля как черновики. Задания в работах останутся ссылками; при изменении можно создать свою копию.</p>'
+        + '<p>Уроки, работы, контрольные и задания будут скопированы в конец модуля как черновики. Исходные материалы останутся доступны в своих курсах.</p>'
         + '<div class="mc-import-selection" data-selection></div><div data-duplicates role="alert" hidden></div><div data-results></div>',
         'Импортировать', async () => {
             const ids = [...selected.keys()];

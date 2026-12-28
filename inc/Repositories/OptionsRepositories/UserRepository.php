@@ -107,6 +107,23 @@ class UserRepository {
 		return array_map( static fn( $user ): UserDTO => new UserDTO( (int) $user->ID, $user->user_email, $user->display_name, $role ), $users );
 	}
 
+	/** Methodists and WP administrators can receive course authoring grants. */
+	public function searchCourseAuthors( string $query, array $exclude, int $offset, int $limit ): array {
+		$args = array(
+			'role__in' => array( UserRole::FSMethodist->value, 'administrator' ),
+			'orderby' => 'display_name',
+			'order' => 'ASC',
+			'exclude' => $exclude,
+			'offset' => $offset,
+			'number' => $limit,
+		);
+		if ( '' !== $query ) {
+			$args['search'] = '*' . $query . '*';
+			$args['search_columns'] = array( 'display_name' );
+		}
+		return get_users( $args );
+	}
+
 	/** @return array<\WP_User> */
 	public function staffWithAssignableRoles(): array {
 		return get_users( array(

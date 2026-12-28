@@ -226,6 +226,9 @@ enum AjaxHook: string {
 
 	// ==== Конструктор курса (Course Builder) ====
 	case GetBuilderCourses = 'get_builder_courses';
+	case GetCourseCollaborators = 'get_course_collaborators';
+	case SearchCourseCollaborators = 'search_course_collaborators';
+	case ChangeCourseCollaborator = 'change_course_collaborator';
 	case CreateCourseDraft   = 'create_course_draft';   // params: subject_key, title
 	case GetCourseBuilder    = 'get_course_builder';    // params: course_id
 	case GetBuilderLessons = 'get_builder_lessons';

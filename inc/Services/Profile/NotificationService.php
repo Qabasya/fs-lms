@@ -436,6 +436,8 @@ readonly class NotificationService {
 				$tail
 			) ),
 
+			NotificationType::CourseAccessGranted => sprintf( '«%s» · %s', $topic, (string) ( $p['access'] ?? '' ) ),
+
 			NotificationType::ProgramUpdated => trim( sprintf(
 				'%s%s',
 				implode( ', ', array_filter( array(

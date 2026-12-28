@@ -154,6 +154,7 @@ class CourseBuilderService {
 		}
 
 		$sharedRefs = $this->usage->sharedStepRefs( $course->subjectKey );
+		$lessonParents = $this->usage->lessonCourseIndex( $course->subjectKey );
 
 		$modules = array();
 		foreach ( $course->modules as $module ) {
@@ -161,7 +162,9 @@ class CourseBuilderService {
 			foreach ( $module->lessonIds as $lessonId ) {
 				$lesson = $this->lessons->get( $lessonId );
 				if ( null !== $lesson ) {
-					$lessons[] = $this->lessonNode( $lesson, $sharedRefs );
+					$lessons[] = $this->lessonNode( $lesson, $sharedRefs ) + array(
+						'can_edit' => $mode->canEdit() && $this->materialAccess->lessonAccess( $lessonId, get_current_user_id(), true, $lessonParents[ $lessonId ] ?? array() ),
+					);
 				}
 			}
 

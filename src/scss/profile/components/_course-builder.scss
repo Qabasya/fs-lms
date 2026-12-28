@@ -1,7 +1,7 @@
 
 @use 'sass:meta';
 @use '../../shared/tokens' as tokens;
-@use 'sass:map';
+@use 'sass:list';
 
 #profBuilderList,
 #profLessonLibrary {
@@ -503,9 +503,57 @@
 .mc-lesson-status { font-size: 12px; color: var(--muted-2); }
 
 @each $type, $color in tokens.$step-type-palette {
-  .mc-type-#{$type} {
-    > [data-cmd="step"], &.prof-btn[data-cmd="insert"] { color: $color; }
-    > [data-cmd="step"] { background: map.get(tokens.$step-type-palette-soft, $type); }
-    > [data-cmd="step"].mc-selected { outline: 2px solid $color; outline-offset: -2px; }
+  @each $hue, $shades in tokens.$mantine {
+    $index: list.index($shades, $color);
+
+    @if $index {
+      $tone: var(--mantine-color-#{$hue}-#{$index - 1});
+      .mc-type-#{$type} {
+        > [data-cmd="step"], &.prof-btn[data-cmd="insert"] { color: $tone; }
+        > [data-cmd="step"] { background: color-mix(in srgb, $tone 12%, var(--mantine-color-white)); }
+        > [data-cmd="step"].mc-selected { outline: 2px solid $tone; outline-offset: -2px; }
+      }
+    }
   }
+}
+
+.mc-side small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
+.mc-read-lecture {
+  width: 100%;
+  min-height: 420px;
+  border: 1px solid var(--line);
+  border-radius: var(--button-radius);
+  background: var(--surface);
+}
+
+.mc-collaborators,
+.mc-copy-module,
+[data-collaborator-add] {
+  display: grid;
+  gap: 8px;
+}
+
+[data-collaborator-add][hidden] { display: none; }
+
+.mc-collaborator-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+
+  > span { flex: 1; min-width: 120px; }
+  small { display: block; color: var(--muted-2); }
+}
+
+.mc-copy-module label {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
 }

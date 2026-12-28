@@ -35,6 +35,7 @@ enum NotificationType: string {
 	case HomeworkSubmitted  = 'homework_submitted';
 	/** Преподавателю — изменения курса доехали до КТП группы (уроки добавлены/убраны). */
 	case ProgramUpdated     = 'program_updated';
+	case CourseAccessGranted = 'course_access_granted';
 	/** Преподавателю — в группу зачислен новый ученик. */
 	case StudentJoined      = 'student_joined';
 	/** Преподавателю — через час после окончания занятия посещаемость так и не отмечена. */
@@ -102,6 +103,7 @@ enum NotificationType: string {
 			self::AttemptReset       => 'Попытка сброшена',
 			self::HomeworkSubmitted  => 'Сдана домашняя работа',
 			self::ProgramUpdated     => 'Курс обновился в КТП',
+			self::CourseAccessGranted => 'Вам предоставлен доступ к курсу',
 			self::StudentJoined      => 'Новый ученик в группе',
 			self::JournalNotFilled   => 'Не заполнен журнал',
 			self::RecordingMissing   => 'Не прикреплена запись занятия',
@@ -142,7 +144,7 @@ enum NotificationType: string {
 		return match ( $this ) {
 			self::VideoUploaded, self::LessonSoon, self::SubstituteAssigned, self::LessonOpened,
 			self::SubstituteAssignedStudent, self::RoomChanged, self::AttemptReset,
-			self::ProgramUpdated, self::StudentJoined                      => 'info',
+			self::ProgramUpdated, self::CourseAccessGranted, self::StudentJoined                      => 'info',
 			self::WorkGraded, self::AttemptGraded, self::HomeworkSubmitted => 'ok',
 			self::DeadlineSoon, self::WorkReturned, self::ReviewNeeded,
 			self::JournalNotFilled, self::RecordingMissing, self::JournalOverdue, self::ReviewOverdue => 'warn',
