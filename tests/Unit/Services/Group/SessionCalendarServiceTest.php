@@ -39,6 +39,9 @@ class SessionCalendarServiceTest extends TestCase {
 			array_column( $slots, 'scheduled_at' )
 		);
 		self::assertSame( array( 2, 3, 2, 3 ), array_column( $slots, 'room' ) );
+		self::assertSame( array_slice( $slots, 2 ), $this->service->generate( 5, '2026-05-16' ) );
+		self::assertSame( array(), $this->service->generate( 5, '2026-05-09' ) );
+		self::assertSame( array(), $this->service->generate( 5, '2026-05-23' ) );
 	}
 
 	/** T12.4: periodMeta() отдаёт время занятия по дате ('16:00–17:30') из слотов. */

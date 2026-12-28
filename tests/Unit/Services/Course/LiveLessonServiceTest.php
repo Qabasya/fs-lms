@@ -114,6 +114,22 @@ class LiveLessonServiceTest extends TestCase {
 		self::assertSame( '', $this->service->streamUrl( 5 ) );
 	}
 
+	public function test_future_banner_keeps_the_player_link_without_the_lesson_title(): void {
+		$this->clock->method( 'now' )->willReturn( '2026-09-05 17:30:00' );
+		$this->records->method( 'findActiveByStudent' )
+			->willReturn( array( StudentRecordDTO::fromArray( array( 'student_person_id' => 11, 'group_id' => 5 ) ) ) );
+		$this->groupLessons->method( 'listByGroup' )->with( 5 )->willReturn( array(
+			GroupLessonDTO::fromArray( array(
+				'id' => 8, 'group_id' => 5, 'lesson_id' => 10, 'position' => 1,
+				'scheduled_at' => '2026-09-05 18:00:00', 'label' => 'Будущая тема',
+			) ),
+		) );
+
+		$windows = $this->service->windowsForStudent( 11 );
+		self::assertSame( '', $windows['lessons'][0]['topic'] );
+		self::assertNotEmpty( $windows['lessons'][0]['player_url'] );
+	}
+
 	public function test_pinned_group_lesson_appears_in_student_live_banner_with_group_stream(): void {
 		$day = '2026-09-05';
 		$this->clock->method( 'now' )->willReturn( "$day 18:30:00" );

@@ -122,6 +122,17 @@ class LessonScheduleCallbacksTest extends TestCase {
 		self::assertTrue( $r->payload['assigned'] );
 	}
 
+	public function test_live_header_requires_teaching_access_to_selected_group(): void {
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturnCallback( static fn( int $id ): bool => 5 === $id );
+		$this->calendar->expects( self::never() )->method( 'getCalendar' );
+		$this->calendar->expects( self::once() )->method( 'liveForToday' )->with( 5 )->willReturn( array( 'lessons' => array() ) );
+		$_POST = array( 'group_id' => '6', 'live_only' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupCalendar() )->success );
+		$_POST['group_id'] = '5';
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupCalendar() )->success );
+	}
+
 	public function test_get_group_calendar_checks_real_teacher_group_scope(): void {
 		$userId = 42;
 		$GLOBALS['_fs_test_user_id'] = $userId;

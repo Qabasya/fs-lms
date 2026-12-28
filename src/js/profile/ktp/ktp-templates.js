@@ -72,7 +72,7 @@ export function lessonTimesHtml(day, times, themes, editable) {
     const items = times.map(time => {
         const start = `${day} ${time.slice(0, 5)}:00`;
         const occupied = themes.some(t => t.scheduled_at === start && !['cancelled', 'moved'].includes(t.status));
-        if (!editable || occupied) return `<span class="kd-lesson">${esc(time)}</span>`;
+        if (!editable || occupied) return `<span class="kd-lesson" data-slot="${esc(start)}">${esc(time)}</span>`;
         return `<button type="button" class="kd-lesson" data-start="${esc(start)}" aria-label="Выбрать тему на ${esc(time)}" title="Выбрать тему">+ ${esc(time)}</button>`;
     });
     return `<div class="kd-times">${items.join('')}</div>`;

@@ -45,3 +45,18 @@ test('пул не предлагает отменённые, проведённ�
     ];
     assert.deepEqual(availableTopics(themes).map(t => t.group_lesson_id), [4]);
 });
+
+test('подсказка учитывает время внутри дня, пропускает занятое и не начинает курс заново', () => {
+    const themes = [
+        theme(4, 3, { scheduled_at: '2026-09-02 17:00:00' }),
+        theme(1, 0),
+        theme(2, 1, { scheduled_at: '2026-09-02 09:00:00' }),
+        theme(3, 2),
+        theme(5, null),
+    ];
+    assert.equal(topicChoices(themes, '2026-09-02 08:00:00').next.group_lesson_id, 1);
+    assert.equal(topicChoices(themes, '2026-09-02 12:00:00').next.group_lesson_id, 3);
+    const after = topicChoices(themes, '2026-09-02 19:00:00');
+    assert.equal(after.next, undefined);
+    assert.deepEqual(after.main.map(t => t.group_lesson_id), [1, 3, 5]);
+});

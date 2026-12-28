@@ -32,7 +32,7 @@ import { initNotifications, syncPinned } from './notifications.js';
 import { initSegmented } from './segmented.js';
 import { initNewTabLinks } from './new-tab.js';
 import { initScrollChrome, resetScrollChrome } from './scroll-chrome.js';
-import { initLiveBanner } from './live-banner.js';
+import { createGroupLiveBanner, initLiveBanner } from './live-banner.js';
 import { navParamsExcept } from './nav-state.js';
 import { groupTabs, groupTabRoute } from './group-navigation.js';
 import { scheduledEditorAddress } from './ktp/scheduled-lesson-editor.js';
@@ -107,7 +107,7 @@ const SCREENS = {
     works:                (root) => renderWorks(root, { openWorkReview: openWorkReviewFrom('works'), deferLoad: !!groupContext }),
     summary:              (root) => renderSummary(root, { openWorkReview: openWorkReviewFrom('summary') }),
     substitutions:        (root) => renderSubstitutions(root),
-    ktp:                  (root) => renderKTP(root, { openJournal: openJournalFor, deferLoad: !!groupContext }),
+    ktp:                  (root) => renderKTP(root, { openJournal: openJournalFor, onCalendar: groupLive?.onCalendar, deferLoad: !!groupContext }),
     activity:             (root) => renderActivity(root, { openWorkReview: openWorkReviewFrom('activity') }),
     'teacher-courses':    renderTeacherCourses,
     ranking:              (root) => renderRanking(root, summaryLink()),
@@ -206,7 +206,7 @@ let cleanupManageHome;
 let cleanupManagePrint;
 const canLeaveManage = () => cleanupManageSettings?.canLeave?.() !== false && cleanupManageHome?.canLeave?.() !== false && cleanupManageUsers?.canLeave?.() !== false && cleanupManagePrint?.canLeave?.() !== false;
 let lastProfileAddress;
-let groupContext = null, reviewGroup = null;
+let groupContext = null, reviewGroup = null, groupLive;
 const rememberedGroupTabs = new Map();
 let restoringRoute = false;
 const zoneLocations = new Map();
@@ -480,6 +480,8 @@ function renderGroupTabs(context) {
         else el.removeAttribute('aria-current');
     });
     if (!nav) return;
+    const scheduled = context && context.group.access_mode !== 'open' && groupTabRoute(cfg, context.group.id, 'schedule');
+    groupLive?.select(scheduled ? context.group.id : null, context?.tab.screen === 'ktp');
     nav.hidden = !context;
     if (!context) { nav.innerHTML = ''; return; }
     setTopbar(context.tab.screen, { title: context.group.name + ' · ' + context.group.subject });
@@ -940,6 +942,12 @@ export function initProfile() {
     wire();
     initNotifications();
     initLiveBanner();
+    const liveButton = document.getElementById('profLive');
+    if (liveButton && cfg.schedule?.canTeach && !cfg.live) {
+        groupLive = createGroupLiveBanner(liveButton, createApi(cfg.schedule), (gid, lesson) => {
+            openGroupTab(gid, 'schedule', lesson.scheduled_at, { ktpLesson: lesson.group_lesson_id });
+        });
+    }
     initTrialBanner();
     initCollapse();
     initSegmented();

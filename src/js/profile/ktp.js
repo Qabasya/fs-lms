@@ -50,6 +50,7 @@ export function renderKTP(r, handlers = {}) {
         changeCourseOpen: false,
         programView: false,
         openJournal: handlers.openJournal,
+        onCalendar: handlers.onCalendar,
         months:  [],
         cursor:  0,
         dragGlid: null,
@@ -118,9 +119,15 @@ export function selectKtpView(program) {
 export function selectKtpGroup(gid, date = '', program = false, lessonId = 0) {
     const g = state && state.groups.find(x => String(x.id) === String(gid));
     if (!g) { toast('Группа недоступна', 'error'); return; }
-    if (g.id === state.groupId && !date && !lessonId && state.data) { selectKtpView(program); persistNav(); return; }
+    if (g.id === state.groupId && !date && !lessonId && state.data) {
+        selectKtpView(program);
+        persistNav();
+        if (state.onCalendar) refreshKtpCalendar();
+        return;
+    }
     state.programView = program;
     state.selectedLesson = Number(lessonId) || 0;
+    state.pendingSlot = !lessonId && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(date) ? date : null;
     state.groupId = g.id;
     state.changeCourseOpen = false;
     renderGroupLoading();
@@ -138,6 +145,7 @@ function canTeachCalendar() { return state.canTeach && state.data?.can_teach !==
 /** Пока загружается другая группа, на экране нет действий от прежней. */
 function renderGroupLoading(message = '') {
     state.data = null;
+    state.onCalendar?.(state.groupId, null);
     state.dragGlid = null;
     state.dragFromCalendar = false;
     root.innerHTML = `<div class="prof-ktp"><div class="prof-ktp-grid">
@@ -167,6 +175,7 @@ async function loadCalendar(keepMonth = false) {
     state.dragGlid = null;
     state.dragFromCalendar = false;
     state.data = data;
+    state.onCalendar?.(requested, data.live);
     state.months = state.data.individual
         ? individualMonths(state.data.period, state.data.themes)
         : computeMonths(state.data.period);
@@ -403,6 +412,14 @@ function renderCalendar() {
         const theme = state.data.themes.find(t => String(t.group_lesson_id) === button.dataset.glid);
         if (theme) state.openJournal(state.groupId, theme.scheduled_at, theme.group_lesson_id);
     }));
+    if (state.pendingSlot) {
+        const slot = grid.querySelector(`[data-start="${state.pendingSlot}"], [data-slot="${state.pendingSlot}"]`);
+        const target = slot || grid.querySelector(`[data-day="${state.pendingSlot.slice(0, 10)}"]`);
+        target?.scrollIntoView({ block: 'center', inline: 'nearest' });
+        target?.classList.add('ktp-return-target');
+        slot?.focus({ preventScroll: true });
+        state.pendingSlot = null;
+    }
     if (state.selectedLesson) {
         const card = grid.querySelector('.placed-theme[data-glid="' + state.selectedLesson + '"]');
         if (card) { card.classList.add('ktp-return-target'); card.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }

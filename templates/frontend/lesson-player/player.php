@@ -160,7 +160,7 @@ $next_url    = null !== $next_lesson
 				<?php endif; ?>
 			<?php elseif ( $locked_parent ) : ?>
 				<span class="pv-banner"><?php esc_html_e( 'Просмотр родителя', 'fs-lms' ); ?></span>
-			<?php else : ?>
+			<?php elseif ( ! $locked ) : ?>
 				<div class="s-prog">
 					<span class="sp-txt" id="fsProgTxt">
 						<?php

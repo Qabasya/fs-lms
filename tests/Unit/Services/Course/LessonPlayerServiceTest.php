@@ -189,6 +189,22 @@ class LessonPlayerServiceTest extends TestCase {
 		self::assertFalse( $data['locked_soon'] );
 	}
 
+	public function test_locked_lesson_keeps_countdown_and_stream_without_disclosing_the_program(): void {
+		$row = $this->makeGroupLesson( start: '2024-01-01 12:15:00' );
+		$this->lessons->method( 'get' )->willReturn( $this->makeLesson( 10, array( $this->makeVideoStep( 's1', array() ) ) ) );
+		$this->gate->method( 'resolveLesson' )->willReturn( GateState::Locked );
+		$this->groups->method( 'findById' )->with( 5 )->willReturn( (object) array( 'broadcast_url' => 'https://example.test/stream' ) );
+		$this->progress->expects( self::never() )->method( 'getStepStatuses' );
+
+		$data = $this->service->buildRouteView( 42, $row, false );
+		self::assertTrue( $data['locked_soon'] );
+		self::assertSame( 900, $data['locked_seconds'] );
+		self::assertSame( 'https://example.test/stream', $data['locked_stream_url'] );
+		self::assertSame( 'Занятие', $data['view']['topic'] );
+		self::assertSame( array(), $data['view']['steps'] );
+		self::assertSame( array(), $data['view']['shell'] );
+	}
+
 	public function test_build_route_view_null_when_lesson_missing(): void {
 		$this->lessons->method( 'get' )->willReturn( null );
 

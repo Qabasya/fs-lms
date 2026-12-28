@@ -70,7 +70,45 @@ class GroupCalendarServiceTest extends TestCase {
 			$this->lessonManager,
 			$this->individual,
 			$this->courses,
+			$this->groupLessons,
 		);
+	}
+
+	public function test_header_gets_only_today_with_actual_lesson_and_empty_slot(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 5 ) );
+		$this->groupLessons->expects( self::never() )->method( 'listByGroup' );
+		$this->groupLessons->expects( self::once() )->method( 'listByGroupAndDay' )->with( 5, '2024-01-01' )->willReturn( array(
+			$this->rowScheduledOn( 11, '2024-01-01 11:00:00' ), // уже закончилось
+			$this->rowScheduledOn( 12, '2024-01-01 11:30:00' ),
+			\Inc\DTO\Course\GroupLessonDTO::fromArray( array(
+				'id' => 13, 'group_id' => 5, 'position' => 3, 'status' => 'cancelled', 'scheduled_at' => '2024-01-01 14:00:00',
+			) ),
+		) );
+		$this->calendar->method( 'generate' )->with( 5, '2024-01-01' )->willReturn( array(
+			array( 'scheduled_at' => '2024-01-01 11:30:00', 'ends_at' => '2024-01-01 13:00:00' ),
+			array( 'scheduled_at' => '2024-01-01 14:00:00', 'ends_at' => '2024-01-01 15:00:00' ),
+			array( 'scheduled_at' => '2024-01-01 16:00:00', 'ends_at' => '2024-01-01 17:30:00' ),
+			array( 'scheduled_at' => '2024-01-08 16:00:00', 'ends_at' => '2024-01-08 17:30:00' ),
+		) );
+
+		$live = $this->service->liveForToday( 5 );
+		self::assertSame( array( 12, 0 ), array_column( $live['lessons'], 'group_lesson_id' ) );
+		self::assertStringContainsString( 'gl=12', $live['lessons'][0]['player_url'] );
+		self::assertSame( 1800, $live['lessons'][0]['end'] - $live['now'] );
+		self::assertSame( '', $live['lessons'][1]['player_url'] );
+		self::assertSame( '2024-01-01 16:00:00', $live['lessons'][1]['scheduled_at'] );
+	}
+
+	public function test_full_calendar_returns_the_same_live_lesson_without_reloading_attendance(): void {
+		$this->stubCalendarDeps();
+		$this->groupLessons->expects( self::never() )->method( 'listByGroupAndDay' );
+		$this->groupLessons->method( 'listByGroup' )->willReturn( array(
+			$this->rowScheduledOn( 14, '2024-01-01 12:00:00' ),
+			$this->rowScheduledOn( 15, '2024-01-02 12:00:00' ),
+		) );
+		$data = $this->service->getCalendar( 5 );
+		self::assertSame( array( 14 ), array_column( $data['live']['lessons'], 'group_lesson_id' ) );
+		self::assertSame( $data['themes'][0]['player_url'], $data['live']['lessons'][0]['player_url'] );
 	}
 
 	public function test_assignment_calendar_does_not_expose_student_names_or_delivery_links(): void {
@@ -84,6 +122,7 @@ class GroupCalendarServiceTest extends TestCase {
 
 		$data = $this->service->getCalendar( 5, false );
 		self::assertFalse( $data['can_teach'] );
+		self::assertSame( array(), $data['live'] );
 		self::assertSame( '', $data['themes'][0]['player_url'] );
 		self::assertNull( $data['themes'][0]['recording_url'] );
 		self::assertSame( 1, $data['extras'][0]['student_count'] );

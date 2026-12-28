@@ -24,10 +24,11 @@ class SessionCalendarService {
 	/**
 	 * Генерирует слоты занятий для группы.
 	 *
-	 * @param int $groupId
-	 * @return array{scheduled_at:string,ends_at:string,room:int}[]  — UTC datetime строки + кабинет дня
+	 * @param int         $groupId
+	 * @param string|null $onlyDay Одна дата в часовом поясе сайта для шапки группы.
+	 * @return array{scheduled_at:string,ends_at:string,room:int}[]
 	 */
-	public function generate( int $groupId ): array {
+	public function generate( int $groupId, ?string $onlyDay = null ): array {
 		$group = $this->groups->findById( $groupId );
 		if ( ! $group ) {
 			return array();
@@ -48,11 +49,14 @@ class SessionCalendarService {
 			return array();
 		}
 
+		if ( null !== $onlyDay && ( $onlyDay < $period->start_date || $onlyDay > $period->end_date ) ) {
+			return array();
+		}
 		$holidays = array_flip( $period->holidays );
 		$slots    = array();
 
-		$start = new \DateTimeImmutable( $period->start_date . ' 00:00:00' );
-		$end   = new \DateTimeImmutable( $period->end_date . ' 23:59:59' );
+		$start = new \DateTimeImmutable( ( $onlyDay ?? $period->start_date ) . ' 00:00:00' );
+		$end   = new \DateTimeImmutable( ( $onlyDay ?? $period->end_date ) . ' 23:59:59' );
 
 		// ISO weekday: 1=Mon … 7=Sun  (PHP N format)
 		foreach ( $meetings as $meeting ) {
@@ -96,12 +100,12 @@ class SessionCalendarService {
 	 * Метаданные периода для рендера календаря КТП: границы периода, выходные
 	 * и уникальные даты занятий (из сгенерированных слотов).
 	 *
-	 * @return array{period:?array{start_date:string,end_date:string}, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, lessonSlots:array<string,string[]>}
+	 * @return array{period:?array{start_date:string,end_date:string}, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, lessonSlots:array<string,string[]>, slots:array}
 	 */
 	public function periodMeta( int $groupId ): array {
 		$group = $this->groups->findById( $groupId );
 		if ( ! $group ) {
-			return array( 'period' => null, 'holidays' => array(), 'lessonDays' => array(), 'lessonTimes' => array(), 'lessonSlots' => array() );
+			return array( 'period' => null, 'holidays' => array(), 'lessonDays' => array(), 'lessonTimes' => array(), 'lessonSlots' => array(), 'slots' => array() );
 		}
 
 		$period = $this->periods->getById( (string) $group->academic_period_id );
@@ -131,6 +135,7 @@ class SessionCalendarService {
 			'lessonDays'  => array_keys( $lessonDays ),
 			'lessonTimes' => $lessonTimes,
 			'lessonSlots' => $lessonSlots,
+			'slots'       => $slots,
 		);
 	}
 }

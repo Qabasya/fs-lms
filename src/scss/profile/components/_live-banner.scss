@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════════════
-   Баннер «Занятие уже идёт» по центру шапки ученика (live-banner.js)
+   Баннер «Занятие уже идёт» по центру шапки кабинета (live-banner.js)
    ══════════════════════════════════════════════════════════════════════ */
 @use '../variables' as *;
 
@@ -26,7 +26,35 @@
   50% { opacity: .35; }
 }
 
-/* Узкий экран: места под текст нет — остаётся точка. */
+.prof-tb-live-status { display: none; }
+
+.prof-tb-live--group {
+  gap: rem(6);
+
+  .prof-tb-live-status { display: inline; }
+}
+
+.prof-topbar:has(.prof-tb-live--group:not([hidden])) .prof-tb-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 720px) {
-  .prof-tb-live-text { display: none; }
+  .prof-topbar:has(.prof-tb-live--group:not([hidden])) {
+    gap: rem(8);
+    padding-inline: rem(10);
+
+    .prof-tb-spacer { display: none; }
+    .prof-tb-titles { flex: 1; }
+  }
+
+  .prof-tb-live--group {
+    padding: rem(6) rem(8);
+    font-size: rem(12);
+
+    .prof-tb-live-status { display: none; }
+  }
+
+  .prof-tb-live:not(.prof-tb-live--group) .prof-tb-live-text { display: none; }
 }

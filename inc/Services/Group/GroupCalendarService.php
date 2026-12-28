@@ -9,6 +9,7 @@ use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Course\CourseManager;
+use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\RoomRepository;
 use Inc\Services\Course\EffectiveTeacherResolver;
@@ -36,6 +37,8 @@ readonly class GroupCalendarService {
 	 * @param ProgramCompositionService $program          Состав и нумерация тем
 	 * @param LessonManager             $lessonManager    Статус публикации уроков курса
 	 * @param IndividualLessonService   $individual       Дополнительные занятия для части группы (карточки календаря)
+	 * @param CourseManager             $courses          Порядок уроков курса
+	 * @param GroupLessonRepository     $groupLessons     Выборка встреч за один день
 	 */
 	public function __construct(
 		private GroupsRepository          $groups,
@@ -46,7 +49,8 @@ readonly class GroupCalendarService {
 		private ProgramCompositionService $program,
 		private LessonManager             $lessonManager,
 		private IndividualLessonService   $individual,
-		private CourseManager              $courses,
+		private CourseManager             $courses,
+		private GroupLessonRepository     $groupLessons,
 	) {}
 
 	/**
@@ -79,13 +83,77 @@ readonly class GroupCalendarService {
 		);
 	}
 
+	/** Вне экрана КТП шапке нужны только встречи сегодняшнего дня без содержания курса. */
+	public function liveForToday( int $groupId ): array {
+		$group = $this->groups->findById( $groupId );
+		if ( ! $group || ! empty( $group->self_paced_course_id ) || AccessMode::Open->value === ( $group->access_mode ?? '' ) ) {
+			return array();
+		}
+		$now = current_time( 'mysql' );
+		$day = substr( $now, 0, 10 );
+		return $this->liveWindows(
+			$groupId,
+			$this->groupLessons->listByGroupAndDay( $groupId, $day ),
+			$this->calendar->generate( $groupId, $day ),
+			$now
+		);
+	}
+
+	/**
+	 * Фактическое занятие замещает окно расписания. Отмена и запись также закрывают окно.
+	 *
+	 * @param \Inc\DTO\Course\GroupLessonDTO[] $rows
+	 * @return array{now:int, lessons:array}
+	 */
+	private function liveWindows( int $groupId, array $rows, array $slots, string $now ): array {
+		$day     = substr( $now, 0, 10 );
+		$windows = array();
+		$used    = array();
+		foreach ( $rows as $row ) {
+			$start = $row->scheduledAt;
+			if ( ! $start || $row->kind->isIndividual() || ! str_starts_with( $start, $day ) ) {
+				continue;
+			}
+			$used[ $start ] = true;
+			if ( LessonStatus::fromValueOrDefault( $row->status )->freesSlot() || $row->isOver( $now ) ) {
+				continue;
+			}
+			// Для старой пары тем предпочитаем основную карточку с материалами.
+			if ( ! empty( $windows[ $start ]['player_url'] ) && ( $row->sessionHeadId || ! $row->lessonId ) ) {
+				continue;
+			}
+			$windows[ $start ] = array(
+				'scheduled_at'    => $start,
+				'start'           => strtotime( $start ),
+				'end'             => $row->endsAt ? strtotime( $row->endsAt ) : strtotime( $start ) + HOUR_IN_SECONDS,
+				'player_url'      => $row->lessonId ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
+				'group_lesson_id' => $row->id,
+			);
+		}
+		foreach ( $slots as $slot ) {
+			$start = $slot['scheduled_at'];
+			if ( isset( $used[ $start ] ) || ! str_starts_with( $start, $day ) || $slot['ends_at'] <= $now ) {
+				continue;
+			}
+			$windows[ $start ] = array(
+				'scheduled_at'    => $start,
+				'start'           => strtotime( $start ),
+				'end'             => strtotime( $slot['ends_at'] ),
+				'player_url'      => '',
+				'group_lesson_id' => 0,
+			);
+		}
+		ksort( $windows );
+		return array( 'now' => strtotime( $now ), 'lessons' => array_values( $windows ) );
+	}
+
 	/**
 	 * Календарь КТП группы: метаданные периода (даты занятий, выходные) + темы
 	 * программы с их размещением. Если курс группе не назначен — assigned=false.
 	 *
 	 * @param int $groupId ID группы
 	 *
-	 * @return array{assigned:bool, course_id:int, period:?array, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, lessonSlots:array<string,string[]>, themes:array<int,array<string,mixed>>}
+	 * @return array{assigned:bool, course_id:int, period:?array, holidays:string[], lessonDays:string[], lessonTimes:array<string,string>, lessonSlots:array<string,string[]>, live:array, themes:array<int,array<string,mixed>>}
 	 */
 	public function getCalendar( int $groupId, bool $canTeach = true ): array {
 		if ( (int) ( $this->groups->findById( $groupId )->self_paced_course_id ?? 0 ) > 0 ) {
@@ -93,6 +161,7 @@ readonly class GroupCalendarService {
 		}
 
 		$group        = $this->groups->findById( $groupId );
+		$open         = $group && AccessMode::Open === AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) );
 		$meta         = $this->calendar->periodMeta( $groupId );
 		// Эффективный кабинет темы (T11.2): кабинет занятия ?? основной кабинет группы.
 		$groupRoomId = ( $group && ! empty( $group->room_id ) ) ? (int) $group->room_id : 0;
@@ -199,12 +268,15 @@ readonly class GroupCalendarService {
 			// программу списком вместо КТП-доски (публикация КТП неприменима).
 			// Индивидуальная группа: дни, время и перенос занятий — вручную, без публикации КТП.
 			'individual'    => $individual,
-			'open'          => $group && AccessMode::Open === AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) ),
+			'open'          => $open,
 			// Graceful absence (V4): фильтр вешает VideoLibraryController только при
 			// включённом модуле и заполненных S3-ключах — ядро модуль не импортирует,
 			// а просто спрашивает, подписался ли кто-то. Гейтит иконку/попап записи в КТП:
 			// выключен модуль → фронт ведёт себя так, будто про записи занятий вообще не знает.
 			'can_teach'     => $canTeach,
+			'live'          => $canTeach && ! $open
+				? $this->liveWindows( $groupId, array_column( $entries, 'row' ), $meta['slots'] ?? array(), $now )
+				: array(),
 			'video_enabled' => $canTeach && has_filter( 'fs_lms_recording_url' ),
 			'period'        => $meta['period'],
 			'holidays'      => $meta['holidays'],

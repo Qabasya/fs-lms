@@ -6,7 +6,6 @@ namespace Inc\Services\Course;
 
 use Inc\Contracts\ClockInterface;
 use Inc\DTO\Course\GroupLessonDTO;
-use Inc\Enums\Course\LessonKind;
 use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Managers\Course\LessonManager;
@@ -119,21 +118,12 @@ class LiveLessonService {
 			$groupName = empty( $group->is_shared ) ? (string) ( $group->name ?? '' ) : '';
 
 			foreach ( $this->groupLessons->listByGroup( $groupId ) as $row ) {
-				if ( null === $row->scheduledAt || '' === $row->scheduledAt ) {
-					continue;
-				}
-				// Индивидуальное занятие группы — только у своего ученика.
-				if ( LessonKind::Individual === $row->kind && (int) $row->studentPersonId !== $studentPersonId ) {
+				if ( ! $row->isScheduledFor( $studentPersonId ) || $row->isOver( $now ) ) {
 					continue;
 				}
 
 				$start = $this->timestamp( $row->scheduledAt );
 				if ( $start > $nowTs + self::LOOKAHEAD ) {
-					continue;
-				}
-
-				$status = LessonStatus::fromValueOrDefault( $row->status );
-				if ( in_array( $status, array( LessonStatus::Cancelled, LessonStatus::Moved ), true ) || $row->isOver( $now ) ) {
 					continue;
 				}
 
@@ -148,7 +138,7 @@ class LiveLessonService {
 
 				$lessons[] = array(
 					'id'         => $row->id,
-					'topic'      => $this->topicOf( $row ),
+					'topic'      => $start <= $nowTs ? $this->topicOf( $row ) : '',
 					'group_name' => $groupName,
 					'start'      => $start,
 					'end'        => $end,

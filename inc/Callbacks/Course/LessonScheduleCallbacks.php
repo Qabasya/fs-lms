@@ -170,14 +170,18 @@ class LessonScheduleCallbacks extends BaseController {
 
 	/**
 	 * Календарь КТП группы: слоты периода, выходные и размещённые темы.
-	 * Params: group_id
+	 * Params: group_id, live_only (только окна занятий за сегодня для преподавателя)
 	 */
 	public function ajaxGetGroupCalendar(): void {
 		$this->authorizeAny( Nonce::SaveSchedule, array( Capability::ManageLmsTeaching, Capability::AssignGroupCourses ) );
 		$groupId = $this->requireInt( 'group_id' );
 
+		if ( $this->sanitizeBool( 'live_only' ) ) {
+			$this->requireGroupAccess( $groupId, teachingOnly: true );
+			$this->success( $this->calendar->liveForToday( $groupId ) );
+			return;
+		}
 		$this->requireGroupAccess( $groupId );
-
 		$this->success( $this->calendar->getCalendar( $groupId, $this->guard->canTeachGroup( $groupId, get_current_user_id() ) ) );
 	}
 
