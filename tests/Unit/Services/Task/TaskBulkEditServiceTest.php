@@ -27,6 +27,26 @@ use PHPUnit\Framework\TestCase;
  * Запись, откат и файлы проверены на стенде (сквозной прогон на MariaDB) — здесь только план.
  */
 class TaskBulkEditServiceTest extends TestCase {
+	private array $deniedIds = array();
+	private function access(): \Inc\Services\Course\CourseMaterialAccessService {
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canReadMaterial' )->willReturnCallback( fn( int $id ): bool => ! in_array( $id, $this->deniedIds, true ) );
+		$access->method( 'canEditMaterial' )->willReturnCallback( fn( int $id ): bool => ! in_array( $id, $this->deniedIds, true ) );
+		return $access;
+	}
+
+	public function test_bulk_plan_and_apply_reject_inaccessible_task(): void {
+		$this->task( 1, '1000' );
+		$item = $this->service->plan( 'inf', array( $this->row( '1000', '1001' ) ) )[0];
+		self::assertTrue( $item->isApplicable() );
+		$this->deniedIds = array( 1 );
+		$denied = $this->service->plan( 'inf', array( $this->row( '1000', '1001' ) ) )[0];
+		self::assertTrue( $denied->hasErrors() );
+		self::assertSame( 0, $denied->postId );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->apply( 'inf', array( $item ), 12 );
+	}
+
 	public function test_bulk_number_change_keeps_draft_files_untouched(): void {
 		$post = new \WP_Post( array( 'ID' => 1, 'post_name' => '1000', 'post_title' => '№ 1000. Задача', 'post_type' => 'inf_tasks', 'post_status' => 'draft' ) );
 		$posts = $this->createStub( PostManager::class );
@@ -40,7 +60,7 @@ class TaskBulkEditServiceTest extends TestCase {
 		$files->expects( self::never() )->method( 'plan' );
 		$normalizer = $this->createMock( \Inc\Services\Task\TaskFileNormalizationService::class );
 		$normalizer->expects( self::never() )->method( 'preview' );
-		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ) ), $files, $this->createStub( TaskBulkSnapshotRepository::class ), $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), $normalizer );
+		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ), $this->access() ), $files, $this->createStub( TaskBulkSnapshotRepository::class ), $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), $this->access(), $normalizer );
 		self::assertSame( array(), $service->plan( 'inf', array( $this->row( '1000', '1001' ) ) )[0]->fileOps );
 	}
 	public function test_bulk_apply_updates_shared_file_and_material_and_snapshots_originals(): void {
@@ -60,7 +80,7 @@ class TaskBulkEditServiceTest extends TestCase {
 		} );
 		$media = $this->createMock( \Inc\Managers\Wp\MediaManager::class );
 		$media->expects( self::once() )->method( 'createAttachmentForFile' )->with( '/new/1001.txt', 1 )->willReturn( 99 );
-		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ) ), $files, $snapshots, $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), null, $media );
+		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ), $this->access() ), $files, $snapshots, $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), $this->access(), null, $media );
 		$op = array( 'key' => 'file', 'keys' => array( 'file', '__material_5' ), 'material_ids' => array( 5 ), 'from' => '/old.txt', 'to' => '/new/1001.txt', 'new_url' => 'https://site.example/1001.txt', 'mode' => TaskBulkFileService::MODE_COPY );
 		$item = new \Inc\DTO\Task\TaskBulkPlanItemDTO( 1, 1, '1000', '1001', fileOps: array( $op ), changes: array( 'номер' ) );
 		self::assertSame( 1, $service->apply( 'inf', array( $item ), 1 )['applied'] );
@@ -73,7 +93,7 @@ class TaskBulkEditServiceTest extends TestCase {
 		$files = $this->createMock( TaskBulkFileService::class );
 		$files->expects( self::once() )->method( 'execute' )->willThrowException( new \RuntimeException( 'target became occupied' ) );
 		$files->expects( self::never() )->method( 'revert' );
-		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ) ), $files, $this->createStub( TaskBulkSnapshotRepository::class ), $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ) );
+		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ), $this->access() ), $files, $this->createStub( TaskBulkSnapshotRepository::class ), $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), $this->access() );
 		$item = new \Inc\DTO\Task\TaskBulkPlanItemDTO( 1, 1, '1000', '1001', fileOps: array( array( 'key' => 'file', 'mode' => TaskBulkFileService::MODE_COPY ) ), changes: array( 'номер' ) );
 		$this->expectException( \RuntimeException::class );
 		$this->expectExceptionMessage( 'target became occupied' );
@@ -92,7 +112,7 @@ class TaskBulkEditServiceTest extends TestCase {
 		$normalizer = $this->createMock( \Inc\Services\Task\TaskFileNormalizationService::class );
 		$op = array( 'key' => '__material_5', 'keys' => array( '__material_5' ), 'material_ids' => array( 5 ), 'from' => '/old', 'to' => '/new', 'new_url' => 'https://example.com/1001.txt', 'mode' => TaskBulkFileService::MODE_COPY );
 		$normalizer->expects( self::once() )->method( 'preview' )->with( 1, '1001' )->willReturn( array( 'ops' => array( $op ), 'warnings' => array() ) );
-		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ) ), $this->createStub( TaskBulkFileService::class ), $this->createStub( TaskBulkSnapshotRepository::class ), $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), $normalizer, $this->createStub( \Inc\Managers\Wp\MediaManager::class ) );
+		$service = new TaskBulkEditService( $posts, $terms, new TaskNumberService( $posts ), new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createStub( OneTimeDownloadService::class ) ), $this->access() ), $this->createStub( TaskBulkFileService::class ), $this->createStub( TaskBulkSnapshotRepository::class ), $this->createStub( TaskFileSchemeService::class ), $this->createStub( ContentCacheService::class ), $this->createStub( LogEventDispatcherInterface::class ), $this->createStub( ClockInterface::class ), $this->access(), $normalizer, $this->createStub( \Inc\Managers\Wp\MediaManager::class ) );
 		$items = $service->plan( 'inf', array( $this->row( '1000', '1001' ) ) );
 		self::assertSame( array( 5 ), $items[0]->fileOps[0]['material_ids'] );
 	}
@@ -138,13 +158,14 @@ class TaskBulkEditServiceTest extends TestCase {
 			$posts,
 			$terms,
 			new TaskNumberService( $posts ),
-			new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createMock( OneTimeDownloadService::class ) ) ),
+			new TaskBulkCsvService( $posts, $terms, $taxonomies, new CsvExportService( $this->createMock( OneTimeDownloadService::class ) ), $this->access() ),
 			new TaskBulkFileService(),
 			$this->createMock( TaskBulkSnapshotRepository::class ),
 			$this->createMock( TaskFileSchemeService::class ),
 			$this->createMock( ContentCacheService::class ),
 			$this->createMock( LogEventDispatcherInterface::class ),
 			$this->createMock( ClockInterface::class ),
+			$this->access(),
 		);
 	}
 

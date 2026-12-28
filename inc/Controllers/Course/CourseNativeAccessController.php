@@ -15,6 +15,8 @@ class CourseNativeAccessController implements ServiceInterface {
 		add_filter( 'wp_insert_post_data', array( $this->access, 'preserveOwner' ), 20, 2 );
 		add_action( 'pre_get_posts', array( $this->access, 'filterNativeList' ), 100 );
 		add_filter( 'wp_count_posts', array( $this->access, 'filterNativeCounts' ), 100, 2 );
+		add_filter( 'ajax_query_attachments_args', array( $this->access, 'filterMediaList' ), 100 );
+		add_filter( 'rest_attachment_query', array( $this->access, 'filterMediaList' ), 100 );
 		add_action( 'rest_api_init', array( $this, 'registerRestFilters' ) );
 	}
 

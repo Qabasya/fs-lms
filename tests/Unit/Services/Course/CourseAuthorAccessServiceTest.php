@@ -128,6 +128,28 @@ class CourseAuthorAccessServiceTest extends TestCase {
 		}
 	}
 
+	public function test_private_media_follows_task_authoring_scope(): void {
+		$posts = $this->getMockBuilder( PostManager::class )->onlyMethods( array( 'attachmentParentIds' ) )->getMock();
+		$posts->method( 'attachmentParentIds' )->willReturn( array( 90, 91 ) );
+		$usage = new \Inc\Services\Course\ContentUsageService( $posts, $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class ) );
+		$material = new \Inc\Services\Course\CourseMaterialAccessService( $posts, $this->courses, $usage, $this->access );
+		$native = new \Inc\Services\Course\CourseNativeAccessService( $posts, $this->courses, $this->access, $material );
+		fs_test_seed_post( array( 'ID' => 90, 'post_type' => 'inf_tasks', 'post_author' => 11, 'post_status' => 'draft' ) );
+		fs_test_seed_post( array( 'ID' => 91, 'post_type' => 'inf_tasks', 'post_author' => 11, 'post_status' => 'publish' ) );
+		fs_test_seed_post( array( 'ID' => 92, 'post_type' => 'attachment', 'post_parent' => 90, 'post_author' => 11 ) );
+		$caps = array( 'edit_posts' );
+		self::assertSame( $caps, $native->mapCapabilities( $caps, 'delete_post', 11, array( 92 ) ) );
+		self::assertSame( array( 'do_not_allow' ), $native->mapCapabilities( $caps, 'delete_post', 12, array( 92 ) ) );
+		self::assertSame( array( 'do_not_allow' ), $native->mapCapabilities( $caps, 'read_post', 12, array( 92 ) ) );
+		$GLOBALS['_fs_test_user_id'] = 12;
+		try {
+			self::assertSame( array( 90 ), $native->filterMediaList( array() )['post_parent__not_in'] );
+			self::assertSame( array( 0 ), $native->filterMediaList( array( 'post_parent__in' => array( 90 ) ) )['post__in'] );
+		} finally {
+			unset( $GLOBALS['_fs_test_user_id'] );
+		}
+	}
+
 	public function test_native_counts_only_include_courses_available_to_actor(): void {
 		$posts = new PostManager();
 		$usage = new \Inc\Services\Course\ContentUsageService( $posts, $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class ) );

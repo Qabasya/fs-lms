@@ -37,7 +37,7 @@ class TaskBulkEditCallbacks extends BaseController {
 
 	/** Шаблон CSV с текущими значениями заданий предмета (всех или одного номера задания: `task_number` — слаг терма). */
 	public function ajaxTaskBulkTemplate(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageSubjects );
+		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		$subjectKey = $this->requireKey( 'subject_key', error: 'Не указан предмет.' );
 		$taskNumber = $this->sanitizeKey( 'task_number' );
@@ -52,7 +52,7 @@ class TaskBulkEditCallbacks extends BaseController {
 
 	/** Предпросмотр: проверка файла без записи. */
 	public function ajaxTaskBulkPreview(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageSubjects );
+		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		[ $subjectKey, $items ] = $this->planFromRequest();
 
@@ -61,7 +61,7 @@ class TaskBulkEditCallbacks extends BaseController {
 
 	/** Применение: правятся строки без ошибок, снимок партии сохраняется (по нему откат и выгрузка). */
 	public function ajaxTaskBulkApply(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageSubjects );
+		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		[ $subjectKey, $items ] = $this->planFromRequest();
 
@@ -77,7 +77,7 @@ class TaskBulkEditCallbacks extends BaseController {
 
 	/** Снимки предмета: номер, дата, автор, число заданий, статус. */
 	public function ajaxTaskBulkSnapshots(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageSubjects );
+		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		$subjectKey = $this->requireKey( 'subject_key', error: 'Не указан предмет.' );
 
@@ -91,7 +91,7 @@ class TaskBulkEditCallbacks extends BaseController {
 
 	/** Снимок в CSV: старый номер → новые данные. */
 	public function ajaxTaskBulkSnapshotCsv(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageSubjects );
+		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		$id       = $this->requireInt( 'snapshot_id', error: 'Не указан снимок.' );
 		$snapshot = $this->service->snapshot( $id );
@@ -110,7 +110,7 @@ class TaskBulkEditCallbacks extends BaseController {
 
 	/** Откат заданий к состоянию снимка. */
 	public function ajaxTaskBulkRollback(): void {
-		$this->authorize( Nonce::Manager, Capability::ManageSubjects );
+		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		$id = $this->requireInt( 'snapshot_id', error: 'Не указан снимок.' );
 

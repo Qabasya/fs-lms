@@ -150,6 +150,36 @@ class TaskBulkFileService {
 		return array( 'ops' => $ops, 'warnings' => $warnings );
 	}
 
+	/** Copy a local file into a task-owned directory, preserving its filename. External links stay links. */
+	public function copyForTask( string $url, string $subject, int $taskId ): ?array {
+		if ( null === $this->urlToPath( $url ) ) {
+			return null;
+		}
+		$source = $this->inspectLocalUrl( $url );
+		if ( null === $source ) {
+			throw new \RuntimeException( 'Файл задания недоступен для копирования.' );
+		}
+		$name = basename( $source );
+		$target = $this->collisionTarget( $subject, $taskId, $name );
+		for ( $version = 2; null !== $target && ( file_exists( $target ) || is_link( $target ) ) && $version <= 1000; ++$version ) {
+			$target = $this->collisionTarget( $subject, $taskId, $name, $version );
+		}
+		if ( null === $target || file_exists( $target ) || is_link( $target ) ) {
+			throw new \RuntimeException( 'Не удалось подобрать имя файла копии.' );
+		}
+		$op = array(
+			'from' => $source,
+			'to' => $target,
+			'new_url' => $this->pathToUrl( $target ),
+			'mode' => self::MODE_COPY,
+			'attachment_id' => 0,
+			'safe_local' => true,
+			'independent' => true,
+		);
+		$this->execute( array( $op ) );
+		return $op;
+	}
+
 	/** Строит резервный путь без создания каталогов и без перехода по симлинкам. */
 	private function collisionTarget( string $subjectKey, int $postId, string $name, int $version = 1 ): ?string {
 		if ( $postId < 1 || ! preg_match( '/^[a-z0-9_-]+$/D', $subjectKey ) ) {
@@ -203,7 +233,7 @@ class TaskBulkFileService {
 			// Копии — первыми: источник ещё на месте.
 			foreach ( $ops as $op ) {
 				if ( self::MODE_COPY === $op['mode'] ) {
-					if ( ! $this->copyExclusive( $op['from'], $op['to'], ! empty( $op['safe_local'] ) ) ) {
+					if ( ! $this->copyExclusive( $op['from'], $op['to'], ! empty( $op['safe_local'] ), ! empty( $op['independent'] ) ) ) {
 						throw new \RuntimeException( 'Не удалось скопировать файл ' . basename( $op['from'] ) );
 					}
 					$done[] = array( 'copied', $op );
@@ -249,14 +279,14 @@ class TaskBulkFileService {
 	}
 
 	/** Создаёт копию только на свободном пути, не затирая чужой файл при гонке. */
-	private function copyExclusive( string $from, string $to, bool $safeLocal = false ): bool {
+	private function copyExclusive( string $from, string $to, bool $safeLocal = false, bool $independent = false ): bool {
 		if ( ! is_dir( dirname( $to ) ) && ! $this->createTaskDirectory( dirname( $to ) ) ) {
 			return false;
 		}
 		if ( $safeLocal && ( ! $this->isSafeLocalPath( $from ) || ! $this->isSafeLocalPath( $to ) ) ) {
 			return false;
 		}
-		if ( $safeLocal && null !== $this->deduplication ) {
+		if ( $safeLocal && ! $independent && null !== $this->deduplication ) {
 			$result = $this->deduplication->tryCopy( $from, $to );
 			if ( null !== $result ) {
 				return $result;
@@ -279,7 +309,7 @@ class TaskBulkFileService {
 			unlink( $to );
 			return false;
 		}
-		if ( $safeLocal ) {
+		if ( $safeLocal && ! $independent ) {
 			$this->deduplication?->remember( $to );
 		}
 		return true;

@@ -516,12 +516,14 @@ class CourseBuilderServiceTest extends TestCase {
 		$this->seedLesson( 50, 'py', array() );
 		$this->seedLesson( 51, 'py', array() );
 		$this->seedCourse( 1, 'oge', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
-		$this->cloneService->method( 'importLessons' )->willReturnCallback( function ( array $ids, string $subject, array &$createdIds ): array {
+		$this->cloneService->method( 'importLessons' )->willReturnCallback( function ( array $ids, string $subject, array &$createdIds, array &$fileOps ): array {
 			$this->seedLesson( 60, 'oge', array() );
 			fs_test_seed_post( array( 'ID' => 61, 'post_type' => 'oge_works' ) );
 			$createdIds = array( 60, 61 );
+			$fileOps = array( array( 'to' => 'copied-file' ) );
 			return array( 'lessons' => array( 50 => 60 ), 'works' => 1, 'assessments' => 0 );
 		} );
+		$this->cloneService->expects( self::once() )->method( 'rollbackImportedFiles' )->with( array( array( 'to' => 'copied-file' ) ) );
 		try {
 			$this->service->importLessonsFromSubject( 1, 'm1', array( 50, 51 ), 0, true );
 			self::fail( 'Partial import must fail.' );

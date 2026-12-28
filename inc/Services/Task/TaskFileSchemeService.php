@@ -34,14 +34,15 @@ class TaskFileSchemeService {
 	private const FILE_KEYS = array( 'file', 'file_primary', 'file_secondary' );
 
 	/**
-	 * Правит ссылки во всех заданиях.
+	 * Правит ссылки во всех или в явно переданных заданиях.
 	 *
 	 * @param bool $dryRun true — только посчитать, ничего не записывая
+	 * @param int[]|null $postIds null — весь сайт; список — только изменённые задания.
 	 *
 	 * @return array{scanned: int, updated: int, links: int} Сколько записей просмотрено,
 	 *         сколько обновлено и сколько ссылок переписано
 	 */
-	public function migrate( bool $dryRun = false ): array {
+	public function migrate( bool $dryRun = false, ?array $postIds = null ): array {
 		$scheme = (string) wp_parse_url( home_url(), PHP_URL_SCHEME );
 		$host   = (string) wp_parse_url( home_url(), PHP_URL_HOST );
 
@@ -57,7 +58,7 @@ class TaskFileSchemeService {
 		$updated = 0;
 		$links   = 0;
 
-		foreach ( $this->postIdsWithOldScheme( $wrongPrefix ) as $postId ) {
+		foreach ( $postIds ?? $this->postIdsWithOldScheme( $wrongPrefix ) as $postId ) {
 			++$scanned;
 
 			$meta = get_post_meta( $postId, PostMetaName::Meta->value, true );

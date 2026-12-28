@@ -16,6 +16,7 @@ use Inc\Managers\Wp\PostManager;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Template\TemplateRegistry;
 use Inc\Services\Task\TaskFileNormalizationService;
+use Inc\Services\Task\TaskFileCopyService;
 use Inc\Shared\PluginLogger;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
@@ -38,6 +39,7 @@ class TaskContentCallbacks extends BaseController {
 		private readonly MetaBoxManager   $metaBoxManager,
 		private readonly PostManager      $posts,
 		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
+		private readonly TaskFileCopyService $fileCopies,
 		private readonly ?TaskFileNormalizationService $fileNormalization = null,
 	) {}
 
@@ -240,6 +242,24 @@ class TaskContentCallbacks extends BaseController {
 			$rawMeta,
 			$fields
 		);
+		if ( $sourceId > 0 ) {
+			$attachmentIds = array();
+			$fileOps = array();
+			try {
+				$copiedMeta = $this->fileCopies->copyMeta( $this->posts->taskMeta( $postId ), $subjectKey, $postId, $attachmentIds, $fileOps );
+				$this->posts->updateMeta( $postId, PostMetaName::Meta->value, $copiedMeta );
+				if ( $this->posts->taskMeta( $postId ) !== $copiedMeta ) {
+					throw new \RuntimeException( 'Не удалось сохранить файлы копии задания.' );
+				}
+			} catch ( \Throwable $error ) {
+				$this->fileCopies->deleteAttachments( $attachmentIds );
+				$this->fileCopies->rollbackFiles( $fileOps );
+				$this->posts->delete( $postId );
+				PluginLogger::exception( 'TaskCopy', $error );
+				$this->error( 'Не удалось скопировать файлы задания. ' . $error->getMessage() );
+				return;
+			}
+		}
 		$warnings = array();
 		$savedPost = $this->posts->get( $postId );
 		if ( $this->fileNormalization && $savedPost && 'publish' === $savedPost->post_status && PostTypeResolver::isTaskPostType( $savedPost->post_type ) ) {

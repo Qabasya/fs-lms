@@ -471,16 +471,20 @@ class CourseBuilderService {
 		$this->requireEdit( $course );
 		$this->assertStructureRevision( $course, $expectedRevision );
 		$createdIds = array();
+		$fileOps = array();
 		try {
-			return $this->groups->withCourseTransaction( $courseId, function () use ( $course, $moduleId, $sourceLessonIds, $afterLessonId, $force, &$createdIds ): ?array {
+			return $this->groups->withCourseTransaction( $courseId, function () use ( $course, $moduleId, $sourceLessonIds, $afterLessonId, $force, &$createdIds, &$fileOps ): ?array {
 				$current = $this->courses->get( $course->id, true );
 				if ( null === $current ) {
 					return null;
 				}
 				$this->requireEdit( $current );
 				$this->assertStructureRevision( $current, $course->structureRevision() );
-				return $this->importLessonsLocked( $current, $moduleId, $sourceLessonIds, $afterLessonId, $force, $createdIds );
+				return $this->importLessonsLocked( $current, $moduleId, $sourceLessonIds, $afterLessonId, $force, $createdIds, $fileOps );
 			} );
+		} catch ( \Throwable $error ) {
+			$this->cloneService->rollbackImportedFiles( $fileOps );
+			throw $error;
 		} finally {
 			$this->posts->clearCache( $courseId );
 			foreach ( $createdIds as $id ) {
@@ -489,7 +493,7 @@ class CourseBuilderService {
 		}
 	}
 
-	private function importLessonsLocked( CourseDTO $course, string $moduleId, array $sourceLessonIds, int $afterLessonId, bool $force, array &$createdIds ): ?array {
+	private function importLessonsLocked( CourseDTO $course, string $moduleId, array $sourceLessonIds, int $afterLessonId, bool $force, array &$createdIds, array &$fileOps ): ?array {
 		$sources = $this->importableLessons( $sourceLessonIds );
 		if ( array() === $sources || array_diff( array_unique( array_map( 'intval', $sourceLessonIds ) ), array_keys( $sources ) ) ) {
 			return null;
@@ -514,7 +518,7 @@ class CourseBuilderService {
 			}
 		}
 
-		$imported = $this->cloneService->importLessons( $ids, $course->subjectKey, $createdIds );
+		$imported = $this->cloneService->importLessons( $ids, $course->subjectKey, $createdIds, $fileOps );
 		$newIds   = array_values( $imported['lessons'] );
 		if ( array_diff( $ids, array_keys( $imported['lessons'] ) ) ) {
 			throw new \InvalidArgumentException( 'Не удалось импортировать все выбранные уроки. Изменения не сохранены.' );

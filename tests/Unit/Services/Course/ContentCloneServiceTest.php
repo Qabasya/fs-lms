@@ -25,6 +25,7 @@ class ContentCloneServiceTest extends TestCase {
 	private FakeWpdb              $wpdb;
 	private GroupLessonRepository $groupLessons;
 	private ContentCloneService   $service;
+	private \Inc\Managers\Wp\MediaManager $media;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -38,6 +39,7 @@ class ContentCloneServiceTest extends TestCase {
 		$this->wpdb         = new FakeWpdb();
 		$this->groupLessons = new GroupLessonRepository( $this->wpdb );
 
+		$this->media = $this->createMock( \Inc\Managers\Wp\MediaManager::class );
 		$this->service = new ContentCloneService(
 			$this->posts,
 			$this->lessons,
@@ -47,6 +49,7 @@ class ContentCloneServiceTest extends TestCase {
 			$this->groupLessons,
 			new \Inc\Repositories\OptionsRepositories\SubjectRepository(),
 			$this->createStub( \Inc\Managers\Wp\TermManager::class ),
+			new \Inc\Services\Task\TaskFileCopyService( new \Inc\Services\Task\TaskBulkFileService(), $this->media ),
 		);
 	}
 
@@ -217,7 +220,7 @@ class ContentCloneServiceTest extends TestCase {
 		foreach ( range( 5, 9 ) as $id ) {
 			fs_test_seed_post( array( 'ID' => $id, 'post_type' => 'py_tasks', 'post_title' => 'Задание ' . $id, 'post_status' => 'publish' ), array(
 				PostMetaName::TemplateType->value => 'standard_task',
-				PostMetaName::Meta->value => array( 'task_condition' => 'Условие ' . $id, 'task_answer' => (string) $id, 'task_materials' => array( 'attachment_ids' => array( 501 ) ) ),
+				PostMetaName::Meta->value => array( 'task_condition' => 'Условие ' . $id, 'task_answer' => (string) $id ),
 			) );
 		}
 
@@ -285,6 +288,60 @@ class ContentCloneServiceTest extends TestCase {
 		// Исходные работа и урок не тронуты.
 		self::assertSame( 'py_works', get_post( 101 )->post_type );
 		self::assertSame( 101, (int) $this->lessons->get( 100 )->steps[1]->payload['ref'] );
+	}
+
+	public function test_import_copies_local_files_and_attachments_with_independent_storage(): void {
+		$this->seedPythonLesson();
+		$root = sys_get_temp_dir() . '/fs-lms-course-copy-' . uniqid();
+		mkdir( $root );
+		$original = $root . '/data.txt';
+		file_put_contents( $original, 'Original data' );
+		$previousUploads = $GLOBALS['_fs_test_upload_dir'] ?? null;
+		$GLOBALS['_fs_test_upload_dir'] = array( 'basedir' => $root, 'baseurl' => 'https://site.example/wp-content/uploads' );
+		$url = 'https://site.example/wp-content/uploads/data.txt';
+		$meta = $this->posts->taskMeta( 5 ) + array( 'file' => $url, 'rename_files' => false, 'task_materials' => array( 'attachment_ids' => array( 501 ) ) );
+		$this->posts->updateMeta( 5, PostMetaName::Meta->value, $meta );
+		$this->media->method( 'describe' )->with( 501 )->willReturn( array( 'url' => $url, 'name' => 'data.txt', 'mime' => 'text/plain' ) );
+		$this->media->expects( self::once() )->method( 'createAttachmentForFile' )->willReturnCallback( static function ( string $path, int $taskId ): int {
+			self::assertSame( 'Original data', file_get_contents( $path ) );
+			self::assertSame( 'data.txt', basename( $path ) );
+			return 502;
+		} );
+		$createdIds = array();
+		$fileOps = array();
+		try {
+			$result = $this->service->importLessons( array( 100 ), 'oge', $createdIds, $fileOps );
+			$copy = $this->lessons->get( $result['lessons'][100] );
+			$work = $this->works->get( (int) $copy->steps[1]->payload['ref'] );
+			$taskMeta = $this->posts->taskMeta( $work->itemIds[0] );
+			self::assertSame( array( 502 ), $taskMeta['task_materials']['attachment_ids'] );
+			self::assertContains( 502, $createdIds );
+			self::assertFalse( $taskMeta['rename_files'] );
+			self::assertNotSame( $url, $taskMeta['file'] );
+			self::assertCount( 2, $fileOps );
+			foreach ( $fileOps as $op ) {
+				self::assertSame( 'data.txt', basename( $op['to'] ) );
+				self::assertSame( 'Original data', file_get_contents( $op['to'] ) );
+				file_put_contents( $op['to'], 'Changed copy' );
+			}
+			self::assertSame( $meta, $this->posts->taskMeta( 5 ) );
+			self::assertSame( 'Original data', file_get_contents( $original ) );
+			$this->service->rollbackImportedFiles( $fileOps );
+			foreach ( $fileOps as $op ) {
+				self::assertFileDoesNotExist( $op['to'] );
+			}
+			self::assertSame( 'Original data', file_get_contents( $original ) );
+		} finally {
+			foreach ( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::CHILD_FIRST ) as $entry ) {
+				$entry->isDir() ? rmdir( $entry->getPathname() ) : unlink( $entry->getPathname() );
+			}
+			rmdir( $root );
+			if ( null === $previousUploads ) {
+				unset( $GLOBALS['_fs_test_upload_dir'] );
+			} else {
+				$GLOBALS['_fs_test_upload_dir'] = $previousUploads;
+			}
+		}
 	}
 
 	public function test_import_lesson_copies_assessment_and_remaps_tasks_slots_and_scores(): void {

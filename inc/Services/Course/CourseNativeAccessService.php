@@ -28,6 +28,14 @@ class CourseNativeAccessService {
 			return $caps;
 		}
 		$post = $this->posts->get( (int) $args[0] );
+		if ( $post && 'attachment' === $post->post_type && (int) $post->post_parent > 0 ) {
+			$parent = $this->posts->get( (int) $post->post_parent );
+			if ( $parent && $this->isAuthoringType( $parent->post_type ) ) {
+				$allowed = 'read_post' === $cap ? $this->canReadAttachmentParent( $parent, $actor )
+					: $this->material->canEditMaterial( $parent->ID, $actor );
+				return $allowed ? $caps : array( 'do_not_allow' );
+			}
+		}
 		if ( ! $post || ! $this->isAuthoringType( $post->post_type ) ) {
 			return $caps;
 		}
@@ -63,10 +71,50 @@ class CourseNativeAccessService {
 			|| PostTypeResolver::isProblemPostType( $type );
 	}
 
+	private function canReadAttachmentParent( \WP_Post $parent, int $actor ): bool {
+		return ( 'publish' === $parent->post_status && PostTypeResolver::isTaskPostType( $parent->post_type ) )
+			|| $this->material->canReadMaterial( $parent->ID, $actor );
+	}
+
+	/** Media-library and REST media queries also respect access to their registered parent. */
+	public function filterMediaList( array $args ): array {
+		$excluded = array_map( 'intval', (array) ( $args['post_parent__not_in'] ?? array() ) );
+		$actor = get_current_user_id();
+		foreach ( $this->posts->attachmentParentIds() as $id ) {
+			$parent = $this->posts->get( $id );
+			if ( $parent && $this->isAuthoringType( $parent->post_type ) && ! $this->canReadAttachmentParent( $parent, $actor ) ) {
+				$excluded[] = $id;
+			}
+		}
+		if ( $excluded ) {
+			$args['post_parent__not_in'] = array_values( array_unique( $excluded ) );
+			if ( ! empty( $args['post_parent__in'] ) ) {
+				$allowedParents = array_values( array_diff( $args['post_parent__in'], $excluded ) );
+				if ( ! $allowedParents ) {
+					$args['post__in'] = array( 0 );
+				}
+				$args['post_parent__in'] = $allowedParents;
+			}
+			if ( isset( $args['post_parent'] ) && in_array( (int) $args['post_parent'], $excluded, true ) ) {
+				$args['post__in'] = array( 0 );
+			}
+		}
+		return $args;
+	}
+
 	/** Restrict native list queries before WordPress calculates found_posts. */
 	public function filterNativeList( \WP_Query $query ): void {
 		$type = $query->get( 'post_type' );
-		if ( ! is_admin() || wp_doing_ajax() || ! $query->is_main_query() || ! is_string( $type ) || ! $this->isAuthoringType( $type ) ) {
+		if ( ! is_admin() || wp_doing_ajax() || ! $query->is_main_query() || ! is_string( $type ) ) {
+			return;
+		}
+		if ( 'attachment' === $type ) {
+			foreach ( $this->filterMediaList( $query->query_vars ) as $key => $value ) {
+				$query->set( $key, $value );
+			}
+			return;
+		}
+		if ( ! $this->isAuthoringType( $type ) ) {
 			return;
 		}
 		$query->set( 'post__in', $this->restrictIds( $this->visibleNativeRows( $type, get_current_user_id() ), (array) $query->get( 'post__in' ), (array) $query->get( 'post__not_in' ) ) );

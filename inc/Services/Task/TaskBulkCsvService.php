@@ -9,6 +9,7 @@ use Inc\DTO\Task\TaskBulkRowDTO;
 use Inc\Managers\Wp\PostManager;
 use Inc\Managers\Wp\TermManager;
 use Inc\Repositories\OptionsRepositories\TaxonomyRepository;
+use Inc\Services\Course\CourseMaterialAccessService;
 use Inc\Services\Export\CsvExportService;
 use Inc\Services\Subject\PostTypeResolver;
 
@@ -43,6 +44,7 @@ class TaskBulkCsvService {
 		private readonly TermManager $terms,
 		private readonly TaxonomyRepository $taxonomies,
 		private readonly CsvExportService $csv,
+		private readonly CourseMaterialAccessService $access,
 	) {}
 
 	/**
@@ -74,7 +76,8 @@ class TaskBulkCsvService {
 			);
 		}
 
-		$posts = $this->posts->search( $postType, $opts );
+		$posts = array_values( array_filter( $this->posts->search( $postType, $opts ),
+			fn( \WP_Post $post ): bool => $this->access->canEditMaterial( $post->ID, get_current_user_id() ) ) );
 		usort( $posts, static fn( \WP_Post $a, \WP_Post $b ): int => strnatcmp( $a->post_name, $b->post_name ) );
 
 		$this->posts->primePostCache( array_map( static fn( \WP_Post $p ): int => $p->ID, $posts ) );

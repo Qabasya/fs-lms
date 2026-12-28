@@ -34,7 +34,8 @@ class TaskBulkCsvServiceTest extends TestCase {
 			$this->createMock( PostManager::class ),
 			$this->createMock( TermManager::class ),
 			$taxonomies,
-			new CsvExportService( $this->createMock( OneTimeDownloadService::class ) )
+			new CsvExportService( $this->createMock( OneTimeDownloadService::class ) ),
+			$this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class )
 		);
 	}
 

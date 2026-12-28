@@ -31,7 +31,7 @@ class TaskContentCallbacksTest extends TestCase {
 			self::assertTrue( $saved );
 			return array( 'updated' => 1, 'warnings' => array() );
 		} );
-		$callbacks = new TaskContentCallbacks( new TemplateRegistry(), $boxes, new PostManager(), $this->materialAccess(), $normalizer );
+		$callbacks = new TaskContentCallbacks( new TemplateRegistry(), $boxes, new PostManager(), $this->materialAccess(), $this->fileCopies(), $normalizer );
 		$_POST = array( 'subject_key' => 'inf', 'template' => 'standard_task', 'title' => 'Задача', 'post_id' => 5 );
 		self::assertTrue( fs_test_capture_json( fn() => $callbacks->ajaxSaveTaskContent() )->success );
 	}
@@ -46,6 +46,12 @@ class TaskContentCallbacksTest extends TestCase {
 	}
 
 
+	private function fileCopies(): \Inc\Services\Task\TaskFileCopyService {
+		$copy = $this->createStub( \Inc\Services\Task\TaskFileCopyService::class );
+		$copy->method( 'copyMeta' )->willReturnArgument( 0 );
+		return $copy;
+	}
+
 	protected function setUp(): void {
 		parent::setUp();
 		fs_test_reset_posts();
@@ -54,7 +60,8 @@ class TaskContentCallbacksTest extends TestCase {
 			new TemplateRegistry(),
 			new MetaBoxManager(),
 			new PostManager(),
-			$this->materialAccess()
+			$this->materialAccess(),
+			$this->fileCopies()
 		);
 	}
 

@@ -17,6 +17,7 @@ use Inc\Managers\Wp\PostManager;
 use Inc\Managers\Wp\MediaManager;
 use Inc\Managers\Wp\TermManager;
 use Inc\Repositories\WPDBRepositories\TaskBulkSnapshotRepository;
+use Inc\Services\Course\CourseMaterialAccessService;
 use Inc\Services\Subject\ContentCacheService;
 use Inc\Services\Subject\PostTypeResolver;
 
@@ -61,6 +62,7 @@ class TaskBulkEditService {
 		private readonly ContentCacheService $cache,
 		private readonly LogEventDispatcherInterface $dispatcher,
 		private readonly ClockInterface $clock,
+		private readonly CourseMaterialAccessService $access,
 		private readonly ?TaskFileNormalizationService $fileNormalization = null,
 		private readonly ?MediaManager $media = null,
 	) {}
@@ -83,7 +85,7 @@ class TaskBulkEditService {
 		$items  = array();
 
 		foreach ( $rows as $row ) {
-			$item = $this->evaluate( $subjectKey, $numberTax, $custom, $row, isset( $seen[ $row->oldNumber ] ) );
+			$item = $this->evaluate( $subjectKey, $numberTax, $custom, $row, isset( $seen[ $row->oldNumber ] ), get_current_user_id() );
 			$seen[ $row->oldNumber ] = true;
 			$items[]                 = $item;
 		}
@@ -114,6 +116,12 @@ class TaskBulkEditService {
 		);
 		if ( array() === $todo ) {
 			return $report;
+		}
+
+		foreach ( $todo as $item ) {
+			if ( ! $this->access->canEditMaterial( $item->postId, $actorUserId ) ) {
+				throw new \InvalidArgumentException( 'Права на задание изменились. Повторите проверку файла.' );
+			}
 		}
 
 		$snapshotItems = array_map( fn( TaskBulkPlanItemDTO $i ): array => $this->snapshotItem( $i, $numberTax ), $todo );
@@ -148,8 +156,8 @@ class TaskBulkEditService {
 
 		$this->snapshots->markApplied( $snapshotId );
 
-		// Ссылки http → https — одним проходом по всем заданиям (идемпотентно, в снимок не входит).
-		$report['links']       = (int) ( $this->scheme->migrate()['links'] ?? 0 );
+		// Ссылки http → https только в изменённых заданиях.
+		$report['links']       = (int) ( $this->scheme->migrate( false, array_column( $todo, 'postId' ) )['links'] ?? 0 );
 		$report['snapshot_id'] = $snapshotId;
 
 		$this->dispatcher->dispatch(
@@ -174,6 +182,9 @@ class TaskBulkEditService {
 		if ( null === $snapshot ) {
 			throw new \InvalidArgumentException( "Снимок №{$snapshotId} не найден." );
 		}
+		if ( ! $this->canAccessSnapshot( $snapshot, $actorUserId, true ) ) {
+			throw new \InvalidArgumentException( 'Снимок недоступен для отката.' );
+		}
 		if ( TaskBulkSnapshotRepository::STATUS_APPLIED !== $snapshot['status'] ) {
 			throw new \InvalidArgumentException( "Снимок №{$snapshotId} уже откатан." );
 		}
@@ -195,7 +206,7 @@ class TaskBulkEditService {
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function snapshotList( string $subjectKey ): array {
-		return $this->snapshots->listBySubject( $subjectKey );
+		return array_values( array_filter( $this->snapshots->listBySubject( $subjectKey ), fn( array $row ): bool => null !== $this->snapshot( (int) $row['id'] ) ) );
 	}
 
 	/**
@@ -204,13 +215,30 @@ class TaskBulkEditService {
 	 * @return array<string, mixed>|null
 	 */
 	public function snapshot( int $snapshotId ): ?array {
-		return $this->snapshots->find( $snapshotId );
+		$snapshot = $this->snapshots->find( $snapshotId );
+		return null !== $snapshot && $this->canAccessSnapshot( $snapshot, get_current_user_id(), false ) ? $snapshot : null;
+	}
+
+	private function canAccessSnapshot( array $snapshot, int $actor, bool $write ): bool {
+		foreach ( $snapshot['items'] as $item ) {
+			$id = (int) $item['post_id'];
+			if ( ! $this->posts->get( $id ) && (int) $snapshot['actor_user_id'] === $actor ) {
+				// The creator retains their own historical snapshot; restore skips deleted records.
+				continue;
+			}
+			$allowed = $write ? $this->access->canEditMaterial( $id, $actor )
+				: $this->access->canReadMaterial( $id, $actor );
+			if ( ! $allowed ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// ------------------------------------------------------------------ проверка
 
 	/** @param array<string, string> $custom */
-	private function evaluate( string $subjectKey, string $numberTax, array $custom, TaskBulkRowDTO $row, bool $duplicate ): TaskBulkPlanItemDTO {
+	private function evaluate( string $subjectKey, string $numberTax, array $custom, TaskBulkRowDTO $row, bool $duplicate, int $actor ): TaskBulkPlanItemDTO {
 		$postType = PostTypeResolver::tasks( $subjectKey );
 		$item     = new TaskBulkPlanItemDTO( $row->line, 0, $row->oldNumber, '' !== $row->newNumber ? $row->newNumber : $row->oldNumber );
 
@@ -224,7 +252,7 @@ class TaskBulkEditService {
 		}
 
 		$post = $this->posts->findBySlug( $postType, $row->oldNumber );
-		if ( null === $post ) {
+		if ( null === $post || ! $this->access->canEditMaterial( $post->ID, $actor ) ) {
 			$item->fail( "Задание с номером {$row->oldNumber} не найдено." );
 			return $item;
 		}

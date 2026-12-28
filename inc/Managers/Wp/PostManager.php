@@ -106,6 +106,12 @@ class PostManager {
 		return $counts;
 	}
 
+	/** Parent IDs of attached media, without loading every attachment into memory. */
+	public function attachmentParentIds(): array {
+		global $wpdb;
+		return array_map( 'intval', $wpdb->get_col( "SELECT DISTINCT post_parent FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_parent > 0" ) ?: array() );
+	}
+
 	/**
 	 * Возвращает массив ID постов указанного типа.
 	 *

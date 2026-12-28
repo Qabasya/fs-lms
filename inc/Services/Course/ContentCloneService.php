@@ -20,6 +20,7 @@ use Inc\Managers\Course\WorkManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Subject\PostTypeResolver;
+use Inc\Services\Task\TaskFileCopyService;
 
 /**
  * Class ContentCloneService
@@ -44,6 +45,7 @@ class ContentCloneService {
 		private readonly GroupLessonRepository $groupLessons,
 		private readonly SubjectRepository     $subjects,
 		private readonly TermManager $terms,
+		private readonly TaskFileCopyService $fileCopies,
 	) {}
 
 	/**
@@ -175,7 +177,7 @@ class ContentCloneService {
 	 * @param int[] $createdIds ID новых постов для очистки кеша после коммита/отката вызывающего.
 	 * @return array{lessons: array<int,int>, works: int, assessments: int} lessons: исходный ID → ID копии
 	 */
-	public function importLessons( array $lessonIds, string $toSubject, array &$createdIds = array() ): array {
+	public function importLessons( array $lessonIds, string $toSubject, array &$createdIds = array(), array &$fileOps = array() ): array {
 		$result    = array( 'lessons' => array(), 'works' => 0, 'assessments' => 0 );
 		$workMap   = array();
 		$asmMap    = array();
@@ -195,7 +197,7 @@ class ContentCloneService {
 						$workMap[ $ref ] = $this->cloneWork( $ref, $toSubject, '' );
 						if ( $workMap[ $ref ] > 0 ) {
 							$createdIds[] = $workMap[ $ref ];
-							$this->isolateCopiedTasks( $workMap[ $ref ], 'item_ids', $toSubject, $taskMap, $createdIds );
+							$this->isolateCopiedTasks( $workMap[ $ref ], 'item_ids', $toSubject, $taskMap, $createdIds, $fileOps );
 						}
 					}
 					if ( $workMap[ $ref ] <= 0 ) {
@@ -207,7 +209,7 @@ class ContentCloneService {
 						$asmMap[ $ref ] = $this->cloneAssessment( $ref, $toSubject, '' );
 						if ( $asmMap[ $ref ] > 0 ) {
 							$createdIds[] = $asmMap[ $ref ];
-							$this->isolateCopiedTasks( $asmMap[ $ref ], 'task_ids', $toSubject, $taskMap, $createdIds );
+							$this->isolateCopiedTasks( $asmMap[ $ref ], 'task_ids', $toSubject, $taskMap, $createdIds, $fileOps );
 						}
 					}
 					if ( $asmMap[ $ref ] <= 0 ) {
@@ -247,15 +249,20 @@ class ContentCloneService {
 		return $result;
 	}
 
+	/** The database transaction has rolled back; remove only files created by this import. */
+	public function rollbackImportedFiles( array $ops ): void {
+		$this->fileCopies->rollbackFiles( $ops );
+	}
+
 	/** Replace all original task references in an already-created draft copy. */
-	private function isolateCopiedTasks( int $copyId, string $itemsField, string $subject, array &$map, array &$createdIds ): void {
+	private function isolateCopiedTasks( int $copyId, string $itemsField, string $subject, array &$map, array &$createdIds, array &$fileOps ): void {
 		$meta = $this->posts->getMeta( $copyId, PostMetaName::Meta->value );
 		if ( ! is_array( $meta ) ) {
 			throw new \RuntimeException( 'Не удалось прочитать параметры копии работы.' );
 		}
 		$ids = array_map( 'intval', (array) ( $meta[ $itemsField ] ?? array() ) );
 		foreach ( $ids as $id ) {
-			$this->copyPrivateTask( $id, $subject, $map, $createdIds );
+			$this->copyPrivateTask( $id, $subject, $map, $createdIds, $fileOps );
 		}
 		$meta[ $itemsField ] = array_map( static fn( int $id ): int => $map[ $id ], $ids );
 		foreach ( array( 'task_points', 'task_numbers' ) as $field ) {
@@ -283,7 +290,7 @@ class ContentCloneService {
 	 * Keep one new private post per original task within this import only.
 	 * Copy parent/child IDs together, never a reference to the original bundle.
 	 */
-	private function copyPrivateTask( int $id, string $subject, array &$map, array &$createdIds ): int {
+	private function copyPrivateTask( int $id, string $subject, array &$map, array &$createdIds, array &$fileOps ): int {
 		if ( isset( $map[ $id ] ) ) {
 			return $map[ $id ];
 		}
@@ -312,20 +319,20 @@ class ContentCloneService {
 		}
 		$meta = array(
 			PostMetaName::TemplateType->value => $this->posts->getMeta( $id, PostMetaName::TemplateType->value ),
-			PostMetaName::Meta->value => $this->posts->taskMeta( $id ),
+			PostMetaName::Meta->value => $this->fileCopies->copyMeta( $this->posts->taskMeta( $id ), $subject, $copy, $createdIds, $fileOps ),
 			PostMetaName::BankTaskSubject->value => $subject,
 			PostMetaName::BankTaskNumber->value => $number,
 			PostMetaName::ForkedFrom->value => $id,
 		);
 		$parentId = (int) $this->posts->getMeta( $id, PostMetaName::TaskBundleParentId->value );
 		if ( $parentId > 0 ) {
-			$meta[ PostMetaName::TaskBundleParentId->value ] = $this->copyPrivateTask( $parentId, $subject, $map, $createdIds );
+			$meta[ PostMetaName::TaskBundleParentId->value ] = $this->copyPrivateTask( $parentId, $subject, $map, $createdIds, $fileOps );
 		}
 		$children = $this->posts->getMeta( $id, PostMetaName::TaskBundleChildIds->value );
 		if ( is_array( $children ) && $children ) {
 			$meta[ PostMetaName::TaskBundleChildIds->value ] = array();
 			foreach ( $children as $childId ) {
-				$meta[ PostMetaName::TaskBundleChildIds->value ][] = $this->copyPrivateTask( (int) $childId, $subject, $map, $createdIds );
+				$meta[ PostMetaName::TaskBundleChildIds->value ][] = $this->copyPrivateTask( (int) $childId, $subject, $map, $createdIds, $fileOps );
 			}
 		}
 		foreach ( $meta as $key => $value ) {
