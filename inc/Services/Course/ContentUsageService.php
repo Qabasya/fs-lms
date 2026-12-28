@@ -171,6 +171,33 @@ class ContentUsageService {
 		return $result;
 	}
 
+	/**
+	 * Immediate authoring parents of a material. Task IDs may be referenced
+	 * across subjects, including as direct lesson steps in old courses.
+	 *
+	 * @return array<int,array{id:int,title:string,type:string}>
+	 */
+	public function materialParents( string $kind, int $postId ): array {
+		if ( ! in_array( $kind, array( 'task', 'problem' ), true ) ) {
+			return $this->usageList( $kind, $postId );
+		}
+		$post = $this->posts->get( $postId );
+		$subject = $post ? PostTypeResolver::subjectFromTaskPostType( $post->post_type ) : '';
+		$parents = array_merge(
+			'problem' === $kind ? $this->problemWorkers( $postId ) : $this->usageList( 'task', $postId ),
+			$this->assessmentsUsingTask( $postId )
+		);
+		foreach ( $this->subjectKeysWith( $subject ) as $key ) {
+			foreach ( $this->consumers( PostTypeResolver::lessons( $key ) ) as $lesson ) {
+				$meta = $this->posts->getMeta( $lesson->ID, PostMetaName::Meta->value );
+				if ( is_array( $meta ) && $this->references( $meta, 'steps:task', false, $postId ) ) {
+					$parents[] = array( 'id' => $lesson->ID, 'title' => $lesson->post_title, 'type' => $lesson->post_type );
+				}
+			}
+		}
+		return array_values( array_column( $parents, null, 'id' ) );
+	}
+
 	/** Index course references once for a page of the lesson library. */
 	public function lessonCourseIndex( string $subjectKey ): array {
 		$index = array();

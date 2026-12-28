@@ -32,6 +32,8 @@ class CloneCallbacks extends BaseController {
 	public function __construct(
 		private readonly ContentCloneService $cloneService,
 		private readonly TaskManager         $taskManager,
+		private readonly \Inc\Services\Course\CourseAuthorAccessService $authorAccess,
+		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
 	) {
 		parent::__construct();
 	}
@@ -40,6 +42,10 @@ class CloneCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
 
 		$id    = $this->requireInt( 'lesson_id' );
+		if ( ! $this->materialAccess->canReadLesson( $id, get_current_user_id() ) ) {
+			$this->error( 'Материал недоступен для копирования.' );
+			return;
+		}
 		$newId = $this->cloneService->cloneLesson( $id );
 
 		if ( $newId <= 0 ) {
@@ -54,6 +60,10 @@ class CloneCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
 
 		$id    = $this->requireInt( 'work_id' );
+		if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
+			$this->error( 'Материал недоступен для копирования.' );
+			return;
+		}
 		$target = $this->sanitizeKey( 'target_subject' );
 		$newId = '' === $target ? $this->cloneService->cloneWork( $id ) : $this->cloneService->cloneWorkForSubject( $id, $target );
 
@@ -69,6 +79,10 @@ class CloneCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
 
 		$id    = $this->requireInt( 'assessment_id' );
+		if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
+			$this->error( 'Материал недоступен для копирования.' );
+			return;
+		}
 		$newId = $this->cloneService->cloneAssessment( $id );
 
 		if ( $newId <= 0 ) {
@@ -83,6 +97,10 @@ class CloneCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
 
 		$id   = $this->requireInt( 'course_id' );
+		if ( null === $this->authorAccess->forCourse( $id, get_current_user_id() ) ) {
+			$this->error( 'Курс недоступен для копирования.' );
+			return;
+		}
 		$mode = $this->sanitizeKey( 'mode' );
 		if ( ! in_array( $mode, array( 'shallow', 'deep' ), true ) ) {
 			$mode = 'shallow';
@@ -106,6 +124,10 @@ class CloneCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
 
 		$id = $this->requireInt( 'task_id' );
+		if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
+			$this->error( 'Материал недоступен для копирования.' );
+			return;
+		}
 
 		try {
 			$newId = $this->taskManager->duplicate( $id );

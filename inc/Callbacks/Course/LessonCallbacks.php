@@ -11,6 +11,7 @@ use Inc\Enums\Subject\TemplateCategory;
 use Inc\Enums\Wp\Nonce;
 use Inc\Managers\Course\LessonManager;
 use Inc\Services\Course\LessonAuthoringService;
+use Inc\Services\Course\CourseMaterialAccessService;
 use Inc\Services\Course\LessonVisibilityService;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
@@ -31,6 +32,7 @@ class LessonCallbacks extends BaseController {
 		private readonly LessonAuthoringService  $authoringService,
 		private readonly LessonManager           $lessonManager,
 		private readonly LessonVisibilityService $visibilityService,
+		private readonly CourseMaterialAccessService $materialAccess,
 	) {
 		parent::__construct();
 	}
@@ -172,6 +174,10 @@ class LessonCallbacks extends BaseController {
 		$raw_steps   = is_array( $raw_steps ) ? $raw_steps : array();
 
 		$lesson = $this->lessonManager->get( $lesson_id );
+		if ( ! $this->materialAccess->canEditLesson( $lesson_id, get_current_user_id() ) ) {
+			$this->error( 'Урок недоступен для изменения.' );
+			return;
+		}
 		if ( null === $lesson ) {
 			$this->error( 'Урок не найден.' );
 			return;
@@ -190,6 +196,21 @@ class LessonCallbacks extends BaseController {
 		} catch ( \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;
+		}
+
+		$existingRefs = array();
+		foreach ( $lesson->steps as $step ) {
+			if ( $step->type->isRef() ) {
+				$existingRefs[ $step->type->value . ':' . (int) ( $step->payload['ref'] ?? 0 ) ] = true;
+			}
+		}
+		foreach ( $steps as $step ) {
+			$ref = (int) ( $step->payload['ref'] ?? 0 );
+			if ( $ref > 0 && $step->type->isRef() && ! isset( $existingRefs[ $step->type->value . ':' . $ref ] )
+				&& ! $this->materialAccess->canReadMaterial( $ref, get_current_user_id() ) ) {
+				$this->error( 'Материал шага недоступен.' );
+				return;
+			}
 		}
 
 		if ( count( $steps ) > LessonAuthoringService::MAX_STEPS_PER_LESSON ) {

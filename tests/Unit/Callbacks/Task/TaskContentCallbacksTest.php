@@ -31,12 +31,20 @@ class TaskContentCallbacksTest extends TestCase {
 			self::assertTrue( $saved );
 			return array( 'updated' => 1, 'warnings' => array() );
 		} );
-		$callbacks = new TaskContentCallbacks( new TemplateRegistry(), $boxes, new PostManager(), $normalizer );
+		$callbacks = new TaskContentCallbacks( new TemplateRegistry(), $boxes, new PostManager(), $this->materialAccess(), $normalizer );
 		$_POST = array( 'subject_key' => 'inf', 'template' => 'standard_task', 'title' => 'Задача', 'post_id' => 5 );
 		self::assertTrue( fs_test_capture_json( fn() => $callbacks->ajaxSaveTaskContent() )->success );
 	}
 
 	private TaskContentCallbacks $callbacks;
+
+	private function materialAccess(): \Inc\Services\Course\CourseMaterialAccessService {
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canReadMaterial' )->willReturn( true );
+		$access->method( 'canEditMaterial' )->willReturn( true );
+		return $access;
+	}
+
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -45,7 +53,8 @@ class TaskContentCallbacksTest extends TestCase {
 		$this->callbacks = new TaskContentCallbacks(
 			new TemplateRegistry(),
 			new MetaBoxManager(),
-			new PostManager()
+			new PostManager(),
+			$this->materialAccess()
 		);
 	}
 

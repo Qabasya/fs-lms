@@ -29,6 +29,7 @@ class WorkCallbacks extends BaseController {
 	public function __construct(
 		private readonly WorkAuthoringService $authoringService,
 		private readonly WorkManager          $workManager,
+		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
 	) {
 		parent::__construct();
 	}
@@ -41,6 +42,10 @@ class WorkCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorWork, Capability::AuthorLmsCourses );
 
 		$work_id  = $this->requireInt( 'work_id' );
+		if ( ! $this->materialAccess->canEditMaterial( $work_id, get_current_user_id() ) ) {
+			$this->error( 'Работа недоступна для изменения.' );
+			return;
+		}
 		$item_ids = $this->sanitizeIntList( 'item_ids' );
 
 		// Тип работы ограничивает шаблоны заданий: опросные — только в «Опросе», в остальных типах их нет.
@@ -49,6 +54,12 @@ class WorkCallbacks extends BaseController {
 			// Проверяем только новые элементы: уже стоящие в работе не пересматриваем (старые работы
 			// могут содержать то, что сегодняшние правила не пропустили бы — правка состава их не ломает).
 			$added = array_values( array_diff( $item_ids, $work->itemIds ) );
+			foreach ( $added as $id ) {
+				if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
+					$this->error( 'Задание недоступно.' );
+					return;
+				}
+			}
 
 			$bad = array() === $added ? array() : $this->authoringService->disallowedItemIds( $work->workType, $added );
 			if ( array() !== $bad ) {

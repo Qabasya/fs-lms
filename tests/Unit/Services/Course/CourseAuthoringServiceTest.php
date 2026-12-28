@@ -17,7 +17,11 @@ class CourseAuthoringServiceTest extends TestCase {
 		parent::setUp();
 		fs_test_reset_posts();
 		$GLOBALS['_test_options'] = array();
-		$this->service = new CourseAuthoringService( new PostManager(), new SubjectRepository() );
+		$posts = new PostManager();
+		$subjects = new SubjectRepository();
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'lessonAccess' )->willReturn( true );
+		$this->service = new CourseAuthoringService( $posts, $subjects, $access, new \Inc\Services\Course\ContentUsageService( $posts, $subjects ) );
 	}
 
 	public function test_lesson_candidates_are_scoped_to_subject(): void {

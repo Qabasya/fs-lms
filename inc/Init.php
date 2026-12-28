@@ -35,6 +35,7 @@ use Inc\Controllers\Course\WorkMetaBoxController;
 use Inc\Controllers\Course\CourseBuilderController;
 use Inc\Controllers\Course\CourseController;
 use Inc\Controllers\Course\CourseMetaBoxController;
+use Inc\Controllers\Course\CourseNativeAccessController;
 use Inc\Controllers\Assessment\AssessmentMetaBoxController;
 use Inc\Controllers\Course\BankChromeController;
 use Inc\Controllers\Course\BankListTableController;
@@ -113,6 +114,7 @@ use Inc\Cli\TaskFileRenameCommand;
 use Inc\Cli\TaskFileDeduplicateCommand;
 use Inc\Controllers\Task\TaskFileIndexController;
 use Inc\Cli\ExamCommand;
+use Inc\Cli\CourseAccessAuditCommand;
 use Inc\Cli\ExamStandCommand;
 use Inc\Controllers\Import\ImportController;
 use Inc\Controllers\Print\PrintCenterController;
@@ -217,6 +219,7 @@ final class Init {
 			\Inc\Cli\WorkPointsRecalculateCommand::class,
 			\Inc\Cli\LoginSecurityCommand::class,
 			CourseBuilderController::class,      // Stepik-конструктор курса (страница + AJAX)
+			CourseNativeAccessController::class,
 			CourseMetaBoxController::class,      // Метабоксы страницы редактирования курса
 			AssessmentMetaBoxController::class,  // Метабокс контрольной / экзамена
 			ProblemsController::class,       // CPT fs_lms_problems + problem_tag + шаблон
@@ -266,6 +269,7 @@ final class Init {
 			TaskFileDeduplicateCommand::class, // WP-CLI: дедупликация публичных архивов заданий
 			TaskFileRenameCommand::class, // WP-CLI: нормализация имён файлов заданий
 			TaskConditionCleanupCommand::class, // WP-CLI: пустые строки по краям условий заданий
+			CourseAccessAuditCommand::class,
 			ExamCommand::class, // WP-CLI: команды управления экзаменами
 			ExamStandCommand::class, // WP-CLI: самопроверка схемы и стенд параллельных запросов (только dev)
 			ConfigController::class,

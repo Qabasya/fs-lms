@@ -51,6 +51,7 @@ class ProgramCallbacks extends BaseController {
 		private readonly GroupAccessGuard          $guard,
 		private readonly LearningEventRepository   $eventRepo,
 		private readonly ActivityEventDetailResolver $eventDetails,
+		private readonly \Inc\Services\Course\CourseAuthorAccessService $authorAccess,
 	) {
 		parent::__construct();
 	}
@@ -72,6 +73,10 @@ class ProgramCallbacks extends BaseController {
 
 		$this->requireGroupAccess( $groupId );
 		$this->denyIfProgramLocked( $groupId );
+		if ( ! ( $this->authorAccess->forCourse( $courseId, $userId )?->canEdit() ?? false ) ) {
+			$this->error( 'Курс недоступен для назначения.' );
+			return;
+		}
 
 		try {
 			$added = $this->hasParam( 'expected_course_id' )
@@ -99,7 +104,11 @@ class ProgramCallbacks extends BaseController {
 
 		$this->requireGroupAccess( $groupId );
 
-		$this->success( array( 'courses' => $this->assignmentService->coursesForGroup( $groupId ) ) );
+		$courses = array_values( array_filter(
+			$this->assignmentService->coursesForGroup( $groupId ),
+			fn( array $course ): bool => $this->authorAccess->forCourse( (int) $course['id'], get_current_user_id() )?->canEdit() ?? false
+		) );
+		$this->success( array( 'courses' => $courses ) );
 	}
 
 	/**

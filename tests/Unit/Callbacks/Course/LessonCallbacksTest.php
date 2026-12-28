@@ -27,6 +27,9 @@ class LessonCallbacksTest extends TestCase {
 		fs_test_reset_ajax();
 		$posts           = new PostManager();
 		$this->lessons   = new LessonManager( $posts );
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canEditLesson' )->willReturn( true );
+		$access->method( 'canReadMaterial' )->willReturn( true );
 		$this->callbacks = new LessonCallbacks(
 			new LessonAuthoringService(
 				$posts,
@@ -37,6 +40,7 @@ class LessonCallbacksTest extends TestCase {
 			),
 			$this->lessons,
 			$this->createMock( LessonVisibilityService::class ),
+			$access,
 		);
 	}
 

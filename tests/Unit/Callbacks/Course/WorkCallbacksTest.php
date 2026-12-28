@@ -20,7 +20,10 @@ class WorkCallbacksTest extends TestCase {
 		fs_test_reset_ajax();
 		$this->auth    = $this->createMock( WorkAuthoringService::class );
 		$this->manager = $this->createMock( WorkManager::class );
-		$this->cb      = new WorkCallbacks( $this->auth, $this->manager );
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canReadMaterial' )->willReturn( true );
+		$access->method( 'canEditMaterial' )->willReturn( true );
+		$this->cb      = new WorkCallbacks( $this->auth, $this->manager, $access );
 	}
 
 	public function test_get_task_candidates_returns_service_result(): void {

@@ -28,7 +28,12 @@ class CloneCallbacksTest extends TestCase {
 		$GLOBALS['_fs_test_actions'] = array();
 		$this->cloneService          = $this->createMock( ContentCloneService::class );
 		$this->taskManager           = $this->createMock( TaskManager::class );
-		$this->callbacks             = new CloneCallbacks( $this->cloneService, $this->taskManager );
+		$author = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$author->method( 'forCourse' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
+		$material = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$material->method( 'canReadMaterial' )->willReturn( true );
+		$material->method( 'canReadLesson' )->willReturn( true );
+		$this->callbacks             = new CloneCallbacks( $this->cloneService, $this->taskManager, $author, $material );
 	}
 
 	public function test_clone_course_defaults_to_shallow(): void {

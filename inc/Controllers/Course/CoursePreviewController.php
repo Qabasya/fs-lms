@@ -6,7 +6,6 @@ namespace Inc\Controllers\Course;
 
 use Inc\Contracts\ServiceInterface;
 use Inc\Core\BaseController;
-use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Managers\Course\CourseManager;
 use Inc\Services\Course\CoursePreviewAccessGuard;
@@ -77,7 +76,7 @@ class CoursePreviewController extends BaseController implements ServiceInterface
 
 		$groupId     = 0; // Предпросмотр не привязан к группе.
 		$active_step = $params['step'];
-		$can_edit    = current_user_can( Capability::AuthorLmsCourses->value );
+		$can_edit    = $this->access->canEdit( $userId, $courseId );
 		// Бейдж «Предпросмотр» ведёт в режим преподавателя (если есть занятие, куда).
 		$mode_switch_url = $this->modeSwitch->teacherUrl( $userId, $lessonId, $params['gl'] );
 

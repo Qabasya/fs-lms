@@ -49,7 +49,7 @@ class ScheduledLessonAuthoringService {
 	public function context( int $groupId, int $courseId, string $start, int $actor = 0 ): array {
 		$this->checkSlot( $groupId, $courseId, $start );
 		$tree = $this->builder->buildTree( $courseId );
-		if ( ! $tree || ! $tree['modules'] ) {
+		if ( ! $tree || 'view' === ( $tree['access_mode'] ?? '' ) || ! $tree['modules'] ) {
 			throw new \InvalidArgumentException( 'Сначала добавьте модуль в курс.' );
 		}
 		if ( $actor > 0 ) {
@@ -121,7 +121,7 @@ class ScheduledLessonAuthoringService {
 		}
 		$tree = $this->builder->buildTree( (int) $m['course_id'] );
 		$node = $this->builder->detachedLessonNode( $lessonId );
-		if ( ! $tree || ! $node ) {
+		if ( ! $tree || 'view' === ( $tree['access_mode'] ?? '' ) || ! $node ) {
 			throw new \InvalidArgumentException( 'Курс или черновик недоступен.' );
 		}
 		return $this->editorContext( $tree, $m['module_id'], $node ) + array( 'start' => $m['start'] );

@@ -36,9 +36,12 @@ class ProgramCallbacksTest extends TestCase {
 		$this->guard        = $this->createMock( GroupAccessGuard::class );
 		$this->events       = $this->createMock( LearningEventRepository::class );
 
+		$access = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$access->method( 'forCourse' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
 		$this->cb = new ProgramCallbacks(
 			$this->program, $this->assignment, $this->guard, $this->events,
 			$this->createMock( \Inc\Services\Log\ActivityEventDetailResolver::class ),
+			$access,
 		);
 	}
 

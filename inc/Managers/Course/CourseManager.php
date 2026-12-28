@@ -114,6 +114,37 @@ class CourseManager {
 		);
 	}
 
+	/** Persisted authoring grants. They never travel with the course content DTO.
+	 * @return array<int,string>
+	 */
+	public function collaborators( int $courseId ): array {
+		$raw = $this->posts->getMeta( $courseId, PostMetaName::CourseCollaborators->value );
+		$result = array();
+		foreach ( is_array( $raw ) ? $raw : array() as $id => $mode ) {
+			if ( (int) $id > 0 && in_array( $mode, array( 'view', 'edit' ), true ) ) {
+				$result[ (int) $id ] = $mode;
+			}
+		}
+		return $result;
+	}
+
+	/** Called only by the explicit recovery operation holding the course lock. */
+	public function recoverOwner( int $courseId, int $ownerId ): void {
+		if ( ! $this->posts->update( $courseId, array( 'post_author' => $ownerId ) )
+			|| $this->get( $courseId, true )?->authorId !== $ownerId ) {
+			throw new \RuntimeException( 'Не удалось восстановить автора курса.' );
+		}
+	}
+
+	/** The caller holds the course row lock. */
+	public function saveCollaborators( int $courseId, array $grants ): void {
+		$this->posts->updateMeta( $courseId, PostMetaName::CourseCollaborators->value, $grants );
+		$this->posts->clearCache( $courseId );
+		if ( $this->collaborators( $courseId ) !== $grants ) {
+			throw new RuntimeException( 'Не удалось сохранить права соавторов.' );
+		}
+	}
+
 	/** Access is separate from the replaceable module payload. */
 	public function accessSettings( int $courseId ): array {
 		$audience = $this->posts->getMeta( $courseId, PostMetaName::CourseAudienceSubjectKeys->value );

@@ -21,6 +21,8 @@ class CourseAuthoringService {
 	public function __construct(
 		private readonly PostManager       $posts,
 		private readonly SubjectRepository $subjects,
+		private readonly CourseMaterialAccessService $materialAccess,
+		private readonly ContentUsageService $usage,
 	) {}
 
 	/**
@@ -32,11 +34,10 @@ class CourseAuthoringService {
 	 * @return array<int, array{id: int, title: string, author: int}>
 	 */
 	public function getLessonCandidates( string $subjectKey, string $scope = 'mine', string $search = '' ): array {
-		$posts = $this->posts->search( PostTypeResolver::lessons( $subjectKey ), array(
-			'limit'  => 50,
+		$posts = $this->accessibleCandidates( $subjectKey, array(
 			'author' => 'mine' === $scope ? get_current_user_id() : 0,
 			'search' => $search,
-		) );
+		), 50 );
 
 		return array_map( static fn( \WP_Post $post ): array => array(
 			'id'     => $post->ID,
@@ -55,10 +56,9 @@ class CourseAuthoringService {
 	public function getLessonCandidatesAllSubjects( string $search = '' ): array {
 		$result = array();
 		foreach ( $this->subjects->readActive() as $subject ) {
-			$posts = $this->posts->search( PostTypeResolver::lessons( $subject->key ), array(
-				'limit'  => 25,
+			$posts = $this->accessibleCandidates( $subject->key, array(
 				'search' => $search,
-			) );
+			), 25 );
 			foreach ( $posts as $post ) {
 				$result[] = array(
 					'id'           => $post->ID,
@@ -70,6 +70,29 @@ class CourseAuthoringService {
 			}
 		}
 
+		return $result;
+	}
+
+	/** Filter before limiting result count; never expose unrelated course titles through search. */
+	private function accessibleCandidates( string $subject, array $query, int $limit ): array {
+		$index = $this->usage->lessonCourseIndex( $subject );
+		$actor = get_current_user_id();
+		$result = array();
+		$batchSize = 100;
+		for ( $offset = 0; count( $result ) < $limit; $offset += $batchSize ) {
+			$posts = $this->posts->search( PostTypeResolver::lessons( $subject ), $query + array( 'limit' => $batchSize, 'offset' => $offset ) );
+			foreach ( $posts as $post ) {
+				if ( $this->materialAccess->lessonAccess( $post->ID, $actor, false, $index[ $post->ID ] ?? array() ) ) {
+					$result[] = $post;
+					if ( count( $result ) >= $limit ) {
+						break;
+					}
+				}
+			}
+			if ( count( $posts ) < $batchSize ) {
+				break;
+			}
+		}
 		return $result;
 	}
 

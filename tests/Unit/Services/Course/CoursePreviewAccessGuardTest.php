@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 class CoursePreviewAccessGuardTest extends TestCase {
 
 	private $groups;
+	private $authorAccess;
 	private CoursePreviewAccessGuard $guard;
 
 	protected function setUp(): void {
@@ -23,7 +24,8 @@ class CoursePreviewAccessGuardTest extends TestCase {
 		$GLOBALS['_test_user_can'] = array();
 
 		$this->groups = $this->createMock( GroupsRepository::class );
-		$this->guard  = new CoursePreviewAccessGuard( $this->groups );
+		$this->authorAccess = $this->createMock( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$this->guard  = new CoursePreviewAccessGuard( $this->groups, $this->authorAccess );
 	}
 
 	protected function tearDown(): void {
@@ -40,11 +42,14 @@ class CoursePreviewAccessGuardTest extends TestCase {
 
 	// ── canPreview ──────────────────────────────────────────────────────────
 
-	public function test_staff_can_preview_any_course(): void {
+	public function test_staff_can_preview_only_explicitly_accessible_courses(): void {
 		$GLOBALS['_test_user_can'][7] = array( Capability::AuthorLmsCourses->value => true );
 		$this->groups->expects( self::never() )->method( 'findByTeacherId' );
 
-		self::assertTrue( $this->guard->canPreview( 7, 999 ) );
+		$this->authorAccess->method( 'forCourse' )->willReturnCallback( static fn( int $courseId ) => 12 === $courseId ? \Inc\Enums\Course\CourseAuthorAccess::View : null );
+		self::assertFalse( $this->guard->canPreview( 7, 999 ) );
+		self::assertTrue( $this->guard->canPreview( 7, 12 ) );
+		self::assertFalse( $this->guard->canEdit( 7, 12 ) );
 	}
 
 	public function test_teacher_cannot_preview_even_own_group_course(): void {
@@ -63,8 +68,8 @@ class CoursePreviewAccessGuardTest extends TestCase {
 		self::assertFalse( $this->guard->canViewProgram( 7, 13 ) );
 	}
 
-	public function test_staff_views_any_program(): void {
-		$GLOBALS['_test_user_can'][7] = array( Capability::AuthorLmsCourses->value => true );
+	public function test_platform_staff_views_program_in_delivery_context(): void {
+		$GLOBALS['_test_user_can'][7] = array( Capability::ManageLmsPlatform->value => true );
 		$this->groups->expects( self::never() )->method( 'findByTeacherId' );
 
 		self::assertTrue( $this->guard->canViewProgram( 7, 999 ) );

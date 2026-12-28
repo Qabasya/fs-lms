@@ -37,6 +37,7 @@ class TaskContentCallbacks extends BaseController {
 		private readonly TemplateRegistry $templateRegistry,
 		private readonly MetaBoxManager   $metaBoxManager,
 		private readonly PostManager      $posts,
+		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
 		private readonly ?TaskFileNormalizationService $fileNormalization = null,
 	) {}
 
@@ -61,6 +62,10 @@ class TaskContentCallbacks extends BaseController {
 		$postType = PostTypeResolver::tasks( $subjectKey );
 
 		if ( $postId > 0 ) {
+			if ( ! $this->materialAccess->canReadMaterial( $postId, get_current_user_id() ) ) {
+				$this->error( 'Задание не найдено.' );
+				return;
+			}
 			$post = get_post( $postId );
 			if ( ! $post || ( $inline && ! $this->validCopySource( $post, $subjectKey, $templateId, $this->sanitizeInt( 'source_work_id' ) ) ) ) {
 				$this->error( 'Задание не найдено или шаблон не совпадает' );
@@ -174,6 +179,11 @@ class TaskContentCallbacks extends BaseController {
 
 		$internal = $this->sanitizeBool( 'internal_problem' );
 		$sourceId = $this->sanitizeInt( 'source_task_id' );
+		if ( ( $postId > 0 && ! $this->materialAccess->canEditMaterial( $postId, get_current_user_id() ) )
+			|| ( $sourceId > 0 && ! $this->materialAccess->canReadMaterial( $sourceId, get_current_user_id() ) ) ) {
+			$this->error( 'Задание недоступно.' );
+			return;
+		}
 		if ( $sourceId > 0 && ( ! $internal || ! $this->validCopySource( $this->posts->get( $sourceId ), $subjectKey, $templateId, $inline ? $this->sanitizeInt( 'source_work_id' ) : 0 ) ) ) {
 			$this->error( 'Нельзя создать копию этого задания.' );
 			return;

@@ -58,7 +58,25 @@ class CourseBuilderServiceTest extends TestCase {
 			$this->usage,
 			$this->selfPacedService(),
 			$this->guard,
+			$this->authorAccessStub(),
+			$this->materialAccessStub(),
 		);
+	}
+
+	private function materialAccessStub(): \Inc\Services\Course\CourseMaterialAccessService {
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'lessonAccess' )->willReturn( true );
+		$access->method( 'canReadLesson' )->willReturn( true );
+		$access->method( 'canEditLesson' )->willReturn( true );
+		return $access;
+	}
+
+	private function authorAccessStub(): \Inc\Services\Course\CourseAuthorAccessService {
+		$access = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$access->method( 'eligibleAuthor' )->willReturn( true );
+		$access->method( 'mode' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
+		$access->method( 'forCourse' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
+		return $access;
 	}
 
 	private function selfPacedService(): \Inc\Services\Course\SelfPacedCourseService {
@@ -264,6 +282,8 @@ class CourseBuilderServiceTest extends TestCase {
 			$this->usage,
 			$this->selfPacedService(),
 			$this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ),
+			$this->authorAccessStub(),
+			$this->materialAccessStub(),
 		);
 
 		return array( $service, $posts );
@@ -275,7 +295,7 @@ class CourseBuilderServiceTest extends TestCase {
 		$posts->expects( self::never() )->method( 'updateStatus' );
 		$service = new CourseBuilderService( new CourseManager( $posts ), new LessonManager( $posts ), $posts,
 			$this->cloneService, $this->createMock( GroupsRepository::class ), $this->createMock( OpenCourseValidator::class ),
-			$this->usage, $this->selfPacedService(), $this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ) );
+			$this->usage, $this->selfPacedService(), $this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ), $this->authorAccessStub(), $this->materialAccessStub() );
 		self::assertTrue( $service->updateCourseMeta( 1, null, null, selfPacedEnabled: false, audienceSubjectKeys: array() ) );
 	}
 
@@ -459,7 +479,7 @@ class CourseBuilderServiceTest extends TestCase {
 	}
 
 	/** В импорт попадают только настоящие уроки: чужие посты и групповые форки отбрасываются. */
-	public function test_import_lessons_ignores_non_lessons_and_group_forks(): void {
+	public function test_import_lessons_rejects_selection_with_non_lessons_and_group_forks(): void {
 		$this->seedLesson( 50, 'py', array(), 'publish', 'Цикл for' );
 		fs_test_seed_post( array( 'ID' => 70, 'post_type' => 'py_works', 'post_title' => 'Не урок' ) );
 		fs_test_seed_post(
@@ -469,11 +489,10 @@ class CourseBuilderServiceTest extends TestCase {
 		$this->seedCourse( 1, 'oge', array( array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() ) ) );
 		$this->cloneService->method( 'importedCopies' )->willReturn( array() );
 		$this->seedLesson( 60, 'oge', array() );
-		$this->cloneService->expects( self::once() )->method( 'importLessons' )->with( array( 50 ), 'oge' )
-			->willReturn( array( 'lessons' => array( 50 => 60 ), 'works' => 0, 'assessments' => 0 ) );
+		$this->cloneService->expects( self::never() )->method( 'importLessons' );
 
-		$this->service->importLessonsFromSubject( 1, 'm1', array( 50, 70, 71, 999 ), 0, false );
-		self::assertSame( array( 60 ), $this->courses->get( 1 )->modules[0]->lessonIds );
+		self::assertNull( $this->service->importLessonsFromSubject( 1, 'm1', array( 50, 70, 71, 999 ), 0, false ) );
+		self::assertSame( array(), $this->courses->get( 1 )->modules[0]->lessonIds );
 	}
 
 	public function test_import_rechecks_revision_before_creating_copies(): void {

@@ -10,6 +10,7 @@ use Inc\DTO\Course\ModuleDTO;
 use Inc\DTO\Course\StepDTO;
 use Inc\Enums\Wp\PostMetaName;
 use Inc\Enums\Course\StepType;
+use Inc\Enums\Course\CourseAuthorAccess;
 use Inc\Enums\Course\AccessMode;
 use Inc\Enums\Course\WorkType;
 use Inc\Managers\Course\CourseManager;
@@ -39,23 +40,40 @@ class CourseBuilderService {
 		private readonly ContentUsageService $usage,
 		private readonly SelfPacedCourseService $selfPaced,
 		private readonly SelfPacedContentGuard $selfPacedGuard,
+		private readonly CourseAuthorAccessService $authorAccess,
+		private readonly CourseMaterialAccessService $materialAccess,
 	) {}
 
 	/** Paginated lesson bank; group forks are excluded by LessonManager. */
 	public function lessonCatalog( string $subject, string $search = '', string $status = '', int $page = 1 ): array {
 		$limit = 50;
 		$allowed = array( 'publish', 'draft', 'private' );
-		$lessons = $this->lessons->getBankBySubject( $subject, array(
-			'status' => in_array( $status, $allowed, true ) ? array( $status ) : $allowed,
-			'search' => $search,
-			'limit' => $limit + 1,
-			'offset' => ( max( 1, $page ) - 1 ) * $limit,
-			'orderby' => array( 'title' => 'ASC', 'ID' => 'ASC' ),
-		) );
+		$actor = get_current_user_id();
 		$index = $this->usage->lessonCourseIndex( $subject );
+		$offset = ( max( 1, $page ) - 1 ) * $limit;
+		$lessons = array();
+		$batchSize = 100;
+		for ( $scan = 0; count( $lessons ) <= $offset + $limit; $scan += $batchSize ) {
+			$batch = $this->lessons->getBankBySubject( $subject, array(
+				'status' => in_array( $status, $allowed, true ) ? array( $status ) : $allowed,
+				'search' => $search,
+				'limit' => $batchSize,
+				'offset' => $scan,
+				'orderby' => array( 'title' => 'ASC', 'ID' => 'ASC' ),
+			) );
+			foreach ( $batch as $lesson ) {
+				if ( $this->materialAccess->lessonAccess( $lesson->id, $actor, false, $index[ $lesson->id ] ?? array() ) ) {
+					$lessons[] = $lesson;
+				}
+			}
+			if ( count( $batch ) < $batchSize ) {
+				break;
+			}
+		}
 		$rows = array();
-		foreach ( array_slice( $lessons, 0, $limit ) as $lesson ) {
+		foreach ( array_slice( $lessons, $offset, $limit ) as $lesson ) {
 			$error = CoursePublishValidator::lessonContentError( $lesson );
+			$courses = array_values( array_filter( $index[ $lesson->id ] ?? array(), fn( array $course ): bool => null !== $this->authorAccess->forCourse( (int) $course['id'], $actor ) ) );
 			$rows[] = array(
 				'id' => $lesson->id,
 				'title' => $lesson->topic,
@@ -63,20 +81,38 @@ class CourseBuilderService {
 				'steps_count' => count( $lesson->steps ),
 				'ready' => null === $error,
 				'readiness_error' => $error,
-				'courses' => $index[ $lesson->id ] ?? array(),
+				'courses' => $courses,
 			);
 		}
-		return array( 'rows' => $rows, 'has_more' => count( $lessons ) > $limit );
+		return array( 'rows' => $rows, 'has_more' => count( $lessons ) > $offset + $limit );
 	}
 
 	public function catalog( array $subjectKeys ): array {
 		$items = array();
+		$actor = get_current_user_id();
 		foreach ( $subjectKeys as $key ) {
-			foreach ( $this->posts->search( PostTypeResolver::courses( $key ), array( 'limit' => -1, 'status' => array( 'publish', 'draft', 'private' ) ) ) as $post ) {
-				$items[] = array( 'id' => $post->ID, 'title' => $post->post_title, 'subject' => $key, 'status' => $post->post_status );
+			foreach ( $this->courses->getBankBySubject( $key, array( 'limit' => -1, 'status' => array( 'publish', 'draft', 'private' ) ) ) as $course ) {
+				$mode = $this->authorAccess->mode( $course, $actor );
+				if ( null === $mode ) {
+					continue;
+				}
+				$author = get_user_by( 'id', $course->authorId );
+				$items[] = array(
+					'id' => $course->id, 'title' => $course->title, 'subject' => $key, 'status' => $course->status,
+					'access_mode' => $mode->value,
+					'author_name' => $author instanceof \WP_User ? $author->display_name : '',
+				);
 			}
 		}
 		return $items;
+	}
+
+	private function requireEdit( CourseDTO $course, ?int $actor = null ): CourseAuthorAccess {
+		$mode = $this->authorAccess->mode( $course, $actor ?? get_current_user_id() );
+		if ( null === $mode || ! $mode->canEdit() ) {
+			throw new \InvalidArgumentException( 'У вас нет права изменять этот курс.' );
+		}
+		return $mode;
 	}
 
 	/**
@@ -88,6 +124,9 @@ class CourseBuilderService {
 	 * @return int ID нового курса (0 — неудача).
 	 */
 	public function createCourse( string $subjectKey, string $title ): int {
+		if ( ! $this->authorAccess->eligibleAuthor( get_current_user_id() ) ) {
+			return 0;
+		}
 		$dto = CourseDTO::fromArray(
 			array(
 				'subject_key' => $subjectKey,
@@ -110,7 +149,7 @@ class CourseBuilderService {
 	 */
 	public function buildTree( int $courseId ): ?array {
 		$course = $this->courses->get( $courseId );
-		if ( null === $course ) {
+		if ( null === $course || null === ( $mode = $this->authorAccess->mode( $course, get_current_user_id() ) ) ) {
 			return null;
 		}
 
@@ -146,9 +185,10 @@ class CourseBuilderService {
 			'status'                => $course->status,
 			'self_paced_enabled'    => $course->selfPacedEnabled,
 			'audience_subject_keys' => $course->audienceSubjectKeys,
-			'service_group_id'      => $course->serviceGroupId,
+			'service_group_id'      => $mode->canEdit() ? $course->serviceGroupId : 0,
 			'meta_revision'        => SelfPacedCourseService::settingsRevision( $course ),
-			'can_edit_access'       => $this->selfPaced->canEditAccess( $course, get_current_user_id() ),
+			'access_mode'           => $mode->value,
+			'can_edit_access'       => $mode->canEdit() && $this->selfPaced->canEditAccess( $course, get_current_user_id() ),
 			'author_id'             => $course->authorId,
 			'author_name'           => $author_name,
 			'thumbnail'             => get_the_post_thumbnail_url( $course->id, 'medium' ) ?: '',
@@ -159,7 +199,7 @@ class CourseBuilderService {
 			// Эпик 15 (follow-up П6): курс уже ведётся открытой группой, но содержит
 			// контент без автопроверки — предупреждение автору (новые уроки в открытую
 			// группу не дозальются, syncCourseLessons такую группу пропускает).
-			'open_warning'          => $this->openGroupWarning( $course ),
+			'open_warning'          => $mode->canEdit() ? $this->openGroupWarning( $course ) : null,
 		);
 	}
 
@@ -200,6 +240,7 @@ class CourseBuilderService {
 			return false;
 		}
 
+		$this->requireEdit( $course );
 		$this->assertStructureRevision( $course, $expectedRevision );
 		$sections ??= $course->sections;
 		$sectionIds = array_column( $sections, 'id' );
@@ -240,7 +281,15 @@ class CourseBuilderService {
 				if ( null === $current ) {
 					return null;
 				}
+				$this->requireEdit( $current );
 				$this->assertStructureRevision( $current, $snapshot->structureRevision() );
+				foreach ( $modules as $module ) {
+					foreach ( array_diff( $module->lessonIds, $current->lessonIds() ) as $lessonId ) {
+						if ( ! $this->materialAccess->canEditLesson( $lessonId, get_current_user_id() ) ) {
+							throw new \InvalidArgumentException( 'Урок недоступен для добавления. Создайте копию через импорт.' );
+						}
+					}
+				}
 				return $this->saveModulesLocked( $current, $modules, $sections );
 			} );
 		} finally {
@@ -282,6 +331,7 @@ class CourseBuilderService {
 			return null;
 		}
 
+		$this->requireEdit( $course );
 		$this->assertStructureRevision( $course, $expectedRevision );
 		if ( ! in_array( $moduleId, array_column( $course->modules, 'id' ), true ) ) {
 			return null;
@@ -293,6 +343,7 @@ class CourseBuilderService {
 				if ( null === $current ) {
 					return null;
 				}
+				$this->requireEdit( $current );
 				$this->assertStructureRevision( $current, $course->structureRevision() );
 				$lessonId = $this->createLessonDraft( $current->subjectKey, $title );
 				if ( $lessonId <= 0 ) {
@@ -364,6 +415,7 @@ class CourseBuilderService {
 		if ( ! $course || ! $lesson || $lesson->subjectKey !== $course->subjectKey || $lesson->authorId !== $actor || 'draft' !== $lesson->status ) {
 			throw new \InvalidArgumentException( 'Черновик недоступен.' );
 		}
+		$this->requireEdit( $course, $actor );
 		$modules = array();
 		$found = false;
 		foreach ( $course->modules as $module ) {
@@ -413,6 +465,7 @@ class CourseBuilderService {
 			return null;
 		}
 
+		$this->requireEdit( $course );
 		$this->assertStructureRevision( $course, $expectedRevision );
 		$createdIds = array();
 		try {
@@ -421,6 +474,7 @@ class CourseBuilderService {
 				if ( null === $current ) {
 					return null;
 				}
+				$this->requireEdit( $current );
 				$this->assertStructureRevision( $current, $course->structureRevision() );
 				return $this->importLessonsLocked( $current, $moduleId, $sourceLessonIds, $afterLessonId, $force, $createdIds );
 			} );
@@ -434,7 +488,7 @@ class CourseBuilderService {
 
 	private function importLessonsLocked( CourseDTO $course, string $moduleId, array $sourceLessonIds, int $afterLessonId, bool $force, array &$createdIds ): ?array {
 		$sources = $this->importableLessons( $sourceLessonIds );
-		if ( array() === $sources ) {
+		if ( array() === $sources || array_diff( array_unique( array_map( 'intval', $sourceLessonIds ) ), array_keys( $sources ) ) ) {
 			return null;
 		}
 
@@ -499,7 +553,8 @@ class CourseBuilderService {
 			if ( ! $post instanceof \WP_Post || ! PostTypeResolver::isLessonPostType( $post->post_type ) || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
 				continue;
 			}
-			if ( '' !== (string) $this->posts->getMeta( $id, PostMetaName::ForkedForGroup->value ) ) {
+			if ( '' !== (string) $this->posts->getMeta( $id, PostMetaName::ForkedForGroup->value )
+				|| ! $this->materialAccess->canReadLesson( $id, get_current_user_id() ) ) {
 				continue;
 			}
 			$result[ $id ] = $post->post_title;
@@ -542,7 +597,7 @@ class CourseBuilderService {
 	 */
 	public function updateLessonMeta( int $lessonId, string $title, bool $published ): bool {
 		$post = $this->posts->get( $lessonId );
-		if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) ) {
+		if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) || ! $this->materialAccess->canEditLesson( $lessonId, get_current_user_id() ) ) {
 			return false;
 		}
 
@@ -573,6 +628,24 @@ class CourseBuilderService {
 			$audienceSubjectKeys,
 			get_current_user_id(),
 			function () use ( $courseId, $title, $safe_status, $authorId, $thumbnailId ): bool {
+				$current = $this->courses->get( $courseId, true );
+				if ( null === $current ) {
+					return false;
+				}
+				$mode = $this->requireEdit( $current );
+				if ( $authorId > 0 && $authorId !== $current->authorId && CourseAuthorAccess::Owner !== $mode ) {
+					throw new \InvalidArgumentException( 'Только автор может изменить владельца курса.' );
+				}
+
+
+				if ( 'publish' === $safe_status ) {
+					foreach ( $current->lessonIds() as $lessonId ) {
+						$lesson = $this->posts->get( $lessonId );
+						if ( $lesson && 'publish' !== $lesson->post_status && ! $this->materialAccess->canEditLesson( $lessonId, get_current_user_id() ) ) {
+							throw new \InvalidArgumentException( 'У вас нет права публиковать общий урок.' );
+						}
+					}
+				}
 
 				if ( null !== $title && ! $this->posts->update( $courseId, array( 'post_title' => '' !== $title ? $title : 'Без названия' ) ) ) {
 					return false;

@@ -53,10 +53,28 @@ class CourseBuilderCallbacksTest extends TestCase {
 				$this->usage,
 			$this->selfPacedService(),
 			$this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ),
+				$this->authorAccessStub(),
+				$this->materialAccessStub(),
 			),
 			new CoursePublishValidator( $this->courses, $this->lessons ),
 			$this->createMock( CourseAssignmentService::class )
 		);
+	}
+
+	private function materialAccessStub(): \Inc\Services\Course\CourseMaterialAccessService {
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'lessonAccess' )->willReturn( true );
+		$access->method( 'canReadLesson' )->willReturn( true );
+		$access->method( 'canEditLesson' )->willReturn( true );
+		return $access;
+	}
+
+	private function authorAccessStub(): \Inc\Services\Course\CourseAuthorAccessService {
+		$access = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$access->method( 'eligibleAuthor' )->willReturn( true );
+		$access->method( 'mode' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
+		$access->method( 'forCourse' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
+		return $access;
 	}
 
 	private function selfPacedService(): \Inc\Services\Course\SelfPacedCourseService {

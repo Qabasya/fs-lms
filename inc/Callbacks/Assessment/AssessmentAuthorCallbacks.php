@@ -34,6 +34,7 @@ class AssessmentAuthorCallbacks extends BaseController {
 		private readonly TaskPreviewService     $taskPreview,
 		private readonly ExamVariantGuard       $variantGuard,
 		private readonly \Inc\Services\Exam\HybridExamVariant $hybridExam,
+		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
 	) {
 		parent::__construct();
 	}
@@ -46,6 +47,10 @@ class AssessmentAuthorCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorAssessment, Capability::AuthorLmsCourses );
 
 		$assessment_id = $this->requireInt( 'assessment_id' );
+		if ( ! $this->materialAccess->canEditMaterial( $assessment_id, get_current_user_id() ) ) {
+			$this->error( 'Контрольная недоступна для изменения.' );
+			return;
+		}
 		if ( $this->variantGuard->isAssessmentFrozen( $assessment_id ) ) {
 			$this->error( $this->variantGuard->reason( $assessment_id ) );
 			return;
@@ -66,6 +71,12 @@ class AssessmentAuthorCallbacks extends BaseController {
 
 		try {
 			$assessment = $this->assessmentManager->get( $assessment_id );
+			foreach ( array_diff( $item_ids, $assessment?->taskIds ?? array() ) as $id ) {
+				if ( ! $this->materialAccess->canReadMaterial( (int) $id, get_current_user_id() ) ) {
+					$this->error( 'Задача недоступна.' );
+					return;
+				}
+			}
 			$numbers = null;
 			if ( $assessment?->kind->isHybridExam() ) {
 				$derived = $this->hybridExam->authoringWeights( $item_ids, $assessment->subjectKey, $assessment->kind, $slot_ids );
@@ -115,6 +126,10 @@ class AssessmentAuthorCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorAssessment, Capability::AuthorLmsCourses );
 
 		$task_id = $this->requireInt( 'task_id' );
+		if ( ! $this->materialAccess->canReadMaterial( $task_id, get_current_user_id() ) ) {
+			$this->error( 'Задача не найдена.' );
+			return;
+		}
 		$data    = $this->taskPreview->getTaskPreview( $task_id );
 		if ( null === $data ) {
 			$this->error( 'Задача не найдена.' );
@@ -132,6 +147,10 @@ class AssessmentAuthorCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorAssessment, Capability::AuthorLmsCourses );
 
 		$ref_id   = $this->requireInt( 'ref_id' );
+		if ( ! $this->materialAccess->canReadMaterial( $ref_id, get_current_user_id() ) ) {
+			$this->error( 'Не найдено.' );
+			return;
+		}
 		$ref_type = $this->sanitizeKey( 'ref_type' );
 
 		$data = $this->taskPreview->getRefPreview( $ref_id, $ref_type );

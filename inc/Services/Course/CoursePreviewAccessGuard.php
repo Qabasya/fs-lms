@@ -7,32 +7,26 @@ namespace Inc\Services\Course;
 use Inc\Enums\Access\Capability;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 
-/**
- * Class CoursePreviewAccessGuard
- *
- * Кто что видит в курсе. ПРЕДПРОСМОТР курса (`/course-preview/`, без группы и ученика) —
- * только у тех, кто пишет курсы: админ, офис, методист (`isStaffPreviewer()`). Рядовой
- * FSTeacher смотрит уроки в режиме преподавателя — через группу (`/lesson/?gid=&gl=`);
- * для него здесь остаётся лишь право видеть ПРОГРАММУ курса, назначенного его группе
- * (`canViewProgram()` — тот же набор, что и `ProfileViewResolver::teacherConfig()`'s
- * `coursesTaught`: «что видно в сайдбаре» == «что можно открыть»).
- *
- * @package Inc\Services\Course
- */
+/** Course preview follows the authoring grants; delivery follows group rights. */
 class CoursePreviewAccessGuard {
 
 	public function __construct(
 		private readonly GroupsRepository $groups,
+		private readonly CourseAuthorAccessService $authorAccess,
 	) {}
 
 	/** Открыть предпросмотр курса — только сотрудники с правом авторинга. */
 	public function canPreview( int $wpUserId, int $courseId ): bool {
-		return $this->isStaffPreviewer( $wpUserId );
+		return null !== $this->authorAccess->forCourse( $courseId, $wpUserId );
+	}
+
+	public function canEdit( int $wpUserId, int $courseId ): bool {
+		return $this->authorAccess->forCourse( $courseId, $wpUserId )?->canEdit() ?? false;
 	}
 
 	/** Видеть программу курса в «Моих курсах»: автор курсов или преподаватель группы с этим курсом. */
 	public function canViewProgram( int $wpUserId, int $courseId ): bool {
-		if ( $this->isStaffPreviewer( $wpUserId ) ) {
+		if ( $this->canPreview( $wpUserId, $courseId ) || user_can( $wpUserId, Capability::ManageLmsPlatform->value ) ) {
 			return true;
 		}
 
