@@ -112,9 +112,9 @@ function render() {
             ${0 === k.registered ? '<div class="exam-conduct-empty">В выбранном проведении пока нет записей.</div>' : ''}
             <div class="prof-stat-tiles exam-stat-tiles">
                 ${tile('Записано', k.registered)}${tile('Начали', k.started)}${tile('Сдали', k.submitted)}${tile('Не явились', k.missed)}${tile('Ожидают проверки', k.pending_review)}
-                ${averages.join('')}
+                ${data.anonymous ? '' : averages.join('')}
             </div>
-            ${fmt && fmt.mixed ? '<div class="sc-notice exam-notice">В выборке работы разных форматов: средние посчитаны только по одному из них.</div>' : ''}
+            ${!data.anonymous && fmt && fmt.mixed ? '<div class="sc-notice exam-notice">В выборке работы разных форматов: средние посчитаны только по одному из них.</div>' : ''}
             <div class="prof-card exam-stats-table" id="examStatsTable">${data.anonymous ? anonymousTableHtml() : tableHtml()}</div>
         </div>`;
     wire();
@@ -167,10 +167,17 @@ function tableHtml() {
 }
 
 function anonymousTableHtml() {
-    if (!data.summary.works) { return '<div class="exam-conduct-empty">Недостаточно данных для обезличенной статистики.</div>'; }
-    const columns = data.tasks.map(task => String(task.number));
-    const head = `<tr><th>Задание</th>${columns.map(number => `<th>${esc(number)}</th>`).join('')}<th></th><th></th></tr>`;
-    return `<div class="exam-grid-scroll"><table class="exam-grid"><thead>${head}</thead><tbody>${summaryRows(columns, data.summary)}</tbody></table></div>`;
+    if (!data.variants?.length) { return '<div class="exam-conduct-empty">Недостаточно данных для обезличенной статистики по вариантам.</div>'; }
+    return data.variants.map(variant => {
+        const columns = variant.tasks.map(task => String(task.number));
+        const head = `<tr><th>Задание</th>${columns.map(number => `<th>${esc(number)}</th>`).join('')}<th></th><th></th></tr>`;
+        const bounds = ['0–19%', '20–39%', '40–59%', '60–79%', '80–100%'];
+        const distribution = variant.distribution.length ? `<div class="prof-stat-tiles exam-stat-tiles">${variant.distribution.map((count, i) => tile(bounds[i], count)).join('')}</div>` : '';
+        return `<div class="prof-card-head"><h3>${esc(variant.title)}</h3><span>${variant.kpi.submitted} ${plural(variant.kpi.submitted, 'работа', 'работы', 'работ')}</span></div>
+            <div class="prof-stat-tiles exam-stat-tiles">${avgTile('Средний первичный балл', variant.kpi.avg_primary, variant.kpi.sample)}${variant.kpi.avg_grade != null ? avgTile('Средняя отметка', variant.kpi.avg_grade, variant.kpi.sample) : avgTile('Средний вторичный балл', variant.kpi.avg_secondary, variant.kpi.sample)}</div>
+            ${distribution ? `<div class="prof-card-head"><h3>Распределение первичных баллов, % от максимума</h3></div>${distribution}` : ''}
+            <div class="exam-grid-scroll"><table class="exam-grid"><thead>${head}</thead><tbody>${summaryRows(columns, variant.summary)}</tbody></table></div>`;
+    }).join('');
 }
 
 /** Summary uses the same task columns as the student table. */

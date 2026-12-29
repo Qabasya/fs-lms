@@ -609,15 +609,16 @@ function sectionBody(stateKey, html) {
 function buildSidebar() {
     const nav = document.getElementById('profNav');
     const learn = activeZone === 'learn';
-    const planning = activeZone === 'methodist' && new URLSearchParams(window.location.search).get('screen') === 'ktp';
+    const methodistScreen = activeZone === 'methodist' ? (new URLSearchParams(window.location.search).get('screen') || 'course-builder') : '';
+    const building = methodistScreen === 'course-builder';
     const switcher = Object.keys(zones).length < 2 ? '' : pickerButtonHtml(zones[activeZone].label, { id: 'profZonePicker', ariaLabel: 'Рабочая зона', className: 'kp-btn--quiet' });
     if (nav) nav.innerHTML = switcher + (learn ? learnSidebarHtml() : activeZone === 'methodist'
         ? zones.methodist.nav.map(item => {
             const href = methodistLocations.get(item.key) || zoneUrl(cfg.profileUrl || window.location.href, 'methodist', item.key).href;
-            const active = item.key === (planning ? 'ktp' : 'course-builder');
+            const active = item.key === methodistScreen;
             return `<a class="prof-nav-item${active ? ' active' : ''}" data-methodist-route="${esc(item.key)}" href="${esc(href)}"${active ? ' aria-current="page"' : ''}>${sidebarItemContent(item.label, item.key === 'ktp' ? icoCalendarBoard(18) : icoBook(18))}</a>`;
         }).join('')
-            + (planning ? '' : sectionHeader('Курсы', 'builderCollapsed') + sectionBody('builderCollapsed', '<div id="profBuilderList"></div>') + '<div id="profLessonLibrary"></div>')
+            + (!building ? '' : sectionHeader('Курсы', 'builderCollapsed') + sectionBody('builderCollapsed', '<div id="profBuilderList"></div>') + '<div id="profLessonLibrary"></div>')
         : manageSidebarHtml(zones.manage.nav) + groupSidebarHtml('Группы'));
 
     if (document.getElementById('profUserGear')) return;

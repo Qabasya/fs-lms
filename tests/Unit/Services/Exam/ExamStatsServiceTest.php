@@ -218,6 +218,11 @@ class ExamStatsServiceTest extends TestCase {
 		self::assertSame( array(), $result['filters']['sessions'] );
 		self::assertSame( 10, $result['kpi']['registered'] );
 		self::assertSame( 6, $result['kpi']['submitted'] );
+		self::assertNull( $result['format'] );
+		self::assertSame( array(), $result['tasks'] );
+		self::assertCount( 1, $result['variants'] );
+		self::assertSame( 'Вариант', $result['variants'][0]['title'] );
+		self::assertSame( 5, array_sum( $result['variants'][0]['distribution'] ) );
 	}
 
 	public function test_table_lists_submitted_works_with_scores_and_footer(): void {

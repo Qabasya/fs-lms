@@ -237,6 +237,9 @@ class ExamEventService {
 		}
 
 		$responsible = array_key_exists( 'responsible_user_id', $input ) ? (int) $input['responsible_user_id'] : null;
+		if ( null === $sessionId && null === $responsible ) {
+			throw new CodedException( ErrorCode::ExamInput, 'Выберите действующего преподавателя этого направления.' );
+		}
 		if ( null !== $responsible ) {
 			$this->assertResponsible( $actorUserId, $responsible, $early->subjectKey );
 		}
@@ -335,8 +338,6 @@ class ExamEventService {
 				if ( null !== $responsible ) {
 					$this->assertResponsible( $actorUserId, $responsible, $event->subjectKey );
 					$fields['responsible_user_id'] = $responsible;
-				} elseif ( null === $current ) {
-					$fields['responsible_user_id'] = $event->ownerUserId;
 				}
 				if ( ! $visibleOnly && ( $additional || ( $current?->additionalAssessmentIds ?? array() ) ) ) {
 					$fields['additional_assessment_ids'] = (string) wp_json_encode( $additional );
@@ -386,7 +387,7 @@ class ExamEventService {
 					array(
 						'scheduled_at_utc' => $startUtc,
 						'room_id'          => $roomId,
-						'responsible_user_id' => $responsible ?? $peek?->responsibleUserId ?? $early->ownerUserId,
+						'responsible_user_id' => $saved->responsibleUserId,
 						// Правка сеанса: что было до неё (создание — без «было»).
 						'changes'          => null !== $peek ? array_filter(
 							array(

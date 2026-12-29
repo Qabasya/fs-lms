@@ -122,22 +122,20 @@ class ExamStatsService {
 			}
 		}
 
-		if ( $anonymous && count( $rows ) < 5 ) {
+		$variants = $anonymous ? $this->anonymousVariants( $rows ) : array();
+		if ( $anonymous && count( array_unique( array_map( static fn ( array $row ): int => $row['participation']->participantId, $rows ) ) ) < 5 ) {
 			$rows = array();
 		}
 		$kpi   = $this->kpi( $rows );
-		$tasks = array() === $selected ? array() : $this->byTask(
+		$tasks = $anonymous || array() === $selected ? array() : $this->byTask(
 			array_values( array_filter( array_column( $rows, 'attempt' ), static fn ( ?AttemptDTO $a ): bool => null !== $a ) ),
 			$selected[0]
 		);
 
-		if ( $anonymous && $kpi['kpi']['sample'] < 5 ) {
+		if ( $anonymous ) {
 			foreach ( array( 'avg_primary', 'avg_secondary', 'avg_grade' ) as $key ) {
 				$kpi['kpi'][ $key ] = null;
 			}
-		}
-		if ( $anonymous && $kpi['kpi']['submitted'] < 5 ) {
-			$tasks = array();
 		}
 
 		return array(
@@ -152,13 +150,67 @@ class ExamStatsService {
 				),
 				'sessions' => ! $anonymous && 1 === count( $selected ) ? $this->eventView->siblings( $selected[0], false ) : array(),
 			),
-			'format'  => $kpi['format'],
+			'format'  => $anonymous ? null : $kpi['format'],
 			'kpi'     => $kpi['kpi'],
 			'tasks'   => $tasks,
 			'table'   => $anonymous ? null : $this->table( $rows ),
 			'anonymous' => $anonymous,
-			'summary' => $this->summary( $tasks, $anonymous && ! $tasks ? 0 : (int) $kpi['kpi']['submitted'] ),
+			'variants' => $variants,
+			'summary' => $this->summary( $tasks, $anonymous ? 0 : (int) $kpi['kpi']['submitted'] ),
 		);
+	}
+
+	/** Агрегация по варианту и шкале. У каждого набора не менее пяти разных участников. */
+	private function anonymousVariants( array $rows ): array {
+		$groups = array();
+		foreach ( $rows as $row ) {
+			$attempt = $row['attempt'];
+			if ( null === $attempt || AttemptStatus::InProgress === $attempt->status ) {
+				continue;
+			}
+			$score = $this->summaryOf( $attempt, $row['event'] );
+			$scale = array( $score['direction'], $score['primary_max'], $score['secondary_max'], $score['grade_max'] );
+			$key = $attempt->assessmentId . ':' . wp_json_encode( $scale );
+			$groups[ $key ][] = $row;
+		}
+
+		$variants = array();
+		foreach ( $groups as $group ) {
+			$participants = array_unique( array_map( static fn ( array $row ): int => $row['participation']->participantId, $group ) );
+			if ( count( $participants ) < 5 ) {
+				continue;
+			}
+			$first = $group[0];
+			$assessment = $this->assessments->get( $first['attempt']->assessmentId );
+			$kpi = $this->kpi( $group );
+			$tasks = $this->byTask( array_column( $group, 'attempt' ), $first['event'] );
+			$distribution = array_fill( 0, 5, 0 );
+			$graded = array();
+			foreach ( $group as $row ) {
+				$score = $this->summaryOf( $row['attempt'], $row['event'] );
+				if ( ! empty( $score['pending'] ) || $score['primary_max'] <= 0 ) {
+					continue;
+				}
+				$graded[ $row['participation']->participantId ] = true;
+				$bucket = min( 4, max( 0, (int) floor( 5 * $score['primary'] / $score['primary_max'] ) ) );
+				++$distribution[ $bucket ];
+			}
+			if ( count( $graded ) < 5 ) {
+				$distribution = array();
+				foreach ( array( 'avg_primary', 'avg_secondary', 'avg_grade' ) as $key ) {
+					$kpi['kpi'][ $key ] = null;
+				}
+			}
+			$variants[] = array(
+				'title' => $assessment?->title ?? 'Вариант #' . $first['attempt']->assessmentId,
+				'format' => $kpi['format'],
+				'kpi' => $kpi['kpi'],
+				'tasks' => $tasks,
+				'summary' => $this->summary( $tasks, count( $group ) ),
+				'distribution' => $distribution,
+			);
+		}
+		return $variants;
 	}
 
 	/**

@@ -70,6 +70,7 @@ class ExamStandCommand implements ServiceInterface {
 		private readonly AssessmentAnswerRepository $answers,
 		private readonly ExamApprovalService $approvals,
 		private readonly GuestApplicationService $guestApplications,
+		private readonly \Inc\Services\Exam\ExamAccessGuard $examGuard,
 	) {}
 
 	public function register(): void {
@@ -418,6 +419,9 @@ class ExamStandCommand implements ServiceInterface {
 	 * --assessment=<id>
 	 * : ID опубликованного варианта экзамена того же предмета.
 	 *
+	 * [--responsible=<user_id>]
+	 * : Ответственный преподаватель предмета; по умолчанию первый доступный.
+	 *
 	 * [--actor=<user_id>]
 	 * : Пользователь, от имени которого создаётся сеанс (по умолчанию — владелец проведения).
 	 *
@@ -436,6 +440,7 @@ class ExamStandCommand implements ServiceInterface {
 			return;
 		}
 
+		$responsible = (int) ( $assoc_args['responsible'] ?? ( $this->examGuard->responsibleChoices( $event->subjectKey )[0]['id'] ?? 0 ) );
 		try {
 			$this->eventService->saveSession(
 				(int) ( $assoc_args['actor'] ?? $event->ownerUserId ),
@@ -445,6 +450,7 @@ class ExamStandCommand implements ServiceInterface {
 					'time'          => (string) ( $assoc_args['time'] ?? '' ),
 					'assessment_id' => (int) ( $assoc_args['assessment'] ?? 0 ),
 					'room_id'       => (int) ( $assoc_args['room'] ?? 0 ),
+					'responsible_user_id' => $responsible,
 				),
 				null,
 				null

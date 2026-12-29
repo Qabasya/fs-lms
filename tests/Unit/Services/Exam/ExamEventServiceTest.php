@@ -227,6 +227,12 @@ class ExamEventServiceTest extends TestCase {
 		return array_merge( array( 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => self::ASSESSMENT, 'room_id' => 2 ), $override );
 	}
 
+	private function newSessionInput( array $override = array() ): array {
+		$this->guard->method( 'canAssignResponsible' )->willReturn( true );
+		$this->guard->method( 'canBeResponsible' )->willReturn( true );
+		return $this->sessionInput( array_merge( array( 'responsible_user_id' => 42 ), $override ) );
+	}
+
 	private function assertRefusal( ErrorCode $code, string $message, callable $call ): void {
 		try {
 			$call();
@@ -386,7 +392,7 @@ class ExamEventServiceTest extends TestCase {
 		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->publish( 99, self::EVENT, 1 ) );
 		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->cancelEvent( 99, self::EVENT, 'Причина', 1 ) );
 		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->deleteEvent( 99, self::EVENT, 1 ) );
-		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->saveSession( 99, self::EVENT, $this->sessionInput(), null, null ) );
+		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->saveSession( 99, self::EVENT, $this->newSessionInput(), null, null ) );
 		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->updateEvent( 99, self::EVENT, $this->eventInput(), 1 ) );
 		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->deleteSession( 99, self::SESSION ) );
 		$this->assertRefusal( ErrorCode::ExamAccess, $denied, fn () => $service->rebuildSnapshot( 99, self::EVENT, self::ASSESSMENT ) );
@@ -406,20 +412,25 @@ class ExamEventServiceTest extends TestCase {
 	// ---- сеансы --------------------------------------------------------------------------------------------------------------------
 
 	public function test_session_end_is_start_plus_format_duration(): void {
-		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null );
 
 		self::assertSame( '2026-03-10 07:00:00', $this->sessionInserted['scheduled_at'], '10:00 МСК = 07:00 UTC.' );
 		self::assertSame( '2026-03-10 10:55:00', $this->sessionInserted['planned_end_at'], '10:00 + 235 минут = 13:55 МСК = 10:55 UTC.' );
 	}
 
-	public function test_session_capacity_copied_from_room_seats_and_responsible_is_event_owner(): void {
-		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null );
+	public function test_session_capacity_copied_from_room_seats_and_responsible_is_selected_teacher(): void {
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null );
 
 		self::assertSame( 12, $this->sessionInserted['capacity'] );
-		self::assertSame( 10, $this->sessionInserted['responsible_user_id'] );
+		self::assertSame( 42, $this->sessionInserted['responsible_user_id'] );
 		self::assertSame( 'open', $this->sessionInserted['status'] );
 		self::assertSame( 0, $this->sessionInserted['occupied_count'] );
 		self::assertSame( self::EVENT, $this->sessionInserted['event_id'] );
+	}
+
+	public function test_new_session_without_responsible_teacher_is_refused(): void {
+		$this->sessions->expects( self::never() )->method( 'insert' );
+		$this->assertRefusal( ErrorCode::ExamInput, 'Выберите действующего преподавателя этого направления.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null ) );
 	}
 
 	public function test_session_uses_explicit_responsible_teacher(): void {
@@ -467,7 +478,7 @@ class ExamEventServiceTest extends TestCase {
 		$this->assertRefusal(
 			ErrorCode::ExamRoom,
 			'Укажите вместимость кабинета в „Настройки → Кабинеты“.',
-			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null )
+			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null )
 		);
 	}
 
@@ -477,7 +488,7 @@ class ExamEventServiceTest extends TestCase {
 		$this->assertRefusal(
 			ErrorCode::ExamRoom,
 			'Кабинет не предназначен для этого предмета.',
-			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null )
+			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null )
 		);
 	}
 
@@ -485,7 +496,7 @@ class ExamEventServiceTest extends TestCase {
 		$this->assertRefusal(
 			ErrorCode::ExamInput,
 			'Дата сеанса вне периода проведения.',
-			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'date' => '2026-03-13' ) ), null, null )
+			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput( array( 'date' => '2026-03-13' ) ), null, null )
 		);
 	}
 
@@ -493,14 +504,14 @@ class ExamEventServiceTest extends TestCase {
 		$this->sessionBusy = true;
 		$this->sessions->expects( self::never() )->method( 'insert' );
 
-		$this->assertRefusal( ErrorCode::ExamConflict, 'Кабинет занят в это время.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null ) );
+		$this->assertRefusal( ErrorCode::ExamConflict, 'Кабинет занят в это время.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null ) );
 		self::assertContains( 'ROLLBACK', $this->db->log );
 	}
 
 	public function test_session_rejects_room_busy_with_lesson(): void {
 		$this->lessonBusy = true;
 
-		$this->assertRefusal( ErrorCode::ExamConflict, 'Кабинет занят в это время.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null ) );
+		$this->assertRefusal( ErrorCode::ExamConflict, 'Кабинет занят в это время.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null ) );
 	}
 
 	public function test_session_cannot_be_hidden_from_students_without_guest_registration(): void {
@@ -509,20 +520,20 @@ class ExamEventServiceTest extends TestCase {
 		$this->assertRefusal(
 			ErrorCode::ExamInput,
 			'Чтобы скрыть сеанс от учеников, включите запись гостей по ссылкам школ в настройках проведения.',
-			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'visible_to_students' => false ) ), null, null )
+			fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput( array( 'visible_to_students' => false ) ), null, null )
 		);
 	}
 
 	public function test_session_hidden_from_students_is_stored_when_guests_are_enabled(): void {
 		$this->event = $this->examEvent( array( 'guest_registration_enabled' => '1' ) );
 
-		$this->makeService()->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'visible_to_students' => false ) ), null, null );
+		$this->makeService()->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput( array( 'visible_to_students' => false ) ), null, null );
 
 		self::assertSame( 0, $this->sessionInserted['visible_to_students'] );
 	}
 
 	public function test_session_visibility_is_not_touched_when_not_sent(): void {
-		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null );
 
 		self::assertArrayNotHasKey( 'visible_to_students', $this->sessionInserted, 'Без поля колонка остаётся со значением по умолчанию (виден).' );
 	}
@@ -551,15 +562,15 @@ class ExamEventServiceTest extends TestCase {
 	}
 
 	public function test_session_rejects_wrong_time_format(): void {
-		$this->assertRefusal( ErrorCode::ExamInput, 'Укажите время сеанса.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'time' => '25:00' ) ), null, null ) );
+		$this->assertRefusal( ErrorCode::ExamInput, 'Укажите время сеанса.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput( array( 'time' => '25:00' ) ), null, null ) );
 	}
 
 	public function test_session_requires_room(): void {
-		$this->assertRefusal( ErrorCode::ExamRoom, 'Выберите кабинет.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'room_id' => 0 ) ), null, null ) );
+		$this->assertRefusal( ErrorCode::ExamRoom, 'Выберите кабинет.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput( array( 'room_id' => 0 ) ), null, null ) );
 	}
 
 	public function test_save_session_locks_room_before_check(): void {
-		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null );
 
 		$log = $this->db->log;
 		self::assertSame( array( 'START TRANSACTION', 'event-lock', 'room-lock' ), array_slice( $log, 0, 3 ), 'Сначала проведение, затем кабинет.' );
@@ -653,20 +664,20 @@ class ExamEventServiceTest extends TestCase {
 			4
 		);
 
-		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null );
 	}
 
 	public function test_known_variant_in_published_event_keeps_snapshot_untouched(): void {
 		$this->event = $this->examEvent( array( 'status' => 'published', 'variant_snapshot' => (string) json_encode( array( '500' => array( 'duration_minutes' => 235 ) ) ) ) );
 		$this->events->expects( self::never() )->method( 'update' );
 
-		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null );
 	}
 
 	public function test_sessions_cannot_be_added_to_cancelled_event(): void {
 		$this->event = $this->examEvent( array( 'status' => 'cancelled' ) );
 
-		$this->assertRefusal( ErrorCode::ExamState, 'Проведение завершено или отменено: изменить его нельзя.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), null, null ) );
+		$this->assertRefusal( ErrorCode::ExamState, 'Проведение завершено или отменено: изменить его нельзя.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->newSessionInput(), null, null ) );
 	}
 
 	public function test_delete_session_with_registrations_is_refused(): void {
