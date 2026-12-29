@@ -406,6 +406,20 @@ class ExamHoldServiceTest extends TestCase {
 		self::assertSame( 'accepted_manually', $row['kind'] );
 		self::assertSame( 'Подарок', $row['reason'] );
 		self::assertSame( 7, $row['actor_user_id'] );
+		self::assertSame( array( 'START TRANSACTION', 'application-lock', 'COMMIT' ), $this->db->log );
+	}
+
+	public function test_manual_admission_rolls_back_if_resolution_cannot_be_saved(): void {
+		$this->registrations->method( 'confirmHeld' )->willReturn( $this->registrationResult() );
+		$this->resolutionsRepo->method( 'insert' )->willThrowException( new \RuntimeException( 'db down' ) );
+		$this->outbox->expects( self::never() )->method( 'add' );
+		try {
+			$this->service->acceptWithoutPayment( 7, self::APPLICATION, 'Подарок' );
+			self::fail( 'Ожидался откат.' );
+		} catch ( \RuntimeException $e ) {
+			self::assertSame( 'db down', $e->getMessage() );
+			self::assertSame( array( 'START TRANSACTION', 'application-lock', 'ROLLBACK' ), $this->db->log );
+		}
 	}
 
 	public function test_accept_without_payment_refuses_expired_or_finished_hold(): void {

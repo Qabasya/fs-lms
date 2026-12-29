@@ -44,6 +44,7 @@ class ExamPaymentReconciler {
 		private readonly ExamHoldService $holds,
 		private readonly ExamOutbox $outbox,
 		private readonly ExamTime $time,
+		private readonly \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository $resolutions,
 	) {}
 
 	/**
@@ -163,6 +164,16 @@ class ExamPaymentReconciler {
 			throw $e;
 		}
 
+		if ( GuestApplicationState::Confirmed->value === $converted->state && $this->resolutions->wasAcceptedManually( $converted->id ) ) {
+			$this->outbox->add(
+				ExamOutboxEvent::PaidNeedsResolution,
+				'guest_application',
+				$converted->id,
+				$converted->version,
+				array( 'application_id' => $converted->id, 'event_id' => $converted->eventId, 'session_id' => $converted->sessionId, 'reason' => 'payment_after_manual_acceptance' )
+			);
+		}
+
 		$this->links->update(
 			$link->id,
 			array(
@@ -173,6 +184,7 @@ class ExamPaymentReconciler {
 		);
 
 		$this->logPayment( $converted, $link, 'success', array( 'application_state' => $converted->state ) );
+
 
 		// Оплата пришла, а заявка отменена сотрудником или помечена неявкой: запись не воскрешается, но деньги получены — нужна помощь.
 		if ( in_array( $converted->state, array( GuestApplicationState::Cancelled->value, GuestApplicationState::Missed->value ), true ) ) {

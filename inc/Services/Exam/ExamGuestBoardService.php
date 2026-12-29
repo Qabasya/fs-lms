@@ -31,6 +31,7 @@ class ExamGuestBoardService {
 		private readonly ExamPaymentLinkRepository $links,
 		private readonly GuestParticipantMaterializer $guestData,
 		private readonly ExamTime $time,
+		private readonly \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository $resolutions,
 	) {}
 
 	/**
@@ -40,6 +41,9 @@ class ExamGuestBoardService {
 	 */
 	public function paymentOf( int $participationId ): ?array {
 		$application = $this->applications->findByParticipation( $participationId );
+		if ( null !== $application && $this->resolutions->wasAcceptedManually( $application->id ) ) {
+			return array( 'state' => 'accepted_manually', 'label' => 'Без оплаты' );
+		}
 		$link        = null !== $application ? ( $this->links->findByApplication( $application->id )[0] ?? null ) : null;
 		if ( null === $link ) {
 			return null;

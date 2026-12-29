@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Repositories\WPDBRepositories;
 
 use Inc\DTO\Exam\ExamManualResolutionDTO;
+use Inc\Enums\Exam\ManualResolutionKind;
 use Inc\Enums\Settings\TableName;
 
 /** Журнал ручных разборов оплат: строки не меняются и не удаляются. */
@@ -25,6 +26,13 @@ class ExamManualResolutionRepository extends AbstractExamRepository {
 	public function find( int $id ): ?ExamManualResolutionDTO {
 		$row = $this->readRow( $this->wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $this->table, $id ) );
 		return null !== $row ? ExamManualResolutionDTO::fromArray( $row ) : null;
+	}
+
+	public function wasAcceptedManually( int $applicationId ): bool {
+		return null !== $this->readRow( $this->wpdb->prepare(
+			'SELECT id FROM %i WHERE application_id = %d AND kind = %s LIMIT 1',
+			$this->table, $applicationId, ManualResolutionKind::AcceptedManually->value
+		) );
 	}
 
 	/**
@@ -52,8 +60,10 @@ class ExamManualResolutionRepository extends AbstractExamRepository {
 	 *
 	 * @return ExamManualResolutionDTO[]
 	 */
-	public function listRecentForApplications( int $limit = 100 ): array {
-		$rows = $this->readRows( $this->wpdb->prepare( 'SELECT * FROM %i WHERE application_id IS NOT NULL ORDER BY id DESC LIMIT %d', $this->table, $limit ) );
+	public function listRecentForApplications( int $limit = 100, ?ManualResolutionKind $kind = null ): array {
+		$rows = null === $kind
+			? $this->readRows( $this->wpdb->prepare( 'SELECT * FROM %i WHERE application_id IS NOT NULL ORDER BY id DESC LIMIT %d', $this->table, $limit ) )
+			: $this->readRows( $this->wpdb->prepare( 'SELECT * FROM %i WHERE application_id IS NOT NULL AND kind = %s ORDER BY id DESC LIMIT %d', $this->table, $kind->value, $limit ) );
 		return array_map( array( ExamManualResolutionDTO::class, 'fromArray' ), $rows );
 	}
 }

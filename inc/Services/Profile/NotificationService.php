@@ -517,6 +517,8 @@ readonly class NotificationService {
 				. $this->examRoom( $p )
 				. $this->examReason( $p ),
 
+			NotificationType::ExamGuestAcceptedManually => sprintf( '%s · %s · %s', $this->examTitle( $p ), (string) ( $p['session_label'] ?? '' ), (string) ( $p['actor_name'] ?? '' ) ),
+
 			NotificationType::ExamPaymentNeedsHelp,
 			NotificationType::ExamReconcileFailed => sprintf(
 				'Заказ №%s · %s · %s',

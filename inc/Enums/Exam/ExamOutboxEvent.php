@@ -26,6 +26,7 @@ enum ExamOutboxEvent: string {
 	case SessionCancelled        = 'session_cancelled';
 	case EventCancelled          = 'event_cancelled';
 	case PaidNeedsResolution     = 'paid_needs_resolution';
+	case GuestAcceptedManually  = 'guest_accepted_manually';
 	case ReconcileFailed         = 'reconcile_failed';
 	case SourceLimitExceeded     = 'source_limit_exceeded';
 
@@ -48,6 +49,7 @@ enum ExamOutboxEvent: string {
 			self::SessionCancelled => 'Сеанс отменён',
 			self::EventCancelled => 'Проведение отменено',
 			self::PaidNeedsResolution => 'Требуется помощь с оплатой',
+			self::GuestAcceptedManually => 'Гость допущен без оплаты',
 			self::ReconcileFailed => 'Сверка не удалась',
 			self::SourceLimitExceeded => 'Лимит источника превышен',
 		};

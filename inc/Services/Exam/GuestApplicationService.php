@@ -85,7 +85,7 @@ class GuestApplicationService {
 	 *
 	 * @throws CodedException Нет прав или причины, бронь не действует.
 	 */
-	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason ): ExamGuestApplicationDTO {
+	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null ): ExamGuestApplicationDTO {
 		$reason = trim( $reason );
 		if ( '' === $reason ) {
 			throw new CodedException( ErrorCode::ExamInput, 'Укажите причину.' );
@@ -93,11 +93,12 @@ class GuestApplicationService {
 
 		$application = $this->applications->find( $applicationId );
 		$event       = null !== $application ? $this->events->find( $application->eventId ) : null;
-		if ( null === $application || null === $event || ! $this->guard->canResolvePayments( $actorUserId, $event ) ) {
+		$session = null !== $application ? $this->sessions->find( $application->sessionId ) : null;
+		if ( null === $application || null === $event || null === $session || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Заявка не найдена.' );
 		}
 
-		$accepted = $this->holds->acceptWithoutPayment( $actorUserId, $applicationId, $reason );
+		$accepted = $this->holds->acceptWithoutPayment( $actorUserId, $applicationId, $reason, $expectedSessionId );
 		ExamLogAction::ApplicationAccepted->record(
 			array(
 				'event_id'         => $accepted->eventId,

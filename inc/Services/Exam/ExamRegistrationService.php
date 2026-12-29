@@ -251,6 +251,10 @@ class ExamRegistrationService {
 			throw new CodedException( ErrorCode::ExamClosed, 'Сеанс не найден.' );
 		}
 
+		if ( $seatHeld && null !== $recordedBy && ! $this->accessGuard->canConductGuestSession( $recordedBy, $session, $event ) ) {
+			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
+		}
+
 		if ( null !== $actorUserId && ! $this->staffMayConduct( $actorUserId, $session, $event, $participation ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}

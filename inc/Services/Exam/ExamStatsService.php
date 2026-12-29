@@ -85,6 +85,11 @@ class ExamStatsService {
 	 * @throws CodedException `ExamAccess` — проведение чужое.
 	 */
 	public function overview( int $actorUserId, array $filters ): array {
+		$anonymous = $this->guard->canViewAnonymousStats( $actorUserId ) && ( ! $this->guard->isExamAdministrator( $actorUserId ) || ! empty( $filters['anonymous'] ) );
+		if ( $anonymous ) {
+			// Методическая выборка не позволяет сужать данные до конкретного сеанса или участника.
+			$filters = array( 'subject_key' => $filters['subject_key'] ?? '' );
+		}
 		$subject   = (string) ( $filters['subject_key'] ?? '' );
 		$eventId   = (int) ( $filters['event_id'] ?? 0 );
 		$sessionId = (int) ( $filters['session_id'] ?? 0 );
@@ -93,7 +98,7 @@ class ExamStatsService {
 		$available = array_values(
 			array_filter(
 				$this->events->findBySubjectKey( $subject ),
-				fn ( ExamEventDTO $e ): bool => in_array( $e->status, array( ExamEventStatus::Published->value, ExamEventStatus::Completed->value ), true ) && $this->guard->canManageEvent( $actorUserId, $e )
+				fn ( ExamEventDTO $e ): bool => in_array( $e->status, array( ExamEventStatus::Published->value, ExamEventStatus::Completed->value ), true ) && ( $anonymous || $this->guard->canManageEvent( $actorUserId, $e ) )
 			)
 		);
 
@@ -117,29 +122,42 @@ class ExamStatsService {
 			}
 		}
 
+		if ( $anonymous && count( $rows ) < 5 ) {
+			$rows = array();
+		}
 		$kpi   = $this->kpi( $rows );
 		$tasks = array() === $selected ? array() : $this->byTask(
 			array_values( array_filter( array_column( $rows, 'attempt' ), static fn ( ?AttemptDTO $a ): bool => null !== $a ) ),
 			$selected[0]
 		);
 
+		if ( $anonymous && $kpi['kpi']['sample'] < 5 ) {
+			foreach ( array( 'avg_primary', 'avg_secondary', 'avg_grade' ) as $key ) {
+				$kpi['kpi'][ $key ] = null;
+			}
+		}
+		if ( $anonymous && $kpi['kpi']['submitted'] < 5 ) {
+			$tasks = array();
+		}
+
 		return array(
 			'filters' => array(
 				'selected_event_id' => $eventId,
-				'events'   => array_map(
+				'events'   => $anonymous ? array() : array_map(
 					static fn ( ExamEventDTO $e ): array => array(
 						'id'    => $e->id,
 						'title' => $e->title,
 					),
 					$available
 				),
-				'sessions' => 1 === count( $selected ) ? $this->eventView->siblings( $selected[0], false ) : array(),
+				'sessions' => ! $anonymous && 1 === count( $selected ) ? $this->eventView->siblings( $selected[0], false ) : array(),
 			),
 			'format'  => $kpi['format'],
 			'kpi'     => $kpi['kpi'],
 			'tasks'   => $tasks,
-			'table'   => $this->table( $rows ),
-			'summary' => $this->summary( $tasks, (int) $kpi['kpi']['submitted'] ),
+			'table'   => $anonymous ? null : $this->table( $rows ),
+			'anonymous' => $anonymous,
+			'summary' => $this->summary( $tasks, $anonymous && ! $tasks ? 0 : (int) $kpi['kpi']['submitted'] ),
 		);
 	}
 

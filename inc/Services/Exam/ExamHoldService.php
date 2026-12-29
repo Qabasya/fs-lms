@@ -233,36 +233,42 @@ class ExamHoldService {
 	 *
 	 * @throws CodedException Заявка не найдена, бронь не действует/истекла либо запись не создалась.
 	 */
-	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason ): ExamGuestApplicationDTO {
-		$application = $this->applications->find( $applicationId );
-		if ( null === $application ) {
-			throw new CodedException( ErrorCode::ExamNotFound, 'Заявка не найдена.' );
-		}
+	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null ): ExamGuestApplicationDTO {
+		return $this->inTransactionWithRetry( function () use ( $actorUserId, $applicationId, $reason, $expectedSessionId ): ExamGuestApplicationDTO {
+			$application = $this->applications->findForUpdate( $applicationId );
+			if ( null === $application || ( null !== $expectedSessionId && $expectedSessionId !== $application->sessionId ) ) {
+				throw new CodedException( ErrorCode::ExamNotFound, 'Заявка не найдена.' );
+			}
 
-		$waiting = array( GuestApplicationState::Hold->value, GuestApplicationState::AwaitingPayment->value, GuestApplicationState::PaymentPending->value );
-		if ( ! in_array( $application->state, $waiting, true ) || ! $application->isHeld
-			|| null === $application->holdExpiresAt || $application->holdExpiresAt <= $this->time->nowUtc() ) {
-			throw new CodedException( ErrorCode::ExamState, 'Бронь уже не действует: оформите запись заново.' );
-		}
+			$waiting = array( GuestApplicationState::Hold->value, GuestApplicationState::AwaitingPayment->value, GuestApplicationState::PaymentPending->value );
+			if ( ! in_array( $application->state, $waiting, true ) || ! $application->isHeld
+				|| null === $application->holdExpiresAt || $application->holdExpiresAt <= $this->time->nowUtc() ) {
+				throw new CodedException( ErrorCode::ExamState, 'Бронь уже не действует: оформите запись заново.' );
+			}
 
-		$accepted = $this->convert( $applicationId, $actorUserId );
-		if ( GuestApplicationState::Confirmed->value !== $accepted->state ) {
-			throw new CodedException( ErrorCode::ExamState, 'Не удалось подтвердить запись: проверьте бронь и повторите.' );
-		}
-
-		$this->resolutions->insert(
-			array(
-				'application_id'   => $accepted->id,
-				'participation_id' => $accepted->participationId,
-				'kind'             => ManualResolutionKind::AcceptedManually->value,
-				'reason'           => $reason,
-				'actor_user_id'    => $actorUserId,
-				'old_session_id'   => $accepted->sessionId,
-				'created_at'       => $this->time->nowUtc(),
-			)
-		);
-
-		return $accepted;
+			$participantId = $application->participantId ?? $this->createParticipant( $application );
+			$result = $this->registrations->confirmHeld( $participantId, $application->sessionId, 'app-' . $application->id, $application->sourceId, $actorUserId );
+			$accepted = $this->finalize( $application, $participantId, $result->participationId, $result->registrationId );
+			$this->resolutions->insert(
+				array(
+					'application_id'   => $accepted->id,
+					'participation_id' => $accepted->participationId,
+					'kind'             => ManualResolutionKind::AcceptedManually->value,
+					'reason'           => $reason,
+					'actor_user_id'    => $actorUserId,
+					'old_session_id'   => $accepted->sessionId,
+					'created_at'       => $this->time->nowUtc(),
+				)
+			);
+			$this->outbox->add(
+				ExamOutboxEvent::GuestAcceptedManually,
+				'guest_application',
+				$accepted->id,
+				$accepted->version,
+				array( 'application_id' => $accepted->id, 'event_id' => $accepted->eventId, 'session_id' => $accepted->sessionId, 'actor_user_id' => $actorUserId )
+			);
+			return $accepted;
+		} );
 	}
 
 	/**

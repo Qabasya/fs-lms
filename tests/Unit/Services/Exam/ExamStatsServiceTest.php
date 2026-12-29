@@ -208,6 +208,18 @@ class ExamStatsServiceTest extends TestCase {
 		self::assertSame( 5, $kpi['sample'] );
 	}
 
+	public function test_methodist_receives_only_aggregate_data_and_cannot_filter_by_session(): void {
+		$this->givenTen();
+		$this->guard->method( 'canViewAnonymousStats' )->willReturn( true );
+		$result = $this->service->overview( 10, array( 'subject_key' => 'inf_ege', 'event_id' => 999, 'session_id' => 999, 'audience' => 'guest' ) );
+		self::assertTrue( $result['anonymous'] );
+		self::assertNull( $result['table'] );
+		self::assertSame( array(), $result['filters']['events'] );
+		self::assertSame( array(), $result['filters']['sessions'] );
+		self::assertSame( 10, $result['kpi']['registered'] );
+		self::assertSame( 6, $result['kpi']['submitted'] );
+	}
+
 	public function test_table_lists_submitted_works_with_scores_and_footer(): void {
 		$this->givenTen();
 		$this->units[201] = array(

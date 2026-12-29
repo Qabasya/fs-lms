@@ -103,7 +103,7 @@ class ExamAccessGuardTest extends TestCase {
 		}
 	}
 
-	public function test_teacher_manages_only_own_subjects(): void {
+	public function test_teacher_cannot_manage_even_own_subjects(): void {
 		$userId = 1;
 		$this->grantCap( $userId, Capability::ManageExams->value, true );
 		$this->grantCap( $userId, Capability::Admin->value, false );
@@ -114,8 +114,8 @@ class ExamAccessGuardTest extends TestCase {
 
 		$this->groups->method( 'findByTeacherId' )->with( $userId )->willReturn( array( $group1, $group2 ) );
 
-		$this->assertTrue( $this->guard->canManageSubject( $userId, 'inf_ege' ) );
-		$this->assertTrue( $this->guard->canManageSubject( $userId, 'inf_oge' ) );
+		$this->assertFalse( $this->guard->canManageSubject( $userId, 'inf_ege' ) );
+		$this->assertFalse( $this->guard->canManageSubject( $userId, 'inf_oge' ) );
 		$this->assertFalse( $this->guard->canManageSubject( $userId, 'math' ) );
 	}
 
@@ -131,15 +131,15 @@ class ExamAccessGuardTest extends TestCase {
 		$this->assertFalse( $this->guard->canManageSubject( $userId, 'python' ) );
 	}
 
-	public function test_methodist_is_global(): void {
+	public function test_methodist_cannot_manage_events_globally(): void {
 		$userId = 2;
 		$this->grantCap( $userId, Capability::ManageExams->value, true );
 		$this->grantCap( $userId, Capability::ManageSubjects->value, true );
 		$this->grantCap( $userId, Capability::Admin->value, false );
 
-		$this->assertTrue( $this->guard->isGlobal( $userId ) );
-		$this->assertTrue( $this->guard->canManageSubject( $userId, 'inf_ege' ) );
-		$this->assertTrue( $this->guard->canManageSubject( $userId, 'inf_oge' ) );
+		$this->assertFalse( $this->guard->isGlobal( $userId ) );
+		$this->assertFalse( $this->guard->canManageSubject( $userId, 'inf_ege' ) );
+		$this->assertFalse( $this->guard->canManageSubject( $userId, 'inf_oge' ) );
 	}
 
 	public function test_only_exam_subjects_are_manageable_even_for_global_user(): void {
@@ -169,7 +169,7 @@ class ExamAccessGuardTest extends TestCase {
 		self::assertFalse( $guard->canManageSubject( 3, 'inf_oge' ) );
 
 		$this->teacherOf( 10, 'rus_ege' );
-		self::assertTrue( $guard->canManageSubject( 10, 'rus_ege' ) );
+		self::assertFalse( $guard->canManageSubject( 10, 'rus_ege' ) );
 		self::assertFalse( $guard->canManageSubject( 10, 'math_ege' ) );
 	}
 
@@ -212,10 +212,10 @@ class ExamAccessGuardTest extends TestCase {
 		$this->groups->method( 'findByTeacherId' )->willReturn( $groups );
 	}
 
-	public function test_teacher_manages_own_event_of_own_subject(): void {
+	public function test_teacher_cannot_manage_own_event_of_own_subject(): void {
 		$this->teacherOf( 10, 'inf_ege' );
 
-		$this->assertTrue( $this->guard->canManageEvent( 10, $this->examEvent( array( 'owner_user_id' => '10' ) ) ) );
+		$this->assertFalse( $this->guard->canManageEvent( 10, $this->examEvent( array( 'owner_user_id' => '10' ) ) ) );
 	}
 
 	public function test_teacher_cannot_manage_foreign_event(): void {
@@ -243,7 +243,7 @@ class ExamAccessGuardTest extends TestCase {
 		$this->assertFalse( $this->guard->canManageEvent( 10, $this->examEvent( array( 'owner_user_id' => '10' ) ) ) );
 	}
 
-	public function test_manageable_subject_keys_intersects_for_teacher(): void {
+	public function test_manageable_subject_keys_empty_without_assigned_sessions(): void {
 		$userId = 1;
 		$this->grantCap( $userId, Capability::ManageExams->value, true );
 		$this->grantCap( $userId, Capability::Admin->value, false );
@@ -255,7 +255,6 @@ class ExamAccessGuardTest extends TestCase {
 		$allSubjects = array( 'inf_ege', 'python', 'math' );
 		$result = $this->guard->manageableSubjectKeys( $userId, $allSubjects );
 
-		$this->assertCount( 1, $result );
-		$this->assertContains( 'inf_ege', $result );
+		self::assertSame( array(), $result );
 	}
 }

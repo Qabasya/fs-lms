@@ -92,6 +92,7 @@ class ExamNotificationComposer {
 			ExamOutboxEvent::SessionMoved            => $this->sessionMoved( $row, $payload ),
 			ExamOutboxEvent::SessionCancelled        => $this->retractSession( (int) ( $payload['session_id'] ?? $row->aggregateId ) ),
 			ExamOutboxEvent::EventCancelled          => $this->retractEvent( (int) ( $payload['event_id'] ?? $row->aggregateId ) ),
+			ExamOutboxEvent::GuestAcceptedManually  => $this->guestAcceptedManually( $row, $payload ),
 			ExamOutboxEvent::PaidNeedsResolution     => $this->paymentProblem( $row, $payload, NotificationType::ExamPaymentNeedsHelp, 'needs_help' ),
 			ExamOutboxEvent::ReconcileFailed         => $this->paymentProblem( $row, $payload, NotificationType::ExamReconcileFailed, 'reconcile' ),
 			ExamOutboxEvent::SourceLimitExceeded     => $this->sourceLimit( $payload ),
@@ -479,6 +480,25 @@ class ExamNotificationComposer {
 	 *
 	 * @param array<string, mixed> $p
 	 */
+	private function guestAcceptedManually( ExamOutboxEventDTO $row, array $p ): void {
+		$application = $this->applications->find( (int) ( $p['application_id'] ?? $row->aggregateId ) );
+		$event = null !== $application ? $this->events->find( $application->eventId ) : null;
+		$session = $this->sessions->find( (int) ( $p['session_id'] ?? 0 ) );
+		if ( null === $application || null === $event || null === $session ) {
+			return;
+		}
+		$this->notifications->push(
+			$this->paymentRecipients(),
+			NotificationType::ExamGuestAcceptedManually,
+			'exam:accepted_manually:' . $application->id,
+			array( 'event_title' => $event->title, 'session_label' => $this->time->toLocal( $session->scheduledAt ), 'actor_name' => $this->notifications->userDisplayName( (int) ( $p['actor_user_id'] ?? 0 ) ) ),
+			(string) add_query_arg( array( 'zone' => 'manage', 'tab' => 'without_payment', 'application' => $application->id ), $this->staffUrl( 'exam-payments' ) ),
+			null,
+			'exam_event',
+			$event->id
+		);
+	}
+
 	private function paymentProblem( ExamOutboxEventDTO $row, array $p, NotificationType $type, string $prefix ): void {
 		$application = $this->applications->find( (int) ( $p['application_id'] ?? $row->aggregateId ) );
 		$event       = null !== $application ? $this->events->find( $application->eventId ) : null;
@@ -498,7 +518,7 @@ class ExamNotificationComposer {
 				'order_number'     => $order,
 				'participant_name' => 'Гость',
 			),
-			$this->staffUrl( 'exam-payments' ),
+			( 'payment_after_manual_acceptance' === ( $p['reason'] ?? '' ) ? (string) add_query_arg( array( 'zone' => 'manage', 'tab' => 'without_payment', 'application' => $application->id ), $this->staffUrl( 'exam-payments' ) ) : $this->staffUrl( 'exam-payments' ) ),
 			null,
 			'exam_event',
 			$event->id
@@ -540,12 +560,11 @@ class ExamNotificationComposer {
 	 * @return int[]
 	 */
 	public function paymentRecipients(): array {
-		$ids = $this->notifications->adminUserIds();
-		if ( array() !== $ids ) {
-			return $ids;
-		}
-
-		return array_map( static fn ( $user ): int => $user->id, $this->users->getByCapability( Capability::Admin ) );
+		return array_values( array_map(
+			static fn ( $user ): int => $user->id,
+			array_filter( $this->users->getByCapability( Capability::ResolveExamPayments ), static fn ( $user ): bool => user_can( $user->id, Capability::ManageExams->value )
+				&& ( user_can( $user->id, Capability::ManageLmsPlatform->value ) || user_can( $user->id, Capability::Admin->value ) ) )
+		) );
 	}
 
 	/**

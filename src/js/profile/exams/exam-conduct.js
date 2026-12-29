@@ -49,7 +49,7 @@ const ACTION_LABELS = {
 };
 
 /** Оплата гостя → пилюля `prof-state-*` (оплачено — активная, ожидание — «скоро», остальное — нейтральная). */
-const PAYMENT_PILL = { paid: 'prof-state-now', pending: 'prof-state-soon' };
+const PAYMENT_PILL = { paid: 'prof-state-now', pending: 'prof-state-soon', accepted_manually: 'prof-state-soon' };
 
 
 /** Промежуточные этапы прохождения — жёлтые, неявка — красная. */
@@ -471,7 +471,7 @@ function guestPillsHtml(r) {
         ? '<span class="prof-state-pill prof-state-now">Подтверждено</span>'
         : '';
     const pay = r.payment
-        ? `<span class="prof-state-pill ${PAYMENT_PILL[r.payment.state] || 'prof-state-done'}">Оплата: ${esc(r.payment.label)}</span>`
+        ? `<span class="prof-state-pill ${PAYMENT_PILL[r.payment.state] || 'prof-state-done'}">${r.payment.state === 'accepted_manually' ? '' : 'Оплата: '}${esc(r.payment.label)}</span>`
         : '<span class="prof-state-pill prof-state-done">Оплата: —</span>';
 
     return `<div class="exam-guest-pills">${sessionBadgeHtml(r)}${confirmed}${pay}</div>`;

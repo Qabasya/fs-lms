@@ -32,6 +32,7 @@ class TeacherProfileViewTest extends TestCase {
 		$this->subjects->method( 'readActive' )->willReturn( array( new SubjectDTO( 'inf_ege', 'Информатика ЕГЭ' ), new SubjectDTO( 'python', 'Python' ) ) );
 		$this->subjects->method( 'getByKey' )->willReturnCallback( static fn ( string $key ): ?SubjectDTO => new SubjectDTO( $key, strtoupper( $key ) ) );
 		$this->guard->method( 'manageableSubjectKeys' )->willReturn( array( 'inf_ege' ) );
+		$this->guard->method( 'isExamAdministrator' )->willReturnCallback( static fn ( int $id ): bool => user_can( $id, Capability::ManageExams->value ) && user_can( $id, Capability::ManageLmsPlatform->value ) );
 
 		$this->view = new TeacherProfileView( $groups, $this->createMock( CourseManager::class ), $this->subjects, $this->guard, $this->createStub( \Inc\Services\Profile\RankingAccessService::class ), $this->createStub( \Inc\Services\Profile\Learner\LearnerRankingSection::class ), $this->createStub( \Inc\Services\Course\TeacherGroupResolver::class ) );
 		$GLOBALS['_test_user_can'] = array();
@@ -169,11 +170,11 @@ class TeacherProfileViewTest extends TestCase {
 		$built = $this->view->build( new ProfileContext( 1, null, UserRole::FSTeacher, null, false ) );
 
 		self::assertSame(
-			array( 'exam-conduct', 'exam-stats', 'exam-plan', 'exam-results' ),
+			array( 'exam-conduct' ),
 			array_column( $built['examNav'], 'key' )
 		);
-		self::assertSame( array( 'Проведение экзамена', 'Статистика', 'Назначить экзамен', 'Результаты' ), array_column( $built['examNav'], 'label' ) );
-		foreach ( array( 'exam-conduct', 'exam-stats', 'exam-plan', 'exam-results' ) as $screen ) {
+		self::assertSame( array( 'Проведение экзамена' ), array_column( $built['examNav'], 'label' ) );
+		foreach ( array( 'exam-conduct' ) as $screen ) {
 			self::assertContains( $screen, $built['screens'] );
 		}
 		self::assertNotContains( 'exam-payments', $built['screens'] );
@@ -217,7 +218,7 @@ class TeacherProfileViewTest extends TestCase {
 
 	public function test_admin_without_lms_role_sees_exam_nav(): void {
 		// Администратор WP без LMS-роли получает витрину офиса: меню — по праву, а не по роли.
-		$this->grant( 1, Capability::ManageExams, Capability::ResolveExamPayments );
+		$this->grant( 1, Capability::ManageExams, Capability::ResolveExamPayments, Capability::ManageLmsPlatform );
 
 		$built = $this->view->build( new ProfileContext( 1, null, UserRole::FSOffice, null, false ) );
 

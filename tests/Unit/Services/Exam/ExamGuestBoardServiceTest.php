@@ -28,6 +28,8 @@ class ExamGuestBoardServiceTest extends TestCase {
 	private ExamPaymentLinkRepository&MockObject $links;
 	private ExamGuestBoardService $service;
 
+	private \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository $resolutions;
+
 	protected function setUp(): void {
 		parent::setUp();
 		$this->applications = $this->createMock( ExamGuestApplicationRepository::class );
@@ -39,7 +41,8 @@ class ExamGuestBoardServiceTest extends TestCase {
 		$time->method( 'toLocal' )->willReturnCallback( static fn ( string $d ): string => gmdate( 'Y-m-d H:i:s', strtotime( $d . ' UTC' ) + 10800 ) );
 		$time->method( 'secondsUntil' )->willReturnCallback( static fn ( string $a, string $b ): int => (int) ( strtotime( $b . ' UTC' ) - strtotime( $a . ' UTC' ) ) );
 
-		$this->service = new ExamGuestBoardService( $this->applications, $this->links, $materializer, $time );
+		$this->resolutions = $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class );
+		$this->service = new ExamGuestBoardService( $this->applications, $this->links, $materializer, $time, $this->resolutions );
 	}
 
 	private function application( array $override = array() ): ExamGuestApplicationDTO {
@@ -61,6 +64,12 @@ class ExamGuestBoardServiceTest extends TestCase {
 		$this->links->method( 'findByApplication' )->willReturn( array( $this->link( 'paid' ) ) );
 
 		self::assertSame( array( 'state' => 'paid', 'label' => 'Оплачено' ), $this->service->paymentOf( 80 ) );
+	}
+
+	public function test_accepted_without_payment_uses_manual_resolution(): void {
+		$this->applications->method( 'findByParticipation' )->willReturn( $this->application() );
+		$this->resolutions->method( 'wasAcceptedManually' )->with( 9 )->willReturn( true );
+		self::assertSame( array( 'state' => 'accepted_manually', 'label' => 'Без оплаты' ), $this->service->paymentOf( 42 ) );
 	}
 
 	public function test_pending_payment_reads_as_awaiting_payment(): void {

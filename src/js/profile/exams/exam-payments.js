@@ -15,6 +15,7 @@ import { examConfig } from './exam-common.js';
 const TABS = [
     { key: 'needs_help', label: 'Требуют помощи' },
     { key: 'resolved', label: 'Урегулированы' },
+    { key: 'without_payment', label: 'Без оплаты' },
 ];
 
 const KINDS = [
@@ -26,6 +27,7 @@ const KINDS = [
 const EMPTY = {
     needs_help: 'Оплат, требующих помощи, нет.',
     resolved: 'Урегулированных оплат пока нет.',
+    without_payment: 'Допусков без оплаты пока нет.',
 };
 
 let root = null;
@@ -33,6 +35,7 @@ let api = null;
 let tab = 'needs_help';
 let items = [];
 let openId = 0;
+let applicationFilter = 0;
 
 export function renderExamPayments(r) {
     root = r;
@@ -43,12 +46,15 @@ export function renderExamPayments(r) {
     }
     api = createApi(cfg);
     openId = 0;
+    const params = new URLSearchParams(location.search);
+    if (TABS.some(t => t.key === params.get('tab'))) { tab = params.get('tab'); }
+    applicationFilter = Number(params.get('application')) || 0;
     load();
 }
 
 async function load() {
     try {
-        items = (await api('getPaymentQueue', { tab })).items || [];
+        items = (await api('getPaymentQueue', { tab, ...(applicationFilter ? { application_id: applicationFilter } : {}) })).items || [];
     } catch (err) {
         root.innerHTML = emptyState('prof-ktp', icoAlert(30), 'Не удалось загрузить оплаты', ajaxErrorText(err, 'Ошибка загрузки'), true);
         return;
@@ -61,6 +67,7 @@ function render() {
         <div class="exam-payments">
             <div class="prof-seg" role="tablist">${TABS.map(t =>
                 `<button type="button" role="tab" class="${tab === t.key ? 'on' : ''}" data-tab="${t.key}">${esc(t.label)}</button>`).join('')}</div>
+            ${applicationFilter ? '<button type="button" class="prof-btn prof-btn-sm" data-clear-app>Показать все</button>' : ''}
             ${items.length
                 ? `<div class="pr-list">${items.map(rowHtml).join('')}</div>`
                 : `<div class="exam-conduct-empty">${esc(EMPTY[tab])}</div>`}
@@ -79,7 +86,7 @@ function rowHtml(i) {
             ${'needs_help' === tab
                 ? `<div class="pr-sub">${esc(i.reason)}${i.last_reconciled ? ` · сверка ${esc(i.last_reconciled.slice(0, 16))}` : ''}${i.responsible_name ? ` · ответственный: ${esc(i.responsible_name)}` : ''}</div>`
                 : `<div class="pr-sub">${esc(i.kind_label)}${i.new_session ? ` → ${esc(i.new_session)}` : ''}${i.refund ? ` · возврат ${esc(i.refund)} ₽` : ''} · ${esc(i.resolved_by)} ${esc((i.resolved_at || '').slice(0, 16))}</div>
-                   <div class="pr-sub">Причина: ${esc(i.reason)}</div>`}
+                   <div class="pr-sub">Причина: ${esc(i.reason)}</div>${i.kind === 'accepted_manually' && i.payment_state === 'paid' ? '<div class="pr-sub">Оплата поступила после допуска — требуется сверка</div>' : ''}`}
         </div>`;
     const action = 'needs_help' === tab ? `<button type="button" class="prof-btn prof-btn-sm" data-resolve="${i.application_id}">Урегулировать</button>` : '';
     const form = 'needs_help' === tab && openId === i.application_id ? formHtml(i) : '';
@@ -105,7 +112,9 @@ function formHtml(i) {
 }
 
 function wire() {
-    root.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => { tab = btn.dataset.tab; openId = 0; load(); }));
+    root.querySelector('[data-clear-app]')?.addEventListener('click', () => { applicationFilter = 0; load(); });
+    root.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => { tab = btn.dataset.tab;
+        applicationFilter = 0; openId = 0; load(); }));
     root.querySelectorAll('[data-resolve]').forEach(btn => btn.addEventListener('click', () => {
         openId = openId === Number(btn.dataset.resolve) ? 0 : Number(btn.dataset.resolve);
         render();

@@ -58,7 +58,7 @@ async function load() {
     try {
         // Первый заход: самое новое проведение выбирает сервер — один запрос вместо двух (список, потом выбранное).
         const first = !eventDefaulted;
-        data = await api('getStats', { subject_key: currentSubject(), ...query, ...(first && !query.event_id ? { newest_event: 1 } : {}) });
+        data = await api('getStats', { subject_key: currentSubject(), ...query, ...(examConfig().anonymousStats ? { anonymous: 1 } : {}), ...(first && !query.event_id ? { newest_event: 1 } : {}) });
         eventDefaulted = true;
         if (first && !query.event_id && data.filters.selected_event_id) {
             query.event_id = data.filters.selected_event_id;
@@ -91,7 +91,7 @@ function render() {
     const k = data.kpi;
     const fmt = data.format;
 
-    if (!f.events.length) {
+    if (!f.events.length && !data.anonymous) {
         root.innerHTML = emptyState('prof-ktp', icoCalendarBoard(34), 'Нет проведений', 'По этому предмету пока нет опубликованных проведений.');
         return;
     }
@@ -104,10 +104,10 @@ function render() {
         <div class="exam-stats">
             ${subjectPickerHtml(examSubjects(), currentSubject(), 'examStatsSubjectBtn')}
             <div class="exam-results-filters">
-                ${fieldPickerHtml(options(f.events, e => e.title, 'Все проведения'), query.event_id, 'data-filter="event_id" aria-label="Проведение"')}
+                ${data.anonymous ? '' : fieldPickerHtml(options(f.events, e => e.title, 'Все проведения'), query.event_id, 'data-filter="event_id" aria-label="Проведение"')}
                 ${f.sessions.length ? `${fieldPickerHtml(options(f.sessions, s => sessionPickerLabel(s), 'Все сеансы'), query.session_id, 'data-filter="session_id" aria-label="Сеанс"')}` : ''}
-                ${audienceSegHtml(query.audience)}
-                ${searchHtml(query.audience, view.search, 'examStatsSearch')}${groupSelectHtml(tableRows(), query.audience, view.group)}${schoolSelectHtml(tableRows(), query.audience, view.school)}
+                ${data.anonymous ? '' : audienceSegHtml(query.audience)}
+                ${data.anonymous ? '' : searchHtml(query.audience, view.search, 'examStatsSearch') + groupSelectHtml(tableRows(), query.audience, view.group) + schoolSelectHtml(tableRows(), query.audience, view.school)}
             </div>
             ${0 === k.registered ? '<div class="exam-conduct-empty">В выбранном проведении пока нет записей.</div>' : ''}
             <div class="prof-stat-tiles exam-stat-tiles">
@@ -115,7 +115,7 @@ function render() {
                 ${averages.join('')}
             </div>
             ${fmt && fmt.mixed ? '<div class="sc-notice exam-notice">В выборке работы разных форматов: средние посчитаны только по одному из них.</div>' : ''}
-            <div class="prof-card exam-stats-table" id="examStatsTable">${tableHtml()}</div>
+            <div class="prof-card exam-stats-table" id="examStatsTable">${data.anonymous ? anonymousTableHtml() : tableHtml()}</div>
         </div>`;
     wire();
 }
@@ -164,6 +164,13 @@ function tableHtml() {
 
     const summary = summaryRows(t.columns, data.summary);
     return `<div class="exam-grid-scroll"><table class="exam-grid"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}${summary}</tfoot></table></div>`;
+}
+
+function anonymousTableHtml() {
+    if (!data.summary.works) { return '<div class="exam-conduct-empty">Недостаточно данных для обезличенной статистики.</div>'; }
+    const columns = data.tasks.map(task => String(task.number));
+    const head = `<tr><th>Задание</th>${columns.map(number => `<th>${esc(number)}</th>`).join('')}<th></th><th></th></tr>`;
+    return `<div class="exam-grid-scroll"><table class="exam-grid"><thead>${head}</thead><tbody>${summaryRows(columns, data.summary)}</tbody></table></div>`;
 }
 
 /** Summary uses the same task columns as the student table. */

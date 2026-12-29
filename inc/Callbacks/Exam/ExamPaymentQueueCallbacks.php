@@ -51,7 +51,9 @@ class ExamPaymentQueueCallbacks extends BaseController {
 
 		$tab = $this->sanitizeKey( 'tab' );
 
-		$this->success( $this->queue->list( get_current_user_id(), ExamPaymentQueueService::TAB_RESOLVED === $tab ? $tab : ExamPaymentQueueService::TAB_NEEDS_HELP ) );
+		$tab = in_array( $tab, array( ExamPaymentQueueService::TAB_RESOLVED, ExamPaymentQueueService::TAB_WITHOUT_PAYMENT ), true ) ? $tab : ExamPaymentQueueService::TAB_NEEDS_HELP;
+		$applicationId = $this->sanitizeInt( 'application_id' );
+		$this->success( $applicationId > 0 ? $this->queue->list( get_current_user_id(), $tab, $applicationId ) : $this->queue->list( get_current_user_id(), $tab ) );
 	}
 
 	/** Передаёт выбранное ручное решение сервису и возвращает обновлённую очередь. */

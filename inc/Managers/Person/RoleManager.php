@@ -110,6 +110,7 @@ class RoleManager {
 			$admin->add_cap( Capability::ManagePersons->value );
 			$admin->add_cap( Capability::ViewLMSStats->value );
 			$admin->add_cap( Capability::ManageExams->value );
+			$admin->add_cap( Capability::ViewExamStats->value );
 			$admin->add_cap( Capability::ManageExamGuests->value );
 			$admin->add_cap( Capability::ShareExamResults->value );
 			$admin->add_cap( Capability::ResolveExamPayments->value );
@@ -127,6 +128,13 @@ class RoleManager {
 				foreach ( self::lessonCaps() as $cap ) {
 					$role->add_cap( $cap );
 				}
+			}
+		}
+
+		$methodist = get_role( 'lms_methodist' );
+		if ( null !== $methodist ) {
+			foreach ( array( Capability::ManageExams, Capability::ManageExamGuests, Capability::ShareExamResults ) as $cap ) {
+				$methodist->remove_cap( $cap->value );
 			}
 		}
 

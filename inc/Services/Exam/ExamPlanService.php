@@ -57,7 +57,7 @@ class ExamPlanService {
 			throw new CodedException( ErrorCode::ExamAccess, 'Нет доступа к экзаменам этого предмета.' );
 		}
 
-		$available = $this->availableEvents( $userId, $subjectKey );
+		$available = $this->availableEvents( $subjectKey );
 
 		$selected = null;
 		if ( null !== $eventId && $eventId > 0 ) {
@@ -171,19 +171,10 @@ class ExamPlanService {
 	/**
 	 * Выбирает проведения предмета в пределах полномочий пользователя.
 	 *
-	 * @return ExamEventDTO[] Проведения предмета, доступные пользователю: свои — преподавателю, все — глобальному доступу.
+	 * @return ExamEventDTO[] Все проведения предмета для администратора.
 	 */
-	private function availableEvents( int $userId, string $subjectKey ): array {
-		if ( $this->guard->isGlobal( $userId ) ) {
-			return $this->events->findBySubjectKey( $subjectKey );
-		}
-
-		return array_values(
-			array_filter(
-				$this->events->listByOwner( $userId ),
-				static fn ( ExamEventDTO $event ): bool => $event->subjectKey === $subjectKey
-			)
-		);
+	private function availableEvents( string $subjectKey ): array {
+		return $this->events->findBySubjectKey( $subjectKey );
 	}
 
 	/**

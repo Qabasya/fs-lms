@@ -87,6 +87,9 @@ enum Capability: string {
 	/** Право управления проведениями экзаменов (создание, публикация, результаты) */
 	case ManageExams = 'manage_lms_exams';
 
+	/** Обезличенная методическая статистика экзаменов. */
+	case ViewExamStats = 'view_lms_exam_stats';
+
 	/** Право управления гостевыми заявками на экзамены */
 	case ManageExamGuests = 'manage_lms_exam_guests';
 

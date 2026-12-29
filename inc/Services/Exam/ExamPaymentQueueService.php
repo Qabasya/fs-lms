@@ -34,6 +34,7 @@ class ExamPaymentQueueService {
 
 	public const TAB_NEEDS_HELP = 'needs_help';
 	public const TAB_RESOLVED   = 'resolved';
+	public const TAB_WITHOUT_PAYMENT = 'without_payment';
 
 	/** Получает оплаченные конфликты и ручные решения для очереди в области доступа сотрудника. */
 	public function __construct(
@@ -55,9 +56,9 @@ class ExamPaymentQueueService {
 	 *
 	 * @return array{items: list<array<string, mixed>>}
 	 */
-	public function list( int $actorUserId, string $tab ): array {
+	public function list( int $actorUserId, string $tab, int $applicationId = 0 ): array {
 		return array(
-			'items' => self::TAB_RESOLVED === $tab ? $this->resolved( $actorUserId ) : $this->needsHelp( $actorUserId ),
+			'items' => self::TAB_NEEDS_HELP === $tab ? $this->needsHelp( $actorUserId ) : $this->resolved( $actorUserId, self::TAB_WITHOUT_PAYMENT === $tab, $applicationId ),
 		);
 	}
 
@@ -90,9 +91,13 @@ class ExamPaymentQueueService {
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private function resolved( int $actorUserId ): array {
+	private function resolved( int $actorUserId, bool $withoutPayment, int $applicationId ): array {
 		$items = array();
-		foreach ( $this->resolutions->listRecentForApplications() as $resolution ) {
+		$resolutions = $applicationId > 0 ? $this->resolutions->findByApplication( $applicationId ) : ( $withoutPayment ? $this->resolutions->listRecentForApplications( 100, \Inc\Enums\Exam\ManualResolutionKind::AcceptedManually ) : $this->resolutions->listRecentForApplications() );
+		foreach ( $resolutions as $resolution ) {
+			if ( $withoutPayment && \Inc\Enums\Exam\ManualResolutionKind::AcceptedManually->value !== $resolution->kind ) {
+				continue;
+			}
 			$application = null !== $resolution->applicationId ? $this->applications->find( $resolution->applicationId ) : null;
 			$event       = null !== $application ? $this->events->find( $application->eventId ) : null;
 			if ( null === $application || null === $event || ! $this->guard->canResolvePayments( $actorUserId, $event ) ) {
@@ -113,6 +118,7 @@ class ExamPaymentQueueService {
 	private function base( ExamGuestApplicationDTO $application, string $eventTitle, int $ownerId ): array {
 		$link    = $this->links->findByApplication( $application->id )[0] ?? null;
 		$session = $this->sessions->find( $application->sessionId );
+		$ownerId = $session?->responsibleUserId ?? $ownerId;
 		$owner   = $ownerId > 0 ? $this->users->find( $ownerId ) : null;
 
 		return array(
@@ -122,6 +128,7 @@ class ExamPaymentQueueService {
 			'session'          => null !== $session ? $this->sessionLabel( $session->scheduledAt ) : '',
 			'order_id'         => $link?->wcOrderId,
 			'amount'           => $link?->amount,
+			'payment_state'    => $link?->paymentState,
 			'currency'         => $link?->currency,
 			'last_reconciled'  => null !== $link?->lastReconciledAt ? $this->time->toLocal( $link->lastReconciledAt ) : null,
 			'responsible_name' => $owner ? (string) $owner->display_name : '',

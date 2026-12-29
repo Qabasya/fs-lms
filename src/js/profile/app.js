@@ -939,6 +939,7 @@ function applyZoneConfig(zone) {
         }
         if (cfg.ranking) cfg.ranking.subjects = cfg.ranking.subjects.filter(subject => teaching.groups.some(group => group.subject_key === subject.key));
     }
+    if (cfg.exams) { cfg.exams = { ...cfg.exams, anonymousStats: zone === 'methodist' }; }
     cfg.nav = baseProfile.nav.filter(item => screens.includes(item.key) && (!teaching || item.key !== 'activity'));
     cfg.examNav = (baseProfile.examNav || []).filter(item => screens.includes(item.key));
     window.fsProfile = cfg;

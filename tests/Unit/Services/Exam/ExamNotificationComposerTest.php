@@ -97,6 +97,11 @@ class ExamNotificationComposerTest extends TestCase {
 		$this->notes->method( 'studentUserId' )->willReturn( 100 );
 		$this->notes->method( 'guardianUserIds' )->willReturn( array( 200 ) );
 		$this->notes->method( 'adminUserIds' )->willReturn( array( 301, 302 ) );
+		$this->users->method( 'getByCapability' )->willReturnCallback( fn (): array => array( $this->user( 301 ), $this->user( 302 ), $this->user( 1 ) ) );
+		foreach ( array( 301, 302, 1 ) as $id ) {
+			$GLOBALS['_test_user_can'][ $id ] = array( 'manage_lms_exams' => true, 'manage_lms_platform' => true );
+		}
+
 		$this->notes->method( 'push' )->willReturnCallback( function ( array $users, NotificationType $type, string $key, array $payload = array() ): void {
 			$this->pushed[] = compact( 'users', 'type', 'key', 'payload' ) + array( 'fresh' => false );
 		} );
@@ -386,10 +391,21 @@ class ExamNotificationComposerTest extends TestCase {
 		$this->composer->handle( $this->row( ExamOutboxEvent::PaidNeedsResolution, 'guest_application', 9, 4, array( 'application_id' => 9 ) ) );
 		$this->composer->handle( $this->row( ExamOutboxEvent::PaidNeedsResolution, 'guest_application', 9, 4, array( 'application_id' => 9 ) ) );
 
-		self::assertSame( array( 301, 302 ), $this->pushed[0]['users'] );
+		self::assertSame( array( 301, 302, 1 ), $this->pushed[0]['users'] );
 		self::assertSame( NotificationType::ExamPaymentNeedsHelp, $this->pushed[0]['type'] );
 		self::assertSame( $this->pushed[0]['key'], $this->pushed[1]['key'] );
 		self::assertSame( 'exam:needs_help:9:4', $this->pushed[0]['key'] );
+	}
+
+	public function test_manual_acceptance_notifies_payment_administrators_once_per_application(): void {
+		$this->problemApplication();
+		$row = $this->row( ExamOutboxEvent::GuestAcceptedManually, 'guest_application', 9, 4, array( 'application_id' => 9, 'session_id' => 7, 'actor_user_id' => 10 ) );
+		$this->composer->handle( $row );
+		$this->composer->handle( $row );
+		self::assertSame( NotificationType::ExamGuestAcceptedManually, $this->pushed[0]['type'] );
+		self::assertSame( array( 301, 302, 1 ), $this->pushed[0]['users'] );
+		self::assertSame( 'exam:accepted_manually:9', $this->pushed[0]['key'] );
+		self::assertSame( $this->pushed[0]['key'], $this->pushed[1]['key'] );
 	}
 
 	public function test_needs_help_falls_back_to_admins_when_no_office_users(): void {
@@ -400,7 +416,7 @@ class ExamNotificationComposerTest extends TestCase {
 			$this->pushed[] = compact( 'users', 'type', 'key' ) + array( 'payload' => array(), 'fresh' => false );
 		} );
 		$this->notes = $notes;
-		$this->users->method( 'getByCapability' )->willReturn( array( $this->user( 1 ) ) );
+		unset( $GLOBALS['_test_user_can'][301], $GLOBALS['_test_user_can'][302] );
 
 		$this->rebuild()->handle( $this->row( ExamOutboxEvent::PaidNeedsResolution, 'guest_application', 9, 4, array( 'application_id' => 9 ) ) );
 
@@ -426,7 +442,7 @@ class ExamNotificationComposerTest extends TestCase {
 		$this->composer->handle( $this->row( ExamOutboxEvent::SourceLimitExceeded, 'source', 14, 1, array( 'event_id' => 3, 'source_id' => 14 ) ) );
 		$this->composer->handle( $this->row( ExamOutboxEvent::SourceLimitExceeded, 'source', 14, 1, array( 'event_id' => 3, 'source_id' => 14 ) ) );
 
-		self::assertSame( array( 10, 301, 302 ), $this->pushed[0]['users'] );
+		self::assertSame( array( 10, 301, 302, 1 ), $this->pushed[0]['users'] );
 		self::assertSame( $this->pushed[0]['key'], $this->pushed[1]['key'] );
 		self::assertMatchesRegularExpression( '/^exam:source_limit:14:\d{10}$/', $this->pushed[0]['key'] );
 	}
@@ -454,6 +470,13 @@ class ExamNotificationComposerTest extends TestCase {
 		$this->participations = $this->createMock( ExamParticipationRepository::class );
 		$this->participations->method( 'find' )->willReturn( $this->participation( 'guest' ) );
 		self::assertFalse( $this->rebuild()->remind( NotificationType::ExamSoon, 'soon', $this->registration() ) );
+	}
+
+	protected function tearDown(): void {
+		foreach ( array( 301, 302, 1 ) as $id ) {
+			unset( $GLOBALS['_test_user_can'][ $id ] );
+		}
+		parent::tearDown();
 	}
 
 	private function user( int $id ): UserDTO {

@@ -25,21 +25,8 @@ use Inc\Managers\Person\UserManager;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 
 /**
- * Гейт управления проведениями по правам пользователя.
- *
- * **Глобальный доступ** — методист и администратор управляют проведениями любого предмета.
- *
- * **Локальный доступ** — преподаватель управляет проведениями только своих предметов
- * (предметы групп, где он указан учителем). Запасного варианта нет: пустой результат
- * `subjectKeysFor()` означает отсутствие групп и, как следствие, отсутствие прав.
- *
- * **Офис не может управлять проведениями** — у офисного пользователя нет `ManageExams`,
- * даже если есть `ManageSubjects`.
- *
- * **Замены** не даруют права: только администратор может передать право через смену
- * преподавателя в группе (не в рамках этапа 1).
- *
- * @package Inc\Services\Exam
+ * Администратор платформы управляет проведениями, преподаватель — назначенными сеансами.
+ * Методист получает обезличенную статистику. Группы определяют возможность назначения.
  */
 class ExamAccessGuard {
 
@@ -54,25 +41,23 @@ class ExamAccessGuard {
 	) {}
 
 	/**
-	 * Глобальный доступ: методист или администратор на экзамены.
+	 * Глобальный доступ администратора платформы.
 	 *
 	 * @param int $userId ID пользователя WordPress
 	 *
 	 * @return bool
 	 */
 	public function isGlobal( int $userId ): bool {
-		// Должен иметь ManageExams И (Admin OR ManageSubjects)
-		if ( ! user_can( $userId, Capability::ManageExams->value ) ) {
-			return false;
-		}
-
-		return user_can( $userId, Capability::Admin->value ) ||
-				user_can( $userId, Capability::ManageSubjects->value );
+		return $this->isExamAdministrator( $userId );
 	}
 
 	/** Назначать ответственного может администратор платформы с правом работы с экзаменами. */
 	public function canAssignResponsible( int $actorUserId ): bool {
 		return $this->isExamAdministrator( $actorUserId );
+	}
+
+	public function canViewAnonymousStats( int $userId ): bool {
+		return user_can( $userId, Capability::ViewExamStats->value );
 	}
 
 	public function isExamAdministrator( int $actorUserId ): bool {
@@ -214,37 +199,16 @@ class ExamAccessGuard {
 	 * @return bool
 	 */
 	public function canManageSubject( int $userId, string $subjectKey ): bool {
-		// Экзамены вне курса доступны для предметов с настроенным форматом.
-		if ( ! $this->formats->supportsSubject( $subjectKey ) ) {
-			return false;
-		}
-
-		// Сначала проверяем наличие базового права
-		if ( ! user_can( $userId, Capability::ManageExams->value ) ) {
-			return false;
-		}
-
-		// Если глобальный доступ — может управлять
-		if ( $this->isGlobal( $userId ) ) {
-			return true;
-		}
-
-		// Иначе только свои предметы
-		return in_array( $subjectKey, $this->subjectKeysFor( $userId ), true );
+		return $this->isExamAdministrator( $userId ) && $this->formats->supportsSubject( $subjectKey );
 	}
 
 	/**
 	 * Может ли пользователь управлять конкретным проведением.
 	 *
-	 * Глобальный доступ — любым. Преподаватель — только своим (владелец проведения) и только пока предмет проведения
-	 * остаётся его предметом: учитель того же предмета чужим проведением не управляет (SPEC §3).
+	 * Управление проведением доступно администратору платформы.
 	 */
 	public function canManageEvent( int $userId, ExamEventDTO $event ): bool {
-		if ( $this->isGlobal( $userId ) ) {
-			return true;
-		}
-
-		return $event->ownerUserId === $userId && $this->canManageSubject( $userId, $event->subjectKey );
+		return $this->isExamAdministrator( $userId );
 	}
 
 	/**
@@ -255,12 +219,10 @@ class ExamAccessGuard {
 	}
 
 	/**
-	 * Может ли пользователь разбирать оплаты гостей проведения: офис и администратор (`ResolveExamPayments`) — любого проведения,
-	 * преподаватель (`ManageExams`) — только своего.
+	 * Разбор оплат гостей доступен администратору с финансовым правом.
 	 */
 	public function canResolvePayments( int $userId, ExamEventDTO $event ): bool {
-		return user_can( $userId, Capability::ResolveExamPayments->value )
-			|| ( user_can( $userId, Capability::ManageExams->value ) && $this->canManageEvent( $userId, $event ) );
+		return $this->isExamAdministrator( $userId ) && user_can( $userId, Capability::ResolveExamPayments->value );
 	}
 
 	/**
@@ -276,11 +238,10 @@ class ExamAccessGuard {
 	public function manageableSubjectKeys( int $userId, array $allSubjectKeys ): array {
 		$examSubjects = array_values( array_filter( $allSubjectKeys, fn ( string $key ): bool => $this->formats->supportsSubject( $key ) ) );
 
-		if ( $this->isGlobal( $userId ) ) {
+		if ( $this->isGlobal( $userId ) || $this->canViewAnonymousStats( $userId ) ) {
 			return $examSubjects;
 		}
 
-		$mySubjects = $this->subjectKeysFor( $userId );
-		return array_values( array_intersect( $examSubjects, $mySubjects ) );
+		return $this->assignedSubjectKeys( $userId );
 	}
 }

@@ -63,7 +63,7 @@ class ExamPaymentReconcilerTest extends TestCase {
 		$this->applications->method( 'find' )->willReturnCallback( fn (): ExamGuestApplicationDTO => $this->app( $this->appState ) );
 		$this->holds->method( 'convert' )->willReturnCallback( fn (): ExamGuestApplicationDTO => $this->app( 'confirmed' ) );
 
-		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $this->holds, $this->outbox, $time );
+		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $this->holds, $this->outbox, $time, $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) );
 		$this->orderLinks = array( $this->link( 1, 'pending' ) );
 	}
 
@@ -86,6 +86,16 @@ class ExamPaymentReconcilerTest extends TestCase {
 
 		$this->reconciler->reconcileOrder( 77 );
 
+		self::assertSame( 'paid', $this->linkUpdates[0][1]['payment_state'] );
+	}
+
+	public function test_payment_after_manual_acceptance_requests_reconciliation(): void {
+		$this->appState = 'confirmed';
+		$resolutions = $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class );
+		$resolutions->method( 'wasAcceptedManually' )->with( 9 )->willReturn( true );
+		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $this->holds, $this->outbox, $this->createStub( ExamTime::class ), $resolutions );
+		$this->outbox->expects( self::once() )->method( 'add' )->with( ExamOutboxEvent::PaidNeedsResolution, 'guest_application', 9, 2, self::callback( static fn ( array $p ): bool => 'payment_after_manual_acceptance' === $p['reason'] ) );
+		$this->reconciler->reconcileOrder( 77 );
 		self::assertSame( 'paid', $this->linkUpdates[0][1]['payment_state'] );
 	}
 
@@ -140,7 +150,7 @@ class ExamPaymentReconcilerTest extends TestCase {
 	public function test_late_payment_without_seat_becomes_needs_resolution(): void {
 		$holds = $this->createMock( ExamHoldService::class );
 		$holds->method( 'convert' )->willReturn( $this->app( 'paid_needs_resolution' ) );
-		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $holds, $this->outbox, $this->createStub( ExamTime::class ) );
+		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $holds, $this->outbox, $this->createStub( ExamTime::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) );
 
 		$this->reconciler->reconcileOrder( 77 );
 
@@ -183,7 +193,7 @@ class ExamPaymentReconcilerTest extends TestCase {
 	public function test_db_failure_keeps_link_pending_and_reports(): void {
 		$holds = $this->createMock( ExamHoldService::class );
 		$holds->method( 'convert' )->willThrowException( new \RuntimeException( 'db down' ) );
-		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $holds, $this->outbox, $this->createStub( ExamTime::class ) );
+		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $holds, $this->outbox, $this->createStub( ExamTime::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) );
 		$this->outbox->expects( self::once() )->method( 'add' )->with( ExamOutboxEvent::ReconcileFailed, 'guest_application', 9, 2, self::anything() );
 
 		try {
@@ -198,7 +208,7 @@ class ExamPaymentReconcilerTest extends TestCase {
 	public function test_payment_after_staff_cancel_does_not_resurrect_registration(): void {
 		$holds = $this->createMock( ExamHoldService::class );
 		$holds->method( 'convert' )->willReturn( $this->app( 'cancelled' ) );
-		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $holds, $this->outbox, $this->createStub( ExamTime::class ) );
+		$this->reconciler = new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $holds, $this->outbox, $this->createStub( ExamTime::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) );
 		$this->outbox->expects( self::once() )->method( 'add' )->with( ExamOutboxEvent::PaidNeedsResolution, 'guest_application', 9, 2, self::callback( static fn ( array $p ): bool => 'payment_after_cancel' === $p['reason'] ) );
 
 		$this->reconciler->reconcileOrder( 77 );
@@ -208,7 +218,7 @@ class ExamPaymentReconcilerTest extends TestCase {
 		$woo = $this->createMock( WooCommerceManager::class );
 		$woo->method( 'isActive' )->willReturn( false );
 		$this->links->expects( self::never() )->method( 'listByOrder' );
-		$reconciler = new ExamPaymentReconciler( $woo, $this->links, $this->applications, $this->holds, $this->outbox, $this->createStub( ExamTime::class ) );
+		$reconciler = new ExamPaymentReconciler( $woo, $this->links, $this->applications, $this->holds, $this->outbox, $this->createStub( ExamTime::class ), $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) );
 
 		$reconciler->reconcileOrder( 77 );
 	}
@@ -246,7 +256,7 @@ class ExamPaymentReconcilerTest extends TestCase {
 		$this->links->expects( self::never() )->method( 'listWaitingForHelpForRecheck' );
 		$time = $this->createStub( ExamTime::class );
 
-		self::assertSame( 0, ( new ExamPaymentReconciler( $woo, $this->links, $this->applications, $this->holds, $this->outbox, $time ) )->refreshWaitingForHelp() );
+		self::assertSame( 0, ( new ExamPaymentReconciler( $woo, $this->links, $this->applications, $this->holds, $this->outbox, $time, $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) ) )->refreshWaitingForHelp() );
 	}
 
 	private function rebuild(): ExamPaymentReconciler {
@@ -254,6 +264,6 @@ class ExamPaymentReconcilerTest extends TestCase {
 		$time->method( 'nowUtc' )->willReturn( '2026-03-10 07:05:00' );
 		$time->method( 'addMinutes' )->willReturn( '2026-03-10 06:50:00' );
 
-		return new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $this->holds, $this->outbox, $time );
+		return new ExamPaymentReconciler( $this->woo, $this->links, $this->applications, $this->holds, $this->outbox, $time, $this->createStub( \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository::class ) );
 	}
 }

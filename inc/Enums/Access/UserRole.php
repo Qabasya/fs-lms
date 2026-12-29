@@ -212,14 +212,15 @@ enum UserRole: string {
 				Capability::ManagePersons->value        => true,
 				Capability::ManageSchedule->value       => true,
 				Capability::ResolveExamPayments->value  => true,
+				Capability::ManageExams->value          => true,
+				Capability::ManageExamGuests->value     => true,
+				Capability::ShareExamResults->value     => true,
 			),
 			self::FSMethodist => array(
 				Capability::AuthorLmsCourses->value     => true,
 				Capability::AssignGroupCourses->value   => true,
 				Capability::ManageSubjects->value       => true,
-				Capability::ManageExams->value          => true,
-				Capability::ManageExamGuests->value     => true,
-				Capability::ShareExamResults->value     => true,
+				Capability::ViewExamStats->value        => true,
 			),
 			self::FSTeacher => array(
 				Capability::ViewLMSStats->value         => true,

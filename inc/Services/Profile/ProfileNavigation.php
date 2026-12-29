@@ -25,7 +25,7 @@ final class ProfileNavigation {
 		$teacher = in_array( UserRole::FSTeacher->value, $roles, true ) || in_array( 'administrator', $roles, true );
 		$learner = in_array( 'student-home', $screens, true ) || in_array( 'parent-home', $screens, true );
 		if ( array() !== $screens && ( $teacher || $learner ) ) {
-			$teacherScreens = $teacher ? array_values( array_diff( $screens, array( 'substitutions', 'exam-payments' ) ) ) : $screens;
+			$teacherScreens = $teacher ? array_values( array_diff( $screens, array( 'substitutions', 'exam-payments', 'exam-plan', 'exam-stats', 'exam-results' ) ) ) : $screens;
 			$teacherNav = array_values( array_filter( $nav, static fn( array $item ): bool => in_array( $item['key'], $teacherScreens, true ) && ( ! $teacher || 'activity' !== $item['key'] ) ) );
 			$zones['learn'] = array( 'label' => $teacher ? 'Преподаватель' : 'Обучение', 'start' => $teacherScreens[0], 'nav' => $teacherNav, 'screens' => $teacherScreens );
 		}
@@ -36,6 +36,10 @@ final class ProfileNavigation {
 				'screens' => array( 'course-builder' ),
 				'nav'     => array( array( 'key' => 'course-builder', 'label' => 'Конструктор курсов' ) ),
 			);
+			if ( user_can( $userId, Capability::ViewExamStats->value ) ) {
+				$zones['methodist']['screens'][] = 'exam-stats';
+				$zones['methodist']['nav'][] = array( 'key' => 'exam-stats', 'label' => 'Статистика экзаменов' );
+			}
 			if ( user_can( $userId, Capability::AssignGroupCourses->value ) ) {
 				$zones['methodist']['screens'][] = 'ktp';
 				$zones['methodist']['nav'][] = array( 'key' => 'ktp', 'label' => 'Программы групп' );

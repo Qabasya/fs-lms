@@ -72,6 +72,7 @@ enum NotificationType: string {
 	case ExamSessionMoved = 'exam_session_moved';
 	case ExamSessionCancelled = 'exam_session_cancelled';
 	case ExamPaymentNeedsHelp = 'exam_payment_needs_help';
+	case ExamGuestAcceptedManually = 'exam_guest_accepted_manually';
 	case ExamReconcileFailed = 'exam_reconcile_failed';
 	case ExamSourceLimit = 'exam_source_limit';
 	case ExamStaffRegistration = 'exam_staff_registration';
@@ -130,6 +131,7 @@ enum NotificationType: string {
 			self::ExamSessionMoved => 'Сеанс экзамена перенесён',
 			self::ExamSessionCancelled => 'Сеанс экзамена отменён',
 			self::ExamPaymentNeedsHelp => 'Оплачено, требуется помощь',
+			self::ExamGuestAcceptedManually => 'Гость допущен без оплаты',
 			self::ExamReconcileFailed => 'Сбой сверки оплаты',
 			self::ExamSourceLimit => 'Превышен лимит заявок по ссылке',
 			self::ExamStaffRegistration => 'Новая запись на экзамен',
@@ -154,7 +156,7 @@ enum NotificationType: string {
 			self::ExtraLessonCancelled => 'warn',
 			self::ExamRegistrationOpened, self::ExamRegistrationChanged, self::ExamTomorrow, self::ExamEntryOpened, self::ExamResultCorrected, self::ExamExtended, self::ExamStaffRegistration => 'info',
 			self::ExamRegistrationConfirmed, self::ExamWorkAccepted, self::ExamApproved => 'ok',
-			self::ExamRegistrationCancelled, self::ExamSoon, self::ExamWorkSubmitted, self::ExamSessionMoved, self::ExamSourceLimit, self::TrialAccess => 'warn',
+			self::ExamRegistrationCancelled, self::ExamSoon, self::ExamWorkSubmitted, self::ExamSessionMoved, self::ExamSourceLimit, self::ExamGuestAcceptedManually, self::TrialAccess => 'warn',
 			self::ExamMissed, self::ExamSessionCancelled, self::ExamPaymentNeedsHelp, self::ExamReconcileFailed => 'err',
 		};
 	}

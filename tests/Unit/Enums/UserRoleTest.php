@@ -67,8 +67,8 @@ class UserRoleTest extends TestCase {
 	public function test_teacher_does_not_manage_subjects_section(): void {
 		self::assertArrayNotHasKey( Capability::ManageSubjects->value, UserRole::FSTeacher->capabilities() );
 	}
-	public function test_teacher_and_methodist_have_exam_caps(): void {
-		foreach ( array( UserRole::FSTeacher, UserRole::FSMethodist ) as $role ) {
+	public function test_teacher_and_office_have_exam_caps(): void {
+		foreach ( array( UserRole::FSTeacher, UserRole::FSOffice ) as $role ) {
 			$caps = $role->capabilities();
 			self::assertArrayHasKey( Capability::ManageExams->value, $caps, $role->value );
 			self::assertArrayHasKey( Capability::ManageExamGuests->value, $caps, $role->value );
@@ -76,9 +76,9 @@ class UserRoleTest extends TestCase {
 		}
 	}
 
-	public function test_office_has_no_exam_management_caps(): void {
-		$caps = UserRole::FSOffice->capabilities();
-
+	public function test_methodist_has_anonymous_statistics_and_no_exam_management_caps(): void {
+		$caps = UserRole::FSMethodist->capabilities();
+		self::assertArrayHasKey( Capability::ViewExamStats->value, $caps );
 		self::assertArrayNotHasKey( Capability::ManageExams->value, $caps );
 		self::assertArrayNotHasKey( Capability::ManageExamGuests->value, $caps );
 		self::assertArrayNotHasKey( Capability::ShareExamResults->value, $caps );
@@ -92,11 +92,11 @@ class UserRoleTest extends TestCase {
 		}
 	}
 
-	public function test_office_has_only_payment_resolution_among_exam_caps(): void {
+	public function test_office_has_payment_resolution_and_exam_management(): void {
 		$caps = UserRole::FSOffice->capabilities();
 
 		self::assertArrayHasKey( Capability::ResolveExamPayments->value, $caps );
-		self::assertArrayNotHasKey( Capability::ManageExams->value, $caps );
+		self::assertArrayHasKey( Capability::ManageExams->value, $caps );
 	}
 
 	public function test_teacher_has_no_payment_resolution(): void {

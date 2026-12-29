@@ -39,7 +39,7 @@ class ExamStatsCallbacks extends BaseController {
 
 	/** Возвращает статистику в области доступа текущего сотрудника. */
 	public function ajaxGetExamStats(): void {
-		$this->authorize( Nonce::ExamManage, Capability::ManageExams );
+		$this->authorizeAny( Nonce::ExamManage, array( Capability::ManageExams, Capability::ViewExamStats ) );
 
 		$audience = $this->sanitizeKey( 'audience' );
 		$filters  = array(
@@ -50,6 +50,10 @@ class ExamStatsCallbacks extends BaseController {
 			// Первый заход экрана: проведение по умолчанию (самое новое) выбирает сервер — без второго запроса.
 			'newest_event' => $this->sanitizeBool( 'newest_event' ),
 		);
+
+		if ( $this->sanitizeBool( 'anonymous' ) ) {
+			$filters['anonymous'] = true;
+		}
 
 		try {
 			$this->success( $this->stats->overview( get_current_user_id(), $filters ) );

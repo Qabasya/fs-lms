@@ -157,7 +157,7 @@ class GuestOnSiteService {
 	}
 
 	/** «Принять без оплаты»: подарочное посещение — бронь становится записью без заказа магазина (права и причина проверяются в сервисе заявок). */
-	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason ): void {
-		$this->applications->acceptWithoutPayment( $actorUserId, $applicationId, $reason );
+	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null ): void {
+		$this->applications->acceptWithoutPayment( $actorUserId, $applicationId, $reason, $expectedSessionId );
 	}
 }

@@ -98,7 +98,9 @@ class ExamEventCallbacks extends BaseController {
 			'assessment_id' => $this->sanitizeInt( 'assessment_id' ),
 			'room_id'       => $this->sanitizeInt( 'room_id' ),
 		);
-		if ( $this->hasParam( 'responsible_user_id' ) ) {
+		if ( $sessionId <= 0 ) {
+			$input['responsible_user_id'] = $this->requireInt( 'responsible_user_id' );
+		} elseif ( $this->hasParam( 'responsible_user_id' ) ) {
 			$input['responsible_user_id'] = $this->sanitizeInt( 'responsible_user_id' );
 		}
 		if ( $this->hasParam( 'additional_assessment_ids' ) ) {

@@ -94,12 +94,12 @@ class ExamEventCallbacksTest extends TestCase {
 		$this->events->expects( self::once() )->method( 'saveSession' )->with(
 			10,
 			3,
-			array( 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => 500, 'room_id' => 2 ),
+			array( 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => 500, 'room_id' => 2, 'responsible_user_id' => 42 ),
 			null,
 			null
 		)->willReturn( $session );
 		$this->plans->method( 'sessionPayload' )->willReturn( array( 'id' => 7 ) );
-		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2' );
+		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2', 'responsible_user_id' => '42' );
 
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxSaveExamSession() );
 
@@ -125,7 +125,7 @@ class ExamEventCallbacksTest extends TestCase {
 
 	public function test_save_session_returns_coded_error_from_service(): void {
 		$this->events->method( 'saveSession' )->willThrowException( new CodedException( ErrorCode::ExamConflict, 'Кабинет занят в это время.' ) );
-		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2' );
+		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2', 'responsible_user_id' => '42' );
 
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxSaveExamSession() );
 
@@ -136,9 +136,15 @@ class ExamEventCallbacksTest extends TestCase {
 
 	public function test_save_session_denied_without_event_scope(): void {
 		$this->events->method( 'saveSession' )->willThrowException( new CodedException( ErrorCode::ExamAccess, 'Нет доступа к этому проведению.' ) );
-		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2' );
+		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2', 'responsible_user_id' => '42' );
 
 		self::assertSame( 'X-ACCESS', fs_test_capture_json( fn() => $this->cb->ajaxSaveExamSession() )->payload['code'] );
+	}
+
+	public function test_new_session_requires_responsible_teacher(): void {
+		$this->events->expects( self::never() )->method( 'saveSession' );
+		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxSaveExamSession() )->success );
 	}
 
 	public function test_save_session_requires_event_id(): void {

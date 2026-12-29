@@ -88,20 +88,13 @@ class ExamPlanServiceTest extends TestCase {
 		}
 	}
 
-	public function test_teacher_gets_only_own_events(): void {
-		$this->guard = $this->createMock( ExamAccessGuard::class );
-		$this->guard->method( 'canManageSubject' )->willReturn( true );
-		$this->guard->method( 'isGlobal' )->willReturn( false );
+	public function test_teacher_cannot_read_plan(): void {
+			$guard = $this->createStub( ExamAccessGuard::class );
+		$guard->method( 'canManageSubject' )->willReturn( false );
 		$this->events->expects( self::never() )->method( 'findBySubjectKey' );
-		$this->events->expects( self::once() )->method( 'listByOwner' )->with( 10 )->willReturn( array(
-			$this->examEvent( array( 'id' => '1', 'subject_key' => 'inf_ege' ) ),
-			$this->examEvent( array( 'id' => '2', 'subject_key' => 'python' ) ),
-		) );
-		$service = new ExamPlanService( $this->events, $this->sessions, $this->guard, $this->variants, $this->rooms, $this->assessments, new ExamTime( $this->createMock( ClockInterface::class ) ), new UserManager() );
-
-		$plan = $service->build( 10, 'inf_ege' );
-
-		self::assertSame( array( 1 ), array_column( $plan['events'], 'id' ), 'Чужой предмет и чужие проведения не попадают в список.' );
+		$this->expectException( CodedException::class );
+		$service = new ExamPlanService( $this->events, $this->sessions, $guard, $this->variants, $this->rooms, $this->assessments, new ExamTime( $this->createMock( ClockInterface::class ) ), new UserManager() );
+		$service->build( 10, 'inf_ege' );
 	}
 
 	public function test_global_user_gets_all_events_of_subject(): void {

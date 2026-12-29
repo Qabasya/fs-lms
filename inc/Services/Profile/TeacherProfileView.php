@@ -129,7 +129,8 @@ final class TeacherProfileView implements ProfileViewInterface {
 
 	public function navigation( ProfileContext $context ): array {
 		if ( UserRole::FSMethodist === $context->role ) {
-			return array( 'nav' => array( array( 'key' => 'ktp', 'label' => 'КТП и расписание' ) ), 'screens' => array( 'ktp' ), 'examNav' => array() );
+			$examNav = user_can( $context->wpUserId, Capability::ViewExamStats->value ) ? array( array( 'key' => 'exam-stats', 'label' => 'Статистика экзаменов' ) ) : array();
+			return array( 'nav' => array( array( 'key' => 'ktp', 'label' => 'КТП и расписание' ) ), 'screens' => array_merge( array( 'ktp' ), array_column( $examNav, 'key' ) ), 'examNav' => $examNav );
 		}
 		// T12.7: пункт «Группы» убран из меню — экран остаётся в $screens (маршрут жив),
 		// вход теперь только кликом по группе в сайдбарном блоке «Мои группы» (D10, openGroupsFor).
@@ -159,6 +160,12 @@ final class TeacherProfileView implements ProfileViewInterface {
 				array( 'key' => 'exam-plan',    'label' => 'Назначить экзамен' ),
 				array( 'key' => 'exam-results', 'label' => 'Результаты' ),
 			);
+		}
+		if ( ! $this->examGuard->isExamAdministrator( $context->wpUserId ) ) {
+			$examNav = array_values( array_filter( $examNav, static fn ( array $item ): bool => 'exam-conduct' === $item['key'] ) );
+		}
+		if ( $this->examGuard->canViewAnonymousStats( $context->wpUserId ) && ! in_array( 'exam-stats', array_column( $examNav, 'key' ), true ) ) {
+			$examNav[] = array( 'key' => 'exam-stats', 'label' => 'Статистика экзаменов' );
 		}
 		if ( $canPayments ) {
 			$examNav[] = array( 'key' => 'exam-payments', 'label' => 'Оплаты гостей' );
@@ -190,7 +197,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 	public function build( ProfileContext $context ): array {
 		$navigation = $this->navigation( $context );
 		if ( UserRole::FSMethodist === $context->role ) {
-			return array_merge( $navigation, $this->planningConfig( $context ) );
+			return array_merge( $navigation, $this->planningConfig( $context ), $navigation['examNav'] ? array( 'exams' => $this->examsConfig( $context ) ) : array() );
 		}
 		$config = array_merge( $navigation, $this->teacherConfig( $context ) );
 		if ( array() !== $navigation['examNav'] ) {

@@ -41,7 +41,7 @@ class ExamStatsCallbacksTest extends TestCase {
 
 	public function test_student_role_denied(): void {
 		// У ученика и родителя нет права сотрудника: прямой запрос отклоняется до сервиса.
-		$GLOBALS['_fs_test_can_callback'] = static fn ( string $cap ): bool => 'manage_lms_exams' !== $cap;
+		$GLOBALS['_fs_test_can_callback'] = static fn ( string $cap ): bool => ! in_array( $cap, array( 'manage_lms_exams', 'view_lms_exam_stats' ), true );
 		$_POST                            = array( 'subject_key' => 'inf_ege', 'event_id' => '3' );
 		$this->stats->expects( self::never() )->method( 'overview' );
 

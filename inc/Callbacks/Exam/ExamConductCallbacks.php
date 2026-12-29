@@ -518,7 +518,7 @@ class ExamConductCallbacks extends BaseController {
 		$applicationId = $this->requireInt( 'application_id' );
 		$reason        = $this->sanitizeMultilineText( 'reason' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->onSite->acceptWithoutPayment( get_current_user_id(), $applicationId, $reason ) );
+		$this->runOnBoard( $sessionId, fn () => $this->onSite->acceptWithoutPayment( get_current_user_id(), $applicationId, $reason, $sessionId ) );
 	}
 
 	/**
