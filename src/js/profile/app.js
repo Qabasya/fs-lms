@@ -27,6 +27,7 @@ import { renderExamPlan } from './exams/exam-plan.js';
 import { renderExamConduct, openExamConductFor } from './exams/exam-conduct.js';
 import { renderExamResults } from './exams/exam-results.js';
 import { renderExamStats } from './exams/exam-stats.js';
+import { renderExamVariants } from './methodist/exam-variants.js';
 import { renderExamPayments } from './exams/exam-payments.js';
 import { renderExamReview, openExamReview } from './exams/exam-review.js';
 import { initNotifications, syncPinned } from './notifications.js';
@@ -129,6 +130,7 @@ const SCREENS = {
         attendance: renderLearnerAttendance,
     }),
     'exam-conduct':       (root) => renderExamConduct(root, { openWorkReview: openWorkReviewFrom('exam-conduct') }),
+    'exam-variants':      (root) => renderExamVariants(root, zones.methodist),
     'exam-stats':         (root) => renderExamStats(root, { openWorkReview: openWorkReviewFrom('exam-stats') }),
     'exam-plan':          renderExamPlan,
     'exam-results':       (root) => renderExamResults(root, { openWorkReview: openWorkReviewFrom('exam-results') }),
@@ -137,6 +139,7 @@ const SCREENS = {
 
 const TOPBAR = {
     'course-builder': { title: 'Конструктор курсов' },
+    'exam-variants': { title: 'Варианты экзаменов' },
     'manage-print':       { title: 'Управление · Центр печати' },
     'manage-home':        { title: 'Управление · Консоль' },
     'manage-users':       { title: 'Управление · Пользователи' },

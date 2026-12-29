@@ -24,6 +24,8 @@ class AssessmentController extends AjaxController {
 	protected function ajaxActions(): array {
 		return [
 			[ AjaxHook::SaveAssessmentItems, $this->authorCallbacks ],
+			[ AjaxHook::GetExamVariants, $this->authorCallbacks ],
+			[ AjaxHook::SaveExamVariant, $this->authorCallbacks ],
 			[ AjaxHook::GetTaskPreview,            $this->authorCallbacks ],
 			[ AjaxHook::GetRefPreview,             $this->authorCallbacks ],
 			[ AjaxHook::CreateAssessmentTaskDraft, $this->authorCallbacks ],

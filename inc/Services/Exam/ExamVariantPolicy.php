@@ -38,7 +38,7 @@ class ExamVariantPolicy {
 	 *
 	 * @return string|null Причина отказа или `null` если вариант годится
 	 */
-	public function check( int $assessmentId, string $subjectKey ): ?string {
+	public function check( int $assessmentId, string $subjectKey, bool $requirePublished = true ): ?string {
 		$assessment = $this->assessments->get( $assessmentId );
 
 		if ( null === $assessment ) {
@@ -50,7 +50,7 @@ class ExamVariantPolicy {
 		}
 
 		if ( $assessment->kind->isHybridExam() ) {
-			if ( 'publish' !== $assessment->status ) {
+			if ( $requirePublished && 'publish' !== $assessment->status ) {
 				return 'Вариант не опубликован.';
 			}
 			try {
@@ -71,7 +71,7 @@ class ExamVariantPolicy {
 			return 'Формат экзамена недоступен: модуль экзаменов выключен.';
 		}
 
-		if ( 'publish' !== $assessment->status ) {
+		if ( $requirePublished && 'publish' !== $assessment->status ) {
 			return 'Вариант не опубликован.';
 		}
 

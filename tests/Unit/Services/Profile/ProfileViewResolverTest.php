@@ -196,7 +196,7 @@ class ProfileViewResolverTest extends TestCase {
 			$config = $resolver->jsConfig( 21 );
 			self::assertSame( array( 'methodist' ), array_keys( $config['zones'] ) );
 			self::assertSame( 'course-builder', $config['zones']['methodist']['start'] );
-			self::assertSame( array( 'course-builder', 'ktp' ), $config['zones']['methodist']['screens'] );
+			self::assertSame( array( 'course-builder', 'exam-variants', 'ktp' ), $config['zones']['methodist']['screens'] );
 			self::assertSame( array( 1 ), array_column( $config['zones']['methodist']['assignmentGroups'], 'id' ) );
 			self::assertSame( array( 1 ), array_column( $config['zones']['methodist']['planning']['groups'], 'id' ) );
 			self::assertFalse( $config['zones']['methodist']['planning']['schedule']['canTeach'] );

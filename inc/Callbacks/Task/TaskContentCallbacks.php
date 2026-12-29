@@ -230,6 +230,10 @@ class TaskContentCallbacks extends BaseController {
 			$this->posts->updateMeta( $postId, PostMetaName::TemplateType->value, $templateId );
 			if ( $internal ) {
 				$this->posts->updateMeta( $postId, PostMetaName::BankTaskSubject->value, $subjectKey );
+				$number = $this->sanitizeInt( 'bank_task_number' );
+				if ( $number > 0 ) {
+					$this->posts->updateMeta( $postId, PostMetaName::BankTaskNumber->value, (string) $number );
+				}
 				if ( $sourceId > 0 ) {
 					$this->posts->updateMeta( $postId, PostMetaName::ForkedFrom->value, $sourceId );
 				}

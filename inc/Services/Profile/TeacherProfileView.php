@@ -120,6 +120,12 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'getItems' => AjaxHook::GetWorkItemCandidates->jsAction(),
 				'save' => AjaxHook::SaveWorkItems->jsAction(),
 			) ),
+			'variant' => array( 'nonce' => Nonce::AuthorAssessment->create(), 'actions' => array(
+				'list' => AjaxHook::GetExamVariants->jsAction(),
+				'save' => AjaxHook::SaveExamVariant->jsAction(),
+				'saveItems' => AjaxHook::SaveAssessmentItems->jsAction(),
+			) ),
+			'variantCopy' => array( 'nonce' => Nonce::Subject->create(), 'actions' => array( 'clone' => AjaxHook::CloneAssessment->jsAction() ) ),
 			'previewApi' => array( 'nonce' => Nonce::AuthorAssessment->create(), 'actions' => array(
 				'getRef' => AjaxHook::GetRefPreview->jsAction(),
 				'getTask' => AjaxHook::GetTaskPreview->jsAction(),

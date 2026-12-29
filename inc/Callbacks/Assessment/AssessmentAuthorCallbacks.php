@@ -35,8 +35,30 @@ class AssessmentAuthorCallbacks extends BaseController {
 		private readonly ExamVariantGuard       $variantGuard,
 		private readonly \Inc\Services\Exam\HybridExamVariant $hybridExam,
 		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
+		private readonly \Inc\Services\Exam\ExamVariantAuthoringService $variants,
 	) {
 		parent::__construct();
+	}
+
+	public function ajaxGetExamVariants(): void {
+		$this->authorize( Nonce::AuthorAssessment, Capability::AuthorLmsCourses );
+		$id = $this->sanitizeInt( 'assessment_id' );
+		try {
+			$this->success( $id > 0 ? $this->variants->detail( get_current_user_id(), $id ) : $this->variants->catalog( get_current_user_id(), $this->requireKey( 'subject_key' ) ) );
+		} catch ( \DomainException $e ) {
+			$this->error( $e->getMessage() );
+		}
+	}
+
+	public function ajaxSaveExamVariant(): void {
+		$this->authorize( Nonce::AuthorAssessment, Capability::AuthorLmsCourses );
+		$id = $this->sanitizeInt( 'assessment_id' );
+		$title = $this->requireText( 'title' );
+		try {
+			$this->success( $id > 0 ? $this->variants->save( get_current_user_id(), $id, $title, $this->sanitizeBool( 'publish' ) ) : $this->variants->create( get_current_user_id(), $this->requireKey( 'subject_key' ), $title, $this->requireKey( 'kind' ) ) );
+		} catch ( \DomainException $e ) {
+			$this->error( $e->getMessage() );
+		}
 	}
 
 	/**
@@ -71,6 +93,9 @@ class AssessmentAuthorCallbacks extends BaseController {
 
 		try {
 			$assessment = $this->assessmentManager->get( $assessment_id );
+			if ( null !== $assessment ) {
+				$this->variants->assertExamItems( $assessment, $item_ids, get_current_user_id() );
+			}
 			foreach ( array_diff( $item_ids, $assessment?->taskIds ?? array() ) as $id ) {
 				if ( ! $this->materialAccess->canReadMaterial( (int) $id, get_current_user_id() ) ) {
 					$this->error( 'Задача недоступна.' );

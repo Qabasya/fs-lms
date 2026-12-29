@@ -137,7 +137,7 @@ export function taskFieldParams(data) {
     return params;
 }
 
-function taskDrawer({ api, subject, drawer, source, replace, onSave, options = [], workType, sourceWorkId = 0 }) {
+export function taskDrawer({ api, subject, drawer, source, replace, onSave, options = [], workType, sourceWorkId = 0, bankTaskNumber = 0 }) {
     const sourceParams = { source_subject_key: source?.source_subject_key || '', source_scope: source?.source_scope || '' };
     let template = source ? source.template_type || 'standard_task' : options[0]?.value;
     if (!options.some(o => o.value === template)) {
@@ -147,8 +147,9 @@ function taskDrawer({ api, subject, drawer, source, replace, onSave, options = [
     let createdId = 0, loaded = false, serial = 0;
     const form = drawer(source ? 'Копия задания' : 'Новое задание',
         field('taskTitle', 'Название', source?.title)
+        + (bankTaskNumber ? `<label class="mc-field">Номер задания<input type="number" name="bankNumber" min="1" step="1" value="${Number(bankTaskNumber)}" required></label>` : '')
         + pickerButtonHtml(options.find(o => o.value === template).label, { ariaLabel: 'Шаблон задания', disabled: Boolean(source), attrs: 'data-cmd="template"' })
-        + '<div data-task-fields></div>', replace ? 'Заменить копией' : 'Добавить в работу', async data => {
+        + '<div data-task-fields></div>', replace ? 'Заменить копией' : 'Добавить задание', async data => {
         if (createdId) {
             await onSave(createdId);
             return;
@@ -158,7 +159,7 @@ function taskDrawer({ api, subject, drawer, source, replace, onSave, options = [
         if (!title) throw new Error('Введите название задания');
         const saved = await api.task('save', {
             ...subject, ...taskFieldParams(data), title, template, internal_problem: 1,
-            inline_form: 1, work_type: workType, source_task_id: source?.id || 0, source_work_id: sourceWorkId, ...sourceParams,
+            inline_form: 1, work_type: workType, source_task_id: source?.id || 0, source_work_id: sourceWorkId, bank_task_number: bankTaskNumber ? Number(data.get('bankNumber')) : 0, ...sourceParams,
         });
         createdId = saved.id;
         await onSave(createdId);

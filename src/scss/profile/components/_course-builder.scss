@@ -557,3 +557,19 @@
   gap: 6px;
   align-items: baseline;
 }
+
+[data-screen="exam-variants"] {
+  padding: 16px;
+
+  > .mc-row { flex-wrap: wrap; margin-bottom: 12px; }
+  > .prof-card { padding: 16px; margin-bottom: 12px; }
+  > .prof-card > .mc-row { flex-wrap: wrap; }
+  > .prof-card > .prof-card-head { padding: 0 0 10px; }
+  .mc-taskrow { flex-wrap: wrap; }
+  .mc-taskrow .mc-task-title { min-width: 120px; }
+  [data-title-form] { margin: 12px 0; }
+  [data-title-form] .mc-row { margin-top: 8px; }
+  [data-search-results] { flex: 1; min-height: 0; overflow: auto; }
+  [data-search-results] .mc-row { justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  [data-search-results] .mc-row span { min-width: 0; overflow-wrap: anywhere; }
+}

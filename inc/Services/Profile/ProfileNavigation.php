@@ -33,8 +33,8 @@ final class ProfileNavigation {
 			$zones['methodist'] = array(
 				'label'   => 'Методист',
 				'start'   => 'course-builder',
-				'screens' => array( 'course-builder' ),
-				'nav'     => array( array( 'key' => 'course-builder', 'label' => 'Конструктор курсов' ) ),
+				'screens' => array( 'course-builder', 'exam-variants' ),
+				'nav'     => array( array( 'key' => 'course-builder', 'label' => 'Конструктор курсов' ), array( 'key' => 'exam-variants', 'label' => 'Варианты экзаменов' ) ),
 			);
 			if ( user_can( $userId, Capability::ViewExamStats->value ) ) {
 				$zones['methodist']['screens'][] = 'exam-stats';

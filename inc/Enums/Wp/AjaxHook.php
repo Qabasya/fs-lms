@@ -216,6 +216,8 @@ enum AjaxHook: string {
 	case GetWorkItemCandidates     = 'get_work_item_candidates';     // params: subject_key, collection, scope, search, source (subject|all|public)
 	case SaveWorkItems             = 'save_work_items';              // params: work_id, item_ids[] (степ-лист работы)
 	case SaveAssessmentItems       = 'save_assessment_items';        // params: assessment_id, item_ids[] (степ-лист контрольной)
+	case GetExamVariants = 'get_exam_variants';
+	case SaveExamVariant = 'save_exam_variant';
 	case GetTaskPreview            = 'get_task_preview';             // params: task_id, subject_key
 	case GetRefPreview             = 'get_ref_preview';              // params: ref_id, ref_type (work|assessment) → title + tasks[]
 	case CreateAssessmentTaskDraft = 'create_assessment_task_draft'; // params: subject_key, title
