@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { endTime, toDateTimeLocal, sessionsByDate, inPeriod, validateEventForm, seatOptions, resultStatusPillHtml, sessionPickerLabel } from '../../src/js/profile/exams/exam-common.js';
-import { progressPillHtml, conductActionsHtml, sessionLabel } from '../../src/js/profile/exams/exam-conduct.js';
+import { progressPillHtml, conductActionsHtml, sessionLabel, matchesConductResult } from '../../src/js/profile/exams/exam-conduct.js';
+
+test('очередь проверки различает ожидающие, готовые и утверждённые работы сеанса', () => {
+    for (const result_status of ['none', 'pending_review', 'ready', 'approved']) {
+        const row = { result_status };
+        assert.equal(matchesConductResult(row, 'all'), true);
+        for (const filter of ['pending_review', 'ready', 'approved']) {
+            assert.equal(matchesConductResult(row, filter), result_status === filter);
+        }
+    }
+});
 
 test('выбор сеанса содержит кабинет, местную дату, время и число записей', () => {
     const session = {date: '2026-03-12', time_start: '10:00', room_name: 'Кабинет 3', registered: 2};

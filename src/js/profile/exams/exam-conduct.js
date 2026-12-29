@@ -74,7 +74,7 @@ let api = null;
 let board = null;
 let sessionId = 0;
 // Фильтры списка (как в «Результатах»): кого показывать, поиск по ФИО, группа учеников, школа гостей. Работают на клиенте по строкам доски.
-const view = { audience: 'all', search: '', group: '', school: '' };
+const view = { audience: 'all', search: '', group: '', school: '', result: 'all' };
 let unregistered = []; // ученики направления без записи: показываются, пока в фильтре групп выбран пункт «Незаписавшиеся»
 let allSessions = false; // режим «Все сеансы»: список участников всего проведения; sessionId остаётся опорным сеансом
 let pendingDate = ''; // день сеанса до смены предмета: сервер ищет у нового предмета сеанс на тот же день
@@ -144,7 +144,7 @@ async function load() {
 
 /** Режим «Незаписавшиеся»: в фильтре групп выбран соответствующий пункт. */
 function unregisteredMode() {
-    return board?.can_manage_event !== false && UNREGISTERED === view.group;
+    return view.result === 'all' && board?.can_manage_event !== false && UNREGISTERED === view.group;
 }
 
 /** Список незаписавшихся учеников направления; вне режима не запрашивается. */
@@ -186,12 +186,25 @@ async function act(action, params, okText) {
 }
 
 function resetFilters() {
-    Object.assign(view, { audience: 'all', search: '', group: '', school: '' });
+    Object.assign(view, { audience: 'all', search: '', group: '', school: '', result: 'all' });
 }
 
 /** Строки доски под фильтрами списка. */
 function visibleRows() {
-    return board.rows.filter(r => rowMatches(r, view));
+    return board.rows.filter(r => rowMatches(r, view) && matchesConductResult(r, view.result));
+}
+
+export function matchesConductResult(row, result) {
+    return result === 'all' || row.result_status === result;
+}
+
+function reviewFiltersHtml() {
+    const tabs = [
+        ['all', 'Участники'], ['pending_review', 'На проверку'],
+        ['ready', 'Готовы к утверждению'], ['approved', 'Утверждены'],
+    ];
+    return `<div class="prof-seg exam-results-segs" role="tablist" aria-label="Этап работы">${tabs.map(([key, label]) =>
+        `<button type="button" role="tab" aria-selected="${view.result === key}" class="${view.result === key ? 'on' : ''}" data-result-view="${key}">${label}</button>`).join('')}</div>`;
 }
 
 /** Фильтры списка и панель действий — в одну строку: фильтры слева, кнопки справа. */
@@ -206,7 +219,7 @@ function filtersHtml() {
     return `<div class="exam-results-filters exam-conduct-filters">
         ${audienceSegHtml(view.audience)}
         ${searchHtml(view.audience, view.search, 'examConductSearch', true)}
-        ${groupSelectHtml(board.rows, view.audience, view.group, board.can_manage_event !== false)}
+        ${groupSelectHtml(board.rows, view.audience, view.group, board.can_manage_event !== false && view.result === 'all')}
         ${schoolSelectHtml(board.rows, view.audience, view.school)}
     </div>`;
 }
@@ -282,17 +295,18 @@ function render() {
                     ? `${ALL_SESSIONS_LABEL} · записано ${board.tiles.registered}`
                     : `${esc(fmtDate(s.date))} · ${esc(s.time_start)}–${esc(s.time_end)}${s.room_name ? ` · ${esc(s.room_name)}` : ''} · занято ${s.occupied} из ${s.capacity}`}</div>
             </div>
+            ${reviewFiltersHtml()}
             ${controlsHtml()}
-            ${unregisteredMode() ? '' : tilesHtml(tilesOf(visibleRows()))}
+            ${unregisteredMode() || view.result !== 'all' ? '' : tilesHtml(tilesOf(visibleRows()))}
             ${board.warnings.map(w => `<div class="sc-notice exam-notice">${esc(w)}</div>`).join('')}
             ${skippedListHtml(lastSkipped, id => board.rows.find(r => r.attempt_id === id)?.name)}
             ${unregisteredMode() ? unregisteredListHtml() : ''}
             ${unregisteredMode() ? '' : board.rows.length
                 ? (visibleRows().length
                     ? `<div class="pr-list">${visibleRows().map(rowHtml).join('')}</div>`
-                    : '<div class="exam-conduct-empty">Никого не найдено.</div>')
-                : (board.holds || []).length ? '' : `<div class="exam-conduct-empty">${allSessions ? 'На экзамен пока никто не записан.' : 'На этот сеанс пока никто не записан.'}</div>`}
-            ${!unregisteredMode() && (board.holds || []).length ? `<div class="exam-conduct-subtitle">Ожидают оплаты</div><div class="pr-list">${board.holds.map(holdRowHtml).join('')}</div>` : ''}
+                    : `<div class="exam-conduct-empty">${view.result === 'all' ? 'Никого не найдено.' : 'Нет работ в выбранном статусе.'}</div>`)
+                : view.result === 'all' && (board.holds || []).length ? '' : `<div class="exam-conduct-empty">${allSessions ? 'На экзамен пока никто не записан.' : 'На этот сеанс пока никто не записан.'}</div>`}
+            ${view.result === 'all' && !unregisteredMode() && (board.holds || []).length ? `<div class="exam-conduct-subtitle">Ожидают оплаты</div><div class="pr-list">${board.holds.map(holdRowHtml).join('')}</div>` : ''}
         </div>`;
     wire();
     if (null !== keepFocus) {
@@ -322,7 +336,7 @@ function toolbar() {
     const unreg = unregisteredMode();
     const approval = unreg ? '' : approvalToolbar();
     const exports = (unreg ? visibleUnregistered().length : visibleRows().length) ? exportButtonsHtml() : '';
-    const guest = participantButtonHtml();
+    const guest = view.result === 'all' ? participantButtonHtml() : '';
     if (!approval && !exports && !guest) { return ''; }
     return `<div class="exam-conduct-toolbar">${guest}${approval}${exports}</div>`;
 }
@@ -364,7 +378,7 @@ function wireSubject() {
         pendingDate = allSessions || !board ? '' : board.session.date;
         chosenSubject = key;
         sessionId = 0;
-        allSessions = true;
+        allSessions = view.result === 'all';
         resetSelection();
         load();
     });
@@ -543,6 +557,15 @@ function exportParams() {
 /* ── Действия ─────────────────────────────────────────────────────────── */
 function wire() {
     wireSubject();
+    root.querySelectorAll('[data-result-view]').forEach(button => button.addEventListener('click', () => {
+        view.result = button.dataset.resultView;
+        if (view.group === UNREGISTERED) view.group = '';
+        resetSelection();
+        if (allSessions && view.result !== 'all') {
+            allSessions = false;
+            load();
+        } else render();
+    }));
     root.querySelectorAll('.exam-conduct-filters [data-audience]').forEach(btn => btn.addEventListener('click', () => {
         view.audience = btn.dataset.audience;
         Object.assign(view, { group: '', school: '' });
@@ -557,7 +580,7 @@ function wire() {
     }));
     root.querySelector('[data-event]')?.addEventListener('change', e => {
         sessionId = Number(e.target.value);
-        allSessions = true;
+        allSessions = view.result === 'all';
         resetSelection();
         load();
     });
@@ -571,7 +594,7 @@ function wire() {
     if (sessionBtn) {
         sessionBtn.onclick = () => openCtxMenu(
             sessionBtn,
-            (board.can_all === false ? [] : [{ v: ALL_SESSIONS_VALUE, label: ALL_SESSIONS_LABEL, active: allSessions }])
+            (board.can_all === false || view.result !== 'all' ? [] : [{ v: ALL_SESSIONS_VALUE, label: ALL_SESSIONS_LABEL, active: allSessions }])
                 .concat(board.sessions.map(x => ({ v: String(x.id), label: sessionLabel(x), active: !allSessions && x.id === sessionId }))),
             v => {
                 const all = ALL_SESSIONS_VALUE === v;
