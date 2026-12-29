@@ -272,7 +272,7 @@ class DashboardService {
 			'today'    => $todayItems,
 			'week'     => $weekItems,
 			// Сеансы экзаменов — отдельным списком: в `today`/`week` их нет, счётчики занятий не меняются.
-			'exams'    => $this->examItems( $userId, $now, $today, $roomNames ),
+			'exams'    => $this->examItems( $userId, $now, $today, $roomNames, $allGroups ),
 			'worklist' => $worklist,
 			'groups'   => $groupCards,
 			'covering' => array_map(
@@ -296,7 +296,7 @@ class DashboardService {
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private function examItems( int $userId, string $now, string $today, array $roomNames ): array {
+	private function examItems( int $userId, string $now, string $today, array $roomNames, bool $allGroups ): array {
 		if ( ! user_can( $userId, Capability::ManageExams->value ) ) {
 			return array();
 		}
@@ -304,7 +304,7 @@ class DashboardService {
 		$base = new \DateTimeImmutable( $today );
 		$rows = $this->examSessions->listForTeacherBetween(
 			$userId,
-			$this->examGuard->isGlobal( $userId ),
+			$allGroups && $this->examGuard->isGlobal( $userId ),
 			$this->examTime->toUtc( $base->modify( '-14 days' )->format( 'Y-m-d' ) . ' 00:00:00' ),
 			$this->examTime->toUtc( $base->modify( '+60 days' )->format( 'Y-m-d' ) . ' 00:00:00' )
 		);

@@ -28,6 +28,13 @@ test('каждая зона открывает свои маршруты и оч
     assert.equal(learnUrl.href, 'https://lms.test/site/profile/?screen=journal');
 });
 
+test('офисные учебные экраны доступны в административной зоне и по старым адресам', () => {
+    const office = { ...manage, screens: ['manage-home', 'journal', 'substitutions'] };
+    assert.deepEqual(resolveProfileRoute({ manage: office }, config.screens, null, 'journal'), { zone: 'manage', screen: 'journal' });
+    assert.deepEqual(resolveProfileRoute({ learn, manage: office }, config.screens, 'manage', 'journal'), { zone: 'manage', screen: 'journal' });
+    assert.deepEqual(resolveProfileRoute({ learn, manage: office }, config.screens, null, 'substitutions'), { zone: 'manage', screen: 'substitutions' });
+});
+
 test('справочники сохраняют только разрешённый якорь и выбор архива', () => {
     const source = new URL('https://lms.test/site/profile/?tab=directories&subject_view=archived&gid=3#subjects');
     assert.equal(zoneUrl(source, 'manage', 'manage-settings', manageSettingsLocation(source)).href,

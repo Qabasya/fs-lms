@@ -169,6 +169,13 @@ final class TeacherProfileView implements ProfileViewInterface {
 		return array( 'nav' => $nav, 'screens' => $screens, 'examNav' => $examNav );
 	}
 
+	/** В преподавательской зоне даже совмещённая роль видит свои группы и замены. */
+	public function teachingGroups( ProfileContext $context ): array {
+		$rows = $this->assignedGroupRows( $context );
+		$groups = $this->groupList( $rows );
+		return array( 'groups' => $groups, 'ktpGroups' => $groups, 'coursesTaught' => $this->coursesTaught( $rows ) );
+	}
+
 	/** КТП методиста использует только разрешённые для назначения группы. */
 	public function planningConfig( ProfileContext $context ): array {
 		$courses = $this->coursePickerConfig( $context->wpUserId );

@@ -174,6 +174,7 @@ export const FS_LMS_API = {
             if (!action) {
                 return Promise.reject(new Error('FS_LMS_API: неизвестное действие "' + actionKey + '"'));
             }
+            if (block.requestParams) params = { ...params, ...block.requestParams };
             // Через объект (не по замыканию) — чтобы override window.FS_LMS_API.request работал.
             if (rules[actionKey] !== undefined) {
                 const rule = typeof rules[actionKey] === 'number' ? { ttl: rules[actionKey] } : rules[actionKey];
@@ -190,6 +191,7 @@ export const FS_LMS_API = {
             const action = resolve(actionKey);
             const rule   = rules[actionKey];
             if (!action || rule === undefined) { return; }
+            if (block.requestParams) params = { ...params, ...block.requestParams };
             const key   = cacheKey(action, params);
             const entry = cacheStore.get(key);
             const ttl   = typeof rule === 'number' ? rule : rule.ttl;

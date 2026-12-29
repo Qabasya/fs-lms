@@ -1,5 +1,5 @@
 import { esc } from './utils.js';
-import { icoHome, icoUsers, icoJournal, icoSliders, icoPrinter } from '../common/icons.js';
+import { icoHome, icoUsers, icoJournal, icoSliders, icoPrinter, icoCalendarBoard, icoSwap, icoClock, icoStar, icoDocCheck } from '../common/icons.js';
 
 const MANAGE_ICONS = {
     'manage-home': icoHome(),
@@ -7,6 +7,15 @@ const MANAGE_ICONS = {
     'manage-users': icoUsers(),
     'manage-logs': icoJournal(),
     'manage-print': icoPrinter(),
+    dashboard: icoCalendarBoard(),
+    substitutions: icoSwap(),
+    activity: icoClock(),
+    ranking: icoStar(),
+    'exam-conduct': icoCalendarBoard(),
+    'exam-plan': icoCalendarBoard(),
+    'exam-results': icoDocCheck(),
+    'exam-stats': icoStar(),
+    'exam-payments': icoDocCheck(),
 };
 
 export function sidebarItemContent(label, icon) {

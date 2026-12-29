@@ -22,14 +22,12 @@ final class ProfileNavigation {
 	public function zones( int $userId, array $screens, array $nav ): array {
 		$zones = array();
 		$roles = (array) ( get_userdata( $userId )->roles ?? array() );
-		$methodistOnly = $screens === array( 'ktp' ) && UserRole::hasMethodistRole( $roles ) && user_can( $userId, Capability::AuthorLmsCourses->value );
-		if ( array() !== $screens && ! $methodistOnly ) {
-			$label = match ( true ) {
-				in_array( UserRole::FSTeacher->value, $roles, true ) || in_array( 'administrator', $roles, true ) => 'Преподаватель',
-				$screens === array( 'ktp' ) => 'КТП и расписание',
-				default => 'Обучение',
-			};
-			$zones['learn'] = array( 'label' => $label, 'start' => $screens[0], 'nav' => $nav, 'screens' => $screens );
+		$teacher = in_array( UserRole::FSTeacher->value, $roles, true ) || in_array( 'administrator', $roles, true );
+		$learner = in_array( 'student-home', $screens, true ) || in_array( 'parent-home', $screens, true );
+		if ( array() !== $screens && ( $teacher || $learner ) ) {
+			$teacherScreens = $teacher ? array_values( array_diff( $screens, array( 'substitutions', 'exam-payments' ) ) ) : $screens;
+			$teacherNav = array_values( array_filter( $nav, static fn( array $item ): bool => in_array( $item['key'], $teacherScreens, true ) ) );
+			$zones['learn'] = array( 'label' => $teacher ? 'Преподаватель' : 'Обучение', 'start' => $teacherScreens[0], 'nav' => $teacherNav, 'screens' => $teacherScreens );
 		}
 		if ( UserRole::hasMethodistRole( $roles ) && user_can( $userId, Capability::AuthorLmsCourses->value ) ) {
 			$zones['methodist'] = array(
@@ -96,6 +94,24 @@ final class ProfileNavigation {
 				),
 			),
 		);
+		// Администратор платформы управляет учебным процессом из своей зоны.
+		if ( user_can( $userId, Capability::ManageLmsTeaching->value ) && in_array( 'groups', $screens, true ) ) {
+			$zones['manage']['screens'] = array_merge( $zones['manage']['screens'], $screens );
+			$labels = array( 'dashboard' => 'Учебное расписание', 'substitutions' => 'Замены', 'activity' => 'Активность', 'ranking' => 'Рейтинг' );
+			foreach ( $nav as $item ) {
+				if ( str_starts_with( $item['key'], 'exam-' ) ) {
+					$labels[ $item['key'] ] = $item['label'];
+				}
+			}
+			foreach ( $labels as $key => $label ) {
+				if ( in_array( $key, $screens, true ) ) {
+					$zones['manage']['nav'][] = array(
+						'key' => $key, 'label' => $label, 'external' => false,
+						'href' => (string) add_query_arg( array( 'zone' => 'manage', 'screen' => $key ), PageRoutes::UserProfile->url() ),
+					);
+				}
+			}
+		}
 		if ( $canReadUsers ) {
 			$zones['manage']['screens'][] = 'manage-users';
 			$zones['manage']['users'] = array(

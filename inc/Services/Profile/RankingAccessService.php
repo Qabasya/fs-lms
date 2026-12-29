@@ -37,13 +37,13 @@ class RankingAccessService {
 	}
 
 	/** Active directions, restricted to the teacher's own groups unless they manage the platform. */
-	public function subjectsFor( int $userId ): array {
+	public function subjectsFor( int $userId, bool $teacherView = false ): array {
 		$capability = $this->capabilityFor( $userId );
 		if ( null === $capability ) {
 			return array();
 		}
 		$owned = null;
-		if ( Capability::ManageLmsTeaching === $capability ) {
+		if ( $teacherView || Capability::ManageLmsTeaching === $capability ) {
 			$owned = array_fill_keys( array_map( static fn( object $group ): string => (string) $group->subject_key, $this->groups->findByTeacherId( $userId ) ), true );
 		}
 		$result = array();

@@ -108,10 +108,16 @@ class ProfileViewResolver {
 	 * @return array<string, mixed>
 	 */
 	public function jsConfig( int $wpUserId ): array {
-		$ctx    = $this->context( $wpUserId );
+		$ctx = $this->context( $wpUserId );
+		if ( ! in_array( $ctx->role, array( UserRole::FSOffice, UserRole::FSTeacher ), true ) && in_array( 'administrator', get_userdata( $wpUserId )->roles ?? array(), true ) ) {
+			$ctx = new ProfileContext( $ctx->wpUserId, $ctx->personId, UserRole::FSOffice, $ctx->personId, false, array(), $ctx->person );
+		}
 		$config = $this->baseConfig( $wpUserId, $ctx );
 		$config['profileUrl'] = PageRoutes::UserProfile->url();
 		$config['zones'] = $this->navigation->zones( $wpUserId, $config['screens'], array_merge( $config['nav'], $config['examNav'] ?? array() ) );
+		if ( isset( $config['zones']['learn'] ) && in_array( 'dashboard', $config['zones']['learn']['screens'], true ) ) {
+			$config['zones']['learn']['teaching'] = $this->teacherView->teachingGroups( $ctx );
+		}
 		if ( isset( $config['zones']['methodist'] ) ) {
 			$config['zones']['methodist'] += $this->teacherView->builderConfig( $ctx );
 			$config['zones']['methodist']['planning'] = $this->teacherView->planningConfig( $ctx );
@@ -204,6 +210,12 @@ class ProfileViewResolver {
 	private function baseConfig( int $wpUserId, ProfileContext $ctx ): array {
 		$view  = $this->viewFor( $ctx->role );
 		$built = $view ? $view->build( $ctx ) : array( 'nav' => array(), 'screens' => array() );
+		$roles = get_userdata( $wpUserId )->roles ?? array();
+		if ( UserRole::FSOffice !== $ctx->role && $this->navigation->canManage( $wpUserId ) && ( UserRole::FSTeacher === $ctx->role || in_array( 'administrator', $roles, true ) ) ) {
+			$office = new ProfileContext( $ctx->wpUserId, $ctx->personId, UserRole::FSOffice, $ctx->subjectPersonId, $ctx->readOnly, $ctx->children, $ctx->person );
+			$built = $this->teacherView->build( $office );
+		}
+
 
 		if ( UserRole::FSStudent === $ctx->role && ( null === $ctx->personId || array() === $this->rankingAccess->learnerSubjectsFor( $ctx->personId ) ) ) {
 			$built['nav'] = array_values( array_filter( $built['nav'], static fn( array $item ): bool => 'student-ranking' !== $item['key'] ) );

@@ -17,6 +17,16 @@ function stubTransport(responses = {}) {
     return calls;
 }
 
+test('объём данных зоны входит в параметры и ключ кеша', async () => {
+    const calls = stubTransport({ get_thing: (_count, params) => params.teacher_view || 0 });
+    const office = FS_LMS_API.createApi(block, { cache: { getThing: 10000 } });
+    const teacher = FS_LMS_API.createApi({ ...block, requestParams: { teacher_view: 1 } }, { cache: { getThing: 10000 } });
+    assert.equal(await office('getThing', { id: 1 }), 0);
+    assert.equal(await teacher('getThing', { id: 1 }), 1);
+    assert.equal(await teacher('getThing', { id: 1, teacher_view: 0 }), 1);
+    assert.equal(calls.length, 2);
+});
+
 test('повторное чтение с теми же параметрами берётся из кеша', async () => {
     const calls = stubTransport();
     const api = FS_LMS_API.createApi(block, { cache: { getThing: 10000 } });

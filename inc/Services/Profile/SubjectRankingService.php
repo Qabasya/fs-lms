@@ -38,8 +38,8 @@ class SubjectRankingService {
 	 * @throws \DomainException        The staff member cannot view this subject.
 	 * @throws \InvalidArgumentException The group does not belong to this direction / the period is not selectable.
 	 */
-	public function build( int $userId, string $subject, int $groupId = 0, string $periodFrom = '' ): array {
-		return $this->buildWith( $this->access->subjectsFor( $userId ), $subject, $groupId, $periodFrom );
+	public function build( int $userId, string $subject, int $groupId = 0, string $periodFrom = '', bool $teacherView = false ): array {
+		return $this->buildWith( $this->access->subjectsFor( $userId, $teacherView ), $subject, $groupId, $periodFrom );
 	}
 
 	/**

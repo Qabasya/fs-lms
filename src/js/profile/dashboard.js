@@ -52,9 +52,13 @@ export function renderDashboard(r, handlers) {
 
 async function load() {
     root.innerHTML = `<div class="prof-dash"><div class="rev-loading">Загрузка…</div></div>`;
+    const requested = state;
     try {
-        state.data = await api('getDashboard', {});
+        const data = await api('getDashboard', {});
+        if (state !== requested) return;
+        state.data = data;
     } catch (e) {
+        if (state !== requested) return;
         root.innerHTML = emptyHtml('Не удалось загрузить', e.message);
         return;
     }

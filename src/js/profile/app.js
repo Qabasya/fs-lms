@@ -203,6 +203,7 @@ const ROLE_LABELS = {
 };
 
 let cfg;
+let baseProfile;
 let zones;
 let activeZone;
 let builder;
@@ -236,19 +237,16 @@ function rebuildSidebar() {
 }
 
 
-/* #15-C: свёрнутость секций сайдбара + фильтр «Мои курсы» (module-level, как
-   mod.collapsed в course-builder.js — флаг переживает re-render buildSidebar()). */
-/* «Мои группы» и «Мои курсы» есть только у преподавателей/методистов/админов
-   (у учеников и родителей секций нет) — у них по умолчанию свёрнуты. */
-const sidebarState = { navCollapsed: false, examsCollapsed: true, groupsCollapsed: true, coursesCollapsed: true, builderCollapsed: false, courseFilter: '', groupFilter: '' };
-
-/* Свёрнутость секций сайдбара переживает перезагрузку: хранится только булевы флаги секций, фильтр курсов не запоминается. */
+const sectionDefaults = { navCollapsed: false, examsCollapsed: true, groupsCollapsed: true, builderCollapsed: false };
+const sidebarState = { ...sectionDefaults, groupFilter: '' };
+const zoneGroupFilters = new Map();
 const SECTIONS_KEY = 'fsProfileSections';
-const SECTION_FLAGS = ['navCollapsed', 'examsCollapsed', 'groupsCollapsed', 'coursesCollapsed', 'builderCollapsed'];
+const SECTION_FLAGS = Object.keys(sectionDefaults);
 
-function restoreSections() {
+function restoreSections(zone) {
+    Object.assign(sidebarState, sectionDefaults, { groupFilter: zoneGroupFilters.get(zone) || '' });
     try {
-        const stored = localStorage.getItem(profilePreferenceKey(SECTIONS_KEY, 'learn')) ?? localStorage.getItem(SECTIONS_KEY);
+        const stored = localStorage.getItem(profilePreferenceKey(SECTIONS_KEY, zone)) ?? (zone === 'learn' ? localStorage.getItem(SECTIONS_KEY) : null);
         const saved = JSON.parse(stored || '{}') || {};
         SECTION_FLAGS.forEach(key => { if ('boolean' === typeof saved[key]) { sidebarState[key] = saved[key]; } });
     } catch { /* браузер без хранилища — остаются значения по умолчанию */ }
@@ -256,7 +254,7 @@ function restoreSections() {
 
 function saveSections() {
     try {
-        localStorage.setItem(profilePreferenceKey(SECTIONS_KEY, 'learn'), JSON.stringify(Object.fromEntries(SECTION_FLAGS.map(key => [key, sidebarState[key]]))));
+        localStorage.setItem(profilePreferenceKey(SECTIONS_KEY, activeZone), JSON.stringify(Object.fromEntries(SECTION_FLAGS.map(key => [key, sidebarState[key]]))));
     } catch { /* приватный режим — без памяти */ }
 }
 const COURSE_SEARCH_THRESHOLD = 6;
@@ -279,14 +277,14 @@ function closeMenuOnMobile() {
    `screen=<parent>&submission=ID`, чтобы перезагрузка открыла ту же проверку. */
 function syncUrl(screen, extra) {
     if (screen === 'course-builder') return;
-    if (manageScreens().includes(screen)) {
+    if (screen.startsWith('manage-') && manageScreens().includes(screen)) {
         const url = zoneUrl(cfg.profileUrl || window.location.href, 'manage', screen);
         window.history.replaceState(window.history.state, '', url);
         return;
     }
     if (!zoneScreens(zones, cfg.screens, activeZone).includes(screen)) return;
     const url = new URL(window.location.href);
-    if (activeZone === 'methodist') url.searchParams.set('zone', activeZone);
+    if (activeZone !== 'learn') url.searchParams.set('zone', activeZone);
     else if (['manage', 'methodist'].includes(url.searchParams.get('zone'))) url.searchParams.delete('zone');
     url.searchParams.set('screen', screen);
     url.searchParams.delete('course');
@@ -317,13 +315,15 @@ function trackScreen(screen) {
 }
 
 function go(screen, context = null, requestedZone = restoringRoute ? routeFromLocation(new URLSearchParams(window.location.search)).zone : activeZone) {
-    if (context) requestedZone = 'learn';
-    const zone = ['work-review', 'exam-review'].includes(screen) ? activeZone : resolveProfileRoute(zones, cfg.screens, zoneScreens(zones, cfg.screens, requestedZone).includes(screen) ? requestedZone : null, screen).zone;
+    const zone = ['work-review', 'exam-review'].includes(screen) ? requestedZone : resolveProfileRoute(zones, baseProfile.screens, zoneScreens(zones, baseProfile.screens, requestedZone).includes(screen) ? requestedZone : null, screen).zone;
     if (!zones[zone] || (!['work-review', 'exam-review'].includes(screen) && !zoneScreens(zones, cfg.screens, zone).includes(screen))) return;
     groupContext = context;
     const changingZone = Boolean(activeZone && zone !== activeZone);
     const previous = document.querySelector('.prof-screen.active');
     if (changingZone) {
+        zoneGroupFilters.set(activeZone, sidebarState.groupFilter);
+        stopGroupWorks();
+        pausePassedWorks();
         if (previous) zonePositions.set(activeZone, { node: previous, scrollTop: previous.scrollTop, focus: document.activeElement });
         if (!restoringRoute) {
             zoneLocations.set(activeZone, window.location.href);
@@ -361,6 +361,8 @@ function go(screen, context = null, requestedZone = restoringRoute ? routeFromLo
     }
     if (activeZone !== zone) {
         activeZone = zone;
+        applyZoneConfig(zone);
+        restoreSections(zone);
         rebuildSidebar();
         restoreCollapse();
     }
@@ -507,17 +509,19 @@ function renderGroupTabs(context) {
 }
 
 function openGroupTab(gid, key, date = '', opts = {}) {
-    const storageKey = profilePreferenceKey('fsProfileGroupTab:' + gid, 'learn');
-    let remembered = rememberedGroupTabs.get(String(gid));
+    const scope = restoringRoute ? routeFromLocation(new URLSearchParams(window.location.search)).zone : activeZone;
+    const storageKey = profilePreferenceKey('fsProfileGroupTab:' + gid, scope);
+    let remembered = rememberedGroupTabs.get(storageKey);
     try { remembered ||= sessionStorage.getItem(storageKey); } catch { /* storage unavailable */ }
     const context = groupTabRoute(cfg, gid, key, remembered);
     if (!context) { toast('Группа или вкладка недоступна', 'error'); return; }
     const { group, tab } = context;
-    rememberedGroupTabs.set(String(group.id), tab.key);
+    rememberedGroupTabs.set(storageKey, tab.key);
     try { sessionStorage.setItem(storageKey, tab.key); } catch { /* storage unavailable */ }
     if (!restoringRoute && !opts.reuse && (groupContext?.group.id !== group.id || groupContext?.tab.key !== tab.key)) {
         const url = new URL(window.location.href);
-        url.searchParams.delete('zone');
+        if (scope === 'manage') url.searchParams.set('zone', scope);
+        else url.searchParams.delete('zone');
         url.searchParams.set('screen', tab.screen);
         url.searchParams.set('gid', group.id);
         url.searchParams.set('group_tab', tab.key);
@@ -525,7 +529,7 @@ function openGroupTab(gid, key, date = '', opts = {}) {
         url.searchParams.delete('attempt');
         if (url.href !== window.location.href) window.history.pushState(null, '', url);
     }
-    go(tab.screen, context);
+    go(tab.screen, context, scope);
     const url = new URL(window.location.href);
     url.searchParams.set('screen', tab.screen);
     url.searchParams.set('gid', group.id);
@@ -573,13 +577,6 @@ function groupItemsHtml() {
         </div>`).join('');
 }
 
-function wireCourseItems() {
-    document.querySelectorAll('.prof-course-item').forEach(el =>
-        el.addEventListener('click', () => openCoursePage(el.dataset.course)));
-}
-
-/* Tasks.md З4: клик по курсу в сайдбаре открывает страницу курса (модули и
-   уроки, как у ученика, без прогресса) — урок оттуда открывается в плеере. */
 function openCoursePage(courseId) {
     document.querySelectorAll('.prof-course-item').forEach(el =>
         el.classList.toggle('active', String(el.dataset.course) === String(courseId)));
@@ -606,25 +603,6 @@ function sectionBody(stateKey, html) {
     </div>`;
 }
 
-function filteredCourses() {
-    const q = sidebarState.courseFilter.trim().toLowerCase();
-    const list = cfg.coursesTaught || [];
-    if (!q) { return list; }
-    return list.filter(c => c.title.toLowerCase().includes(q));
-}
-
-function courseItemsHtml() {
-    const list = filteredCourses();
-    if (!list.length) { return '<div class="prof-side-empty">Ничего не найдено.</div>'; }
-    return list.map(c => `
-        <div class="prof-course-item ${subjectColorClass(c.subject_key)}" data-course="${c.id}">
-            ${chipHtml('prof-group-chip', c.subject_key, c.title, null, c.avatar)}
-            <div class="prof-group-meta">
-                <div class="prof-group-name">${esc(c.title)}</div>
-            </div>
-        </div>`).join('');
-}
-
 /* ── Sidebar (built from role config) ────────────────────────────────── */
 function buildSidebar() {
     const nav = document.getElementById('profNav');
@@ -638,7 +616,7 @@ function buildSidebar() {
             return `<a class="prof-nav-item${active ? ' active' : ''}" data-methodist-route="${esc(item.key)}" href="${esc(href)}"${active ? ' aria-current="page"' : ''}>${sidebarItemContent(item.label, item.key === 'ktp' ? icoCalendarBoard(18) : icoBook(18))}</a>`;
         }).join('')
             + (planning ? '' : sectionHeader('Курсы', 'builderCollapsed') + sectionBody('builderCollapsed', '<div id="profBuilderList"></div>') + '<div id="profLessonLibrary"></div>')
-        : manageSidebarHtml(zones.manage.nav));
+        : manageSidebarHtml(zones.manage.nav) + groupSidebarHtml('Группы'));
 
     if (document.getElementById('profUserGear')) return;
     const user = document.getElementById('profUser');
@@ -662,23 +640,8 @@ function learnSidebarHtml() {
     let html = `<nav aria-label="Разделы обучения"><div class="prof-nav-label">Меню</div><div data-menu-block="main">${orderedMenu(cfg.nav, menuLayout, menuEditing, canHideMenu(cfg.role))
         .map(item => menuItemHtml(item, NAV_ICONS[item.key] || '', menuEditing, canHideMenu(cfg.role))).join('')}</div></nav>`;
 
-    if (cfg.screens.includes('groups') && cfg.groups && cfg.groups.length) {
-        html += sectionHeader('Мои группы', 'groupsCollapsed');
-        const search = cfg.groups.length > COURSE_SEARCH_THRESHOLD
-            ? `<div class="prof-side-search"><input type="text" id="profGroupFilter" placeholder="Поиск группы…" value="${esc(sidebarState.groupFilter)}"></div>`
-            : '';
-        html += sectionBody('groupsCollapsed', `${search}<div id="profGroupsList">${groupItemsHtml()}</div>`);
-    }
+    html += groupSidebarHtml('Мои группы');
 
-    if (cfg.coursesTaught && cfg.coursesTaught.length) {
-        html += sectionHeader('Мои курсы', 'coursesCollapsed');
-        const search = cfg.coursesTaught.length > COURSE_SEARCH_THRESHOLD
-            ? `<div class="prof-side-search">
-                    <input type="text" id="profCourseFilter" placeholder="Поиск курса…" value="${esc(sidebarState.courseFilter)}">
-                </div>`
-            : '';
-        html += sectionBody('coursesCollapsed', `${search}<div id="profCoursesList">${courseItemsHtml()}</div>`);
-    }
     // «Мои экзамены» сотрудника: своя секция последней в сайдбаре (после групп и курсов); пункты приходят по праву (cfg.examNav), без пунктов секции нет.
     if (cfg.examNav && cfg.examNav.length) {
         html += sectionHeader('Мои экзамены', 'examsCollapsed');
@@ -689,13 +652,21 @@ function learnSidebarHtml() {
     return html;
 }
 
+function groupSidebarHtml(label) {
+    if (!cfg.screens.includes('groups') || !cfg.groups?.length) return '';
+    const search = cfg.groups.length > COURSE_SEARCH_THRESHOLD
+        ? `<div class="prof-side-search"><input type="text" id="profGroupFilter" placeholder="Поиск группы…" value="${esc(sidebarState.groupFilter)}"></div>`
+        : '';
+    return sectionHeader(label, 'groupsCollapsed') + sectionBody('groupsCollapsed', `${search}<div id="profGroupsList">${groupItemsHtml()}</div>`);
+}
+
 /* ── Stage (sections + screen mount) ─────────────────────────────────── */
 function buildStage() {
     const stage = document.getElementById('profStage');
     if (!stage) return;
     // work-review (D2) — не в cfg.screens (открывается только программно из
     // Сводки/«Работ»), но секция в DOM нужна всегда, наравне с остальными.
-    const screens = [...new Set(Object.keys(zones).flatMap(zone => zoneScreens(zones, cfg.screens, zone)))];
+    const screens = [...new Set(Object.keys(zones).flatMap(zone => zoneScreens(zones, baseProfile.screens, zone)))];
     stage.insertAdjacentHTML('beforebegin', '<nav id="profGroupTabs" class="prof-group-tabs" aria-label="Разделы группы" hidden></nav>');
     stage.innerHTML = screens.map(key =>
         `<section class="prof-screen" data-screen="${esc(key)}"></section>`).join('')
@@ -707,7 +678,7 @@ function mountScreen(key) {
     if (!zoneScreens(zones, cfg.screens, activeZone).includes(key)) return;
     const root = document.querySelector(`.prof-screen[data-screen="${key}"]`);
     if (!root || !SCREENS[key]) return;
-    if (key === 'ktp' && (root.dataset.zone !== activeZone || (activeZone === 'methodist' && restoringRoute))) delete root.dataset.mounted;
+    if (root.dataset.zone !== activeZone || (key === 'ktp' && activeZone === 'methodist' && restoringRoute)) delete root.dataset.mounted;
     if (root.dataset.mounted) {
         if (key === 'manage-settings') cleanupManageSettings?.route?.(new URL(window.location.href));
         if (key === 'manage-users') cleanupManageUsers?.route?.(new URL(window.location.href));
@@ -808,7 +779,6 @@ function wireSidebar() {
         restoreProfileRoute();
     }));
     wireGroupItems();
-    wireCourseItems();
 
     document.querySelectorAll('[data-toggle-section]').forEach(el => {
         const toggle = () => {
@@ -832,16 +802,6 @@ function wireSidebar() {
             sidebarState.groupFilter = groupFilter.value;
             const list = document.getElementById('profGroupsList');
             if (list) { list.innerHTML = groupItemsHtml(); wireGroupItems(); }
-        });
-    }
-
-    const courseFilter = document.getElementById('profCourseFilter');
-    if (courseFilter) {
-        courseFilter.addEventListener('input', () => {
-            sidebarState.courseFilter = courseFilter.value;
-            // Обновляем только список курсов — иначе поиск теряет фокус на каждый символ.
-            const list = document.getElementById('profCoursesList');
-            if (list) { list.innerHTML = courseItemsHtml(); wireCourseItems(); }
         });
     }
 
@@ -956,18 +916,40 @@ function manageScreens() {
 }
 
 function routeFromLocation(params) {
-    return resolveProfileRoute(zones, cfg.screens, params.get('zone'), canonicalScreen(params.get('screen')));
+    const screen = canonicalScreen(params.get('screen'));
+    let zone = params.get('zone');
+    const gid = params.get('gid') || params.get('ktp_g') || params.get('journal_g') || params.get('works_g') || params.get('summary_g');
+    if (!zone && gid && zones.learn?.teaching && zones.manage?.screens.includes(screen)
+        && !zones.learn.teaching.groups.some(group => String(group.id) === gid)
+        && baseProfile.groups?.some(group => String(group.id) === gid)) zone = 'manage';
+    return resolveProfileRoute(zones, baseProfile.screens, zone, screen);
+}
+
+function applyZoneConfig(zone) {
+    const screens = zoneScreens(zones, baseProfile.screens, zone);
+    const teaching = zones[zone]?.teaching;
+    cfg = { ...baseProfile, ...teaching, screens };
+    if (teaching) {
+        for (const key of ['dashboard', 'summary', 'works', 'ranking']) {
+            if (cfg[key]) cfg[key] = { ...cfg[key], requestParams: { teacher_view: 1 } };
+        }
+        if (cfg.ranking) cfg.ranking.subjects = cfg.ranking.subjects.filter(subject => teaching.groups.some(group => group.subject_key === subject.key));
+    }
+    cfg.nav = baseProfile.nav.filter(item => screens.includes(item.key));
+    cfg.examNav = (baseProfile.examNav || []).filter(item => screens.includes(item.key));
+    window.fsProfile = cfg;
 }
 
 export function initProfile() {
-    cfg = { screens: [], nav: [], ...(window.fsProfile || defaultConfig()) };
-    restoreSections();
+    cfg = baseProfile = { screens: [], nav: [], ...(window.fsProfile || defaultConfig()) };
     zones = profileZones(cfg);
     if (!Object.keys(zones).length) {
         document.getElementById('profStage')?.append('Для вашей учётной записи нет доступных разделов кабинета.');
         return;
     }
     activeZone = routeFromLocation(new URLSearchParams(window.location.search)).zone;
+    applyZoneConfig(activeZone);
+    restoreSections(activeZone);
 
     menuLayout = {menuOrder: [...(cfg.homeLayout?.layout?.menuOrder || [])], menuHidden: canHideMenu(cfg.role) ? [...(cfg.homeLayout?.layout?.menuHidden || [])] : []};
     document.addEventListener('fs-profile-menu-done', () => { menuEditing = false; rebuildSidebar(); });
@@ -1003,7 +985,7 @@ function restoreProfileRoute() {
     const route = routeFromLocation(params);
     const remembered = zoneLocations.get(route.zone) === url.href;
     if (!route.screen) return;
-    if (route.zone === 'manage') {
+    if (route.zone === 'manage' && route.screen.startsWith('manage-')) {
         const canonical = zoneUrl(cfg.profileUrl || url.href, 'manage', route.screen, route.screen === 'manage-logs' ? manageLogsLocation(url) : route.screen === 'manage-users' ? manageUsersLocation(url) : manageSettingsLocation(url));
         if (url.href !== canonical.href) window.history.replaceState(window.history.state, '', canonical);
     } else {
@@ -1014,22 +996,23 @@ function restoreProfileRoute() {
             url.searchParams.delete('lesson');
             toast('Раздел «Методист» недоступен', 'error');
         }
-        if (params.get('zone') === 'manage') {
+        if (params.get('zone') === 'manage' && route.zone !== 'manage') {
             url.searchParams.delete('zone');
             toast('Раздел «Управление» недоступен', 'error');
         }
-        if (route.zone === 'methodist') url.searchParams.set('zone', 'methodist');
+        if (route.zone !== 'learn') url.searchParams.set('zone', route.zone);
         url.searchParams.set('screen', route.screen);
         if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
     }
 
     restoringRoute = true;
+    applyZoneConfig(route.zone);
     try {
         if (route.zone === 'methodist') {
             go(route.screen, null, route.zone);
             if (route.screen === 'course-builder') builder.route(params.get('course'), params.get('view'), params.get('lesson'));
             else if (route.screen === 'ktp' && params.get('gid')) selectKtpGroup(params.get('gid'), params.get('date') || '', false, positiveIdParam(params.get('ktp_l')));
-        } else if (route.zone === 'manage') go(route.screen);
+        } else if (route.zone === 'manage' && route.screen.startsWith('manage-')) go(route.screen);
         else if (remembered && !params.get('group_tab')) go(zonePositions.get(route.zone)?.node.dataset.screen || route.screen);
         else openLearnRoute(params, route.screen);
     } finally {

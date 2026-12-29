@@ -13,6 +13,7 @@ use Inc\Services\Profile\DashboardService;
 use Inc\Services\Profile\HomeLayoutService;
 use Inc\Shared\Traits\AjaxResponse;
 use Inc\Shared\Traits\Authorizer;
+use Inc\Shared\Traits\Sanitizer;
 
 /**
  * AJAX «Главной» кабинета (Эпик 6): кросс-групповой агрегат текущего пользователя.
@@ -23,6 +24,7 @@ class DashboardCallbacks extends BaseController {
 
 	use AjaxResponse;
 	use Authorizer;
+	use Sanitizer;
 
 	public function __construct(
 		private readonly DashboardService $service,
@@ -35,7 +37,7 @@ class DashboardCallbacks extends BaseController {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 
 		$userId   = get_current_user_id();
-		$isOffice = user_can( $userId, Capability::ManageLmsPlatform->value );
+		$isOffice = ! $this->sanitizeBool( 'teacher_view' ) && user_can( $userId, Capability::ManageLmsPlatform->value );
 
 		$data = $this->service->build( $userId, $isOffice );
 

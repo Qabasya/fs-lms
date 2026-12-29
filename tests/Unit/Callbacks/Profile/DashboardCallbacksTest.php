@@ -38,6 +38,18 @@ class DashboardCallbacksTest extends TestCase {
 		self::assertSame( array( 'tiles', 'schedule', 'attention' ), $r->payload['home_layout']['sections'] );
 	}
 
+	public function test_office_can_request_own_teaching_dashboard(): void {
+		$GLOBALS['_fs_test_user_id'] = 7;
+		$GLOBALS['_test_user_can'][7][Capability::ManageLmsPlatform->value] = true;
+		$this->service->expects( self::once() )->method( 'build' )->with( 7, false )->willReturn( array() );
+		$_POST = array( 'teacher_view' => '1' );
+		try {
+			self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxGetProfileDashboard() )->success );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][7], $GLOBALS['_fs_test_user_id'] );
+		}
+	}
+
 	#[DataProvider( 'rolesForMissingTopic' )]
 	public function test_missing_topic_alert_requires_plugin_admin_role( array $roles, bool $isOffice, array $expectedKinds ): void {
 		$user = new \WP_User();

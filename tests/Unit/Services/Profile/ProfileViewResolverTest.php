@@ -102,6 +102,31 @@ class ProfileViewResolverTest extends TestCase {
 		}
 	}
 
+	public function test_office_has_one_workplace_and_teacher_scope_uses_assigned_groups(): void {
+		$groups = $this->createStub( GroupsRepository::class );
+		$own = (object) array( 'id' => 1, 'name' => 'Own', 'subject_key' => 'inf' );
+		$other = (object) array( 'id' => 2, 'name' => 'Other', 'subject_key' => 'math' );
+		$groups->method( 'findAll' )->willReturn( array( $own, $other ) );
+		$groups->method( 'findByTeacherId' )->willReturn( array( $own ) );
+		$resolver = $this->resolverFor( UserRole::FSOffice, builderGroups: $groups );
+		try {
+			$GLOBALS['_test_user_can'][21] = array( Capability::ManageLmsPlatform->value => true, Capability::ManageLmsTeaching->value => true );
+			$config = $resolver->jsConfig( 21 );
+			self::assertSame( array( 'manage' ), array_keys( $config['zones'] ) );
+			self::assertContains( 'substitutions', $config['zones']['manage']['screens'] );
+			self::assertContains( 'journal', $config['zones']['manage']['screens'] );
+			self::assertSame( array( 1, 2 ), array_column( $config['groups'], 'id' ) );
+			$GLOBALS['_fs_test_userdata'][21]->roles[] = UserRole::FSTeacher->value;
+			$config = $resolver->jsConfig( 21 );
+			self::assertSame( array( 'learn', 'manage' ), array_keys( $config['zones'] ) );
+			self::assertNotContains( 'substitutions', $config['zones']['learn']['screens'] );
+			self::assertSame( array( 1 ), array_column( $config['zones']['learn']['teaching']['groups'], 'id' ) );
+			self::assertSame( array( 1, 2 ), array_column( $config['groups'], 'id' ) );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][21], $GLOBALS['_fs_test_userdata'] );
+		}
+	}
+
 	public function test_methodist_zone_requires_role_and_authoring_capability(): void {
 		$resolver = $this->resolverFor( UserRole::FSTeacher );
 		try {

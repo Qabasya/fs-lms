@@ -45,7 +45,7 @@ class RankingCallbacks extends BaseController {
 		try {
 			if ( null !== $capability ) {
 				$this->authorize( Nonce::SaveSchedule, $capability );
-				$this->success( $this->ranking->build( $userId, $this->sanitizeKey( 'subject_key' ), $this->sanitizeInt( 'group_id' ), $this->sanitizeText( 'period_from' ) ) );
+				$this->success( $this->ranking->build( $userId, $this->sanitizeKey( 'subject_key' ), $this->sanitizeInt( 'group_id' ), $this->sanitizeText( 'period_from' ), $this->sanitizeBool( 'teacher_view' ) ) );
 			}
 
 			Nonce::LearnerProfile->verify();
