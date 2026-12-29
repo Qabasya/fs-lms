@@ -43,6 +43,10 @@ class CourseManager {
 		return $id;
 	}
 
+	public function onlineSource( int $courseId ): int {
+		return (int) $this->posts->getMeta( $courseId, PostMetaName::CourseOnlineSource->value );
+	}
+
 	public function update( int $courseId, CourseDTO $dto ): bool {
 		$updated = $this->posts->update(
 			$courseId,

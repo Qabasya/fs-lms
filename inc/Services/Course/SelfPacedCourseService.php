@@ -46,7 +46,8 @@ class SelfPacedCourseService {
 	}
 
 	public function canEditAccess( CourseDTO $course, int $userId ): bool {
-		return user_can( $userId, Capability::AssignGroupCourses->value )
+		return 0 === $this->courses->onlineSource( $course->id )
+			&& user_can( $userId, Capability::AssignGroupCourses->value )
 			&& ( $this->authorAccess->mode( $course, $userId )?->canEdit() ?? false );
 	}
 

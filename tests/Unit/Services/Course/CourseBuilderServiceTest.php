@@ -101,6 +101,22 @@ class CourseBuilderServiceTest extends TestCase {
 		);
 	}
 
+	public function test_online_draft_copies_only_selected_lessons_in_source_order(): void {
+		$this->seedCourse( 1, 'inf', array(
+			array( 'id' => 'm1', 'title' => 'Первый', 'lesson_ids' => array( 10, 11 ) ),
+			array( 'id' => 'm2', 'title' => 'Второй', 'lesson_ids' => array( 12 ) ),
+		) );
+		$this->seedLesson( 110, 'inf', array() );
+		$this->seedLesson( 112, 'inf', array() );
+		$this->cloneService->expects( self::once() )->method( 'importLessons' )->with( array( 10, 12 ), 'inf' )->willReturn( array( 'lessons' => array( 10 => 110, 12 => 112 ) ) );
+		$id = $this->service->createOnlineDraft( 1, array( 12, 10 ), 'Онлайн', 'request-key-123456' );
+		self::assertSame( 1, $this->courses->onlineSource( $id ) );
+		self::assertSame( array( 110, 112 ), $this->courses->get( $id )->lessonIds() );
+		self::assertSame( array( 10, 11, 12 ), $this->courses->get( 1 )->lessonIds() );
+		self::assertSame( 'draft', $this->courses->get( $id )->status );
+		self::assertSame( $id, $this->service->createOnlineDraft( 1, array( 10, 12 ), 'Онлайн', 'request-key-123456' ) );
+	}
+
 	public function test_sections_survive_legacy_structure_save_and_can_be_removed(): void {
 		$module = array( 'id' => 'm1', 'title' => 'M', 'lesson_ids' => array() );
 		$sections = array( array( 'id' => 'sec1', 'title' => 'Раздел' ) );

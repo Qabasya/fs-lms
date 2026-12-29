@@ -66,6 +66,9 @@ class SelfPacedContentGuard {
 	/** Check persisted content before publication. */
 	public function assertPublication( int $id ): void {
 		$post = $this->posts->get( $id );
+		if ( null !== $post && PostTypeResolver::isCoursePostType( $post->post_type ) && (int) $this->posts->getMeta( $id, PostMetaName::CourseOnlineSource->value ) > 0 ) {
+			throw new \InvalidArgumentException( 'Для онлайн-программы нужен отдельный выпуск.' );
+		}
 		if ( null !== $post && PostTypeResolver::isCoursePostType( $post->post_type ) && $this->posts->getMeta( $id, PostMetaName::CourseSelfPacedEnabled->value ) ) {
 			$this->inspect( CourseDTO::fromPost( $post, $this->meta( $id, 0, '', null ) ) );
 		}
@@ -73,6 +76,9 @@ class SelfPacedContentGuard {
 
 	/** Validate a metadata candidate before WordPress writes it, including importer writes. */
 	public function assertMetadata( int $postId, string $key, mixed $value, ?array $candidateTerms = null ): void {
+		if ( PostMetaName::CourseSelfPacedEnabled->value === $key && $value && (int) $this->posts->getMeta( $postId, PostMetaName::CourseOnlineSource->value ) > 0 ) {
+			throw new \InvalidArgumentException( 'Онлайн-программа не назначается учебной группе.' );
+		}
 		if ( ! in_array( $key, array( PostMetaName::Meta->value, PostMetaName::TemplateType->value, PostMetaName::CourseSelfPacedEnabled->value ), true ) ) {
 			return;
 		}

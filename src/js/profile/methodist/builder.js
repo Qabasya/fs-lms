@@ -99,7 +99,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 showLibrary(true);
             };
         }
-        nav.innerHTML = courses.map(c => button('open', '<span>' + esc(c.title) + (c.access_mode && c.access_mode !== 'owner' ? '<small>' + esc(c.author_name || '') + ' · ' + (c.access_mode === 'view' ? 'Только чтение' : 'Полный доступ') + '</small>' : '') + '</span>', c.id,
+        nav.innerHTML = courses.map(c => button('open', '<span>' + esc(c.title) + (c.online_source_id ? '<small>Онлайн-программа</small>' : '') + (c.access_mode && c.access_mode !== 'owner' ? '<small>' + esc(c.author_name || '') + ' · ' + (c.access_mode === 'view' ? 'Только чтение' : 'Полный доступ') + '</small>' : '') + '</span>', c.id,
             'mc-side '+(!libraryActive && course?.id === c.id ? 'mc-selected' : ''), c.title)).join('') +
             button('new', '+ Создать курс', '', 'mc-side');
         nav.onclick = async e => {
@@ -399,11 +399,12 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             <p>Без выбранных направлений самостоятельная запись недоступна. Существующие зачисления сохраняются.</p></fieldset>
             ${canAccess ? '' : '<p>Для изменения самостоятельного доступа нужны права назначения курса.</p>'}`;
         const statusField = forLesson ? `<label><input type="checkbox" name="published" ${lesson.published ? 'checked' : ''}> Опубликовать</label>`
-            : '<strong>Статус курса</strong>' + pickerButtonHtml(courseStatuses.find(o => o.value === status)?.label || status, { ariaLabel: 'Статус курса', attrs: 'data-cmd="courseStatus"' })
+            : course.online_source_id ? '<p>Черновик онлайн-программы</p>' : '<strong>Статус курса</strong>' + pickerButtonHtml(courseStatuses.find(o => o.value === status)?.label || status, { ariaLabel: 'Статус курса', attrs: 'data-cmd="courseStatus"' })
                 + '<p data-status-hint></p>';
         let tab = initialTab;
         const tabs = [
-            ['basic', 'Основное'], ['collaborators', 'Соавторы'], ['access', 'Доступ ученикам'], ['groups', 'Группы'],
+            ['basic', 'Основное'], ['collaborators', 'Соавторы'],
+            ...(!course.online_source_id ? [['access', 'Доступ ученикам'], ['groups', 'Группы']] : []),
         ];
         const basic = field('name','Название',item.title)
             + (forLesson ? '' : `<div class="mc-course-info">Предмет: ${esc(config.subjects.find(x => x.key === course.subject_key)?.name || course.subject_key)}${course.author_name ? ' · Автор: ' + esc(course.author_name) : ''}</div>`)
@@ -478,8 +479,10 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             hint.textContent = status === 'publish' && course.status !== 'publish' ? 'Публикация курса опубликует все его уроки. Пустые шаги нужно заполнить.' : '';
             hint.hidden = !hint.textContent;
         };
-        trigger.onclick = () => openOptionPicker(trigger, courseStatuses, status, value => { status = value; refreshStatus(); });
-        refreshStatus();
+        if (trigger) {
+            trigger.onclick = () => openOptionPicker(trigger, courseStatuses, status, value => { status = value; refreshStatus(); });
+            refreshStatus();
+        }
         const refresh = form.querySelector('[data-cmd="reloadSettings"]');
         refresh.onclick = async () => {
             if (await confirmPopover(refresh, 'Обновить настройки? Несохранённые изменения формы будут потеряны.', 'Обновить') && form.isConnected) run(reloadCourseSettings);
@@ -487,7 +490,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         const collaborators = form.querySelector('[data-collaborators]');
         if (collaborators && config.course.actions.getCollaborators) mountCollaborators(collaborators, course, api.course);
         const assignment = form.querySelector('[data-assignment]');
-        if (assignment) mountAssignmentPanel(assignment, { course, groups: config.assignmentGroups || [], api: assignmentApi, run });
+        if (assignment && !course.online_source_id) mountAssignmentPanel(assignment, { course, groups: config.assignmentGroups || [], api: assignmentApi, run });
         const image = form.querySelector('[data-cover-preview]');
         const pick = form.querySelector('[data-cmd="pickCover"]');
         const clear = form.querySelector('[data-cmd="clearCover"]');
@@ -657,6 +660,24 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (cmd === 'courseActions') {
             const options = courseActionOptions(course, lesson, mobileTree(), Boolean(step()));
             openOptionPicker(b, options, '', next => handleClick(e, next), { keyboard: true });
+            return;
+        }
+        if (cmd === 'createOnline') {
+            run(async () => {
+                await save();
+                const source = course;
+                const requestKey = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+                const selection = source.modules.filter(m => m.lessons.length).map(m => `<fieldset class="mc-copy-module"><legend>${esc(m.title)}</legend>${m.lessons.map(l => `<label><input type="checkbox" name="lesson" value="${Number(l.id)}" ${m.supplementary ? '' : 'checked'}> ${esc(l.title)}</label>`).join('')}</fieldset>`).join('');
+                drawer('Создать онлайн-версию', field('name', 'Название программы', source.title + ' — онлайн') + selection, 'Создать черновик', async data => {
+                    const title = required(data);
+                    const ids = data.getAll('lesson').map(Number);
+                    if (!ids.length) throw new Error('Выберите уроки');
+                    const {id} = await api.course('createOnline', { course_id: source.id, title, lesson_ids: ids, request_key: requestKey });
+                    if (!courses.some(c => c.id === id)) courses.unshift({ id, title, subject: source.subject_key, status: 'draft', access_mode: 'owner', online_source_id: source.id });
+                    sidebar();
+                    await open(id);
+                });
+            });
             return;
         }
         if (cmd === 'copyLessons') {

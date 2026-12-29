@@ -104,6 +104,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'lessonPreview' => AjaxHook::GetBuilderLessonPreview->jsAction(),
 				'getLessonList' => AjaxHook::GetBuilderLessons->jsAction(),
 				'create' => AjaxHook::CreateCourseDraft->jsAction(),
+				'createOnline' => AjaxHook::CreateOnlineCourseDraft->jsAction(),
 				'save' => AjaxHook::SaveCourseMeta->jsAction(),
 				'structure' => AjaxHook::SaveCourseStructure->jsAction(),
 				'addLesson' => AjaxHook::CreateLessonInModule->jsAction(),

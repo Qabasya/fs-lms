@@ -107,6 +107,19 @@ class CourseBuilderCallbacks extends BaseController {
 		}
 	}
 
+	public function ajaxCreateOnlineCourseDraft(): void {
+		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
+		try {
+			$id = $this->builder->createOnlineDraft( $this->requireInt( 'course_id' ), $this->sanitizeIntList( 'lesson_ids' ), $this->requireText( 'title' ), $this->requireText( 'request_key' ) );
+			$this->success( array( 'id' => $id ) );
+		} catch ( \InvalidArgumentException $error ) {
+			$this->error( $error->getMessage() );
+		} catch ( \Throwable $error ) {
+			PluginLogger::exception( 'CourseBuilder', $error );
+			$this->error( 'Не удалось создать онлайн-версию.' );
+		}
+	}
+
 	/**
 	 * Полное дерево курса для приложения. Params: course_id
 	 */

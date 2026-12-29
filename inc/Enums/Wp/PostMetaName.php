@@ -23,6 +23,9 @@ enum PostMetaName: string {
 	 */
 	case Meta = 'fs_lms_meta';
 
+	case CourseOnlineSource = 'fs_lms_course_online_source';
+	case CourseOnlineSignature = 'fs_lms_course_online_signature';
+	case CourseOnlineRequest = 'fs_lms_course_online_request';
 	case CourseCollaborators = 'fs_lms_course_collaborators';
 	case CourseSelfPacedEnabled = 'fs_lms_course_self_paced_enabled';
 	case CourseAudienceSubjectKeys = 'fs_lms_course_audience_subject_keys';

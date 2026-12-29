@@ -85,6 +85,7 @@ export function courseActionOptions(course, lesson, mobile = false, currentStep 
         ...(lesson && writable && course.modules.length > 1 ? [{value:'moveLesson',label:'Переместить урок'}] : []),
         ...(lesson && writable ? [{value:'removeLesson',label:'Убрать урок из курса'}] : []),
         ...(course.modules.some(m => m.lessons.length) ? [{value:'copyLessons',label:'Скопировать уроки'}] : []),
+        ...(!course.online_source_id && course.modules.some(m => m.lessons.length) ? [{value:'createOnline',label:'Создать онлайн-версию'}] : []),
         {value:'reloadCourse',label:'Обновить с сервера'},
     ];
 }

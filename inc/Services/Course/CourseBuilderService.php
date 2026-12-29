@@ -100,6 +100,7 @@ class CourseBuilderService {
 				$items[] = array(
 					'id' => $course->id, 'title' => $course->title, 'subject' => $key, 'status' => $course->status,
 					'access_mode' => $mode->value,
+					'online_source_id' => $this->courses->onlineSource( $course->id ),
 					'author_name' => $author instanceof \WP_User ? $author->display_name : '',
 				);
 			}
@@ -138,6 +139,80 @@ class CourseBuilderService {
 		);
 
 		return $this->courses->create( $subjectKey, $dto );
+	}
+
+	/** Create an independently editable online program from explicitly selected source lessons. */
+	public function createOnlineDraft( int $sourceId, array $selected, string $title, string $requestKey ): int {
+		$actor = get_current_user_id();
+		$selected = array_values( array_unique( array_map( 'intval', $selected ) ) );
+		if ( array() === $selected || '' === trim( $title ) || ! preg_match( '/^[a-zA-Z0-9-]{16,80}$/', $requestKey ) ) {
+			throw new \InvalidArgumentException( 'Укажите название и выберите уроки.' );
+		}
+		sort( $selected );
+		$key = hash( 'sha256', $actor . ':' . $sourceId . ':' . $requestKey );
+		$signature = hash( 'sha256', serialize( array( $title, $selected ) ) );
+		$createdIds = array();
+		$fileOps = array();
+		try {
+			return $this->groups->withCourseTransaction( $sourceId, function () use ( $sourceId, $selected, $title, $actor, $key, $signature, &$createdIds, &$fileOps ): int {
+				$source = $this->courses->get( $sourceId, true );
+				if ( null === $source || null === $this->authorAccess->mode( $source, $actor ) || $this->courses->onlineSource( $sourceId ) > 0 ) {
+					throw new \InvalidArgumentException( 'Исходный курс недоступен.' );
+				}
+				$existing = $this->posts->search( PostTypeResolver::courses( $source->subjectKey ), array(
+					'status' => 'any', 'limit' => 1,
+					'meta_query' => array( array( 'key' => PostMetaName::CourseOnlineRequest->value, 'value' => $key ) ),
+				) );
+				if ( $existing ) {
+					$existingId = (int) $existing[0]->ID;
+					if ( $this->courses->onlineSource( $existingId ) !== $sourceId || $this->posts->getMeta( $existingId, PostMetaName::CourseOnlineSignature->value ) !== $signature ) {
+						throw new \InvalidArgumentException( 'Запрос создания изменился. Откройте форму заново.' );
+					}
+					return $existingId;
+				}
+				$ids = array_values( array_intersect( array_unique( $source->lessonIds() ), $selected ) );
+				if ( count( $ids ) !== count( $selected ) ) {
+					throw new \InvalidArgumentException( 'Состав исходного курса изменился.' );
+				}
+				foreach ( $ids as $id ) {
+					if ( ! $this->materialAccess->lessonAccess( $id, $actor, false ) ) {
+						throw new \InvalidArgumentException( 'Один из уроков недоступен.' );
+					}
+				}
+				$copies = $this->cloneService->importLessons( $ids, $source->subjectKey, $createdIds, $fileOps )['lessons'];
+				if ( array_diff( $ids, array_keys( $copies ) ) ) {
+					throw new \RuntimeException( 'Не удалось скопировать все выбранные уроки.' );
+				}
+				$modules = array();
+				foreach ( $source->modules as $module ) {
+					$lessonIds = array_values( array_intersect( $module->lessonIds, $ids ) );
+					if ( $lessonIds ) {
+						$modules[] = $module->withLessonIds( array_map( static fn( int $id ): int => $copies[ $id ], $lessonIds ) )->toArray();
+					}
+				}
+				$sections = array_values( array_filter( $source->sections, static fn( array $section ): bool => in_array( $section['id'], array_column( $modules, 'section_id' ), true ) ) );
+				$dto = CourseDTO::fromArray( array( 'title' => $title, 'subject_key' => $source->subjectKey, 'author_id' => $actor, 'modules' => $modules, 'sections' => $sections, 'status' => 'draft' ) );
+				$id = $this->courses->create( $source->subjectKey, $dto );
+				if ( $id <= 0 ) {
+					throw new \RuntimeException( 'Не удалось создать онлайн-версию.' );
+				}
+				$createdIds[] = $id;
+				$this->posts->updateMeta( $id, PostMetaName::CourseOnlineSource->value, $sourceId );
+				$this->posts->updateMeta( $id, PostMetaName::CourseOnlineRequest->value, $key );
+				$this->posts->updateMeta( $id, PostMetaName::CourseOnlineSignature->value, $signature );
+				if ( $this->courses->onlineSource( $id ) !== $sourceId || $this->posts->getMeta( $id, PostMetaName::CourseOnlineRequest->value ) !== $key || $this->posts->getMeta( $id, PostMetaName::CourseOnlineSignature->value ) !== $signature || $this->courses->get( $id, true )?->structureRevision() !== $dto->structureRevision() ) {
+					throw new \RuntimeException( 'Не удалось сохранить онлайн-программу.' );
+				}
+				return $id;
+			} );
+		} catch ( \Throwable $error ) {
+			$this->cloneService->rollbackImportedFiles( $fileOps );
+			throw $error;
+		} finally {
+			foreach ( $createdIds as $id ) {
+				$this->posts->clearCache( $id );
+			}
+		}
 	}
 
 	/**
@@ -183,6 +258,7 @@ class CourseBuilderService {
 
 		return array(
 			'id'                    => $course->id,
+			'online_source_id'      => $this->courses->onlineSource( $course->id ),
 			'title'                 => $course->title,
 			'subject_key'           => $course->subjectKey,
 			'status'                => $course->status,
@@ -644,6 +720,10 @@ class CourseBuilderService {
 					throw new \InvalidArgumentException( 'Только автор может изменить владельца курса.' );
 				}
 
+
+				if ( null !== $safe_status && 'draft' !== $safe_status && $this->courses->onlineSource( $courseId ) > 0 ) {
+					throw new \InvalidArgumentException( 'Для онлайн-программы нужен отдельный выпуск.' );
+				}
 
 				if ( 'publish' === $safe_status ) {
 					foreach ( $current->lessonIds() as $lessonId ) {

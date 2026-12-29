@@ -52,7 +52,7 @@ class CourseAssignmentService {
 		}
 		return array_map(
 			static fn( $course ): array => array( 'id' => $course->id, 'title' => $course->title ),
-			$this->courseManager->getBankBySubject( (string) $group->subject_key )
+			array_values( array_filter( $this->courseManager->getBankBySubject( (string) $group->subject_key ), fn( $course ): bool => 0 === $this->courseManager->onlineSource( $course->id ) ) )
 		);
 	}
 
@@ -94,6 +94,9 @@ class CourseAssignmentService {
 
 		if ( ! $group || ! $course ) {
 			throw new \InvalidArgumentException( 'Группа или курс не найдены.' );
+		}
+		if ( $this->courseManager->onlineSource( $courseId ) > 0 ) {
+			throw new \InvalidArgumentException( 'Онлайн-программа не назначается учебной группе.' );
 		}
 		if ( null !== $expectedCourseId && ( (int) ( $group->course_id ?? 0 ) !== $expectedCourseId || ! empty( $group->deleted_at ) || ! empty( $group->program_locked_at ) ) ) {
 			throw new \InvalidArgumentException( 'Назначение группы изменилось. Обновите страницу и повторите.' );
