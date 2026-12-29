@@ -106,8 +106,9 @@ class ExamConductViewServiceTest extends TestCase {
 		$this->time->method( 'toUtc' )->willReturnCallback( static fn ( string $local ): string => gmdate( 'Y-m-d H:i:s', strtotime( $local ) - 3 * 3600 ) );
 		$this->time->method( 'secondsUntil' )->willReturnCallback( static fn ( string $from, string $to ): int => strtotime( $to ) - strtotime( $from ) );
 
-		$this->guard->method( 'canManageEvent' )->willReturn( true );
-		$this->guard->method( 'canManageEventGuests' )->willReturn( true );
+		$this->guard->method( 'canConductSession' )->willReturn( true );
+		$this->guard->method( 'isExamAdministrator' )->willReturn( true );
+		$this->guard->method( 'canConductOwn' )->willReturn( true );
 		$this->sessions->method( 'find' )->willReturn( $this->examSession() );
 		$this->sessions->method( 'findByEvent' )->willReturn( array( $this->examSession() ) );
 		$this->events->method( 'find' )->willReturn( $this->examEvent( array( 'status' => 'published' ) ) );
@@ -359,7 +360,7 @@ class ExamConductViewServiceTest extends TestCase {
 
 	public function test_board_denied_for_foreign_event(): void {
 		$guard = $this->createMock( ExamAccessGuard::class );
-		$guard->method( 'canManageEvent' )->willReturn( false );
+		$guard->method( 'canConductSession' )->willReturn( false );
 		$service = new ExamConductViewService(
 			$this->events,
 			$this->sessions,

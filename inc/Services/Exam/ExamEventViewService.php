@@ -48,12 +48,12 @@ class ExamEventViewService {
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	public function siblings( ExamEventDTO $event, bool $includeRegistered = true ): array {
+	public function siblings( ExamEventDTO $event, bool $includeRegistered = true, ?array $allowedSessionIds = null ): array {
 		$list   = array();
 		$nowUtc = $this->time->nowUtc();
 		$roomNames = array_column( $this->rooms->findAll(), 'name', 'id' );
 		foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-			if ( ExamSessionStatus::Cancelled->value === $session->status ) {
+			if ( ExamSessionStatus::Cancelled->value === $session->status || ( null !== $allowedSessionIds && ! in_array( $session->id, $allowedSessionIds, true ) ) ) {
 				continue;
 			}
 			$start  = $this->time->toLocal( $session->scheduledAt );

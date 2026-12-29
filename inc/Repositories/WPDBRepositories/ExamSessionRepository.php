@@ -171,6 +171,17 @@ class ExamSessionRepository extends AbstractExamRepository {
 		) );
 	}
 
+	/** Предметы назначенных сеансов, включая завершённые работы для проверки. */
+	public function assignedSubjectKeys( int $userId ): array {
+		$rows = $this->readRows( $this->wpdb->prepare(
+			'SELECT DISTINCT e.subject_key FROM %i s INNER JOIN %i e ON e.id = s.event_id
+			 WHERE s.responsible_user_id = %d AND e.status IN (%s, %s) AND s.status <> %s ORDER BY e.subject_key',
+			$this->table, TableName::ExamEvents->prefixed(), $userId,
+			ExamEventStatus::Published->value, ExamEventStatus::Completed->value, ExamSessionStatus::Cancelled->value
+		) );
+		return array_column( $rows, 'subject_key' );
+	}
+
 	/**
 	 * Сеансы опубликованных проведений в окне дат (UTC) для «Главной» преподавателя: свои — по ответственному, у глобального охвата — все.
 	 * Отменённые сеансы и черновики не включаются. Название проведения — в `event_title`.

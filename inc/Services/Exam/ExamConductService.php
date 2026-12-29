@@ -74,7 +74,7 @@ class ExamConductService {
 		$participation = $this->participations->find( $attempt->examParticipationId );
 		$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
 
-		return null !== $event && $this->guard->canManageEvent( $userId, $event );
+		return null !== $participation && null !== $event && $this->guard->canConductAttempt( $userId, $attempt, $participation, $event );
 	}
 
 	/**
@@ -123,7 +123,7 @@ class ExamConductService {
 			'result_status_label' => $this->resultLabel( $status, $audience ),
 			'readiness_reason'    => $this->resultStates->readinessReason( $attempt ),
 			'approvable'          => ExamResultStatus::Ready->value === $status,
-			'correctable'         => $attempt->isApproved(),
+			'correctable'         => $attempt->isApproved() && $this->guard->isExamAdministrator( $actorUserId ),
 		);
 	}
 
@@ -298,7 +298,7 @@ class ExamConductService {
 	private function resultLinkParticipation( int $actorUserId, int $participationId ): ExamParticipationDTO {
 		$participation = $this->participations->find( $participationId );
 		$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $participation || null === $event || ! user_can( $actorUserId, Capability::ShareExamResults->value ) || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( null === $participation || null === $event || ! user_can( $actorUserId, Capability::ShareExamResults->value ) || ! $this->guard->canConductParticipation( $actorUserId, $participation, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Участие не найдено.' );
 		}
 		if ( ExamAudience::Guest->value !== $participation->audience ) {
@@ -343,7 +343,7 @@ class ExamConductService {
 	private function guestParticipationFor( int $actorUserId, int $participationId ): ExamParticipationDTO {
 		$participation = $this->participations->find( $participationId );
 		$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $participation || null === $event || ! $this->guard->canManageEventGuests( $actorUserId, $event ) ) {
+		if ( null === $participation || null === $event || ! $this->guard->canConductGuestParticipation( $actorUserId, $participation, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Участие не найдено.' );
 		}
 		if ( ExamAudience::Guest->value !== $participation->audience ) {
@@ -371,7 +371,7 @@ class ExamConductService {
 		$registration  = $this->registrations->find( $registrationId );
 		$participation = null !== $registration ? $this->participations->find( $registration->participationId ) : null;
 		$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $registration || null === $event || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( null === $registration || null === $event || ! $this->guard->canConductRegistration( $actorUserId, $registration, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Запись не найдена.' );
 		}
 		if ( 1 !== $registration->activeSlot ) {
@@ -410,7 +410,7 @@ class ExamConductService {
 		$registration  = $this->registrations->find( $registrationId );
 		$participation = null !== $registration ? $this->participations->find( $registration->participationId ) : null;
 		$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $registration || null === $event || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( null === $registration || null === $event || ! $this->guard->canConductRegistration( $actorUserId, $registration, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Запись не найдена.' );
 		}
 		if ( 1 !== $registration->activeSlot ) {
@@ -453,7 +453,7 @@ class ExamConductService {
 		$peek = $this->registrations->find( $registrationId );
 		$participation = null !== $peek ? $this->participations->find( $peek->participationId ) : null;
 		$event = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $peek || null === $participation || null === $event || $peek->sessionId !== $sessionId || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( null === $peek || null === $participation || null === $event || $peek->sessionId !== $sessionId || ! $this->guard->canConductRegistration( $actorUserId, $peek, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Запись не найдена.' );
 		}
 		$this->inTransactionWithRetry( function () use ( $actorUserId, $sessionId, $registrationId, $assessmentId, $participation ): void {
@@ -464,7 +464,7 @@ class ExamConductService {
 			if ( null === $current || null === $registration || null === $session || null === $event
 				|| $current->activeRegistrationId !== $registrationId || 1 !== $registration->activeSlot
 				|| $registration->participationId !== $current->id || $registration->sessionId !== $sessionId || $session->eventId !== $event->id
-				|| ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+				|| ! $this->guard->canConductSession( $actorUserId, $session, $event ) ) {
 				throw new CodedException( ErrorCode::ExamState, 'Запись не действует.' );
 			}
 			if ( $current->hasAttempt() || null !== $this->attempts->findByParticipation( $current->id ) ) {
@@ -503,7 +503,7 @@ class ExamConductService {
 		$registration  = $this->registrations->find( $registrationId );
 		$participation = null !== $registration ? $this->participations->find( $registration->participationId ) : null;
 		$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $registration || null === $participation || null === $event || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( null === $registration || null === $participation || null === $event || ! $this->guard->isExamAdministrator( $actorUserId ) || ! $this->guard->canConductRegistration( $actorUserId, $registration, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Запись не найдена.' );
 		}
 		if ( ExamAudience::Student->value !== $participation->audience ) {

@@ -541,11 +541,14 @@ class ExamAttemptService {
 			function () use ( $actorUserId, $attemptId, $minutes, $reason, $participationId ): AttemptDTO {
 				$participation = $this->participations->findForUpdate( $participationId );
 				$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-				if ( null === $participation || null === $event || ! $this->accessGuard->canManageSubject( $actorUserId, $event->subjectKey ) ) {
+				if ( null === $participation || null === $event ) {
 						throw new CodedException( ErrorCode::ExamAccess, 'Попытка не найдена.' );
 				}
 
 				$attempt = $this->attempts->find( $attemptId );
+				if ( null !== $attempt && ! $this->accessGuard->canConductAttempt( $actorUserId, $attempt, $participation, $event, true ) ) {
+					throw new CodedException( ErrorCode::ExamAccess, 'Попытка не найдена.' );
+				}
 				if ( null === $attempt || AttemptStatus::InProgress !== $attempt->status ) {
 					throw new CodedException( ErrorCode::ExamStarted, 'Попытка уже завершена.' );
 				}

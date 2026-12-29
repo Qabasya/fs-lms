@@ -133,6 +133,7 @@ async function load() {
     }
     if (board) {
         sessionId = board.session.id;
+        if (board.can_manage_event === false && UNREGISTERED === view.group) view.group = '';
         allSessions = !!board.all; // при смене предмета режим («Все сеансы» или сеанс того же дня) решает сервер
         Object.assign(view, pruneView(view, board.rows));
     }
@@ -143,7 +144,7 @@ async function load() {
 
 /** Режим «Незаписавшиеся»: в фильтре групп выбран соответствующий пункт. */
 function unregisteredMode() {
-    return UNREGISTERED === view.group;
+    return board?.can_manage_event !== false && UNREGISTERED === view.group;
 }
 
 /** Список незаписавшихся учеников направления; вне режима не запрашивается. */
@@ -166,6 +167,8 @@ function visibleUnregistered() {
 /** Ответ действия — свежая доска: перерисовываем без повторного запроса. */
 function applyBoard(data) {
     board = data.board;
+    allSessions = !!board.all;
+    if (board.can_manage_event === false && UNREGISTERED === view.group) view.group = '';
     sessionId = board.session.id;
     fetchedAt = Date.now();
     render();
@@ -203,7 +206,7 @@ function filtersHtml() {
     return `<div class="exam-results-filters exam-conduct-filters">
         ${audienceSegHtml(view.audience)}
         ${searchHtml(view.audience, view.search, 'examConductSearch', true)}
-        ${groupSelectHtml(board.rows, view.audience, view.group, true)}
+        ${groupSelectHtml(board.rows, view.audience, view.group, board.can_manage_event !== false)}
         ${schoolSelectHtml(board.rows, view.audience, view.school)}
     </div>`;
 }
@@ -311,7 +314,7 @@ function unregisteredListHtml() {
 
 /** Перенос и отмена — пока сеанс открыт и ни одна попытка не начата. */
 function sessionMenuAllowed(s) {
-    return 'open' === s.status && !s.is_locked;
+    return board?.can_manage_event !== false && 'open' === s.status && !s.is_locked;
 }
 
 /** Панель действий над списком: утверждение работ и выгрузка (CSV, печать — только при обоих экспортных правах). */
@@ -568,7 +571,7 @@ function wire() {
     if (sessionBtn) {
         sessionBtn.onclick = () => openCtxMenu(
             sessionBtn,
-            [{ v: ALL_SESSIONS_VALUE, label: ALL_SESSIONS_LABEL, active: allSessions }]
+            (board.can_all === false ? [] : [{ v: ALL_SESSIONS_VALUE, label: ALL_SESSIONS_LABEL, active: allSessions }])
                 .concat(board.sessions.map(x => ({ v: String(x.id), label: sessionLabel(x), active: !allSessions && x.id === sessionId }))),
             v => {
                 const all = ALL_SESSIONS_VALUE === v;

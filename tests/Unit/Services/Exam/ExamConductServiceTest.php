@@ -94,8 +94,12 @@ class ExamConductServiceTest extends TestCase {
 		$this->time->method( 'toUtc' )->willReturnCallback( static fn ( string $local ): string => gmdate( 'Y-m-d H:i:s', strtotime( $local ) - 3 * 3600 ) );
 		$this->time->method( 'secondsUntil' )->willReturnCallback( static fn ( string $from, string $to ): int => strtotime( $to ) - strtotime( $from ) );
 
-		$this->guard->method( 'canManageEvent' )->willReturn( true );
-		$this->guard->method( 'canManageEventGuests' )->willReturn( true );
+		$this->guard->method( 'canConductAttempt' )->willReturn( true );
+		$this->guard->method( 'canConductParticipation' )->willReturn( true );
+		$this->guard->method( 'canConductRegistration' )->willReturn( true );
+		$this->guard->method( 'canConductSession' )->willReturn( true );
+		$this->guard->method( 'isExamAdministrator' )->willReturn( true );
+		$this->guard->method( 'canConductGuestParticipation' )->willReturn( true );
 		$this->sessions->method( 'find' )->willReturn( $this->examSession() );
 		$this->sessions->method( 'findByEvent' )->willReturn( array( $this->examSession() ) );
 		$this->events->method( 'find' )->willReturnCallback( fn() => $this->paperEvent ?? $this->examEvent( array( 'status' => 'published' ) ) );
@@ -350,7 +354,7 @@ class ExamConductServiceTest extends TestCase {
 
 	public function test_admit_requires_manage_exam_guests(): void {
 		$guard = $this->createMock( ExamAccessGuard::class );
-		$guard->method( 'canManageEventGuests' )->willReturn( false );
+		$guard->method( 'canConductGuestParticipation' )->willReturn( false );
 		$service = new ExamConductService(
 			$this->events,
 			$this->sessions,

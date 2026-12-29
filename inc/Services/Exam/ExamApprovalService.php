@@ -101,7 +101,7 @@ class ExamApprovalService {
 		if ( null === $participation || null === $event ) {
 			return $this->skipped( self::REASON_NOT_FOUND );
 		}
-		if ( ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( ! $this->guard->canConductAttempt( $actorUserId, $peek, $participation, $event ) ) {
 			return $this->skipped( self::REASON_NO_ACCESS );
 		}
 		$snapshot = $this->hybridReview?->snapshot( $peek );
@@ -110,13 +110,16 @@ class ExamApprovalService {
 		}
 
 		$outcome = $this->inTransactionWithRetry(
-			function () use ( $actorUserId, $attemptId, $participationId, $expectedVersion ): array {
+			function () use ( $actorUserId, $attemptId, $participationId, $expectedVersion, $event ): array {
 				$locked  = $this->participations->findForUpdate( $participationId );
 				$attempt = $this->attempts->find( $attemptId );
 				if ( null === $locked || null === $attempt || $attempt->examParticipationId !== $participationId ) {
 						return $this->skipped( self::REASON_NOT_FOUND );
 				}
 
+				if ( ! $this->guard->canConductAttempt( $actorUserId, $attempt, $locked, $event, true ) ) {
+					return $this->skipped( self::REASON_NO_ACCESS );
+				}
 				if ( AttemptStatus::InProgress === $attempt->status ) {
 					return $this->skipped( self::REASON_NOT_SUBMITTED );
 				}
@@ -241,16 +244,19 @@ class ExamApprovalService {
 		$participationId = $peek?->examParticipationId;
 		$participation   = null !== $participationId ? $this->participations->find( $participationId ) : null;
 		$event           = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-		if ( null === $participationId || null === $event || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+		if ( null === $participationId || null === $event || ! $this->guard->isExamAdministrator( $actorUserId ) || ! $this->guard->canConductAttempt( $actorUserId, $peek, $participation, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Работа не найдена.' );
 		}
 
 		$result = $this->inTransactionWithRetry(
-			function () use ( $actorUserId, $attemptId, $participationId, $changes, $reason, $expectedVersion ): array {
+			function () use ( $actorUserId, $attemptId, $participationId, $changes, $reason, $expectedVersion, $event ): array {
 				$locked  = $this->participations->findForUpdate( $participationId );
 				$attempt = $this->attempts->find( $attemptId );
 				if ( null === $locked || null === $attempt || $attempt->examParticipationId !== $participationId ) {
 						throw new CodedException( ErrorCode::ExamAccess, 'Работа не найдена.' );
+				}
+				if ( ! $this->guard->isExamAdministrator( $actorUserId ) || ! $this->guard->canConductAttempt( $actorUserId, $attempt, $locked, $event, true ) ) {
+					throw new CodedException( ErrorCode::ExamAccess, 'Работа не найдена.' );
 				}
 				if ( ! $attempt->isApproved() ) {
 					throw new CodedException( ErrorCode::ExamState, 'Работа не утверждена: исправлять можно только утверждённый результат.' );

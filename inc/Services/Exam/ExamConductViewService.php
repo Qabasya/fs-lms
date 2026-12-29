@@ -76,23 +76,26 @@ class ExamConductViewService {
 	 * @throws CodedException `ExamAccess` — сеанса нет или проведение не принадлежит сотруднику.
 	 */
 	public function sessionBoard( int $actorUserId, int $sessionId, bool $allSessions = false ): array {
-		$session = $this->sessions->find( $sessionId );
-		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
-		if ( null === $session || null === $event || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
-			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
-		}
+		[ $session, $event ] = $this->sessionContext( $actorUserId, $sessionId );
 
+		$admin = $this->guard->isExamAdministrator( $actorUserId );
+		$allSessions = $allSessions && $admin;
+		$allowed = $admin ? null : array_values( array_map( static fn( ExamSessionDTO $item ): int => $item->id, array_filter(
+			$this->sessions->findByEvent( $event->id ), fn( ExamSessionDTO $item ): bool => $this->guard->canConductSession( $actorUserId, $item, $event )
+		) ) );
 		$nowLocal = $this->time->nowLocal();
-		$rows     = $allSessions ? $this->rowsForEvent( $event, $nowLocal ) : $this->rowsFor( $session, $event, $nowLocal );
+		$rows = $allSessions ? $this->rowsForEvent( $event, $nowLocal ) : $this->rowsFor( $session, $event, $nowLocal, $allowed );
 
 		return array(
 			'session'  => $this->sessionPayload( $session, $event ),
 			'all'      => $allSessions,
+			'can_all'  => $admin,
+			'can_manage_event' => $admin,
 			'tiles'    => $this->tiles( $rows ),
 			'rows'     => $rows,
 			// Предупреждение о позднем старте и брони оплаты относятся к одному кабинету и сеансу — в общем списке их нет.
 			'warnings' => $allSessions ? array() : $this->warnings( $session, $rows ),
-			'sessions' => $this->eventView->siblings( $event ),
+			'sessions' => $this->eventView->siblings( $event, true, $allowed ),
 			'event'    => array(
 				'id'          => $event->id,
 				'title'       => $event->title,
@@ -103,6 +106,22 @@ class ExamConductViewService {
 			'sources'  => $this->eventView->sourceOptions( $event->id ),
 			'holds'    => $allSessions ? array() : $this->guestBoard->holdsOf( $session ),
 		);
+	}
+
+	/** Проверка опорного сеанса до любого изменяющего запроса доски. */
+	public function assertSessionAccess( int $actorUserId, int $sessionId ): void {
+		$this->sessionContext( $actorUserId, $sessionId );
+	}
+
+	/** @return array{ExamSessionDTO,ExamEventDTO} */
+	private function sessionContext( int $actorUserId, int $sessionId ): array {
+		$session = $this->sessions->find( $sessionId );
+		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
+		if ( null === $session || null === $event || ! $this->guard->canConductSession( $actorUserId, $session, $event ) ) {
+			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
+		}
+
+		return array( $session, $event );
 	}
 
 	/**
@@ -117,7 +136,10 @@ class ExamConductViewService {
 		}
 
 		$nowUtc = $this->time->nowUtc();
-		$all    = $this->guard->isGlobal( $actorUserId );
+		$all    = $this->guard->isExamAdministrator( $actorUserId );
+		if ( ! $all && ! $this->guard->canConductOwn( $actorUserId ) ) {
+			return null;
+		}
 		$list   = $this->sessions->listForTeacherBetween(
 			$actorUserId,
 			$all,
@@ -158,6 +180,9 @@ class ExamConductViewService {
 	 * @throws CodedException Выбранный сеанс отсутствует или его проведение недоступно сотруднику.
 	 */
 	public function exportRows( int $actorUserId, array $context ): array {
+		if ( ! $this->guard->isExamAdministrator( $actorUserId ) ) {
+			throw new CodedException( ErrorCode::ExamAccess, 'Нет доступа к выгрузке участников.' );
+		}
 		$rows = array();
 
 		if ( (int) ( $context['session_id'] ?? 0 ) > 0 ) {
@@ -177,13 +202,13 @@ class ExamConductViewService {
 		foreach ( array_unique( array_map( 'intval', (array) ( $context['participation_ids'] ?? array() ) ) ) as $participationId ) {
 			$participation = $this->participations->find( $participationId );
 			$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
-			if ( null === $participation || null === $event || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+			if ( null === $participation || null === $event ) {
 				continue;
 			}
 
 			$registration = $this->registrationOf( $participation );
 			$session      = null !== $registration ? $this->sessions->find( $registration->sessionId ) : null;
-			if ( null === $registration || null === $session ) {
+			if ( null === $registration || null === $session || ! $this->guard->canConductSession( $actorUserId, $session, $event ) ) {
 				continue;
 			}
 
@@ -330,7 +355,7 @@ class ExamConductViewService {
 	 *
 	 * @return list<array<string, mixed>>
 	 */
-	private function rowsFor( ExamSessionDTO $session, ExamEventDTO $event, string $nowLocal ): array {
+	private function rowsFor( ExamSessionDTO $session, ExamEventDTO $event, string $nowLocal, ?array $allowed = null ): array {
 		$registrations = $this->registrations->listBySession(
 			$session->id,
 			array( ExamRegistrationStatus::Confirmed, ExamRegistrationStatus::Missed, ExamRegistrationStatus::Cancelled )
@@ -344,13 +369,13 @@ class ExamConductViewService {
 			}
 		}
 
-		$others = $this->openSiblings( $session );
+		$others = $this->openSiblings( $session, $allowed );
 		$rows   = array();
 		foreach ( $registrations as $registration ) {
 			if ( ExamRegistrationStatus::Confirmed->value !== $registration->status && isset( $hasConfirmed[ $registration->participationId ] ) ) {
 				continue;
 			}
-			$row = $this->rowFor( $registration, $event, $others, $nowLocal );
+			$row = $this->rowFor( $registration, $event, $others, $nowLocal, null === $allowed );
 			if ( null !== $row ) {
 				$start       = $this->time->toLocal( $session->scheduledAt );
 				$row['session'] = array(
@@ -406,7 +431,7 @@ class ExamConductViewService {
 	 *
 	 * @return array<string, mixed>|null
 	 */
-	private function rowFor( ExamRegistrationDTO $registration, ExamEventDTO $event, array $others, string $nowLocal ): ?array {
+	private function rowFor( ExamRegistrationDTO $registration, ExamEventDTO $event, array $others, string $nowLocal, bool $admin = true ): ?array {
 		$participation = $this->participations->find( $registration->participationId );
 		$participant   = null !== $participation ? $this->participants->find( $participation->participantId ) : null;
 		if ( null === $participation || null === $participant ) {
@@ -415,6 +440,14 @@ class ExamConductViewService {
 
 		$audience = ExamAudience::from( $participation->audience );
 		$attempt  = $this->attemptOf( $participation, $registration );
+		if ( ! $admin && ( ( null !== $participation->activeRegistrationId && $participation->activeRegistrationId !== $registration->id )
+			|| ( null !== $participation->currentAttemptId && null === $attempt ) ) ) {
+			return null;
+		}
+		$actions = $this->rowActions( $registration, $attempt, $others, $participation );
+		if ( ! $admin ) {
+			$actions = array_values( array_diff( $actions, array( ExamConductAction::Anonymize->value, ExamConductAction::DeleteGuest->value, ExamConductAction::DeleteRegistration->value ) ) );
+		}
 		$progress = $this->progressOf( $registration, $attempt );
 		$result   = $this->resultStatus( $attempt, $audience );
 		$resultLink = ExamAudience::Guest === $audience ? $this->tokens->activeToken( ExamTokenPurpose::Result, $participation->id ) : null;
@@ -447,7 +480,7 @@ class ExamConductViewService {
 			'result_status'       => $result,
 			'result_status_label' => $this->resultLabel( $result, $audience, null !== $resultLink?->passedAt ),
 			'result_sent'         => null !== $resultLink?->passedAt,
-			'actions'             => $this->rowActions( $registration, $attempt, $others, $participation ),
+			'actions'             => $actions,
 			'admitted_at'         => null !== $participation->admittedAt ? $this->time->toLocal( $participation->admittedAt ) : null,
 			'staff_confirmed_at'  => ExamAudience::Guest === $audience && null !== $participation->staffConfirmedAt ? $this->time->toLocal( $participation->staffConfirmedAt ) : null,
 			'entry_link_issued'   => ExamAudience::Guest === $audience && $this->tokens->hasActive( ExamTokenPurpose::Entry, $participation->id ),
@@ -606,13 +639,14 @@ class ExamConductViewService {
 	 *
 	 * @return list<ExamSessionDTO>
 	 */
-	private function openSiblings( ExamSessionDTO $session ): array {
+	private function openSiblings( ExamSessionDTO $session, ?array $allowed = null ): array {
 		$nowUtc = $this->time->nowUtc();
 
 		return array_values(
 			array_filter(
 				$this->sessions->findByEvent( $session->eventId ),
 				static fn ( ExamSessionDTO $other ): bool => $other->id !== $session->id
+					&& ( null === $allowed || in_array( $other->id, $allowed, true ) )
 					&& ExamSessionStatus::Open->value === $other->status
 					&& $other->plannedEndAt > $nowUtc
 					&& $other->freeSeats() > 0
@@ -659,11 +693,11 @@ class ExamConductViewService {
 	 */
 	public function subjectSessionOnDate( int $actorUserId, string $subjectKey, string $localDate ): ?int {
 		foreach ( $this->events->findBySubjectKey( $subjectKey ) as $event ) {
-			if ( ExamEventStatus::Published->value !== $event->status || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+			if ( ! in_array( $event->status, array( ExamEventStatus::Published->value, ExamEventStatus::Completed->value ), true ) ) {
 				continue;
 			}
 			foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-				if ( ExamSessionStatus::Cancelled->value !== $session->status && substr( $this->time->toLocal( $session->scheduledAt ), 0, 10 ) === $localDate ) {
+				if ( ExamSessionStatus::Cancelled->value !== $session->status && $this->guard->canConductSession( $actorUserId, $session, $event ) && substr( $this->time->toLocal( $session->scheduledAt ), 0, 10 ) === $localDate ) {
 					return $session->id;
 				}
 			}
@@ -689,13 +723,13 @@ class ExamConductViewService {
 		$choices = array();
 
 		foreach ( $this->events->findBySubjectKey( $subjectKey ) as $event ) {
-			if ( ExamEventStatus::Published->value !== $event->status || ! $this->guard->canManageEvent( $actorUserId, $event ) ) {
+			if ( ! in_array( $event->status, array( ExamEventStatus::Published->value, ExamEventStatus::Completed->value ), true ) ) {
 				continue;
 			}
 
 			$pick = null;
 			foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-				if ( ExamSessionStatus::Cancelled->value === $session->status ) {
+				if ( ExamSessionStatus::Cancelled->value === $session->status || ! $this->guard->canConductSession( $actorUserId, $session, $event ) ) {
 					continue;
 				}
 				// Сеансы идут по возрастанию времени: первый будущий выигрывает, а пока будущих нет — берём самый поздний прошедший.

@@ -148,8 +148,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 		}
 
 		// «Мои экзамены» — своя секция сайдбара, в общий `nav` пункты не попадают.
-		// Преподаватель без групп по предметам с настроенным экзаменом экзамены не видит;
-		// методист и администратор — видят всегда (manageableSubjectKeys() отдаёт им все такие предметы).
+		// Предметы назначенных сеансов остаются в меню после смены групп преподавателя.
 		$canExams    = user_can( $context->wpUserId, Capability::ManageExams->value ) && array() !== $this->manageableExamSubjects( $context );
 		$canPayments = user_can( $context->wpUserId, Capability::ResolveExamPayments->value );
 		$examNav     = array();
@@ -209,7 +208,10 @@ final class TeacherProfileView implements ProfileViewInterface {
 	private function manageableExamSubjects( ProfileContext $context ): array {
 		$all = array_map( static fn ( $subject ): string => (string) $subject->key, $this->subjects->readActive() );
 
-		return $this->examGuard->manageableSubjectKeys( $context->wpUserId, $all );
+		return array_values( array_unique( array_merge(
+			$this->examGuard->manageableSubjectKeys( $context->wpUserId, $all ),
+			$this->examGuard->assignedSubjectKeys( $context->wpUserId )
+		) ) );
 	}
 
 	/**

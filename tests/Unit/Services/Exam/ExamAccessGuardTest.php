@@ -19,7 +19,17 @@ class ExamAccessGuardTest extends TestCase {
 
 	protected function setUp(): void {
 		$this->groups = $this->createMock( GroupsRepository::class );
-		$this->guard = new ExamAccessGuard( $this->groups, $this->createStub( \Inc\Managers\Person\UserManager::class ) );
+		$this->guard = $this->makeGuard();
+	}
+
+	private function makeGuard( ?\Inc\Managers\Person\UserManager $users = null, ?\Inc\Services\Exam\ExamFormatRegistry $formats = null ): ExamAccessGuard {
+		return new ExamAccessGuard(
+			$this->groups, $users ?? $this->createStub( \Inc\Managers\Person\UserManager::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\ExamSessionRepository::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\ExamRegistrationRepository::class ),
+			$this->createStub( \Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository::class ),
+			$formats ?? new \Inc\Services\Exam\ExamFormatRegistry(),
+		);
 	}
 
 	private function grantCap( int $userId, string $cap, bool $grant = true ): void {
@@ -41,7 +51,7 @@ class ExamAccessGuardTest extends TestCase {
 		$methodist->display_name = 'Methodist';
 		$users = $this->createStub( \Inc\Managers\Person\UserManager::class );
 		$users->method( 'find' )->willReturnMap( array( array( 901, $teacher ), array( 902, $methodist ), array( 903, $teacher ), array( 904, $teacher ) ) );
-		$guard = new ExamAccessGuard( $this->groups, $users );
+		$guard = $this->makeGuard( $users );
 		$own = (object) array( 'teacher_id' => 901, 'subject_key' => 'inf_ege', 'deleted_at' => null );
 		$this->groups->method( 'findBySubjectKey' )->with( 'inf_ege' )->willReturn( array(
 			$own, $own, (object) array( 'teacher_id' => 902, 'deleted_at' => null ),
@@ -65,6 +75,29 @@ class ExamAccessGuardTest extends TestCase {
 			self::assertTrue( $guard->canAssignResponsible( 905 ) );
 		} finally {
 			foreach ( range( 901, 905 ) as $id ) {
+				unset( $GLOBALS['_test_user_can'][ $id ] );
+			}
+		}
+	}
+
+	public function test_conduct_scope_follows_responsible_teacher_not_subject_groups(): void {
+		$event = $this->examEvent( array( 'status' => 'published' ) );
+		$own = $this->examSession( array( 'responsible_user_id' => '911' ) );
+		$foreign = $this->examSession( array( 'id' => '8', 'responsible_user_id' => '912' ) );
+		foreach ( array( 911, 912, 913 ) as $id ) {
+			$this->grantCap( $id, Capability::ManageExams->value );
+		}
+		$this->grantCap( 911, Capability::ManageLmsTeaching->value );
+		$this->grantCap( 912, Capability::ManageSubjects->value );
+		$this->grantCap( 913, Capability::ManageLmsPlatform->value );
+		try {
+			self::assertTrue( $this->guard->canConductSession( 911, $own, $event ) );
+			self::assertFalse( $this->guard->canConductSession( 911, $foreign, $event ) );
+			self::assertFalse( $this->guard->canConductSession( 912, $foreign, $event ) );
+			self::assertTrue( $this->guard->canConductSession( 913, $foreign, $event ) );
+			self::assertFalse( $this->guard->canConductSession( 913, $foreign, $this->examEvent( array( 'id' => '4' ) ) ) );
+		} finally {
+			foreach ( array( 911, 912, 913 ) as $id ) {
 				unset( $GLOBALS['_test_user_can'][ $id ] );
 			}
 		}
@@ -127,7 +160,7 @@ class ExamAccessGuardTest extends TestCase {
 			array( 'rus_ege', new \Inc\DTO\Subject\SubjectDTO( 'rus_ege', 'Русский', examProfile: array( 'kind' => 'ege_hybrid' ) ) ),
 			array( 'inf_oge', new \Inc\DTO\Subject\SubjectDTO( 'inf_oge', 'Информатика', examProfile: array() ) ),
 		) );
-		$guard = new ExamAccessGuard( $this->groups, $this->createStub( \Inc\Managers\Person\UserManager::class ), new \Inc\Services\Exam\ExamFormatRegistry( subjects: $subjects ) );
+		$guard = $this->makeGuard( formats: new \Inc\Services\Exam\ExamFormatRegistry( subjects: $subjects ) );
 		$this->grantCap( 3, Capability::ManageExams->value, true );
 		$this->grantCap( 3, Capability::Admin->value, true );
 		self::assertSame( array( 'inf_ege', 'math_ege', 'rus_ege' ), $guard->manageableSubjectKeys( 3, array( 'inf_ege', 'inf_oge', 'math_ege', 'rus_ege', 'python' ) ) );

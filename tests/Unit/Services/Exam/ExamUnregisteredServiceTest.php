@@ -78,7 +78,8 @@ class ExamUnregisteredServiceTest extends TestCase {
 		$events = $this->createMock( ExamEventRepository::class );
 		$events->method( 'find' )->willReturn( $this->examEvent() );
 		$guard = $this->createMock( ExamAccessGuard::class );
-		$guard->method( 'canManageEvent' )->willReturn( $canManage );
+		$guard->method( 'canConductSession' )->willReturn( $canManage );
+		$guard->method( 'isExamAdministrator' )->willReturn( $canManage );
 		$resolver = $this->createMock( ExamAudienceResolver::class );
 		$resolver->method( 'studentPersonIds' )->willReturn( $audience );
 

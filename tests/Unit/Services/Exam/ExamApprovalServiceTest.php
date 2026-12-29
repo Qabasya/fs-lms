@@ -68,7 +68,8 @@ class ExamApprovalServiceTest extends TestCase {
 		$this->participations->method( 'find' )->willReturn( $this->participation() );
 		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation() );
 		$this->events->method( 'find' )->willReturn( $this->examEvent() );
-		$this->guard->method( 'canManageEvent' )->willReturn( true );
+		$this->guard->method( 'canConductAttempt' )->willReturn( true );
+		$this->guard->method( 'isExamAdministrator' )->willReturn( true );
 		$this->attemptStore[5] = $this->attempt();
 
 		$this->service = new ExamApprovalService( $this->attempts, $this->answers, $this->participations, $this->events, $this->guard, $this->outbox, $time, $this->autoGrade, $this->logEvents );
@@ -99,7 +100,7 @@ class ExamApprovalServiceTest extends TestCase {
 
 	public function test_no_access_to_event_is_skipped(): void {
 		$guard = $this->createMock( ExamAccessGuard::class );
-		$guard->method( 'canManageEvent' )->willReturn( false );
+		$guard->method( 'canConductAttempt' )->willReturn( false );
 		$service = new ExamApprovalService( $this->attempts, $this->answers, $this->participations, $this->events, $guard, $this->outbox, $this->createStub( ExamTime::class ), $this->autoGrade, $this->logEvents );
 		$this->attempts->expects( self::never() )->method( 'approve' );
 

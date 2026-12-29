@@ -59,7 +59,7 @@ class GuestOnSiteServiceTest extends TestCase {
 		$time->method( 'secondsUntil' )->willReturn( 1200 );
 
 		$events->method( 'find' )->willReturn( $this->examEvent( array( 'status' => 'published' ) ) );
-		$this->guard->method( 'canManageEventGuests' )->willReturn( true );
+		$this->guard->method( 'canConductGuestSession' )->willReturn( true );
 		$this->sessions->method( 'find' )->willReturn( $this->examSession( array( 'planned_end_at' => '2026-03-10 10:55:00' ) ) );
 		$this->sources->method( 'find' )->willReturn( ExamSourceDTO::fromArray( array(
 			'id' => '14', 'event_id' => '3', 'school_name' => 'Центр', 'school_name_normalized' => 'центр', 'grade' => '11', 'teacher_name' => 'Т', 'label' => 'l',
@@ -165,7 +165,7 @@ class GuestOnSiteServiceTest extends TestCase {
 
 	public function test_denied_without_guest_rights_on_event(): void {
 		$guard = $this->createMock( ExamAccessGuard::class );
-		$guard->method( 'canManageEventGuests' )->willReturn( false );
+		$guard->method( 'canConductGuestSession' )->willReturn( false );
 		$service = new GuestOnSiteService( $this->applications, $guard, $this->events(), $this->sessions, $this->sources, $this->appRepo, $this->createMock( ExamParticipantRepository::class ), $this->createMock( GuestParticipantMaterializer::class ), $this->tokens, $this->time() );
 
 		$this->expectException( CodedException::class );

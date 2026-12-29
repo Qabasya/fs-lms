@@ -72,7 +72,8 @@ class ExamScanServiceTest extends TestCase {
 		$events = $this->createStub( ExamEventRepository::class );
 		$events->method( 'find' )->willReturn( $this->examEvent() );
 		$this->guard = $this->createMock( ExamAccessGuard::class );
-		$this->guard->method( 'canManageEvent' )->willReturnCallback( fn (): bool => $this->allowed );
+		$this->guard->method( 'canConductAttempt' )->willReturnCallback( fn (): bool => $this->allowed );
+		$this->guard->method( 'isExamAdministrator' )->willReturn( true );
 		$hybrid = $this->createStub( HybridExamReviewService::class );
 		$hybrid->method( 'snapshot' )->willReturn( array( 'requires_pdf' => true ) );
 		$this->states = $this->createMock( ExamResultStatusService::class );

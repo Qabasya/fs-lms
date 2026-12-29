@@ -191,7 +191,7 @@ class ExamRegistrationServiceTest extends TestCase {
 		$this->arrangeChange( true );
 		$this->registrations->method( 'find' )->willReturn( $this->registration() );
 		$this->participations->method( 'find' )->willReturn( $this->participation() );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->sessions->expects( self::never() )->method( 'occupySeat' );
 
 		try {
@@ -356,12 +356,14 @@ class ExamRegistrationServiceTest extends TestCase {
 	}
 
 	public function test_rule_staff_cannot_register_into_finished_session(): void {
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->arrangeRegistration( $this->session( self::OLD_SESSION, '2026-03-10 03:00:00', '2026-03-10 06:55:00' ) );
 
 		$this->assertRegistrationRefused( ErrorCode::ExamClosed, 'Сеанс завершён.', 9 );
 	}
 
 	public function test_staff_may_register_into_running_session_outside_registration_window(): void {
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->arrangeRegistration( $this->session( self::OLD_SESSION, '2026-03-10 06:00:00', '2026-03-10 09:55:00' ) );
 		$this->eventDto = $this->event( array( 'registration_closes_at' => '2026-03-09 00:00:00' ) );
 		$this->sessions->method( 'occupySeat' )->willReturn( true );
@@ -376,7 +378,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	private function arrangeStaffStudent( ?ExamSessionDTO $session = null ): void {
 		$this->arrangeRegistration( $session ?? $this->session( self::OLD_SESSION, '2026-03-10 06:00:00', '2026-03-10 09:55:00', 'open', false ) );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->eventDto = $this->event( array( 'registration_closes_at' => '2026-03-09 00:00:00' ) );
 	}
 
@@ -403,7 +405,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_emergency_admission_ignores_another_exam_overlap(): void {
 		$this->arrangeRegistration( overlaps: true );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->sessions->method( 'occupySeat' )->willReturn( true );
 		self::assertSame( 55, $this->service->registerByStaff( 9, self::PERSON, self::OLD_SESSION, 'key-emergency-overlap' )->registrationId );
 	}
@@ -420,7 +422,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_emergency_duplicate_returns_existing_registration_without_another_seat(): void {
 		$this->arrangeRegistration( active: $this->registration() );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->sessions->expects( self::never() )->method( 'occupySeat' );
 		$this->registrations->expects( self::never() )->method( 'insert' );
 		self::assertSame( self::REGISTRATION, $this->service->registerByStaff( 9, self::PERSON, self::OLD_SESSION, 'key-already-here' )->registrationId );
@@ -429,7 +431,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_emergency_admission_moves_an_existing_registration_even_into_a_full_session(): void {
 		$this->arrangeRegistration( $this->session( self::NEW_SESSION ), active: $this->registration(), overlaps: true );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->sessions->expects( self::once() )->method( 'lockInOrder' )->with( array( self::OLD_SESSION, self::NEW_SESSION ) )->willReturn( array(
 			self::OLD_SESSION => $this->session( self::OLD_SESSION ), self::NEW_SESSION => $this->session( self::NEW_SESSION ),
 		) );
@@ -445,7 +447,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_emergency_admission_preserves_started_work_in_another_session(): void {
 		$this->arrangeRegistration( $this->session( self::NEW_SESSION ), $this->participation( 5, 77 ), $this->registration() );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->sessions->expects( self::never() )->method( 'lockInOrder' );
 		$this->registrations->expects( self::never() )->method( 'deactivate' );
 		$this->expectException( CodedException::class );
@@ -456,7 +458,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_emergency_duplicate_in_current_session_does_not_reset_started_work(): void {
 		$this->arrangeRegistration( participation: $this->participation( 5, 77 ), active: $this->registration() );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->registrations->expects( self::never() )->method( 'insert' );
 		$this->participations->expects( self::never() )->method( 'setCurrentAttempt' );
 		self::assertSame( self::REGISTRATION, $this->service->registerByStaff( 9, self::PERSON, self::OLD_SESSION, 'key-already-started' )->registrationId );
@@ -465,7 +467,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_emergency_transfer_retry_replays_without_releasing_or_occupying_seats(): void {
 		$this->arrangeRegistration( $this->session( self::NEW_SESSION ), active: $this->registration() );
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->storedOperation = $this->storedResult( 'register', (string) self::NEW_SESSION, new RegistrationResultDTO( 55, self::PARTICIPATION, self::NEW_SESSION, ExamRegistrationStatus::Confirmed, 0 ) );
 		$this->sessions->expects( self::never() )->method( 'lockInOrder' );
 		$this->sessions->expects( self::never() )->method( 'releaseSeat' );
@@ -476,7 +478,7 @@ class ExamRegistrationServiceTest extends TestCase {
 	public function test_staff_register_requires_event_scope(): void {
 		$this->arrangeRegistration();
 		$this->participants->method( 'getOrCreateForPerson' )->willReturn( self::PARTICIPANT );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( false );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( false );
 		$this->registrations->expects( self::never() )->method( 'insert' );
 
 		try {
@@ -1058,9 +1060,10 @@ class ExamRegistrationServiceTest extends TestCase {
 	private \Inc\Repositories\WPDBRepositories\ExamManualResolutionRepository&\PHPUnit\Framework\MockObject\MockObject $resolutions;
 
 	private function arrangeStaffScope( bool $canManage ): void {
+		$this->sessions->method( 'find' )->willReturn( $this->session( self::OLD_SESSION ) );
 		$this->registrations->method( 'find' )->willReturn( $this->registration() );
 		$this->participations->method( 'find' )->willReturn( $this->participation() );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( $canManage );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( $canManage );
 	}
 
 	public function test_staff_cancel_requires_reason(): void {
@@ -1134,10 +1137,11 @@ class ExamRegistrationServiceTest extends TestCase {
 
 	/** Гость отмечен неявкой (запись закрыта, место возвращено), сотрудник открывает ему другой сеанс. */
 	private function arrangeMissedTransfer( string $audience ): void {
+		$this->sessions->method( 'find' )->willReturn( $this->session( self::OLD_SESSION ) );
 		$this->registrations->method( 'find' )->willReturn( $this->registration( ExamRegistrationStatus::Missed ) );
 		$this->participations->method( 'find' )->willReturn( $this->participation( 5, null, $audience ) );
 		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation( 5, null, $audience ) );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->participants->method( 'findForUpdate' )->willReturn( $this->participant() );
 		$this->registrations->method( 'hasOverlappingActive' )->willReturn( false );
 		$this->sessions->method( 'lockInOrder' )->willReturn( array(
@@ -1173,7 +1177,7 @@ class ExamRegistrationServiceTest extends TestCase {
 		$this->registrations->method( 'find' )->willReturn( $this->registration( ExamRegistrationStatus::Missed ) );
 		$this->participations->method( 'find' )->willReturn( $this->participation( 5, null, 'guest' ) );
 		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation( 5, null, 'guest' ) );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductSession' )->willReturn( true );
 		$this->participants->method( 'findForUpdate' )->willReturn( $this->participant() );
 		$this->registrations->method( 'hasOverlappingActive' )->willReturn( false );
 		$this->sessions->method( 'lockInOrder' )->willReturn( array(
@@ -1207,10 +1211,11 @@ class ExamRegistrationServiceTest extends TestCase {
 	// ---- 8.8.5 перенос оплаченного гостя офисом -------------------------------------------------------------------------------------
 
 	private function arrangeOfficeTransfer( string $audience ): void {
+		$this->sessions->method( 'find' )->willReturn( $this->session( self::OLD_SESSION ) );
 		$this->registrations->method( 'find' )->willReturn( $this->registration() );
 		$this->participations->method( 'find' )->willReturn( $this->participation( 5, null, $audience ) );
 		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation( 5, null, $audience ) );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( false ); // офис не управляет предметами
+		$this->accessGuard->method( 'canConductSession' )->willReturn( false ); // офис не управляет предметами
 		$this->participants->method( 'findForUpdate' )->willReturn( $this->participant() );
 		$this->registrations->method( 'hasOverlappingActive' )->willReturn( false );
 		$this->sessions->method( 'lockInOrder' )->willReturn( array(
@@ -1224,6 +1229,7 @@ class ExamRegistrationServiceTest extends TestCase {
 
 	public function test_office_transfers_paid_guest_and_writes_manual_resolution(): void {
 		$GLOBALS['_test_user_can'][9]['resolve_lms_exam_payments'] = true;
+		$GLOBALS['_test_user_can'][9]['manage_lms_platform'] = true;
 		$this->arrangeOfficeTransfer( 'guest' );
 		$row = null;
 		$this->resolutions->expects( self::once() )->method( 'insert' )->willReturnCallback( function ( array $r ) use ( &$row ): int {
@@ -1242,6 +1248,7 @@ class ExamRegistrationServiceTest extends TestCase {
 
 	public function test_office_cannot_transfer_student(): void {
 		$GLOBALS['_test_user_can'][9]['resolve_lms_exam_payments'] = true;
+		$GLOBALS['_test_user_can'][9]['manage_lms_platform'] = true;
 		$this->arrangeOfficeTransfer( 'student' );
 		$this->registrations->expects( self::never() )->method( 'deactivate' );
 

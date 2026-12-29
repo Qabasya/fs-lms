@@ -692,7 +692,7 @@ class ExamAttemptServiceTest extends TestCase {
 		$this->attempts->method( 'find' )->willReturn( $this->attempt( $status, '2026-03-12 13:55:00' ) );
 		$this->participations->method( 'findForUpdate' )->willReturn( $this->participation( 9 ) );
 		$this->events->method( 'find' )->willReturn( $this->event() );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( $canManage );
+		$this->accessGuard->method( 'canConductAttempt' )->willReturn( $canManage );
 	}
 
 	public function test_extend_requires_reason_and_scope(): void {
@@ -747,7 +747,7 @@ class ExamAttemptServiceTest extends TestCase {
 			return $this->participation( 9 );
 		} );
 		$this->events->method( 'find' )->willReturn( $this->event() );
-		$this->accessGuard->method( 'canManageSubject' )->willReturn( true );
+		$this->accessGuard->method( 'canConductAttempt' )->willReturn( true );
 		$this->attempts->method( 'update' )->willReturn( true );
 
 		$this->service->extend( 1, 9, 15, 'причина' );

@@ -213,6 +213,9 @@ class ExamConductCallbacks extends BaseController {
 
 		$this->run(
 			function () use ( $items, $sessionId ): array {
+				if ( $sessionId > 0 ) {
+					$this->board->assertSessionAccess( get_current_user_id(), $sessionId );
+				}
 				$result = $this->approval->approveMany( get_current_user_id(), $items );
 				if ( $sessionId > 0 ) {
 						$result['board'] = $this->boardOf( $sessionId );
@@ -526,6 +529,7 @@ class ExamConductCallbacks extends BaseController {
 	private function runOnBoard( int $sessionId, callable $action ): void {
 		$this->run(
 			function () use ( $sessionId, $action ): array {
+				$this->board->assertSessionAccess( get_current_user_id(), $sessionId );
 				$action();
 
 				return array( 'board' => $this->boardOf( $sessionId ) );

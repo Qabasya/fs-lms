@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Exam;
 
 use Inc\DTO\Exam\ExamParticipationDTO;
+use Inc\DTO\Assessment\AttemptDTO;
 use Inc\DTO\Exam\ExamReportDTO;
 use Inc\DTO\Exam\ExamScanDTO;
 use Inc\Enums\Assessment\AttemptStatus;
@@ -84,7 +85,7 @@ class ExamScanService {
 		}
 		$attempt = $this->attempts->find( $attemptId );
 		$participation = null !== $attempt?->examParticipationId ? $this->participations->find( $attempt->examParticipationId ) : null;
-		if ( null === $participation || ! $this->staffAllowed( $actor, $participation ) ) {
+		if ( null === $participation || ! $this->staffAllowed( $actor, $participation, $attempt ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Работа недоступна.' );
 		}
 
@@ -94,10 +95,13 @@ class ExamScanService {
 			$locked = $this->participations->findForUpdate( $participation->id );
 			$current = $this->attempts->find( $attemptId );
 			if ( null === $person || null !== $person->anonymizedAt || null === $locked || $locked->currentAttemptId !== $attemptId
-				|| null === $current || $current->examParticipationId !== $locked->id || ! $this->staffAllowed( $actor, $locked )
+				|| null === $current || $current->examParticipationId !== $locked->id || ! $this->staffAllowed( $actor, $locked, $current, true )
 				|| ! in_array( $current->status, array( AttemptStatus::Submitted, AttemptStatus::Graded ), true )
 				|| empty( $this->hybrid->snapshot( $current )['requires_pdf'] ) ) {
 				throw new CodedException( ErrorCode::ExamState, 'Скан доступен только для сданной гибридной работы.' );
+			}
+			if ( $current->isApproved() && ! $this->guard->isExamAdministrator( $actor ) ) {
+				throw new CodedException( ErrorCode::ExamAccess, 'Утверждённая работа доступна только для чтения.' );
 			}
 			if ( $current->isApproved() && '' === trim( $reason ) ) {
 				throw new CodedException( ErrorCode::ExamInput, 'Укажите причину замены скана утверждённой работы.' );
@@ -120,15 +124,15 @@ class ExamScanService {
 		return array( 'scan' => $result['scan']->view(), 'result_version' => $version + 1 );
 	}
 
-	private function staffAllowed( int $actor, ExamParticipationDTO $participation ): bool {
+	private function staffAllowed( int $actor, ExamParticipationDTO $participation, AttemptDTO $attempt, bool $lock = false ): bool {
 		$event = $this->events->find( $participation->eventId );
-		return null !== $event && $this->guard->canManageEvent( $actor, $event );
+		return null !== $event && $this->guard->canConductAttempt( $actor, $attempt, $participation, $event, $lock );
 	}
 
 	public function forStaff( int $actor, int $attemptId, string $fileId ): ?array {
 		$attempt = $this->attempts->find( $attemptId );
 		$participation = null !== $attempt?->examParticipationId ? $this->participations->find( $attempt->examParticipationId ) : null;
-		return null !== $participation && $this->staffAllowed( $actor, $participation ) && $participation->currentAttemptId === $attemptId
+		return null !== $participation && $this->staffAllowed( $actor, $participation, $attempt ) && $participation->currentAttemptId === $attemptId
 			&& $this->availableParticipant( $participation ) ? $this->scans->read( $attemptId, $fileId ) : null;
 	}
 

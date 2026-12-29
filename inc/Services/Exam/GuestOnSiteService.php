@@ -58,7 +58,7 @@ class GuestOnSiteService {
 	public function add( int $actorUserId, int $sessionId, int $sourceId, array $form, RequestContextDTO $ctx, string $requestKey, bool $confirmedNotDuplicate ): array {
 		$session = $this->sessions->find( $sessionId );
 		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
-		if ( null === $session || null === $event || ! $this->guard->canManageEventGuests( $actorUserId, $event ) ) {
+		if ( null === $session || null === $event || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 		if ( $session->plannedEndAt <= $this->time->nowUtc() ) {
@@ -97,7 +97,8 @@ class GuestOnSiteService {
 	public function reissuePayLink( int $actorUserId, int $applicationId ): array {
 		$application = $this->applicationRepo->find( $applicationId );
 		$event       = null !== $application ? $this->events->find( $application->eventId ) : null;
-		if ( null === $application || null === $event || ! $this->guard->canManageEventGuests( $actorUserId, $event ) ) {
+		$session = null !== $application ? $this->sessions->find( $application->sessionId ) : null;
+		if ( null === $application || null === $event || null === $session || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Заявка не найдена.' );
 		}
 
