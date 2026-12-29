@@ -20,6 +20,7 @@ let api = null;
 let rosterRequest = 0;
 
 export function renderGroups(r, handlers = {}) {
+    rosterRequest++;
     root = r;
     const p = window.fsProfile || {};
     state = {
@@ -78,6 +79,7 @@ function render() {
             </div>
             <div class="pr-head-actions">
                 <button class="prof-btn prof-btn-sm" data-act="journal">Журнал</button>
+                ${state.handlers.openActivity && !g.self_paced_course_id ? '<button class="prof-btn prof-btn-sm" data-act="activity">Активность</button>' : ''}
             </div>
         </div>
         <div class="pr-list">${rows}</div>
@@ -85,6 +87,7 @@ function render() {
 
     const jbtn = root.querySelector('[data-act="journal"]');
     if (jbtn) jbtn.addEventListener('click', () => state.handlers.openJournal && state.handlers.openJournal(state.groupId));
+    root.querySelector('[data-act="activity"]')?.addEventListener('click', () => state.handlers.openActivity(state.groupId));
 
     root.querySelectorAll('[data-add-indi]').forEach(b =>
         b.addEventListener('click', () => openIndiForm(+b.dataset.pid, b)));

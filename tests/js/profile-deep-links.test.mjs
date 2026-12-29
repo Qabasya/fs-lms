@@ -27,7 +27,7 @@ test('submission deep-link rejects invalid ids and unavailable screens', () => {
 });
 
 test('attempt deep-link opens an exam work from the screen it was opened on', () => {
-    for (const from of ['exam-results', 'exam-conduct', 'exam-stats']) {
+    for (const from of ['exam-results', 'exam-conduct', 'exam-stats', 'activity']) {
         assert.deepEqual(
             attemptDeepLink(new URLSearchParams(`screen=${from}&attempt=77`), [from]),
             { from, sourceId: 77 },

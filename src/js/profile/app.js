@@ -19,7 +19,7 @@ import { renderGroupWorks, stopGroupWorks } from './group-works.js';
 import { renderWorkReview, openWorkReview, getReturnTo } from './work-review.js';
 import { renderSubstitutions } from './substitutions.js';
 import { renderKTP, selectKtpGroup, selectKtpView, refreshKtpCalendar } from './ktp.js';
-import { renderActivity } from './activity.js';
+import { renderActivity, selectActivityGroup, stopActivity } from './activity.js';
 import { renderLearnerHome, enterHomeCustomize, renderLearnerLessons, renderLearnerGrades, renderLearnerAttendance } from './learner.js';
 import { renderLearnerExams, openLearnerExam } from './exams/learner-exams.js';
 import { showExamSignupNotice } from './exams/exam-signup-notice.js';
@@ -103,7 +103,7 @@ const SCREENS = {
         ...(cfg.screens.includes('exam-conduct') ? { openExamConduct: (sid) => { openExamConductFor(sid); go('exam-conduct'); } } : {}),
         ...summaryLink(),
     }),
-    groups:               (root) => renderGroups(root, { openJournal: openJournalFor, ...summaryLink(), deferLoad: !!groupContext }),
+    groups:               (root) => renderGroups(root, { openJournal: openJournalFor, ...summaryLink(), deferLoad: !!groupContext, ...(cfg.screens.includes('activity') ? { openActivity: gid => openGroupTab(gid, 'students', '', { activity: true }) } : {}) }),
     journal:              (root) => renderJournal(root, { ...summaryLink(), deferLoad: !!groupContext }),
     works:                (root) => renderWorks(root, { openWorkReview: openWorkReviewFrom('works'), deferLoad: !!groupContext }),
     summary:              (root) => renderSummary(root, { openWorkReview: openWorkReviewFrom('summary') }),
@@ -115,7 +115,7 @@ const SCREENS = {
         }
         else renderKTP(root, { config: { ...cfg, courses: zones.methodist ? null : cfg.courses }, openJournal: openJournalFor, onCalendar: groupLive?.onCalendar, deferLoad: !!groupContext });
     },
-    activity:             (root) => renderActivity(root, { openWorkReview: openWorkReviewFrom('activity') }),
+    activity:             (root) => renderActivity(root, { openWorkReview: openWorkReviewFrom('activity'), deferLoad: !!groupContext }),
     'teacher-courses':    renderTeacherCourses,
     ranking:              (root) => renderRanking(root, summaryLink()),
     // «Рейтинг» ученика (родителю экран не выдаётся, LearnerScreen::Ranking): тот же рендер,
@@ -323,6 +323,7 @@ function go(screen, context = null, requestedZone = restoringRoute ? routeFromLo
     if (changingZone) {
         zoneGroupFilters.set(activeZone, sidebarState.groupFilter);
         stopGroupWorks();
+        stopActivity();
         pausePassedWorks();
         if (previous) zonePositions.set(activeZone, { node: previous, scrollTop: previous.scrollTop, focus: document.activeElement });
         if (!restoringRoute) {
@@ -407,9 +408,9 @@ function setTopbar(screen, override) {
    из Сводки и из «Работ» (D3). `from` — экран, на который вернёт «‹ Назад». */
 function openWorkReviewFrom(from) {
     return (sourceType, sourceId) => {
-        reviewGroup = from === 'works' && groupContext?.tab.key === 'works'
-            ? { ...groupContext, scrollTop: document.querySelector('.prof-screen[data-screen="works"]')?.scrollTop || 0 } : null;
-        syncUrl(from, { ...(reviewGroup ? { gid: reviewGroup.group.id, group_tab: 'works' } : {}), ...('submission' === sourceType ? { submission: sourceId } : ('attempt' === sourceType ? { attempt: sourceId } : {})) });
+        reviewGroup = groupContext?.tab.screen === from
+            ? { ...groupContext, scrollTop: document.querySelector(`.prof-screen[data-screen="${from}"]`)?.scrollTop || 0 } : null;
+        syncUrl(from, { ...(reviewGroup ? { gid: reviewGroup.group.id, group_tab: reviewGroup.tab.key } : {}), ...('submission' === sourceType ? { submission: sourceId } : ('attempt' === sourceType ? { attempt: sourceId } : {})) });
         openWorkReview(sourceType, sourceId, from);
         go('work-review');
     };
@@ -448,7 +449,7 @@ export function submissionDeepLink(params, screens) {
 export function attemptDeepLink(params, screens) {
     const from = params.get('screen');
     const sourceId = positiveIdParam(params.get('attempt'));
-    if (null === sourceId || !['exam-results', 'exam-conduct', 'exam-stats'].includes(from) || !screens.includes(from)) {
+    if (null === sourceId || !['exam-results', 'exam-conduct', 'exam-stats', 'activity'].includes(from) || !screens.includes(from)) {
         return null;
     }
     return { from, sourceId };
@@ -501,7 +502,7 @@ function renderGroupTabs(context) {
     nav.innerHTML = groupTabs(cfg, context.group.id).map(t => '<button type="button" class="prof-group-tab' + (t.key === context.tab.key ? ' active' : '') + '" data-group-tab="' + t.key + '"' + (t.key === context.tab.key ? ' aria-current="page"' : '') + '>' + t.label + '</button>').join('');
     nav.onclick = e => {
         const tab = e.target.closest('[data-group-tab]');
-        if (tab && tab.dataset.groupTab !== context.tab.key) {
+        if (tab && (tab.dataset.groupTab !== context.tab.key || context.tab.screen === 'activity')) {
             openGroupTab(context.group.id, tab.dataset.groupTab);
             nav.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
         }
@@ -513,12 +514,12 @@ function openGroupTab(gid, key, date = '', opts = {}) {
     const storageKey = profilePreferenceKey('fsProfileGroupTab:' + gid, scope);
     let remembered = rememberedGroupTabs.get(storageKey);
     try { remembered ||= sessionStorage.getItem(storageKey); } catch { /* storage unavailable */ }
-    const context = groupTabRoute(cfg, gid, key, remembered);
+    const context = groupTabRoute(cfg, gid, key, remembered, opts.activity ? 'activity' : undefined);
     if (!context) { toast('Группа или вкладка недоступна', 'error'); return; }
     const { group, tab } = context;
     rememberedGroupTabs.set(storageKey, tab.key);
     try { sessionStorage.setItem(storageKey, tab.key); } catch { /* storage unavailable */ }
-    if (!restoringRoute && !opts.reuse && (groupContext?.group.id !== group.id || groupContext?.tab.key !== tab.key)) {
+    if (!restoringRoute && !opts.reuse && (groupContext?.group.id !== group.id || groupContext?.tab.screen !== tab.screen || groupContext?.tab.key !== tab.key)) {
         const url = new URL(window.location.href);
         if (scope === 'manage') url.searchParams.set('zone', scope);
         else url.searchParams.delete('zone');
@@ -541,6 +542,7 @@ function openGroupTab(gid, key, date = '', opts = {}) {
         if (tab.screen === 'ktp') selectKtpGroup(group.id, date, tab.key === 'program', opts.ktpLesson);
         if (tab.screen === 'journal') setJournalGroup(group.id, date, opts.glid);
         if (tab.screen === 'groups') setGroupsGroup(group.id);
+        if (tab.screen === 'activity') selectActivityGroup(group.id, () => openGroupTab(group.id, 'students'));
         if (tab.screen === 'works') {
             pausePassedWorks();
             const worksRoot = document.querySelector('.prof-screen[data-screen="works"]');
@@ -678,7 +680,8 @@ function mountScreen(key) {
     if (!zoneScreens(zones, cfg.screens, activeZone).includes(key)) return;
     const root = document.querySelector(`.prof-screen[data-screen="${key}"]`);
     if (!root || !SCREENS[key]) return;
-    if (root.dataset.zone !== activeZone || (key === 'ktp' && activeZone === 'methodist' && restoringRoute)) delete root.dataset.mounted;
+    if (root.dataset.zone !== activeZone || (key === 'ktp' && activeZone === 'methodist' && restoringRoute)
+        || (key === 'activity' && (restoringRoute || root.dataset.groupScoped !== String(!!groupContext)))) delete root.dataset.mounted;
     if (root.dataset.mounted) {
         if (key === 'manage-settings') cleanupManageSettings?.route?.(new URL(window.location.href));
         if (key === 'manage-users') cleanupManageUsers?.route?.(new URL(window.location.href));
@@ -687,6 +690,7 @@ function mountScreen(key) {
     }
     root.dataset.mounted = 'true';
     root.dataset.zone = activeZone;
+    if (key === 'activity') root.dataset.groupScoped = String(!!groupContext);
     SCREENS[key](root);
 }
 
@@ -698,10 +702,10 @@ function mountScreens() {
     if (wrRoot) {
         renderWorkReview(wrRoot, {
             onBack: () => {
-                if (reviewGroup && getReturnTo() === 'works') {
-                    openGroupTab(reviewGroup.group.id, 'works', '', { reuse: true });
-                    const works = document.querySelector('.prof-screen[data-screen="works"]');
-                    if (works) works.scrollTop = reviewGroup.scrollTop;
+                if (reviewGroup && getReturnTo() === reviewGroup.tab.screen) {
+                    openGroupTab(reviewGroup.group.id, reviewGroup.tab.key, '', { reuse: true, activity: reviewGroup.tab.screen === 'activity' });
+                    const screen = document.querySelector(`.prof-screen[data-screen="${reviewGroup.tab.screen}"]`);
+                    if (screen) screen.scrollTop = reviewGroup.scrollTop;
                 } else go(getReturnTo());
             },
             // ФИО сдавшего — в шапку; деталь грузится асинхронно, ученик мог уже уйти с экрана.
@@ -918,7 +922,7 @@ function manageScreens() {
 function routeFromLocation(params) {
     const screen = canonicalScreen(params.get('screen'));
     let zone = params.get('zone');
-    const gid = params.get('gid') || params.get('ktp_g') || params.get('journal_g') || params.get('works_g') || params.get('summary_g');
+    const gid = params.get('gid') || params.get('ktp_g') || params.get('journal_g') || params.get('works_g') || params.get('summary_g') || params.get('activity_g');
     if (!zone && gid && zones.learn?.teaching && zones.manage?.screens.includes(screen)
         && !zones.learn.teaching.groups.some(group => String(group.id) === gid)
         && baseProfile.groups?.some(group => String(group.id) === gid)) zone = 'manage';
@@ -935,7 +939,7 @@ function applyZoneConfig(zone) {
         }
         if (cfg.ranking) cfg.ranking.subjects = cfg.ranking.subjects.filter(subject => teaching.groups.some(group => group.subject_key === subject.key));
     }
-    cfg.nav = baseProfile.nav.filter(item => screens.includes(item.key));
+    cfg.nav = baseProfile.nav.filter(item => screens.includes(item.key) && (!teaching || item.key !== 'activity'));
     cfg.examNav = (baseProfile.examNav || []).filter(item => screens.includes(item.key));
     window.fsProfile = cfg;
 }
@@ -1029,7 +1033,7 @@ function openLearnRoute(params, fallbackScreen) {
     const submissionLink = submissionDeepLink(params, cfg.screens);
     const attemptLink = attemptDeepLink(params, cfg.screens);
     const groupTab = params.get('group_tab');
-    const context = gid && groupTab && groupTabRoute(cfg, gid, groupTab);
+    const context = gid && groupTab && groupTabRoute(cfg, gid, groupTab, undefined, wanted);
     if (groupTab && (!context || context.tab.screen !== wanted)) {
         const url = new URL(window.location.href);
         ['group_tab', 'gid', 'glid', 'submission', 'attempt'].forEach(key => url.searchParams.delete(key));
@@ -1038,10 +1042,11 @@ function openLearnRoute(params, fallbackScreen) {
         go(fallbackScreen);
     } else if (context && context.tab.screen === wanted) {
         openGroupTab(gid, groupTab, params.get('date') || params.get(wanted + '_m') || '', {
-            status: params.get('works_s'), type: params.get('works_t'), sort: params.get('works_o'),
+            status: params.get('works_s'), type: params.get('works_t'), sort: params.get('works_o'), activity: wanted === 'activity',
             glid: positiveIdParam(params.get('glid')), ktpLesson: positiveIdParam(params.get('ktp_l')),
         });
-        if (submissionLink && groupTab === 'works') openWorkReviewFrom('works')('submission', submissionLink.sourceId);
+        if (submissionLink) openWorkReviewFrom(submissionLink.from)('submission', submissionLink.sourceId);
+        else if (attemptLink) openWorkReviewFrom(attemptLink.from)('attempt', attemptLink.sourceId);
     } else if ('summary' === wanted && (gid || params.get('summary_g')) && (pid || params.get('summary_p')) && cfg.screens.includes('summary')) {
         const groupId = gid || params.get('summary_g');
         const personId = pid || params.get('summary_p');
@@ -1065,6 +1070,10 @@ function openLearnRoute(params, fallbackScreen) {
         const groupId = gid || params.get('works_g');
         if (groupTabRoute(cfg, groupId, 'works')) openGroupTab(groupId, 'works', '', { pending: !!gid && !params.has('works_s'), status: params.get('works_s'), type: params.get('works_t'), sort: params.get('works_o') });
         else go('works');
+    } else if (wanted === 'activity' && groupTabRoute(cfg, gid || params.get('activity_g'), 'students', undefined, 'activity')) {
+        openGroupTab(gid || params.get('activity_g'), 'students', '', { activity: true });
+        if (submissionLink) openWorkReviewFrom('activity')('submission', submissionLink.sourceId);
+        else if (attemptLink) openWorkReviewFrom('activity')('attempt', attemptLink.sourceId);
     } else if (gid && (!wanted || wanted === 'groups') && cfg.screens.includes('groups')) {
         openGroupTab(gid, wanted === 'groups' ? 'students' : undefined);
     } else if (submissionLink) {

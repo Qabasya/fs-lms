@@ -361,7 +361,7 @@ body.prof-menu-off .prof-mtoggle { display: flex; }
   .tb-group-head,
   #jGroupBtn,
   .wk-filter:has(#wkGroupBtn),
-  .pr-head-actions { display: none; }
+  .pr-head-actions [data-act="journal"] { display: none; }
 }
 
 .group-journal-target .hd-date { color: var(--accent-700); font-weight: 700; }

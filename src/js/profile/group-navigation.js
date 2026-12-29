@@ -18,9 +18,14 @@ export function groupTabs(config, gid) {
         (t.screen !== 'ktp' || hasKtp) && (t.screen !== 'journal' || hasOrdinaryGroup));
 }
 
-export function groupTabRoute(config, gid, key, rememberedKey) {
+export function groupTabRoute(config, gid, key, rememberedKey, requestedScreen) {
     const allowed = groupTabs(config, gid);
     const tab = key ? allowed.find(t => t.key === key) : allowed.find(t => t.key === rememberedKey) || allowed[0];
     if (!tab) return null;
-    return { group: config.groups.find(g => String(g.id) === String(gid)), tab };
+    const group = config.groups.find(g => String(g.id) === String(gid));
+    if (requestedScreen === 'activity') {
+        return tab.key === 'students' && ordinaryGroups([group]).length && config.screens.includes('activity')
+            ? { group, tab: { ...tab, screen: 'activity' } } : null;
+    }
+    return { group, tab };
 }

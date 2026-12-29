@@ -26,7 +26,7 @@ final class ProfileNavigation {
 		$learner = in_array( 'student-home', $screens, true ) || in_array( 'parent-home', $screens, true );
 		if ( array() !== $screens && ( $teacher || $learner ) ) {
 			$teacherScreens = $teacher ? array_values( array_diff( $screens, array( 'substitutions', 'exam-payments' ) ) ) : $screens;
-			$teacherNav = array_values( array_filter( $nav, static fn( array $item ): bool => in_array( $item['key'], $teacherScreens, true ) ) );
+			$teacherNav = array_values( array_filter( $nav, static fn( array $item ): bool => in_array( $item['key'], $teacherScreens, true ) && ( ! $teacher || 'activity' !== $item['key'] ) ) );
 			$zones['learn'] = array( 'label' => $teacher ? 'Преподаватель' : 'Обучение', 'start' => $teacherScreens[0], 'nav' => $teacherNav, 'screens' => $teacherScreens );
 		}
 		if ( UserRole::hasMethodistRole( $roles ) && user_can( $userId, Capability::AuthorLmsCourses->value ) ) {

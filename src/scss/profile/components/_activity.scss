@@ -223,3 +223,29 @@
 
   .act-lesson-select { max-width: 100%; }
 }
+
+
+@media (max-width: $breakpoint-mobile) {
+  .prof-activity { padding: rem(12) rem(12) rem(24); }
+
+  .act-head > .prof-seg,
+  .act-filters { display: none; }
+
+  .act-head > .prof-compact-seg,
+  .act-filters + .prof-compact-seg { display: inline-flex; }
+
+  .act-filters + .prof-compact-seg { margin: rem(12) rem(18); }
+
+  .act-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: rem(4) rem(8);
+  }
+
+  .act-event--head { display: none; }
+
+  .act-event-label {
+    grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -33,6 +33,17 @@ test('remembered tab is used only when allowed; explicit links take precedence',
     assert.equal(groupTabRoute(config, 999, undefined, 'program'), null);
 });
 
+test('activity is a subview of the students tab only for an ordinary accessible group', () => {
+    const withActivity = { ...config, screens: [...config.screens, 'activity'] };
+    assert.deepEqual(groupTabRoute(withActivity, 1, 'students', undefined, 'activity').tab,
+        { key: 'students', screen: 'activity', label: 'Ученики' });
+    assert.equal(groupTabRoute(withActivity, 1, 'works', undefined, 'activity'), null);
+    assert.equal(groupTabRoute(withActivity, 2, 'students', undefined, 'activity'), null);
+    assert.equal(groupTabRoute(config, 1, 'students', undefined, 'activity'), null);
+    assert.equal(groupTabRoute(withActivity, 999, 'students', undefined, 'activity'), null);
+    assert.equal(groupTabs(withActivity, 1).length, 5);
+});
+
 test('scheduled program displays all topics and dates without claiming open access', () => {
     const themes = [{ group_lesson_id: 1, n: 1, topic: '<Topic>', scheduled_at: '2026-12-27 12:00:00' }, { group_lesson_id: 2, n: 2, topic: 'Next' }];
     const html = openProgramHtml(themes, '', '', false);

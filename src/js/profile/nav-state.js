@@ -19,6 +19,7 @@ export const NAV_SCREENS = {
     'student-ranking': ['s', 'g', 'p'],
     summary: ['g', 'p', 'tab'],
     works:   ['g', 't', 's', 'o', 'm', 'l', 'p', 'f', 'w'],
+    activity: ['g', 'tab', 'f', 'l'],
 };
 
 /** Адрес страницы; вне браузера (тесты, SSR) его нет — состояние тогда просто не помнится. */
