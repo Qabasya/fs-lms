@@ -173,6 +173,18 @@ test('зона методиста открывает только собстве
         { zone: 'learn', screen: 'ktp' });
 });
 
+test('КТП доступна в двух зонах, старый адрес методиста сохраняет экран', () => {
+    const planning = { ...methodist, screens: ['course-builder', 'ktp'] };
+    assert.deepEqual(resolveProfileRoute({ learn, methodist: planning }, ['ktp'], 'methodist', 'ktp'),
+        { zone: 'methodist', screen: 'ktp' });
+    assert.deepEqual(resolveProfileRoute({ learn, methodist: planning }, ['ktp'], 'learn', 'ktp'),
+        { zone: 'learn', screen: 'ktp' });
+    assert.deepEqual(resolveProfileRoute({ methodist: planning }, [], 'learn', 'ktp'),
+        { zone: 'methodist', screen: 'ktp' });
+    assert.deepEqual(resolveProfileRoute({ methodist: planning }, [], null, null),
+        { zone: 'methodist', screen: 'course-builder' });
+});
+
 test('адрес конструктора сохраняет курс и очищает параметры других зон', () => {
     const url = zoneUrl('https://lms.test/profile/?gid=7&screen=ktp', 'methodist', 'course-builder', { course: 42 });
     assert.equal(url.searchParams.get('zone'), 'methodist');

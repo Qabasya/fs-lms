@@ -71,7 +71,7 @@ class ProgramCallbacks extends BaseController {
 		$policy   = AssignmentPolicy::fromValueOrDefault( $this->sanitizeKey( 'policy' ) );
 		$userId   = get_current_user_id();
 
-		$this->requireGroupAccess( $groupId );
+		$this->requirePlanningAccess( $groupId );
 		$this->denyIfProgramLocked( $groupId );
 		if ( ! ( $this->authorAccess->forCourse( $courseId, $userId )?->canEdit() ?? false ) ) {
 			$this->error( 'Курс недоступен для назначения.' );
@@ -102,7 +102,7 @@ class ProgramCallbacks extends BaseController {
 		$this->authorize( Nonce::AssignCourse, Capability::AssignGroupCourses );
 		$groupId = $this->requireInt( 'group_id' );
 
-		$this->requireGroupAccess( $groupId );
+		$this->requirePlanningAccess( $groupId );
 
 		$courses = array_values( array_filter(
 			$this->assignmentService->coursesForGroup( $groupId ),
@@ -120,7 +120,11 @@ class ProgramCallbacks extends BaseController {
 		$groupId = $this->requireInt( 'group_id' );
 		$userId  = get_current_user_id();
 
-		$this->requireGroupAccess( $groupId );
+		if ( $this->sanitizeBool( 'planning_view' ) ) {
+			$this->requirePlanningAccess( $groupId );
+		} else {
+			$this->requireGroupAccess( $groupId );
+		}
 		$this->denyIfIndividualGroup( $groupId, __( 'В индивидуальной группе КТП не публикуется: занятия видны ученику сразу.', 'fs-lms' ) );
 
 		$this->program->publishProgram( $groupId, $userId );
@@ -136,7 +140,11 @@ class ProgramCallbacks extends BaseController {
 		$groupId = $this->requireInt( 'group_id' );
 		$userId  = get_current_user_id();
 
-		$this->requireGroupAccess( $groupId );
+		if ( $this->sanitizeBool( 'planning_view' ) ) {
+			$this->requirePlanningAccess( $groupId );
+		} else {
+			$this->requireGroupAccess( $groupId );
+		}
 
 		$this->program->unpublishProgram( $groupId, $userId );
 		$this->success( array( 'locked' => false, 'locked_at' => null ) );

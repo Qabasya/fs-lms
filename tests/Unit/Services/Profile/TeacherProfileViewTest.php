@@ -103,6 +103,7 @@ class TeacherProfileViewTest extends TestCase {
 			array( 'administrator', UserRole::FSTeacher->value, UserRole::FSMethodist->value ),
 		) as $roles ) {
 			$user->roles = $roles;
+			$this->grant( 1, Capability::AssignGroupCourses );
 			$role = UserRole::primaryViewRole( $roles ) ?? UserRole::primaryForCabinet( $roles );
 			$built = $view->build( new ProfileContext( 1, null, $role, null, false ) );
 			self::assertSame( array( 5, 8 ), array_column( $built['ktpGroups'] ?? $built['groups'], 'id' ), implode( ', ', $roles ) );

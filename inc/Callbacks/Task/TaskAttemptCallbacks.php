@@ -56,7 +56,7 @@ class TaskAttemptCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskAttempts, Capability::ManageLmsTeaching );
 
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
-		$row           = $this->requireProgramRow( $groupLessonId );
+		$row           = $this->requireProgramRow( $groupLessonId, teachingOnly: true );
 
 		$this->success( $this->report->forLesson( $row->groupId, $groupLessonId ) );
 	}

@@ -47,7 +47,7 @@ class ProgramCallbacksTest extends TestCase {
 
 	public function test_teacher_cannot_assign_or_list_courses_even_with_group_access(): void {
 		$GLOBALS['_fs_test_can_callback'] = static fn( string $cap ): bool => $cap === \Inc\Enums\Access\Capability::ManageLmsTeaching->value;
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->assignment->expects( self::never() )->method( 'assign' );
 		$this->assignment->expects( self::never() )->method( 'coursesForGroup' );
 		$_POST = array( 'group_id' => '5', 'course_id' => '7' );
@@ -60,7 +60,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_assign_course_delegates_with_parsed_ids(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->assignment->expects( $this->once() )
 			->method( 'assign' )
 			->with( 5, 7, $this->anything(), $this->anything() )
@@ -75,7 +75,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_assign_course_denied_when_not_manager(): void {
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canPlanGroup' )->willReturn( false );
 		$this->assignment->expects( $this->never() )->method( 'assign' );
 		$_POST = array( 'group_id' => '5', 'course_id' => '7' );
 
@@ -90,7 +90,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_get_subject_courses_returns_courses(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->assignment->expects( $this->once() )
 			->method( 'coursesForGroup' )
 			->with( 1 )
@@ -104,7 +104,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_get_subject_courses_denied_when_not_manager(): void {
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canPlanGroup' )->willReturn( false );
 		$this->assignment->expects( $this->never() )->method( 'coursesForGroup' );
 		$_POST = array( 'group_id' => '1' );
 
@@ -138,7 +138,7 @@ class ProgramCallbacksTest extends TestCase {
 	/* ── Lock КТП (T1.8) ─────────────────────────────────────────────────── */
 
 	public function test_publish_program_delegates_and_returns_locked(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->program->expects( $this->once() )->method( 'publishProgram' )->with( 5, $this->anything() );
 		$this->program->method( 'programLockedAt' )->willReturn( '2026-07-02 10:00:00' );
 		$_POST = array( 'group_id' => '5' );
@@ -150,7 +150,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_unpublish_program_delegates(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->program->expects( $this->once() )->method( 'unpublishProgram' )->with( 5, $this->anything() );
 		$_POST = array( 'group_id' => '5' );
 
@@ -161,7 +161,7 @@ class ProgramCallbacksTest extends TestCase {
 	}
 
 	public function test_publication_changes_denied_for_foreign_group(): void {
-		$this->guard->method( 'canManage' )->with( 6, $this->anything() )->willReturn( false );
+		$this->guard->method( 'canPlanGroup' )->with( 6, $this->anything() )->willReturn( false );
 		$this->program->expects( $this->never() )->method( 'publishProgram' );
 		$this->program->expects( $this->never() )->method( 'unpublishProgram' );
 		$_POST = array( 'group_id' => '6' );

@@ -168,7 +168,13 @@ class ProfileViewResolverTest extends TestCase {
 		$resolver = $this->resolverFor( UserRole::FSMethodist, builderGroups: $groups );
 		try {
 			$GLOBALS['_test_user_can'][21] = array( Capability::AuthorLmsCourses->value => true, Capability::AssignGroupCourses->value => true );
-			self::assertSame( array( 1 ), array_column( $resolver->jsConfig( 21 )['zones']['methodist']['assignmentGroups'], 'id' ) );
+			$config = $resolver->jsConfig( 21 );
+			self::assertSame( array( 'methodist' ), array_keys( $config['zones'] ) );
+			self::assertSame( 'course-builder', $config['zones']['methodist']['start'] );
+			self::assertSame( array( 'course-builder', 'ktp' ), $config['zones']['methodist']['screens'] );
+			self::assertSame( array( 1 ), array_column( $config['zones']['methodist']['assignmentGroups'], 'id' ) );
+			self::assertSame( array( 1 ), array_column( $config['zones']['methodist']['planning']['groups'], 'id' ) );
+			self::assertFalse( $config['zones']['methodist']['planning']['schedule']['canTeach'] );
 			$GLOBALS['_fs_test_userdata'][21]->roles[] = 'administrator';
 			self::assertSame( array( 1, 2 ), array_column( $resolver->jsConfig( 21 )['zones']['methodist']['assignmentGroups'], 'id' ) );
 		} finally {

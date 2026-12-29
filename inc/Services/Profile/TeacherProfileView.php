@@ -169,14 +169,22 @@ final class TeacherProfileView implements ProfileViewInterface {
 		return array( 'nav' => $nav, 'screens' => $screens, 'examNav' => $examNav );
 	}
 
+	/** КТП методиста использует только разрешённые для назначения группы. */
+	public function planningConfig( ProfileContext $context ): array {
+		$courses = $this->coursePickerConfig( $context->wpUserId );
+		$rows = null === $courses ? array() : ( $this->isWpAdministrator( $context ) ? $this->groups->findAll() : $this->assignedGroupRows( $context ) );
+		$rows = array_filter( $rows, static fn( $group ): bool => empty( $group->self_paced_course_id ) && empty( $group->deleted_at ) );
+		return array(
+			'groups' => array_values( $this->groupList( $rows, false ) ),
+			'schedule' => $this->scheduleConfig( false ),
+			'courses' => $courses,
+		);
+	}
+
 	public function build( ProfileContext $context ): array {
 		$navigation = $this->navigation( $context );
 		if ( UserRole::FSMethodist === $context->role ) {
-			return array_merge( $navigation, array(
-				'groups' => $this->groupList( $this->isWpAdministrator( $context ) ? $this->groups->findAll() : $this->assignedGroupRows( $context ), false ),
-				'schedule' => $this->scheduleConfig( false ),
-				'courses' => $this->coursePickerConfig( $context->wpUserId ),
-			) );
+			return array_merge( $navigation, $this->planningConfig( $context ) );
 		}
 		$config = array_merge( $navigation, $this->teacherConfig( $context ) );
 		if ( array() !== $navigation['examNav'] ) {

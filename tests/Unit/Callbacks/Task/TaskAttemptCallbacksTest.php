@@ -36,7 +36,7 @@ class TaskAttemptCallbacksTest extends TestCase {
 
 	public function test_returns_report_for_lesson_group(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
 		// groupId берётся из строки программы, а не из запроса.
 		$this->report->expects( $this->once() )
 			->method( 'forLesson' )
@@ -53,7 +53,8 @@ class TaskAttemptCallbacksTest extends TestCase {
 
 	public function test_denied_when_not_manager(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( false );
+		$this->guard->method( 'canTeachGroup' )->willReturn( false );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->report->expects( $this->never() )->method( 'forLesson' );
 
 		$_POST = array( 'group_lesson_id' => '42' );

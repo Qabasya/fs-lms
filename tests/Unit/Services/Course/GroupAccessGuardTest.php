@@ -52,10 +52,15 @@ class GroupAccessGuardTest extends TestCase {
 		self::assertFalse( $this->guard->canTeachGroup( 7, 99 ) );
 		$GLOBALS['_test_user_can'][99]['manage_lms_teaching'] = true;
 		self::assertFalse( $this->guard->canTeachGroup( 7, 99 ) );
-		self::assertTrue( $this->guard->canManage( 7, 99 ), 'Авторинг по-прежнему позволяет назначать курс чужой группе.' );
+		self::assertFalse( $this->guard->canManage( 7, 99 ) );
+		$GLOBALS['_test_user_can'][99]['assign_lms_group_courses'] = true;
+		$GLOBALS['_test_user_can'][42]['assign_lms_group_courses'] = true;
+		self::assertFalse( $this->guard->canPlanGroup( 7, 99 ) );
+		self::assertTrue( $this->guard->canPlanGroup( 7, 42 ) );
 	}
 
 	public function test_can_manage_active_substitute_grant(): void {
+		$GLOBALS['_test_user_can'][99]['manage_lms_teaching'] = true;
 		$group             = new \stdClass();
 		$group->teacher_id = 42;
 		$this->groups->method( 'findById' )->willReturn( $group );
@@ -65,6 +70,7 @@ class GroupAccessGuardTest extends TestCase {
 	}
 
 	public function test_can_manage_upcoming_substitute_grant_before_valid_from(): void {
+		$GLOBALS['_test_user_can'][99]['manage_lms_teaching'] = true;
 		$group             = new \stdClass();
 		$group->teacher_id = 42;
 		$this->groups->method( 'findById' )->willReturn( $group );
@@ -82,6 +88,7 @@ class GroupAccessGuardTest extends TestCase {
 	}
 
 	public function test_can_manage_teacher_of_group(): void {
+		$GLOBALS['_test_user_can'][42]['manage_lms_teaching'] = true;
 		$group             = new \stdClass();
 		$group->teacher_id = 42;
 		$this->groups->method( 'findById' )->with( 7 )->willReturn( $group );

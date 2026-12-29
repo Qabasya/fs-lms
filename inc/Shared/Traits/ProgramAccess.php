@@ -46,6 +46,13 @@ trait ProgramAccess {
 		}
 	}
 
+	protected function requirePlanningAccess( int $groupId ): void {
+		$guard = $this->accessGuard();
+		if ( $guard->isSelfPacedGroup( $groupId ) || ! $guard->canPlanGroup( $groupId, get_current_user_id() ) ) {
+			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
+		}
+	}
+
 	/**
 	 * Возвращает строку программы, проверив доступ к её группе.
 	 *
@@ -73,7 +80,7 @@ trait ProgramAccess {
 		}
 
 		$userId = get_current_user_id();
-		return $teachingOnly ? $guard->canTeachGroup( $groupId, $userId ) : $guard->canManage( $groupId, $userId );
+		return $guard->canTeachGroup( $groupId, $userId ) || ( ! $teachingOnly && $guard->canPlanGroup( $groupId, $userId ) );
 	}
 
 	/**

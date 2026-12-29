@@ -22,13 +22,14 @@ final class ProfileNavigation {
 	public function zones( int $userId, array $screens, array $nav ): array {
 		$zones = array();
 		$roles = (array) ( get_userdata( $userId )->roles ?? array() );
-		if ( array() !== $screens ) {
+		$methodistOnly = $screens === array( 'ktp' ) && UserRole::hasMethodistRole( $roles ) && user_can( $userId, Capability::AuthorLmsCourses->value );
+		if ( array() !== $screens && ! $methodistOnly ) {
 			$label = match ( true ) {
 				in_array( UserRole::FSTeacher->value, $roles, true ) || in_array( 'administrator', $roles, true ) => 'Преподаватель',
 				$screens === array( 'ktp' ) => 'КТП и расписание',
 				default => 'Обучение',
 			};
-			$zones['learn'] = array( 'label' => $label, 'start' => $screens[0], 'nav' => $nav );
+			$zones['learn'] = array( 'label' => $label, 'start' => $screens[0], 'nav' => $nav, 'screens' => $screens );
 		}
 		if ( UserRole::hasMethodistRole( $roles ) && user_can( $userId, Capability::AuthorLmsCourses->value ) ) {
 			$zones['methodist'] = array(
@@ -37,6 +38,10 @@ final class ProfileNavigation {
 				'screens' => array( 'course-builder' ),
 				'nav'     => array( array( 'key' => 'course-builder', 'label' => 'Конструктор курсов' ) ),
 			);
+			if ( user_can( $userId, Capability::AssignGroupCourses->value ) ) {
+				$zones['methodist']['screens'][] = 'ktp';
+				$zones['methodist']['nav'][] = array( 'key' => 'ktp', 'label' => 'Программы групп' );
+			}
 		}
 		if ( ! $this->canManage( $userId ) ) {
 			return $zones;

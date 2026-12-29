@@ -38,7 +38,8 @@ let indiCtx = null;
 
 export function renderKTP(r, handlers = {}) {
     root = r;
-    const p = window.fsProfile || {};
+    const p = handlers.config || window.fsProfile || {};
+    calendarRequest++;
     state = {
         groups:  ordinaryGroups(p.ktpGroups || p.groups),
         teachingGroups: ordinaryGroups(p.ktpGroups || p.groups),
@@ -164,7 +165,7 @@ async function loadCalendar(keepMonth = false) {
     const request = ++calendarRequest;
     let data;
     try {
-        data = await api('getCalendar', { group_id: requested });
+        data = await api('getCalendar', { group_id: requested, ...(state.canTeach ? {} : { planning_view: 1 }) });
     } catch (e) {
         if (request === calendarRequest && requested === state.groupId) { renderGroupLoading(e.message || 'Не удалось загрузить КТП'); }
         return;
@@ -499,7 +500,7 @@ function openGroupMenu() {
 /* T1.8: публикация/снятие публикации КТП. */
 async function changePublication(groupId, locked, button) {
     try {
-        await api(locked ? 'unpublish' : 'publish', { group_id: groupId });
+        await api(locked ? 'unpublish' : 'publish', { group_id: groupId, ...(state.canTeach ? {} : { planning_view: 1 }) });
         toast(locked ? 'Публикация снята — редактирование доступно' : 'КТП опубликована — редактирование заблокировано');
         if (state.groupId === groupId) await reloadCalendar();
     } catch (e) {

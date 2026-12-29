@@ -4,12 +4,17 @@ export function profileZones(config) {
     return start ? { learn: { label: 'Обучение', start, nav: config.nav || [] } } : {};
 }
 
+export function zoneScreens(zones, learnScreens, zone) {
+    return zones[zone]?.screens || (zone === 'learn' ? learnScreens : zone === 'manage' ? ['manage-home'] : []);
+}
+
 export function resolveProfileRoute(zones, learnScreens, requestedZone, requestedScreen) {
-    const zone = zones[requestedZone] && ['learn', 'methodist', 'manage'].includes(requestedZone)
-        ? requestedZone : (zones.learn ? 'learn' : zones.manage ? 'manage' : 'methodist');
+    const explicit = Object.hasOwn(zones, requestedZone);
+    const available = Object.keys(zones);
+    const zone = explicit ? requestedZone : available.find(key => zoneScreens(zones, learnScreens, key).includes(requestedScreen))
+        || (zones.learn ? 'learn' : zones.manage ? 'manage' : 'methodist');
     if (zone === 'manage' && requestedScreen === 'manage-groups') requestedScreen = 'manage-settings';
-    const allowed = zone === 'learn' ? learnScreens : (zones[zone]?.screens || ['manage-home']);
-    return { zone, screen: allowed.includes(requestedScreen) ? requestedScreen : zones[zone]?.start };
+    return { zone, screen: zoneScreens(zones, learnScreens, zone).includes(requestedScreen) ? requestedScreen : zones[zone]?.start };
 }
 
 export const directoryAnchors = ['subjects', 'periods', 'rooms'];

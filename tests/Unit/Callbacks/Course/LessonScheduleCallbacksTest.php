@@ -112,7 +112,7 @@ class LessonScheduleCallbacksTest extends TestCase {
 	}
 
 	public function test_get_group_calendar_returns_payload(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->calendar->method( 'getCalendar' )->with( 5, false )->willReturn( array( 'themes' => array(), 'assigned' => true ) );
 		$_POST = array( 'group_id' => '5' );
 
@@ -122,8 +122,18 @@ class LessonScheduleCallbacksTest extends TestCase {
 		self::assertTrue( $r->payload['assigned'] );
 	}
 
+	public function test_planning_view_with_dual_role_excludes_delivery_details(): void {
+		$this->guard->method( 'canPlanGroup' )->willReturnCallback( static fn( int $id ): bool => 5 === $id );
+		$this->guard->method( 'canTeachGroup' )->willReturn( true );
+		$this->calendar->expects( self::once() )->method( 'getCalendar' )->with( 5, false )->willReturn( array( 'assigned' => true ) );
+		$_POST = array( 'group_id' => '6', 'planning_view' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupCalendar() )->success );
+		$_POST['group_id'] = '5';
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupCalendar() )->success );
+	}
+
 	public function test_live_header_requires_teaching_access_to_selected_group(): void {
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->guard->method( 'canTeachGroup' )->willReturnCallback( static fn( int $id ): bool => 5 === $id );
 		$this->calendar->expects( self::never() )->method( 'getCalendar' );
 		$this->calendar->expects( self::once() )->method( 'liveForToday' )->with( 5 )->willReturn( array( 'lessons' => array() ) );
@@ -163,7 +173,7 @@ class LessonScheduleCallbacksTest extends TestCase {
 
 	public function test_pin_lesson_denied_for_foreign_group_even_with_authoring_access(): void {
 		$this->program->method( 'getProgramRow' )->willReturn( $this->programRow() );
-		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->guard->method( 'canTeachGroup' )->willReturn( false );
 		$this->schedule->expects( $this->never() )->method( 'pinToDate' );
 		$_POST = array( 'group_lesson_id' => '42', 'scheduled_at' => '2026-05-20' );

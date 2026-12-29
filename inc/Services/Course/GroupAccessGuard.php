@@ -19,16 +19,15 @@ class GroupAccessGuard {
 		private readonly SelfPacedAccessPolicy $selfPacedAccess,
 	) {}
 
-	/** Может ли пользователь управлять группой (teacher_id || Admin || автор курсов || активная замена). */
+	/** Может ли пользователь управлять группой (Admin || офис || преподаватель группы/замена). */
 	public function canManage( int $groupId, int $userId ): bool {
 		if (
 			user_can( $userId, Capability::Admin->value ) ||
-			user_can( $userId, Capability::ManageLmsPlatform->value ) ||
-			user_can( $userId, Capability::AuthorLmsCourses->value )
+			user_can( $userId, Capability::ManageLmsPlatform->value )
 		) {
 			return true;
 		}
-		return $this->isTeacherOrSubstitute( $groupId, $userId );
+		return $this->canTeachGroup( $groupId, $userId );
 	}
 
 	/** Данные проведения занятия не выдаются лишь на основании права авторинга/назначения курса. */
@@ -39,6 +38,12 @@ class GroupAccessGuard {
 		return user_can( $userId, Capability::Admin->value )
 			|| user_can( $userId, Capability::ManageLmsPlatform->value )
 			|| $this->isTeacherOrSubstitute( $groupId, $userId );
+	}
+
+	/** Назначение курса ограничено группами методиста и администратора WordPress. */
+	public function canPlanGroup( int $groupId, int $userId ): bool {
+		return user_can( $userId, Capability::AssignGroupCourses->value )
+			&& ( user_can( $userId, Capability::Admin->value ) || $this->isTeacherOrSubstitute( $groupId, $userId ) );
 	}
 
 	private function isTeacherOrSubstitute( int $groupId, int $userId ): bool {

@@ -181,6 +181,11 @@ class LessonScheduleCallbacks extends BaseController {
 			$this->success( $this->calendar->liveForToday( $groupId ) );
 			return;
 		}
+		if ( $this->sanitizeBool( 'planning_view' ) ) {
+			$this->requirePlanningAccess( $groupId );
+			$this->success( $this->calendar->getCalendar( $groupId, false ) );
+			return;
+		}
 		$this->requireGroupAccess( $groupId );
 		$this->success( $this->calendar->getCalendar( $groupId, $this->guard->canTeachGroup( $groupId, get_current_user_id() ) ) );
 	}
