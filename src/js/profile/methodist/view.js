@@ -1,5 +1,5 @@
 import { esc } from '../utils.js';
-import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap } from '../../common/icons.js';
+import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap, icoMenu, icoEye, icoCheck } from '../../common/icons.js';
 
 export const types = {
     text: ['Лекция', icoFile, 'Текст и формулы'],
@@ -33,7 +33,7 @@ function tree(c, active, compact, folded) {
     const sections = c.sections || [];
     const header = (section, i) => `<div class="mc-section"><strong>${esc(section.title)}</strong>${readOnly ? '' : button('editSection', icoPencil(14), i, 'mc-tools', 'Настроить раздел: ' + section.title) + button('removeSection', icoX(12), i, 'mc-tools', 'Убрать раздел')}</div>`;
     return `<aside class="mc-tree"><div class="mc-row"><strong>Структура курса</strong>
-        ${button('compact', compact ? icoChevronRight() : icoChevronLeft(), '', '', compact ? 'Развернуть структуру' : 'Свернуть структуру')}</div>
+        ${button('compact', compact ? icoChevronRight() : icoChevronLeft(), '', 'mc-desktop-tree-toggle', compact ? 'Развернуть структуру' : 'Свернуть структуру')}${button('treeToggle', icoX(16), '', 'mc-mobile-tree-close', 'Закрыть структуру курса')}</div>
         ${c.modules.map((m, n) => {
             const sectionIndex = sections.findIndex(s => s.id === m.section_id);
             const label = sectionIndex >= 0 && c.modules[n - 1]?.section_id !== m.section_id ? header(sections[sectionIndex], sectionIndex)
@@ -67,13 +67,26 @@ function editor(lesson, current, maxSteps, readOnly = false) {
                 : '<p>' + esc(s.payload.description || '') + '</p><p>' + esc(s.payload.url || '') + '</p>';
             return row + '<h3>' + title + '</h3>' + body;
         }
-        return row + field('title', 'Название шага', s.payload.title || s.title) + '<div class="mc-inline" data-inline-step></div>';
+        return row + (s.type === 'text' ? `<label class="mc-field mc-step-title" data-lecture-title><span>Название шага</span><input name="title" value="${esc(s.payload.title || s.title || '')}"></label>` : field('title', 'Название шага', s.payload.title || s.title)) + '<div class="mc-inline" data-inline-step></div>';
     }
     const label = types[s.work_type || s.type]?.[0] || 'Работа';
-    return row + `<div class="mc-row"><strong>${esc(label)}</strong>
-        ${readOnly ? '' : button('bank', s.payload.ref ? 'Заменить из банка' : 'Выбрать из банка')}</div>` +
-        (s.payload.ref ? `<div data-ref></div>` : !readOnly && s.type === 'work'
+    return row + (s.payload.ref ? `<div data-ref></div>` : `<div class="mc-row"><strong>${esc(label)}</strong>${readOnly ? '' : button('bank', 'Выбрать из банка')}</div>`) +
+        (!s.payload.ref && !readOnly && s.type === 'work'
             ? field('workTitle', 'Название новой работы') + button('createWork', 'Создать работу', '', 'prof-btn-primary') : '');
+}
+
+export function courseActionOptions(course, lesson, mobile = false, currentStep = false) {
+    const writable = course.access_mode !== 'view';
+    return [
+        ...(mobile ? [{value:'settings',label: writable ? 'Настройка курса' : 'О курсе'}] : []),
+        ...(mobile && lesson && writable && lesson.can_edit !== false ? [{value:'lessonSettings',label:'Настроить урок'}] : []),
+        ...(mobile && lesson ? [{value:'preview',label:'Просмотр урока'}] : []),
+        ...(mobile && lesson && writable && lesson.can_edit !== false && currentStep ? [{value:'remove',label:'Удалить текущий шаг'}] : []),
+        ...(lesson && writable && course.modules.length > 1 ? [{value:'moveLesson',label:'Переместить урок'}] : []),
+        ...(lesson && writable ? [{value:'removeLesson',label:'Убрать урок из курса'}] : []),
+        ...(course.modules.some(m => m.lessons.length) ? [{value:'copyLessons',label:'Скопировать уроки'}] : []),
+        {value:'reloadCourse',label:'Обновить с сервера'},
+    ];
 }
 
 export function builderView(c, lesson, index, compact, folded, config, dirty) {
@@ -94,17 +107,15 @@ export function builderView(c, lesson, index, compact, folded, config, dirty) {
     const readOnly = c.access_mode === 'view';
     const lessonReadOnly = readOnly || lesson?.can_edit === false;
     return `<div class="mc-layout ${compact ? 'mc-compact' : ''}">
-        <header class="mc-row"><div class="mc-title"><small>${esc(c.title)}${module ? ' / '+esc(module.title) : ''}</small>
-        <strong>${esc(lesson?.title || 'Структура курса')}</strong></div>
-        ${readOnly ? '<span class="mc-lesson-status">Только чтение</span>' : ''}
-        ${lesson && !readOnly ? '<span class="mc-lesson-status">' + (lesson.published ? 'Опубликован' : 'Черновик') + '</span>' + (lessonReadOnly ? '' : button('lessonSettings', icoPencil(16), '', '', 'Настроить урок'))
-            + (c.modules.length > 1 ? button('moveLesson', icoSwap(), '', '', 'Переместить урок в другой модуль') : '')
-            + button('removeLesson', icoX(14), '', '', 'Убрать урок из курса') : ''}
-        ${button('settings', icoGear()+(readOnly ? ' О курсе' : ' Настройка курса'))}
-        ${c.modules.some(m => m.lessons.length) ? button('copyLessons', 'Скопировать уроки') : ''}
-        ${button('reloadCourse', '↻', '', '', 'Обновить курс с сервера')}
-        ${lesson ? `<a class="prof-btn" data-cmd="preview" href="${esc(url.href)}" target="_blank" rel="noopener">Просмотр</a>` : ''}
-        ${!lessonReadOnly ? button('save', dirty ? 'Сохранить *' : 'Сохранить', '', 'prof-btn-primary') : ''}</header>
+        <header class="mc-row mc-course-header">${button('treeToggle', icoMenu(), '', 'mc-mobile-tree-toggle', 'Структура курса')}
+        <div class="mc-title"><small>${esc(c.title)}${module ? ' / '+esc(module.title) : ''}</small><strong>${esc(lesson?.title || 'Структура курса')}</strong></div>
+        <span class="mc-lesson-status">${readOnly || lessonReadOnly ? 'Только чтение' : lesson ? (lesson.published ? 'Опубликован' : 'Черновик') : ''}</span>
+        ${lesson && !lessonReadOnly ? button('lessonSettings', icoPencil(16), '', '', 'Настроить урок') : ''}
+        ${button('settings', icoGear() + `<span class="mc-action-label">${readOnly ? 'О курсе' : 'Настройка курса'}</span>`, '', '', readOnly ? 'О курсе' : 'Настройка курса')}
+        ${lesson ? `<a class="prof-btn" data-cmd="preview" href="${esc(url.href)}" target="_blank" rel="noopener" aria-label="Просмотр">${icoEye(16)}<span class="mc-action-label">Просмотр</span></a>` : ''}
+        ${!lessonReadOnly ? button('save', icoCheck(16) + `<span class="mc-action-label">${dirty ? 'Сохранить *' : 'Сохранено'}</span>`, '', 'prof-btn-primary', 'Сохранить') : ''}
+        ${button('courseActions', '⋯', '', '', 'Действия курса и урока')}</header>
+        <button type="button" class="mc-tree-backdrop" data-cmd="treeToggle" aria-label="Закрыть структуру курса"></button>
         ${tree(c, lesson, compact, folded)}
         <article class="mc-editor">${c.open_warning ? `<p>${esc(c.open_warning)}</p>` : ''}
         ${lesson ? editor(lesson, index, config.maxSteps, lessonReadOnly) : readOnly ? '<p>В курсе пока нет уроков.</p>' : c.modules.length

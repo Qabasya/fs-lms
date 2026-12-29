@@ -405,6 +405,7 @@ function setTopbar(screen, override) {
     const t = override || TOPBAR[screen] || { title: '' };
     const title = document.getElementById('profTbTitle');
     if (title) title.textContent = t.title;
+    document.querySelector('.prof-topbar')?.classList.remove('mc-topbar');
 }
 
 /* D2/D3: деталь работы открывается программно (не в cfg.screens/сайдбаре) —

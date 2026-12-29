@@ -573,3 +573,131 @@
   [data-search-results] .mc-row { justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
   [data-search-results] .mc-row span { min-width: 0; overflow-wrap: anywhere; }
 }
+
+.mc-topbar {
+  gap: 8px;
+  padding-inline: 16px;
+
+  .prof-tb-titles { flex: 1; min-width: 0; }
+  .prof-tb-spacer { flex: 0; }
+  .mc-course-header { width: 100%; gap: 6px; }
+  .mc-title { flex: 1; min-width: 0; }
+  .mc-title small,
+  .mc-title strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mc-title small { font-size: 12px; font-weight: 400; color: var(--muted-2); }
+  .mc-title strong { font-size: 16px; }
+  .mc-lesson-status { flex-shrink: 0; }
+  .prof-btn { flex-shrink: 0; }
+}
+
+.mc-layout.mc-header-external {
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+
+  > .mc-tree, > .mc-editor { overflow-y: auto; }
+}
+
+.mc-mobile-tree-toggle,
+.mc-tree .mc-mobile-tree-close,
+.mc-tree-backdrop { display: none; }
+
+.mc-step-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 13px;
+
+  > span { flex-shrink: 0; }
+  > input { flex: 1; min-width: 0; padding: 5px 8px; }
+}
+
+.mc-inline .wp-editor-tools:has(.mc-step-title) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+
+  .wp-editor-tabs { margin-left: auto; }
+  .wp-editor-container { grid-column: 1 / -1; min-width: 0; }
+  .mc-step-title { margin: 0; }
+}
+
+@media (max-width: 1100px) {
+  .mc-topbar .mc-action-label { display: none; }
+  .mc-step-title > span { display: none; }
+}
+
+@media (max-width: 760px) {
+  .mc-topbar { padding-inline: 8px; gap: 4px; }
+  .mc-topbar .mc-course-header { gap: 3px; }
+  .mc-topbar .mc-course-header .prof-btn { padding: 5px; }
+  .mc-topbar .mc-title small { font-size: 10px; }
+  .mc-topbar .mc-title strong { font-size: 13px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .mc-topbar .mc-lesson-status,
+  .mc-topbar [data-cmd="settings"],
+  .mc-topbar [data-cmd="lessonSettings"],
+  .mc-topbar [data-cmd="preview"] { display: none; }
+  .mc-layout:not(.mc-schedule-layout) .mc-chip .mc-remove { display: none; }
+  .mc-mobile-tree-toggle,
+  .mc-tree .mc-mobile-tree-close { display: inline-flex; }
+  .mc-tree .mc-desktop-tree-toggle { display: none; }
+  .mc-layout:not(.mc-schedule-layout),
+  .mc-layout.mc-compact:not(.mc-schedule-layout) { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px; }
+  .mc-layout:not(.mc-schedule-layout) .mc-tree {
+    display: none;
+    position: absolute;
+    z-index: 4;
+    inset: 0 auto 0 0;
+    width: min(320px, 85%);
+    max-height: none;
+    overflow-y: auto;
+    border-radius: 0 12px 12px 0;
+  }
+  .mc-layout.mc-tree-open .mc-tree { display: block; }
+  .mc-layout.mc-tree-open .mc-tree-backdrop {
+    display: block;
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    background: var(--backdrop);
+    border: 0;
+  }
+  .prof-screen:has(.mc-tree-open) { overflow: hidden; }
+  .mc-layout .mc-editor { padding: 8px; }
+}
+
+.mc-work-heading {
+  h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  > span { color: var(--muted-2); font-size: 13px; }
+  .mc-replace-work { margin-left: auto; border-color: transparent; }
+}
+.mc-taskrow:has(.mc-task-preview:not([hidden])) { flex-wrap: wrap; }
+.mc-task-preview:not([hidden]) {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 8px;
+  background: var(--surface-2);
+  border-radius: 6px;
+  overflow: auto;
+}
+.mc-task-points { font-size: 12px; color: var(--muted-2); }
+
+.mc-settings-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.mc-drawer:has(.mc-settings-tabs) > .mc-row { flex-shrink: 0; }
+.mc-drawer:has(.mc-settings-tabs) > button[type="submit"] { flex-shrink: 0; }
+
+body.admin-bar .mc-overlay { top: var(--wp-admin--admin-bar--height, 32px); }
+@media (max-width: 782px) {
+  body.admin-bar .mc-overlay { top: var(--wp-admin--admin-bar--height, 46px); }
+}

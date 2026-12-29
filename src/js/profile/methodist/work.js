@@ -1,12 +1,12 @@
 import { esc, toast } from '../utils.js';
-import { icoGrip, icoPlus, icoX } from '../../common/icons.js';
+import { icoGrip, icoPlus } from '../../common/icons.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { wireSortable } from '../home-customization.js';
 import { openOptionPicker, pickerButtonHtml } from '../picker.js';
 import { mountLegacySelectPickers } from '../manage/legacy-select-picker.js';
 import { TaskFields } from '../../admin/services/task-fields.js';
 import { registerBlockButtons } from '../../tinymce/editor-blocks.js';
-import { button, field } from './view.js';
+import { button, field, types } from './view.js';
 import { materialPreview } from './material-bank.js';
 
 /**
@@ -60,10 +60,11 @@ export async function workPanel(options) {
         ${button('taskDetails', esc(t.title), i, 'mc-task-title')}
         ${editable ? `<input class="mc-points" type="number" min="1" value="${Number(t.points ?? 1)}"
             aria-label="Баллы за задание ${i+1}" data-points="${Number(t.id)}">` : ''}
-        ${editable ? button('taskCopy', 'Изменить копию', i, '', 'Создать отдельную копию задания и заменить им этот слот')
-            + button('taskRemove', icoX(12), i, '', 'Убрать задание из работы') : ''}
+        ${editable ? button('taskActions', '⋯', i, '', 'Действия задания') : `<span class="mc-task-points">${Number(t.points ?? 1)} балл.</span>`}
+        <div class="mc-task-preview" hidden></div>
     </div>`).join('');
-    target.innerHTML = `<div class="mc-row"><h3>${esc(data.title)}</h3>
+    target.innerHTML = `<div class="mc-row mc-work-heading"><h3>${esc(data.title)}</h3><span>${esc(types[s.work_type || s.type]?.[0] || 'Работа')}</span>
+        ${!options.readOnly ? button('bank', 'Заменить из банка', '', 'mc-replace-work') : ''}
         ${!editable && data.preview_url ? `<a class="prof-btn" href="${esc(data.preview_url)}" target="_blank" rel="noopener">Предпросмотр ↗</a>` : ''}</div>
         ${s.shared && editable ? '<p>Общая работа. При изменении состава создаётся копия.</p>' : ''}
         <div class="mc-tasks">${rows || '<p>В работе пока нет заданий.</p>'}</div>
@@ -101,18 +102,23 @@ export async function workPanel(options) {
         const task = tasks[Number(b.dataset.value)];
         switch (b.dataset.cmd) {
             case 'taskDetails':
-                // Условие, ответ и решение приходят из авторского API.
-                drawer(task.title, materialPreview(task, 'task'));
+                // Условие открывается под строкой задания, без смены позиции списка.
+                {
+                    const panel = b.closest('.mc-taskrow').querySelector('.mc-task-preview');
+                    panel.hidden = !panel.hidden;
+                    b.setAttribute('aria-expanded', String(!panel.hidden));
+                    if (!panel.hidden) panel.innerHTML = materialPreview(task, 'task');
+                }
                 break;
-            case 'taskRemove':
-                confirmPopover(b, 'Убрать задание из работы?', 'Убрать', { danger: true })
-                    .then(ok => { if (ok && target.isConnected) run(() => saveItems(ids.filter(id => id !== Number(task.id)))); });
+            case 'taskActions':
+                openOptionPicker(b, [{value:'copy',label:'Изменить копию'}, {value:'remove',label:'Убрать задание'}], '', async action => {
+                    if (!target.isConnected) return;
+                    if (action === 'copy') {
+                        if (await confirmPopover(b, 'Создать отдельную копию задания?', 'Продолжить') && target.isConnected) makeTask(task, true);
+                    } else if (await confirmPopover(b, 'Убрать задание из работы?', 'Убрать', { danger: true }) && target.isConnected) run(() => saveItems(ids.filter(id => id !== Number(task.id))));
+                }, { keyboard: true });
                 break;
             case 'taskNew': makeTask(null); break;
-            case 'taskCopy':
-                confirmPopover(b, 'Создать копию и заменить задание в работе? Исходное задание останется в банке.', 'Продолжить')
-                    .then(ok => { if (ok && target.isConnected) makeTask(task, true); });
-                break;
             case 'taskBank':
                 bank(true, async item => {
                     if (ids.includes(Number(item.id))) throw new Error('Задание уже есть в работе');

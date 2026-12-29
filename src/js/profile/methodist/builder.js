@@ -4,7 +4,7 @@ import { openOptionPicker, pickerButtonHtml } from '../picker.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { wireSortable } from '../home-customization.js';
 import { courseStructure, moveCourseLesson, orderCourseModules } from '../../common/course-structure.js';
-import { builderView, button, field, types, stepPicker } from './view.js';
+import { builderView, button, field, types, stepPicker, courseActionOptions } from './view.js';
 import { workPanel } from './work.js';
 import { mountCollaborators } from './collaborators.js';
 import { mountCopyLessons } from './copy-lessons.js';
@@ -21,8 +21,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const assignmentApi = config.assignment ? createApi(config.assignment) : null;
     const folded = new Set();
     const tinyState = { id: null };
-    let courses, course, lesson, index = 0, compact = window.matchMedia('(max-width: 760px)').matches, busy = false, dirty = false;
-    let routeId, generation = 0, libraryActive = false, disposeLibrary;
+    let courses, course, lesson, index = 0, compact = false, treeOpen = false, busy = false, dirty = false;
+    let routeId, generation = 0, libraryActive = false, disposeLibrary, externalHeader;
     const libraryState = { subject: config.subjects[0]?.key, status: '', search: '', page: 1 };
     const step = () => lesson?.steps[index];
     const courseReadOnly = () => course?.access_mode === 'view';
@@ -31,11 +31,37 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const list = () => document.getElementById('profBuilderList');
     const subject = () => ({ subject_key: course.subject_key });
     const error = err => toast(err.message || 'Не удалось сохранить изменения', 'error');
+    const mobileMedia = window.matchMedia('(max-width: 760px)');
+    const mobileTree = () => mobileMedia.matches;
+    const saveButton = () => externalHeader?.querySelector('[data-cmd=save]') || query('[data-cmd=save]');
+    function saveLabel(label) {
+        const b = saveButton();
+        if (b) {
+            (b.querySelector('.mc-action-label') || b).textContent = label;
+            b.setAttribute('aria-label', label);
+            b.title = label;
+        }
+    }
+    function clearHeader() {
+        externalHeader?.remove();
+        externalHeader = undefined;
+        document.querySelector('.prof-topbar')?.classList.remove('mc-topbar');
+    }
+    function syncTree() {
+        query('.mc-layout')?.classList.toggle('mc-tree-open', treeOpen);
+        const trigger = externalHeader?.querySelector('[data-cmd=treeToggle]') || query('.mc-mobile-tree-toggle');
+        trigger?.setAttribute('aria-expanded', String(treeOpen));
+        if (mobileTree()) query('.mc-tree')?.toggleAttribute('inert', !treeOpen);
+        else query('.mc-tree')?.removeAttribute('inert');
+    }
+
+    mobileMedia.addEventListener?.('change', syncTree);
 
     async function run(action) {
         if (busy) return;
         busy = true;
         root.inert = true;
+        if (externalHeader) externalHeader.inert = true;
         try { await action(); }
         catch (err) {
             error(err);
@@ -58,7 +84,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 } catch { /* сохранение не повторяем при ошибке проверки */ }
             }
         }
-        finally { busy = false; root.inert = false; }
+        finally { busy = false; root.inert = false; if (externalHeader) externalHeader.inert = false; }
     }
 
     function sidebar() {
@@ -128,6 +154,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         closeDrawer();
         disposeLibrary?.();
         libraryActive = true;
+        clearHeader();
         const title = document.getElementById('profTbTitle');
         if (title) title.textContent = 'Уроки';
         const url = new URL(window.location.href);
@@ -149,6 +176,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         index = 0;
         dirty = false;
         folded.clear();
+        treeOpen = false;
         setCourseUrl(id, push);
         sidebar();
         render();
@@ -170,19 +198,24 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         tinyState.flush?.();
         if (!dirty) return;
         const steps = lesson.steps.map(({ key, type, payload, work_type }) => ({ key, type, payload, work_type }));
-        const saved = await api.lesson('save', { ...subject(), lesson_id: lesson.id, steps, expected_steps_revision: lesson.steps_revision });
-        if (saved.count !== steps.length) throw new Error('Число сохранённых шагов не совпало. Проверьте урок.');
+        saveLabel('Сохраняю…');
+        let saved;
+        try {
+            saved = await api.lesson('save', { ...subject(), lesson_id: lesson.id, steps, expected_steps_revision: lesson.steps_revision });
+            if (saved.count !== steps.length) throw new Error('Число сохранённых шагов не совпало. Проверьте урок.');
+        } catch (err) {
+            saveLabel('Ошибка · Повторить');
+            throw err;
+        }
         lesson.steps_revision = saved.steps_revision;
         dirty = false;
-        const b = query('[data-cmd="save"]');
-        if (b) b.textContent = config.scheduledDraft ? 'Сохранить черновик' : 'Сохранить';
+        saveLabel(config.scheduledDraft ? 'Сохранить черновик' : 'Сохранено');
     }
 
     function changed() {
         if (lessonReadOnly()) return;
         dirty = true;
-        const saveButton = query('[data-cmd="save"]');
-        if (saveButton) saveButton.textContent = config.scheduledDraft ? 'Сохранить черновик *' : 'Сохранить *';
+        saveLabel(config.scheduledDraft ? 'Сохранить черновик *' : 'Сохранить *');
     }
 
     async function updateStructure(modules, sections = course.sections || []) {
@@ -210,8 +243,36 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         }
         destroyTiny(tinyState);
         const version = ++generation;
+        const treeScroll = query('.mc-tree')?.scrollTop || 0;
         closeDrawer();
+        clearHeader();
         root.innerHTML = builderView(course, lesson, index, compact, folded, config, dirty);
+        if (!config.scheduledDraft && root.classList.contains('active')) {
+            const header = query('.mc-course-header');
+            const title = document.getElementById('profTbTitle');
+            if (header && title) {
+                externalHeader = document.createElement('div');
+                externalHeader.className = header.className;
+                externalHeader.append(...header.childNodes);
+                header.remove();
+                title.replaceChildren(externalHeader);
+                externalHeader.addEventListener('click', handleClick);
+                document.querySelector('.prof-topbar')?.classList.add('mc-topbar');
+                query('.mc-layout')?.classList.add('mc-header-external');
+            }
+        }
+        syncTree();
+        const tree = query('.mc-tree');
+        if (tree) {
+            tree.scrollTop = treeScroll;
+            const active = tree.querySelector('.mc-selected');
+            if (active && tree.clientHeight) {
+                const row = active.getBoundingClientRect();
+                const bounds = tree.getBoundingClientRect();
+                if (row.top < bounds.top) tree.scrollTop += row.top - bounds.top;
+                else if (row.bottom > bounds.bottom) tree.scrollTop += row.bottom - bounds.bottom;
+            }
+        }
         const activeChip = query('.mc-chip .mc-selected');
         if (activeChip) {
             const steps = query('.mc-steps');
@@ -219,7 +280,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         }
         const s = step();
         const inline = query('[data-inline-step]');
-        if (inline && !lessonReadOnly()) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)) });
+        if (inline && !lessonReadOnly()) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)), compact: !config.scheduledDraft, titleField: query('[data-lecture-title]') });
         const saveOrder = modules => run(async () => {
             try { await updateStructure(modules); }
             finally { render(); }
@@ -314,7 +375,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         render();
     }
 
-    function settings(forLesson) {
+    function settings(forLesson, initialTab = 'basic') {
         if (courseReadOnly()) {
             drawer('О курсе', '<h3>' + esc(course.title) + '</h3><p>Автор: ' + esc(course.author_name || '') + '</p><p>Только чтение</p>' +
                 '<p>' + esc(courseStatuses.find(o => o.value === course.status)?.label || course.status) + '</p>' +
@@ -336,16 +397,33 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             <p>После публикации курс доступен ученикам выбранных направлений. Только задания с автоматической проверкой, без контрольных.</p>
             <strong>Направления учеников</strong>${audienceSubjects.map(x => `<label><input type="checkbox" name="audience" value="${esc(x.key)}" ${course.audience_subject_keys.includes(x.key) ? 'checked' : ''}> ${esc(x.name)}${x.archived ? ' (архив)' : ''}</label>`).join('')}
             <p>Без выбранных направлений самостоятельная запись недоступна. Существующие зачисления сохраняются.</p></fieldset>
-            ${canAccess ? '' : '<p>Для изменения самостоятельного доступа нужны права назначения курса.</p>'}
-            ${assignmentApi ? '<section class="mc-assignment" data-assignment></section>' : ''}`;
+            ${canAccess ? '' : '<p>Для изменения самостоятельного доступа нужны права назначения курса.</p>'}`;
         const statusField = forLesson ? `<label><input type="checkbox" name="published" ${lesson.published ? 'checked' : ''}> Опубликовать</label>`
             : '<strong>Статус курса</strong>' + pickerButtonHtml(courseStatuses.find(o => o.value === status)?.label || status, { ariaLabel: 'Статус курса', attrs: 'data-cmd="courseStatus"' })
                 + '<p data-status-hint></p>';
-        const form = drawer(forLesson ? 'Настройка урока' : 'Настройка курса', field('name','Название',item.title)
+        let tab = initialTab;
+        const tabs = [
+            ['basic', 'Основное'], ['collaborators', 'Соавторы'], ['access', 'Доступ ученикам'], ['groups', 'Группы'],
+        ];
+        const basic = field('name','Название',item.title)
             + (forLesson ? '' : `<div class="mc-course-info">Предмет: ${esc(config.subjects.find(x => x.key === course.subject_key)?.name || course.subject_key)}${course.author_name ? ' · Автор: ' + esc(course.author_name) : ''}</div>`)
-            + cover+statusField+(forLesson ? '' : '<section class="mc-access" data-collaborators><h4>Соавторы</h4></section>')+access
-            + (forLesson ? '' : button('reloadSettings', 'Обновить настройки с сервера')), 'Сохранить', async data => {
-            const title = required(data);
+            + cover + statusField;
+        const panels = forLesson ? basic : `<div class="prof-seg mc-settings-tabs" role="tablist">${tabs.map(([key, label]) => `<button type="button" role="tab" data-settings-tab="${key}" aria-selected="${tab === key}" class="${tab === key ? 'on' : ''}">${label}</button>`).join('')}</div>
+            <section data-settings-panel="basic">${basic}${button('reloadSettings', 'Обновить настройки с сервера')}</section>
+            <section data-settings-panel="collaborators" hidden><div class="mc-access" data-collaborators></div></section>
+            <section data-settings-panel="access" hidden>${access}</section>
+            <section data-settings-panel="groups" hidden>${assignmentApi ? '<div class="mc-assignment" data-assignment></div>' : '<p>У вас нет права назначения курса группам.</p>'}</section>`;
+        function patchFor(data, section) {
+            return courseSettingsPatch(course, {
+                title: section === 'basic' ? String(data.get('name') || '').trim() : course.title,
+                status: section === 'basic' ? status : course.status,
+                thumbnailId: section === 'basic' ? thumbnailId : Number(course.thumbnail_id || 0),
+                paced: section === 'access' ? data.has('paced') : course.self_paced_enabled,
+                audience: section === 'access' ? data.getAll('audience') : course.audience_subject_keys,
+            });
+        }
+        const form = drawer(forLesson ? 'Настройка урока' : 'Настройка курса', panels, 'Сохранить', async data => {
+            const title = forLesson || tab === 'basic' ? required(data) : course.title;
             if (forLesson) {
                 const publish = data.has('published');
                 await api.course('updateLesson', { course_id: course.id, title, lesson_id: lesson.id, published: Number(publish) });
@@ -354,13 +432,17 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 render();
                 return;
             }
-            const patch = courseSettingsPatch(course, { title, status, thumbnailId, paced: data.has('paced'), audience: data.getAll('audience') });
+            const patch = patchFor(data, tab);
             if (Object.keys(patch).length === 2) return;
             await api.course('save', patch);
-            try { await reloadCourseSettings(); }
+            try {
+                await reloadCourseSettings();
+                settings(false, tab);
+                toast('Настройки сохранены');
+            }
             catch (err) {
                 // Сервер подтвердил запись: не оставляем форму, которую можно отправить повторно.
-                course.title = title; course.status = status;
+                course.title = title; course.status = patch.status ?? course.status;
                 if (patch.status === 'publish') course.modules.flatMap(m => m.lessons).forEach(l => { l.published = true; });
                 course.meta_revision = '';
                 Object.assign(courses.find(c => c.id === course.id), { title, status });
@@ -369,6 +451,26 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             }
         });
         if (forLesson) return;
+        form.hasUnsavedSettings = () => Object.keys(patchFor(new FormData(form), 'basic')).length > 2 || Object.keys(patchFor(new FormData(form), 'access')).length > 2;
+        const syncTabs = () => {
+            form.querySelectorAll('[data-settings-tab]').forEach(button => {
+                const active = button.dataset.settingsTab === tab;
+                button.classList.toggle('on', active);
+                button.setAttribute('aria-selected', String(active));
+            });
+            form.querySelectorAll('[data-settings-panel]').forEach(panel => { panel.hidden = panel.dataset.settingsPanel !== tab; });
+            form.querySelector('button[type=submit]').hidden = tab !== 'basic' && (tab !== 'access' || !canAccess);
+        };
+        form.querySelectorAll('[data-settings-tab]').forEach(button => button.onclick = async () => {
+            if (button.dataset.settingsTab === tab) return;
+            if (Object.keys(patchFor(new FormData(form), tab)).length > 2) {
+                toast('Сохраните изменения этой вкладки перед переходом', 'error');
+                return;
+            }
+            tab = button.dataset.settingsTab;
+            syncTabs();
+        });
+        syncTabs();
         const trigger = form.querySelector('[data-cmd="courseStatus"]');
         const hint = form.querySelector('[data-status-hint]');
         const refreshStatus = () => {
@@ -533,13 +635,30 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         changed();
     });
     root.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && !busy && !e.defaultPrevented && !document.getElementById('profCtxMenu')?.classList.contains('open')) closeDrawer();
+        if (e.key === 'Escape' && !busy && !e.defaultPrevented && !document.getElementById('profCtxMenu')?.classList.contains('open')) {
+            if (query('.mc-drawer')) {
+                const close = query('.mc-drawer [data-cmd=dismiss]');
+                if (close) close.click(); else closeDrawer();
+            }
+            else if (treeOpen) { treeOpen = false; syncTree(); externalHeader?.querySelector('.mc-mobile-tree-toggle')?.focus(); }
+        }
     });
-    root.addEventListener('click', e => {
+    function handleClick(e, action = null) {
         const b = e.target.closest('[data-cmd]');
         if (!b || busy) return;
-        const cmd = b.dataset.cmd;
-        const n = Number(b.dataset.value);
+        const cmd = action || b.dataset.cmd;
+        const n = action === 'remove' ? index : Number(b.dataset.value);
+        if (cmd === 'treeToggle') {
+            treeOpen = !treeOpen; syncTree();
+            if (treeOpen) query('.mc-mobile-tree-close')?.focus();
+            else externalHeader?.querySelector('.mc-mobile-tree-toggle')?.focus();
+            return;
+        }
+        if (cmd === 'courseActions') {
+            const options = courseActionOptions(course, lesson, mobileTree(), Boolean(step()));
+            openOptionPicker(b, options, '', next => handleClick(e, next), { keyboard: true });
+            return;
+        }
         if (cmd === 'copyLessons') {
             run(async () => {
                 await save();
@@ -561,6 +680,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             return;
         }
         if (cmd === 'preview') {
+            if (action) { externalHeader?.querySelector('[data-cmd=preview]')?.click(); return; }
             tinyState.flush?.();
             if (!dirty) return;
             e.preventDefault();
@@ -646,7 +766,12 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         }
         if (cmd === 'retry') { courses = null; const p = new URLSearchParams(location.search); route(routeId, p.get('view'), p.get('lesson')); return; }
         if (cmd === 'picker') { picker(b); return; }
-        if (cmd === 'dismiss') { closeDrawer(); return; }
+        if (cmd === 'dismiss') {
+            if (query('.mc-drawer')?.hasUnsavedSettings?.()) {
+                confirmPopover(b, 'Закрыть настройки без сохранения?', 'Закрыть').then(ok => { if (ok) closeDrawer(); });
+            } else closeDrawer();
+            return;
+        }
         if (cmd === 'expandDrawer') { query('.mc-drawer')?.classList.toggle('mc-wide'); return; }
         if (cmd === 'step') { index = n; render(); return; }
         if (cmd === 'compact') { compact = !compact; render(); return; }
@@ -700,7 +825,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 lesson = course.modules.flatMap(m => m.lessons).find(l => l.id === n);
                 setCourseUrl(course.id);
                 index = 0;
-                if (window.matchMedia('(max-width: 760px)').matches) compact = true;
+                if (mobileTree()) treeOpen = false;
                 render();
             }
             if (cmd === 'bank') bank();
@@ -710,7 +835,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 await attach(await api.work('create', { ...subject(), title, work_type: step().work_type }));
             }
         });
-    });
+    }
+    root.addEventListener('click', handleClick);
     const beforeUnload = e => {
         tinyState.flush?.();
         if (dirty || busy || query('.mc-drawer button[type="submit"]')) {
@@ -742,6 +868,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
     function dispose() {
         window.removeEventListener('beforeunload', beforeUnload);
+        mobileMedia.removeEventListener?.('change', syncTree);
+        clearHeader();
         destroyTiny(tinyState);
         closeDrawer();
         leaveLibrary();

@@ -89,7 +89,7 @@ export function destroyTiny( tinyState ) {
 }
 
 export function inlineEditor( ed, step, ctx ) {
-	const { tinyState, scheduleSave, registerLectureBlocks } = ctx;
+	const { tinyState, scheduleSave, registerLectureBlocks, compact, titleField } = ctx;
 	if ( 'text' === step.type ) {
 		const tid = `fs-se-rte-${ ++editorSequence }`;
 		tinyState.id = tid;
@@ -166,12 +166,12 @@ export function inlineEditor( ed, step, ctx ) {
 				tinymce: {
 					wpautop                : true,
 					plugins                : 'charmap colorpicker fullscreen hr lists paste tabfocus textcolor wordpress wpautoresize wpeditimage wplink wptextpattern',
-					toolbar1               : 'bold italic underline strikethrough code_inline | formatselect | forecolor | bullist numlist | blockquote hr | alignleft aligncenter alignright | link unlink | fs_media | removeformat | undo redo | fullscreen',
-					toolbar2               : blocks + ' | charmap',
+					toolbar1               : compact ? 'formatselect bold italic underline | bullist numlist | link | fs_table fs_code_block fs_formula fs_media | fullscreen | wp_adv' : 'bold italic underline strikethrough code_inline | formatselect | forecolor | bullist numlist | blockquote hr | alignleft aligncenter alignright | link unlink | fs_media | removeformat | undo redo | fullscreen',
+					toolbar2               : compact ? 'strikethrough code_inline forecolor | blockquote hr alignleft aligncenter alignright | unlink removeformat charmap ' + ( registerLectureBlocks ? 'fs_image ' : '' ) + '| undo redo' : blocks + ' | charmap',
 					// Второй ряд WordPress прячет до нажатия «Показать/скрыть панель», а
 					// этой кнопки у нас нет — без флага блоки было не достать вовсе.
-					wordpress_adv_hidden   : false,
-					height                 : 400,
+					wordpress_adv_hidden   : Boolean(compact),
+					height                 : compact ? 440 : 400,
 					extended_valid_elements: extendedElements,
 					paste_postprocess      : ( plugin, args ) => cleanPastedNode( args.node ),
 					setup                  : setupButtons,
@@ -179,6 +179,7 @@ export function inlineEditor( ed, step, ctx ) {
 				quicktags   : { buttons: 'strong,em,link,ul,ol,li,code,close' },
 				mediaButtons: false,
 			} );
+			if ( compact && titleField ) ed.querySelector( '.wp-editor-tools' )?.prepend( titleField );
 		} else if ( window.tinymce ) {
 			window.tinymce.init( {
 				selector               : '#' + tid,
