@@ -153,7 +153,7 @@ class BundleLoader extends BaseController {
 					'submitPracticeTask' => AjaxHook::SubmitPracticeTask->jsAction(),
 					'savePracticeCode' => AjaxHook::SavePracticeCode->jsAction(),
 					'checkWorkTask'     => AjaxHook::CheckWorkTask->jsAction(),
-					// #5: dry-run проверка в предпросмотре (гейт canSolvePreview в коллбеке).
+					// #5: dry-run проверка в предпросмотре (гейт canPreviewMaterial в коллбеке).
 					'previewCheckTask'       => AjaxHook::PreviewCheckTask->jsAction(),
 					'previewCheckWork'       => AjaxHook::PreviewCheckWork->jsAction(),
 					'previewCheckAssessment' => AjaxHook::PreviewCheckAssessment->jsAction(),

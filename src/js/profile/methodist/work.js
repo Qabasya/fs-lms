@@ -1,5 +1,5 @@
 import { esc, toast } from '../utils.js';
-import { icoGrip, icoPlus } from '../../common/icons.js';
+import { icoGrip, icoPencil, icoPlus } from '../../common/icons.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { wireSortable } from '../home-customization.js';
 import { openOptionPicker, pickerButtonHtml } from '../picker.js';
@@ -42,31 +42,33 @@ export async function workPanel(options) {
     }
     if (!current()) return;
     const tasks = data.tasks;
-    const editable = s.type === 'work' && !options.readOnly;
+    const canModify = s.type === 'work' && !options.readOnly;
+    // A deep clone has new task IDs. Never save the old list into that clone.
+    // Fork explicitly, attach it, and reload the copied tasks before editing.
+    const editable = canModify && !s.shared;
     const ids = tasks.map(t => Number(t.id));
     const points = Object.fromEntries(tasks.map(t => [t.id, t.points ?? 1]));
     const saveItems = async (next, taskPoints = points) => {
-        let destination = ref;
-        if (s.shared) {
-            const copy = await api.copy('clone', { work_id: ref });
-            destination = copy.id;
-        }
-        await api.work('save', { work_id: destination, item_ids: next, task_points: taskPoints });
-        if (s.shared) await attach({ id: destination, title: data.title + ' (копия)' });
-        else render();
+        if (!editable || !current()) throw new Error('Работа недоступна для изменения');
+        await api.work('save', { work_id: ref, item_ids: next, task_points: taskPoints });
+        render();
     };
     const rows = tasks.map((t, i) => `<div class="mc-taskrow" data-id="${Number(t.id)}">
         ${editable ? icoGrip(14) : ''}<span>${i + 1}.</span>
         ${button('taskDetails', esc(t.title), i, 'mc-task-title')}
-        ${editable ? `<input class="mc-points" type="number" min="1" value="${Number(t.points ?? 1)}"
+        ${editable ? `<input class="mc-points" type="number" min="1" max="999" step="1" required value="${Number(t.points ?? 1)}"
             aria-label="Баллы за задание ${i+1}" data-points="${Number(t.id)}">` : ''}
         ${editable ? button('taskActions', '⋯', i, '', 'Действия задания') : `<span class="mc-task-points">${Number(t.points ?? 1)} балл.</span>`}
         <div class="mc-task-preview" hidden></div>
     </div>`).join('');
-    target.innerHTML = `<div class="mc-row mc-work-heading"><h3>${esc(data.title)}</h3><span>${esc(types[s.work_type || s.type]?.[0] || 'Работа')}</span>
+    const total = tasks.reduce((sum, t) => sum + Number(t.points ?? 1), 0);
+    target.innerHTML = `<div class="mc-row mc-work-heading"><div class="mc-work-title"><h3>${esc(data.title)}</h3>
+        ${editable ? button('renameWork', icoPencil(16), '', 'mc-rename-work', 'Изменить название работы') : ''}</div>
+        <span>${esc(types[s.work_type || s.type]?.[0] || 'Работа')}</span>
         ${!options.readOnly ? button('bank', 'Заменить из банка', '', 'mc-replace-work') : ''}
         ${!editable && data.preview_url ? `<a class="prof-btn" href="${esc(data.preview_url)}" target="_blank" rel="noopener">Предпросмотр ↗</a>` : ''}</div>
-        ${s.shared && editable ? '<p>Общая работа. При изменении состава создаётся копия.</p>' : ''}
+        ${s.shared && canModify ? `<div class="mc-shared-work"><span>Работа используется в других уроках. Создайте свою копию для редактирования.</span>${button('copySharedWork', 'Создать копию', '', 'prof-btn-primary')}</div>` : ''}
+        ${tasks.length ? `<div class="mc-work-summary"><span>Заданий: ${tasks.length}</span><span>Макс. балл: ${total}</span></div>` : ''}
         <div class="mc-tasks">${rows || '<p>В работе пока нет заданий.</p>'}</div>
         ${editable ? `<div class="mc-row">${button('taskNew', icoPlus()+' Создать задание', '', 'prof-btn-primary')}
         ${button('taskBank','Из банка заданий')}</div>` : ''}`;
@@ -98,9 +100,26 @@ export async function workPanel(options) {
     target.addEventListener('click', e => {
         const b = e.target.closest('[data-cmd]');
         if (!b || !target.contains(b)) return;
+        if (b.dataset.cmd === 'copySharedWork' && canModify && s.shared) {
+            run(async () => {
+                const copy = await api.copy('clone', { work_id: ref });
+                await attach({ id: copy.id, title: data.title + ' (копия)' });
+            });
+            return;
+        }
         if (!editable && b.dataset.cmd !== 'taskDetails') return;
         const task = tasks[Number(b.dataset.value)];
         switch (b.dataset.cmd) {
+            case 'renameWork':
+                drawer('Название работы', field('name', 'Название', data.title), 'Сохранить', async values => {
+                    const title = String(values.get('name') || '').trim();
+                    if (!title) throw new Error('Введите название работы');
+                    if (title === data.title) return;
+                    const saved = await api.work('rename', { work_id: ref, title, expected_title: data.title });
+                    s.title = saved.title;
+                    render();
+                });
+                break;
             case 'taskDetails':
                 // Условие открывается под строкой задания, без смены позиции списка.
                 {
@@ -206,7 +225,10 @@ export function taskDrawer({ api, subject, drawer, source, replace, onSave, opti
                         height: 240, wpautop: true,
                         toolbar1: 'formatselect bold italic underline | bullist numlist blockquote | link unlink | fs_table fs_code_block fs_formula | undo redo',
                         extended_valid_elements: 'pre[class|id|style],code[class|data-lang],table[class|id|style],figure[class],figcaption',
-                        setup: editor => registerBlockButtons(editor),
+                        setup: editor => {
+                            registerBlockButtons(editor);
+                            editor.on('input change undo redo', () => form.markUnsavedContent?.());
+                        },
                     },
                     quicktags: true,
                     mediaButtons: Boolean(window.wp?.media),

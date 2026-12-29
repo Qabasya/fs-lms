@@ -89,7 +89,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 			'subjects' => $subjects,
 			'taskTemplates' => $templates,
 			'preview' => PageRoutes::CoursePreview->url(),
-			'copy' => array( 'nonce' => Nonce::Subject->create(), 'actions' => array( 'clone' => AjaxHook::CloneWork->jsAction() ) ),
+			'copy' => array( 'nonce' => Nonce::Subject->create(), 'actions' => array( 'clone' => AjaxHook::CloneWork->jsAction(), 'cloneAssessment' => AjaxHook::CloneAssessment->jsAction() ) ),
 			'task' => array( 'nonce' => Nonce::TaskContent->create(), 'actions' => array(
 				'getForm' => AjaxHook::GetTaskEditorForm->jsAction(),
 				'save' => AjaxHook::SaveTaskContent->jsAction(),
@@ -120,6 +120,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'create' => AjaxHook::CreateWorkDraft->jsAction(),
 				'getItems' => AjaxHook::GetWorkItemCandidates->jsAction(),
 				'save' => AjaxHook::SaveWorkItems->jsAction(),
+				'rename' => AjaxHook::RenameWork->jsAction(),
 			) ),
 			'variant' => array( 'nonce' => Nonce::AuthorAssessment->create(), 'actions' => array(
 				'list' => AjaxHook::GetExamVariants->jsAction(),
@@ -300,6 +301,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'printUnregistered' => AjaxHook::GetExamUnregisteredPrintList->jsAction(),
 			),
 			'subjects'         => $subjects,
+			'assignedSubjectKeys' => $this->examGuard->assignedSubjectKeys( $context->wpUserId ),
 			// Выгрузка и печать списка участников — только при обоих экспортных правах (стандарт выгрузки ПД).
 			// Вкладка «Гость» в «Добавить участника» — только при праве на гостей; сервер проверит его снова.
 			'canManageGuests'  => user_can( $context->wpUserId, Capability::ManageExamGuests->value ),

@@ -22,7 +22,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const folded = new Set();
     const tinyState = { id: null };
     let courses, course, lesson, index = 0, compact = false, treeOpen = false, busy = false, dirty = false;
-    let routeId, generation = 0, libraryActive = false, disposeLibrary, externalHeader;
+    let routeId, generation = 0, libraryActive = false, disposeLibrary, externalHeader, runOrigin, drawerReturnFocus;
     const libraryState = { subject: config.subjects[0]?.key, status: '', search: '', page: 1 };
     const step = () => lesson?.steps[index];
     const courseReadOnly = () => course?.access_mode === 'view';
@@ -60,6 +60,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     async function run(action) {
         if (busy) return;
         busy = true;
+        runOrigin = document.activeElement;
         root.inert = true;
         if (externalHeader) externalHeader.inert = true;
         try { await action(); }
@@ -84,7 +85,15 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 } catch { /* сохранение не повторяем при ошибке проверки */ }
             }
         }
-        finally { busy = false; root.inert = false; if (externalHeader) externalHeader.inert = false; }
+        finally {
+            busy = false;
+            root.inert = false;
+            const form = query('.mc-drawer');
+            if (externalHeader) externalHeader.inert = Boolean(form);
+            if (form && document.activeElement === document.body) form.mcFocus?.();
+            if (!form && drawerReturnFocus?.isConnected) drawerReturnFocus.focus();
+            drawerReturnFocus = runOrigin = undefined;
+        }
     }
 
     function sidebar() {
@@ -314,17 +323,36 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
 
     function closeDrawer() {
         const form = query('.mc-drawer');
+        if (!form) return;
+        const origin = form.mcOrigin;
         form?.dispatchEvent(new Event('mc:close'));
         form?.parentElement?.remove();
+        query('.mc-layout')?.removeAttribute('inert');
+        if (externalHeader) externalHeader.inert = busy;
+        if (busy) drawerReturnFocus = origin;
+        else if (origin?.isConnected) origin.focus();
     }
 
     function drawer(title, html, label, submit) {
+        const previousOrigin = query('.mc-drawer')?.mcOrigin;
         closeDrawer();
-        root.insertAdjacentHTML('beforeend', `<div class="mc-overlay"><form class="mc-drawer" role="dialog" aria-label="${esc(title)}">
+        const origin = previousOrigin?.isConnected ? previousOrigin : (runOrigin || document.activeElement);
+        drawerReturnFocus = undefined;
+        root.insertAdjacentHTML('beforeend', `<div class="mc-overlay"><form class="mc-drawer" role="dialog" aria-modal="true" aria-label="${esc(title)}">
             <div class="mc-row"><strong>${esc(title)}</strong><div class="mc-row">${button('expandDrawer','⛶','','','Развернуть или свернуть редактор')}${button('dismiss','×','','','Закрыть')}</div></div>
             <div class="mc-fields">${html}</div>
             ${label ? `<button type="submit" class="prof-btn prof-btn-primary">${esc(label)}</button>` : ''}</form></div>`);
         const form = query('.mc-drawer');
+        form.mcOrigin = origin;
+        form.mcClose = () => { if (form.isConnected) closeDrawer(); };
+        form.mcFocus = () => (form.querySelector('input,textarea') || form.querySelector('[data-cmd="dismiss"]'))?.focus();
+        query('.mc-layout')?.setAttribute('inert', '');
+        if (externalHeader) externalHeader.inert = true;
+        let changed = false;
+        form.markUnsavedContent = () => { changed = true; };
+        form.hasUnsavedContent = () => Boolean(submit) && changed;
+        form.addEventListener('input', form.markUnsavedContent);
+        form.addEventListener('change', form.markUnsavedContent);
         form.onsubmit = e => {
             e.preventDefault();
             if (!submit) return;
@@ -333,7 +361,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 if (done !== false && form.isConnected) closeDrawer();
             });
         };
-        form.querySelector('input,textarea')?.focus();
+        form.mcFocus();
         return form;
     }
 
@@ -612,6 +640,9 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 else if (s.type === 'work') {
                     const copy = await api.copy('clone', { work_id: item.id, target_subject: course.subject_key });
                     await attach({ ...item, id: copy.id, title: item.title + ' (копия)' });
+                } else if (s.type === 'assessment') {
+                    const copy = await api.copy('cloneAssessment', { assessment_id: item.id });
+                    await attach({ ...item, id: copy.id, title: item.title + ' (копия)' });
                 } else await attach(item);
             } });
     }
@@ -632,12 +663,21 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
 
     root.addEventListener('input', e => {
+        if (!lessonReadOnly() && e.target.name === 'workTitle' && e.target.closest('.mc-editor') && step()) {
+            step().draftWorkTitle = e.target.value;
+            return;
+        }
         if (lessonReadOnly() || !e.target.closest('.mc-editor') || !['content','description','url','title'].includes(e.target.name)) return;
         step().payload[e.target.name] = e.target.value;
         if (e.target.name === 'title') step().title = e.target.value;
         changed();
     });
     root.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target.name === 'workTitle' && e.target.closest('.mc-editor')) {
+            e.preventDefault();
+            query('[data-cmd="createWork"]')?.click();
+            return;
+        }
         if (e.key === 'Escape' && !busy && !e.defaultPrevented && !document.getElementById('profCtxMenu')?.classList.contains('open')) {
             if (query('.mc-drawer')) {
                 const close = query('.mc-drawer [data-cmd=dismiss]');
@@ -788,8 +828,9 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (cmd === 'retry') { courses = null; const p = new URLSearchParams(location.search); route(routeId, p.get('view'), p.get('lesson')); return; }
         if (cmd === 'picker') { picker(b); return; }
         if (cmd === 'dismiss') {
-            if (query('.mc-drawer')?.hasUnsavedSettings?.()) {
-                confirmPopover(b, 'Закрыть настройки без сохранения?', 'Закрыть').then(ok => { if (ok) closeDrawer(); });
+            const form = query('.mc-drawer');
+            if (form && (form.hasUnsavedSettings?.() ?? form.hasUnsavedContent?.())) {
+                confirmPopover(b, 'Закрыть редактор без сохранения?', 'Закрыть').then(ok => { if (ok && form.isConnected) closeDrawer(); });
             } else closeDrawer();
             return;
         }

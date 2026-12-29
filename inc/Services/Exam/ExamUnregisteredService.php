@@ -48,10 +48,10 @@ class ExamUnregisteredService {
 	 *
 	 * @throws CodedException `ExamAccess` — сеанса нет или проведение не принадлежит сотруднику.
 	 */
-	public function rows( int $actorUserId, int $sessionId, bool $forAdmission = false ): array {
+	public function rows( int $actorUserId, int $sessionId, bool $forAdmission = false, bool $teacherView = false ): array {
 		$session = $this->sessions->find( $sessionId );
 		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
-		if ( null === $session || null === $event || ! $this->guard->canConductSession( $actorUserId, $session, $event ) || ( ! $forAdmission && ! $this->guard->isExamAdministrator( $actorUserId ) ) ) {
+		if ( null === $session || null === $event || ! $this->guard->canConductSession( $actorUserId, $session, $event, $teacherView ) || ( ! $forAdmission && ( $teacherView || ! $this->guard->isExamAdministrator( $actorUserId ) ) ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 

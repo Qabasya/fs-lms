@@ -29,6 +29,7 @@ class WorkController extends AjaxController {
 			array( AjaxHook::GetWorkTaskCandidates, $this->callbacks ),
 			array( AjaxHook::GetWorkItemCandidates, $this->callbacks ),
 			array( AjaxHook::SaveWorkItems,         $this->callbacks ),
+			array( AjaxHook::RenameWork,            $this->callbacks ),
 			array( AjaxHook::GetWorkCollections,    $this->callbacks ),
 			array( AjaxHook::CreateWorkDraft,       $this->callbacks ),
 			array( AjaxHook::CreateProblemDraft,    $this->callbacks ),

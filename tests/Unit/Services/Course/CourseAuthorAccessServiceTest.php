@@ -102,8 +102,30 @@ class CourseAuthorAccessServiceTest extends TestCase {
 		self::assertFalse( $material->canReadLesson( 90, 14 ) );
 		$this->access->change( 81, 13, 11, CourseAuthorAccess::Edit );
 		self::assertTrue( $material->canEditLesson( 90, 11 ) );
+		self::assertFalse( $material->canShareLesson( 90, 11 ) );
 		$this->access->change( 81, 13, 11, null );
 		self::assertFalse( $material->canEditLesson( 90, 11 ) );
+	}
+
+	public function test_coauthor_cannot_extend_original_work_reference_to_another_course(): void {
+		$posts = new PostManager();
+		fs_test_seed_post( array( 'ID' => 91, 'post_type' => 'inf_works', 'post_author' => 11, 'post_status' => 'draft' ), array( PostMetaName::Meta->value => array( 'item_ids' => array() ) ) );
+		fs_test_seed_post( array( 'ID' => 90, 'post_type' => 'inf_lessons', 'post_author' => 11, 'post_status' => 'draft' ), array( PostMetaName::Meta->value => array( 'steps' => array(
+			array( 'key' => 's1', 'type' => 'work', 'payload' => array( 'ref' => 91 ) ),
+		) ) ) );
+		fs_test_seed_post( array( 'ID' => 92, 'post_type' => 'inf_lessons', 'post_author' => 11, 'post_status' => 'draft' ) );
+		fs_test_seed_post( array( 'ID' => 93, 'post_type' => 'inf_lessons', 'post_author' => 12, 'post_status' => 'draft' ) );
+		update_post_meta( 80, PostMetaName::Meta->value, array( 'modules' => array( array( 'id' => 'm1', 'title' => 'Модуль', 'lesson_ids' => array( 90, 92 ) ) ) ) );
+		$this->access->change( 80, 11, 12, CourseAuthorAccess::Edit );
+		$usage = new \Inc\Services\Course\ContentUsageService( $posts, $this->createStub( \Inc\Repositories\OptionsRepositories\SubjectRepository::class ) );
+		$material = new \Inc\Services\Course\CourseMaterialAccessService( $posts, $this->courses, $usage, $this->access );
+		self::assertTrue( $material->canReadMaterial( 91, 12 ) );
+		self::assertTrue( $material->canEditMaterial( 91, 12 ) );
+		self::assertTrue( $material->canLinkMaterial( 91, 92, 12 ), 'Link inside the same course does not widen access.' );
+		self::assertFalse( $material->canLinkMaterial( 91, 93, 12 ), 'A live reference in another course would survive revocation.' );
+		self::assertTrue( $material->canLinkMaterial( 91, 93, 11 ), 'The owner may share the source.' );
+		$this->access->change( 80, 11, 12, null );
+		self::assertFalse( $material->canLinkMaterial( 91, 92, 12 ) );
 	}
 
 	public function test_native_course_permissions_allow_read_and_edit_but_only_owner_can_delete(): void {

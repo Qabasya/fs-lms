@@ -26,6 +26,11 @@ class ContentCloneServiceTest extends TestCase {
 	private GroupLessonRepository $groupLessons;
 	private ContentCloneService   $service;
 	private \Inc\Managers\Wp\MediaManager $media;
+	private $groups;
+	private $materialAccess;
+	private $authorAccess;
+	private ?\Inc\Enums\Course\CourseAuthorAccess $courseMode = \Inc\Enums\Course\CourseAuthorAccess::Owner;
+	private bool $shareLesson = true;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -40,6 +45,14 @@ class ContentCloneServiceTest extends TestCase {
 		$this->groupLessons = new GroupLessonRepository( $this->wpdb );
 
 		$this->media = $this->createMock( \Inc\Managers\Wp\MediaManager::class );
+		$this->groups = $this->createStub( \Inc\Repositories\WPDBRepositories\GroupsRepository::class );
+		$this->groups->method( 'withCourseTransaction' )->willReturnCallback( static fn( int $id, callable $operation ) => $operation() );
+		$this->materialAccess = $this->createMock( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$this->materialAccess->method( 'canReadMaterial' )->willReturn( true );
+		$this->materialAccess->method( 'canReadLesson' )->willReturn( true );
+		$this->materialAccess->method( 'canShareLesson' )->willReturnCallback( fn() => $this->shareLesson );
+		$this->authorAccess = $this->createMock( \Inc\Services\Course\CourseAuthorAccessService::class );
+		$this->authorAccess->method( 'mode' )->willReturnCallback( fn() => $this->courseMode );
 		$this->service = new ContentCloneService(
 			$this->posts,
 			$this->lessons,
@@ -50,6 +63,9 @@ class ContentCloneServiceTest extends TestCase {
 			new \Inc\Repositories\OptionsRepositories\SubjectRepository(),
 			$this->createStub( \Inc\Managers\Wp\TermManager::class ),
 			new \Inc\Services\Task\TaskFileCopyService( new \Inc\Services\Task\TaskBulkFileService(), $this->media ),
+			$this->groups,
+			$this->materialAccess,
+			$this->authorAccess,
 		);
 	}
 
@@ -241,6 +257,78 @@ class ContentCloneServiceTest extends TestCase {
 				array( 'key' => 's4', 'type' => 'assessment', 'payload' => array( 'ref' => $assessmentId ) ),
 			) ) )
 		);
+	}
+
+	public function test_legacy_work_duplicate_is_independent_from_source_tasks(): void {
+		$this->seedPythonLesson();
+		$copy = $this->works->get( $this->service->duplicateBankMaterial( 'work', 101 ) );
+		self::assertSame( 'Цикл for. ДЗ (копия)', $copy->title );
+		self::assertEmpty( array_intersect( array( 5, 6 ), $copy->itemIds ) );
+		self::assertSame( array_combine( $copy->itemIds, array( 2, 3 ) ), $copy->taskPoints );
+		self::assertSame( array( 5, 6 ), $this->works->get( 101 )->itemIds );
+		self::assertSame( '5', $this->posts->taskMeta( $copy->itemIds[0] )['task_answer'] );
+		$this->posts->updateMeta( $copy->itemIds[0], PostMetaName::Meta->value, array( 'task_answer' => 'changed' ) );
+		self::assertSame( '5', $this->posts->taskMeta( 5 )['task_answer'] );
+	}
+
+	public function test_legacy_assessment_duplicate_preserves_slots_with_new_ids(): void {
+		$this->seedPythonLesson();
+		$id = $this->service->duplicateBankMaterial( 'assessment', 102 );
+		$copy = $this->assessments->get( $id );
+		self::assertEmpty( array_intersect( array( 7, 8 ), $copy->taskIds ) );
+		self::assertSame( array( 0, $copy->taskIds[0], 0, $copy->taskIds[1] ), $this->assessments->slotLayout( $id ) );
+		self::assertSame( array( 7, 8 ), $this->assessments->get( 102 )->taskIds );
+	}
+
+	public function test_legacy_lesson_duplicate_reuses_independent_import(): void {
+		$this->seedPythonLesson();
+		$copy = $this->lessons->get( $this->service->duplicateBankMaterial( 'lesson', 100 ) );
+		self::assertSame( 'Цикл for (копия)', $copy->topic );
+		$refs = array_column( array_map( static fn( $step ) => $step->payload, $copy->steps ), 'ref' );
+		self::assertEmpty( array_intersect( array( 101, 102 ), $refs ) );
+		self::assertCount( 2, $refs );
+	}
+
+	private function seedCopyCourse(): void {
+		$this->seedPythonLesson();
+		fs_test_seed_post( array( 'ID' => 110, 'post_type' => 'py_courses', 'post_author' => 11, 'post_title' => 'Эталон', 'post_status' => 'publish' ), array(
+			PostMetaName::Meta->value => array( 'modules' => array( array( 'id' => 'm1', 'title' => 'Модуль', 'lesson_ids' => array( 100 ) ) ) ),
+		) );
+	}
+
+	public function test_reader_copies_course_without_any_shared_work_or_task(): void {
+		$this->seedCopyCourse();
+		$this->courseMode = \Inc\Enums\Course\CourseAuthorAccess::View;
+		$copy = $this->courses->get( $this->service->duplicateBankMaterial( 'course', 110 ) );
+		self::assertSame( 'Эталон (копия)', $copy->title );
+		self::assertNotSame( 100, $copy->lessonIds()[0] );
+		$lesson = $this->lessons->get( $copy->lessonIds()[0] );
+		$refs = array_column( array_map( static fn( $step ) => $step->payload, $lesson->steps ), 'ref' );
+		self::assertEmpty( array_intersect( array( 101, 102 ), $refs ) );
+		self::assertEmpty( array_intersect( array( 5, 6 ), $this->works->get( $refs[0] )->itemIds ) );
+		self::assertSame( array( 100 ), $this->courses->get( 110 )->lessonIds() );
+	}
+
+	public function test_read_only_course_cannot_be_copied_with_shared_references(): void {
+		$this->seedCopyCourse();
+		$this->courseMode = \Inc\Enums\Course\CourseAuthorAccess::View;
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->duplicateBankMaterial( 'course', 110, '', 'shallow' );
+	}
+
+	public function test_owner_cannot_shallow_copy_foreign_shared_lesson(): void {
+		$this->seedCopyCourse();
+		$this->shareLesson = false;
+		$this->materialAccess->expects( self::once() )->method( 'canShareLesson' )->with( 100 );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->duplicateBankMaterial( 'course', 110, '', 'shallow' );
+	}
+
+	public function test_group_fork_cannot_be_copied_into_bank_by_direct_id(): void {
+		$this->seedPythonLesson();
+		update_post_meta( 100, PostMetaName::ForkedForGroup->value, 42 );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->duplicateBankMaterial( 'lesson', 100 );
 	}
 
 	public function test_import_lesson_creates_draft_copy_in_target_subject(): void {

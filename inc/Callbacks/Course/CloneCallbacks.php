@@ -9,6 +9,10 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
 use Inc\Managers\Subject\TaskManager;
 use Inc\Services\Course\ContentCloneService;
+use Inc\Services\Course\GroupAccessGuard;
+use Inc\Services\Course\GroupLessonUsageGuard;
+use Inc\Services\Group\ProgramCompositionService;
+use Inc\Shared\Traits\ProgramAccess;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
 
@@ -28,92 +32,61 @@ class CloneCallbacks extends BaseController {
 
 	use Authorizer;
 	use Sanitizer;
+	use ProgramAccess;
 
 	public function __construct(
 		private readonly ContentCloneService $cloneService,
 		private readonly TaskManager         $taskManager,
-		private readonly \Inc\Services\Course\CourseAuthorAccessService $authorAccess,
 		private readonly \Inc\Services\Course\CourseMaterialAccessService $materialAccess,
+		private readonly GroupAccessGuard $groupAccess,
+		private readonly ProgramCompositionService $program,
+		private readonly GroupLessonUsageGuard $groupUsage,
 	) {
 		parent::__construct();
 	}
 
 	public function ajaxCloneLesson(): void {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
-
-		$id    = $this->requireInt( 'lesson_id' );
-		if ( ! $this->materialAccess->canReadLesson( $id, get_current_user_id() ) ) {
-			$this->error( 'Материал недоступен для копирования.' );
-			return;
-		}
-		$newId = $this->cloneService->cloneLesson( $id );
-
-		if ( $newId <= 0 ) {
-			$this->error( __( 'Не удалось клонировать урок.', 'fs-lms' ) );
-			return;
-		}
-
-		$this->success( array( 'id' => $newId ) );
+		$this->duplicate( 'lesson', $this->requireInt( 'lesson_id' ) );
 	}
 
 	public function ajaxCloneWork(): void {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
-
-		$id    = $this->requireInt( 'work_id' );
-		if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
-			$this->error( 'Материал недоступен для копирования.' );
-			return;
-		}
-		$target = $this->sanitizeKey( 'target_subject' );
-		$newId = '' === $target ? $this->cloneService->cloneWork( $id ) : $this->cloneService->cloneWorkForSubject( $id, $target );
-
-		if ( $newId <= 0 ) {
-			$this->error( __( 'Не удалось клонировать работу.', 'fs-lms' ) );
-			return;
-		}
-
-		$this->success( array( 'id' => $newId ) );
+		$this->duplicate( 'work', $this->requireInt( 'work_id' ), $this->sanitizeKey( 'target_subject' ) );
 	}
 
 	public function ajaxCloneAssessment(): void {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
-
-		$id    = $this->requireInt( 'assessment_id' );
-		if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
-			$this->error( 'Материал недоступен для копирования.' );
-			return;
-		}
-		$newId = $this->cloneService->cloneAssessment( $id );
-
-		if ( $newId <= 0 ) {
-			$this->error( __( 'Не удалось клонировать контрольную.', 'fs-lms' ) );
-			return;
-		}
-
-		$this->success( array( 'id' => $newId ) );
+		$this->duplicate( 'assessment', $this->requireInt( 'assessment_id' ) );
 	}
 
 	public function ajaxCloneCourse(): void {
 		$this->authorize( Nonce::Subject, Capability::AuthorLmsCourses );
-
-		$id   = $this->requireInt( 'course_id' );
-		if ( null === $this->authorAccess->forCourse( $id, get_current_user_id() ) ) {
-			$this->error( 'Курс недоступен для копирования.' );
-			return;
-		}
+		$id = $this->requireInt( 'course_id' );
 		$mode = $this->sanitizeKey( 'mode' );
-		if ( ! in_array( $mode, array( 'shallow', 'deep' ), true ) ) {
-			$mode = 'shallow';
-		}
+		$this->duplicate( 'course', $id, '', 'shallow' === $mode ? 'shallow' : 'deep' );
+	}
 
-		$newId = $this->cloneService->cloneCourse( $id, $mode );
-
-		if ( $newId <= 0 ) {
-			$this->error( __( 'Не удалось клонировать курс.', 'fs-lms' ) );
+	private function duplicate( string $kind, int $id, string $target = '', string $mode = 'deep' ): void {
+		try {
+			$copy = $this->cloneService->duplicateBankMaterial( $kind, $id, $target, $mode );
+		} catch ( \InvalidArgumentException | \RuntimeException $error ) {
+			$this->error( $error->getMessage() );
 			return;
 		}
+		if ( $copy <= 0 ) {
+			$this->error( 'Не удалось создать копию.' );
+			return;
+		}
+		$this->success( array( 'id' => $copy ) );
+	}
 
-		$this->success( array( 'id' => $newId ) );
+	protected function accessGuard(): GroupAccessGuard {
+		return $this->groupAccess;
+	}
+
+	protected function programService(): ProgramCompositionService {
+		return $this->program;
 	}
 
 	/**
@@ -145,6 +118,16 @@ class CloneCallbacks extends BaseController {
 		$groupId       = $this->requireInt( 'group_id' );
 		$groupLessonId = $this->requireInt( 'group_lesson_id' );
 
+		$row = $this->requireProgramRow( $groupLessonId, null, true );
+		if ( $row->groupId !== $groupId || ! $row->lessonId || ! $this->materialAccess->canEditLesson( $row->lessonId, get_current_user_id() ) ) {
+			$this->error( 'Нет доступа к уроку группы.' );
+			return;
+		}
+		$this->denyIfProgramLocked( $groupId );
+		if ( $row->isPublished() || $row->isFact() || $this->groupUsage->hasEngagement( $groupLessonId ) ) {
+			$this->error( 'Нельзя заменить материал уже выданного занятия.' );
+			return;
+		}
 		$forkId = $this->cloneService->forkLessonForGroup( $groupId, $groupLessonId );
 
 		if ( $forkId <= 0 ) {

@@ -141,6 +141,15 @@ class AssessmentAttemptRepository {
 		return array_map( array( AttemptDTO::class, 'fromArray' ), $rows ?: array() );
 	}
 
+	/** Ordinary assessment attempts protect their lesson even before submission. */
+	public function hasAnyByGroupLesson( int $groupLessonId ): bool {
+		return (int) $this->wpdb->get_var( $this->wpdb->prepare(
+			'SELECT EXISTS(SELECT 1 FROM %i WHERE group_lesson_id = %d AND exam_participation_id IS NULL)',
+			$this->table,
+			$groupLessonId,
+		) ) > 0;
+	}
+
 	/**
 	 * Сданные попытки (`submitted` / `graded`) с ID больше заданного — порциями по возрастанию ID.
 	 * Пересчёт оценок старых сдач идёт по ним; идущие и истёкшие попытки не берутся.

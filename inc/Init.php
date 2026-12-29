@@ -110,6 +110,7 @@ use Inc\Cli\SubjectBundleCommand;
 use Inc\Cli\TaskConditionCleanupCommand;
 use Inc\Cli\AttemptRegradeCommand;
 use Inc\Cli\TaskFileSchemeCommand;
+use Inc\Cli\TaskFileAccessAuditCommand;
 use Inc\Cli\TaskFileRenameCommand;
 use Inc\Cli\TaskFileDeduplicateCommand;
 use Inc\Controllers\Task\TaskFileIndexController;
@@ -265,6 +266,7 @@ final class Init {
 			SubjectBundleCommand::class, // WP-CLI: перенос предмета пакетом (регистрируется только под WP_CLI)
 			AttemptRegradeCommand::class, // WP-CLI: пересчёт автоматически проверяемых заданий сданных попыток станции
 			TaskFileSchemeCommand::class, // WP-CLI: http:// → https:// в ссылках на файлы заданий
+			TaskFileAccessAuditCommand::class,
 			TaskFileIndexController::class,
 			TaskFileDeduplicateCommand::class, // WP-CLI: дедупликация публичных архивов заданий
 			TaskFileRenameCommand::class, // WP-CLI: нормализация имён файлов заданий
@@ -407,6 +409,7 @@ final class Init {
 		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_114() );
 		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_115() );
 		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_116() );
+		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_117() );
 		$migrationRunner->run();
 		$container->get( \Inc\Migrations\RankingSubjectMigration::class )->run();
 

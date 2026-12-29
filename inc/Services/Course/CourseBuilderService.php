@@ -364,7 +364,7 @@ class CourseBuilderService {
 				$this->assertStructureRevision( $current, $snapshot->structureRevision() );
 				foreach ( $modules as $module ) {
 					foreach ( array_diff( $module->lessonIds, $current->lessonIds() ) as $lessonId ) {
-						if ( ! $this->materialAccess->canEditLesson( $lessonId, get_current_user_id() ) ) {
+						if ( ! $this->materialAccess->canLinkMaterial( $lessonId, $id, get_current_user_id() ) ) {
 							throw new \InvalidArgumentException( 'Урок недоступен для добавления. Создайте копию через импорт.' );
 						}
 					}

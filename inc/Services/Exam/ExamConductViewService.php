@@ -75,13 +75,13 @@ class ExamConductViewService {
 	 *
 	 * @throws CodedException `ExamAccess` — сеанса нет или проведение не принадлежит сотруднику.
 	 */
-	public function sessionBoard( int $actorUserId, int $sessionId, bool $allSessions = false ): array {
-		[ $session, $event ] = $this->sessionContext( $actorUserId, $sessionId );
+	public function sessionBoard( int $actorUserId, int $sessionId, bool $allSessions = false, bool $teacherView = false ): array {
+		[ $session, $event ] = $this->sessionContext( $actorUserId, $sessionId, $teacherView );
 
-		$admin = $this->guard->isExamAdministrator( $actorUserId );
+		$admin = ! $teacherView && $this->guard->isExamAdministrator( $actorUserId );
 		$allSessions = $allSessions && $admin;
 		$allowed = $admin ? null : array_values( array_map( static fn( ExamSessionDTO $item ): int => $item->id, array_filter(
-			$this->sessions->findByEvent( $event->id ), fn( ExamSessionDTO $item ): bool => $this->guard->canConductSession( $actorUserId, $item, $event )
+			$this->sessions->findByEvent( $event->id ), fn( ExamSessionDTO $item ): bool => $this->guard->canConductSession( $actorUserId, $item, $event, $teacherView )
 		) ) );
 		$nowLocal = $this->time->nowLocal();
 		$rows = $allSessions ? $this->rowsForEvent( $event, $nowLocal ) : $this->rowsFor( $session, $event, $nowLocal, $allowed );
@@ -101,7 +101,7 @@ class ExamConductViewService {
 				'title'       => $event->title,
 				'subject_key' => $event->subjectKey,
 			),
-			'events'   => $this->eventChoices( $actorUserId, $event ),
+			'events'   => $this->eventChoices( $actorUserId, $event, $teacherView ),
 			'rooms'    => $this->plans->roomsFor( $event->subjectKey ),
 			'sources'  => $this->eventView->sourceOptions( $event->id ),
 			'holds'    => $allSessions ? array() : $this->guestBoard->holdsOf( $session ),
@@ -109,15 +109,15 @@ class ExamConductViewService {
 	}
 
 	/** Проверка опорного сеанса до любого изменяющего запроса доски. */
-	public function assertSessionAccess( int $actorUserId, int $sessionId ): void {
-		$this->sessionContext( $actorUserId, $sessionId );
+	public function assertSessionAccess( int $actorUserId, int $sessionId, bool $teacherView = false ): void {
+		$this->sessionContext( $actorUserId, $sessionId, $teacherView );
 	}
 
 	/** @return array{ExamSessionDTO,ExamEventDTO} */
-	private function sessionContext( int $actorUserId, int $sessionId ): array {
+	private function sessionContext( int $actorUserId, int $sessionId, bool $teacherView ): array {
 		$session = $this->sessions->find( $sessionId );
 		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
-		if ( null === $session || null === $event || ! $this->guard->canConductSession( $actorUserId, $session, $event ) ) {
+		if ( null === $session || null === $event || ! $this->guard->canConductSession( $actorUserId, $session, $event, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 
@@ -129,14 +129,14 @@ class ExamConductViewService {
 	 *
 	 * @return int|null null — сеансов в доступных проведениях нет.
 	 */
-	public function defaultSessionId( int $actorUserId, ?string $subjectKey = null ): ?int {
+	public function defaultSessionId( int $actorUserId, ?string $subjectKey = null, bool $teacherView = false ): ?int {
 		// Выбран предмет: берётся сеанс его проведения (идущий или ближайший), как у переключателя проведений.
 		if ( null !== $subjectKey && '' !== $subjectKey ) {
-			return $this->subjectSessionId( $actorUserId, $subjectKey );
+			return $this->subjectSessionId( $actorUserId, $subjectKey, $teacherView );
 		}
 
 		$nowUtc = $this->time->nowUtc();
-		$all    = $this->guard->isExamAdministrator( $actorUserId );
+		$all    = ! $teacherView && $this->guard->isExamAdministrator( $actorUserId );
 		if ( ! $all && ! $this->guard->canConductOwn( $actorUserId ) ) {
 			return null;
 		}
@@ -679,8 +679,8 @@ class ExamConductViewService {
 	 *
 	 * @return list<array{id: int, title: string, session_id: int}>
 	 */
-	private function eventChoices( int $actorUserId, ExamEventDTO $current ): array {
-		return $this->choicesOfSubject( $actorUserId, $current->subjectKey );
+	private function eventChoices( int $actorUserId, ExamEventDTO $current, bool $teacherView ): array {
+		return $this->choicesOfSubject( $actorUserId, $current->subjectKey, $teacherView );
 	}
 
 	/**
@@ -691,13 +691,13 @@ class ExamConductViewService {
 	 *
 	 * @return int|null null — в этот день у предмета сеансов нет.
 	 */
-	public function subjectSessionOnDate( int $actorUserId, string $subjectKey, string $localDate ): ?int {
+	public function subjectSessionOnDate( int $actorUserId, string $subjectKey, string $localDate, bool $teacherView = false ): ?int {
 		foreach ( $this->events->findBySubjectKey( $subjectKey ) as $event ) {
 			if ( ! in_array( $event->status, array( ExamEventStatus::Published->value, ExamEventStatus::Completed->value ), true ) ) {
 				continue;
 			}
 			foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-				if ( ExamSessionStatus::Cancelled->value !== $session->status && $this->guard->canConductSession( $actorUserId, $session, $event ) && substr( $this->time->toLocal( $session->scheduledAt ), 0, 10 ) === $localDate ) {
+				if ( ExamSessionStatus::Cancelled->value !== $session->status && $this->guard->canConductSession( $actorUserId, $session, $event, $teacherView ) && substr( $this->time->toLocal( $session->scheduledAt ), 0, 10 ) === $localDate ) {
 					return $session->id;
 				}
 			}
@@ -707,8 +707,8 @@ class ExamConductViewService {
 	}
 
 	/** Сеанс для открытия экрана по выбранному предмету: первое проведение предмета (его идущий или ближайший сеанс). */
-	private function subjectSessionId( int $actorUserId, string $subjectKey ): ?int {
-		$choices = $this->choicesOfSubject( $actorUserId, $subjectKey );
+	private function subjectSessionId( int $actorUserId, string $subjectKey, bool $teacherView ): ?int {
+		$choices = $this->choicesOfSubject( $actorUserId, $subjectKey, $teacherView );
 
 		return array() !== $choices ? $choices[0]['session_id'] : null;
 	}
@@ -718,7 +718,7 @@ class ExamConductViewService {
 	 *
 	 * @return list<array{id: int, title: string, session_id: int}>
 	 */
-	private function choicesOfSubject( int $actorUserId, string $subjectKey ): array {
+	private function choicesOfSubject( int $actorUserId, string $subjectKey, bool $teacherView ): array {
 		$nowUtc  = $this->time->nowUtc();
 		$choices = array();
 
@@ -729,7 +729,7 @@ class ExamConductViewService {
 
 			$pick = null;
 			foreach ( $this->sessions->findByEvent( $event->id ) as $session ) {
-				if ( ExamSessionStatus::Cancelled->value === $session->status || ! $this->guard->canConductSession( $actorUserId, $session, $event ) ) {
+				if ( ExamSessionStatus::Cancelled->value === $session->status || ! $this->guard->canConductSession( $actorUserId, $session, $event, $teacherView ) ) {
 					continue;
 				}
 				// Сеансы идут по возрастанию времени: первый будущий выигрывает, а пока будущих нет — берём самый поздний прошедший.

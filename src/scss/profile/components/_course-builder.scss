@@ -582,6 +582,7 @@
   .prof-tb-spacer { flex: 0; }
   .mc-course-header { width: 100%; gap: 6px; }
   .mc-title { flex: 1; min-width: 0; }
+
   .mc-title small,
   .mc-title strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mc-title small { font-size: 12px; font-weight: 400; color: var(--muted-2); }
@@ -637,16 +638,20 @@
   .mc-topbar .mc-course-header .prof-btn { padding: 5px; }
   .mc-topbar .mc-title small { font-size: 10px; }
   .mc-topbar .mc-title strong { font-size: 13px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
   .mc-topbar .mc-lesson-status,
   .mc-topbar [data-cmd="settings"],
   .mc-topbar [data-cmd="lessonSettings"],
   .mc-topbar [data-cmd="preview"] { display: none; }
   .mc-layout:not(.mc-schedule-layout) .mc-chip .mc-remove { display: none; }
+
   .mc-mobile-tree-toggle,
   .mc-tree .mc-mobile-tree-close { display: inline-flex; }
   .mc-tree .mc-desktop-tree-toggle { display: none; }
+
   .mc-layout:not(.mc-schedule-layout),
   .mc-layout.mc-compact:not(.mc-schedule-layout) { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px; }
+
   .mc-layout:not(.mc-schedule-layout) .mc-tree {
     display: none;
     position: absolute;
@@ -658,6 +663,7 @@
     border-radius: 0 12px 12px 0;
   }
   .mc-layout.mc-tree-open .mc-tree { display: block; }
+
   .mc-layout.mc-tree-open .mc-tree-backdrop {
     display: block;
     position: absolute;
@@ -672,10 +678,46 @@
 
 .mc-work-heading {
   h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .mc-work-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .mc-rename-work { flex-shrink: 0; padding: 5px; border-color: transparent; }
   > span { color: var(--muted-2); font-size: 13px; }
   .mc-replace-work { margin-left: auto; border-color: transparent; }
 }
+
+.mc-work-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  color: var(--muted-2);
+  font-size: 13px;
+}
+
+.mc-work-empty {
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+  margin: 8px 0;
+
+  h3 { margin: 0; }
+  .mc-field { margin: 0; }
+}
+
+.mc-shared-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--button-radius);
+  background: var(--surface-2);
+
+  > span { flex: 1; min-width: 150px; }
+}
 .mc-taskrow:has(.mc-task-preview:not([hidden])) { flex-wrap: wrap; }
+
 .mc-task-preview:not([hidden]) {
   flex: 0 0 100%;
   min-width: 0;
@@ -697,7 +739,9 @@
 .mc-drawer:has(.mc-settings-tabs) > .mc-row { flex-shrink: 0; }
 .mc-drawer:has(.mc-settings-tabs) > button[type="submit"] { flex-shrink: 0; }
 
-body.admin-bar .mc-overlay { top: var(--wp-admin--admin-bar--height, 32px); }
+// WordPress defines this variable with double hyphens; keep its public name.
+body.admin-bar .mc-overlay { top: var(--wp-admin--admin-bar--height, 32px); } // stylelint-disable-line custom-property-pattern
+
 @media (max-width: 782px) {
-  body.admin-bar .mc-overlay { top: var(--wp-admin--admin-bar--height, 46px); }
+  body.admin-bar .mc-overlay { top: var(--wp-admin--admin-bar--height, 46px); } // stylelint-disable-line custom-property-pattern
 }

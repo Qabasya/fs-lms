@@ -75,11 +75,11 @@ class ExamAccessGuard {
 		return $this->canConductOwn( $userId ) ? $this->sessions->assignedSubjectKeys( $userId ) : array();
 	}
 
-	public function canConductSession( int $userId, ExamSessionDTO $session, ExamEventDTO $event ): bool {
+	public function canConductSession( int $userId, ExamSessionDTO $session, ExamEventDTO $event, bool $teacherView = false ): bool {
 		if ( $session->eventId !== $event->id ) {
 			return false;
 		}
-		if ( $this->isExamAdministrator( $userId ) ) {
+		if ( ! $teacherView && $this->isExamAdministrator( $userId ) ) {
 			return true;
 		}
 		// Однажды назначенный преподаватель сохраняет доступ к проверке,

@@ -68,6 +68,7 @@ class CourseBuilderServiceTest extends TestCase {
 		$access->method( 'lessonAccess' )->willReturn( true );
 		$access->method( 'canReadLesson' )->willReturn( true );
 		$access->method( 'canEditLesson' )->willReturn( true );
+		$access->method( 'canLinkMaterial' )->willReturn( true );
 		return $access;
 	}
 

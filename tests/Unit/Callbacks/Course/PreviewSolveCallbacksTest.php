@@ -24,7 +24,7 @@ use PHPUnit\Framework\TestCase;
  * Покрытие dry-run проверки в предпросмотре курса (#5). Гарантирует: вердикт
  * возвращается теми же проверяющими, что и штатная сдача; ничего не пишется
  * (у коллбека нет ни одной пишущей зависимости); доступ закрыт тем, кому закрыт
- * сам предпросмотр (`CoursePreviewAccessGuard::canSolvePreview`, З2).
+ * сам предпросмотр (`CoursePreviewAccessGuard::canPreviewMaterial`, З2).
  * Регрессия на key-based Sanitizer (вход реально читается).
  */
 class PreviewSolveCallbacksTest extends TestCase {
@@ -51,7 +51,7 @@ class PreviewSolveCallbacksTest extends TestCase {
 		$this->assessments = $this->createMock( AssessmentManager::class );
 		$this->access      = $this->createMock( CoursePreviewAccessGuard::class );
 		// По умолчанию доступ есть; тест отзыва переопределяет отдельным моком.
-		$this->access->method( 'canSolvePreview' )->willReturn( true );
+		$this->access->method( 'canPreviewMaterial' )->willReturn( true );
 
 		$this->cb = new PreviewSolveCallbacks(
 			$this->posts,
@@ -125,7 +125,7 @@ class PreviewSolveCallbacksTest extends TestCase {
 		// Ученик: предпросмотр ему недоступен, значит и dry-run — тоже (иначе через
 		// эти эндпоинты можно было бы прорешивать задания в обход сохранения сдачи).
 		$access = $this->createMock( CoursePreviewAccessGuard::class );
-		$access->method( 'canSolvePreview' )->willReturn( false );
+		$access->method( 'canPreviewMaterial' )->willReturn( false );
 		$cb = new PreviewSolveCallbacks(
 			$this->posts,
 			$this->checkers,
@@ -146,7 +146,7 @@ class PreviewSolveCallbacksTest extends TestCase {
 
 	public function test_check_work_denied_when_guard_rejects(): void {
 		$access = $this->createMock( CoursePreviewAccessGuard::class );
-		$access->method( 'canSolvePreview' )->willReturn( false );
+		$access->method( 'canPreviewMaterial' )->willReturn( false );
 		$cb = new PreviewSolveCallbacks(
 			$this->posts,
 			$this->checkers,
@@ -236,6 +236,17 @@ class PreviewSolveCallbacksTest extends TestCase {
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxPreviewCheckAssessment() );
 
 		self::assertFalse( $r->success );
+	}
+
+	public function test_assessment_preview_rejects_foreign_or_noncanonical_task_ids(): void {
+		$this->assessments->method( 'get' )->with( 88 )->willReturn( new AssessmentDTO(
+			88, 'inf', 'КР', array( 1, 2 ), 0, 0, 0.0, ScoringPolicy::Highest, 'publish', AssessmentKind::Control, array(), array()
+		) );
+		$this->batch->expects( self::never() )->method( 'check' );
+		foreach ( array( '{"999":"a"}', '{"1":"a","01":"a"}', '{"1foo":"a"}' ) as $answers ) {
+			$_POST = array( 'ref' => '88', 'answers' => $answers );
+			self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxPreviewCheckAssessment() )->success );
+		}
 	}
 	public function test_work_preview_uses_persisted_weights_and_returns_points_without_writing(): void {
 		$this->works->method('get')->with(55)->willReturn(new \Inc\DTO\Course\WorkDTO(55,'inf','Weighted',\Inc\Enums\Course\WorkType::Homework,[1,2],'',1,'publish',taskPoints:[1=>2,2=>3]));

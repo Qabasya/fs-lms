@@ -71,22 +71,23 @@ class ExamConductCallbacks extends BaseController {
 		$this->run(
 			function () use ( $sessionId, $subjectKey, $date ): array {
 				$userId = get_current_user_id();
+				$teacherView = $this->sanitizeBool( 'teacher_view' );
 				// Смена предмета с выбранным сеансом: сеанс того же дня у нового предмета, нет его — «Все сеансы».
 				$sameDay = ( 0 === $sessionId && '' !== $subjectKey && 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) )
-					? $this->board->subjectSessionOnDate( $userId, $subjectKey, $date )
+					? $this->board->subjectSessionOnDate( $userId, $subjectKey, $date, $teacherView )
 					: null;
 				if ( null !== $sameDay ) {
-					return array( 'board' => $this->board->sessionBoard( $userId, $sameDay, false ) );
+					return array( 'board' => $this->board->sessionBoard( $userId, $sameDay, false, $teacherView ) );
 				}
 
-				$resolved = $sessionId > 0 ? $sessionId : $this->board->defaultSessionId( $userId, '' !== $subjectKey ? $subjectKey : null );
+				$resolved = $sessionId > 0 ? $sessionId : $this->board->defaultSessionId( $userId, '' !== $subjectKey ? $subjectKey : null, $teacherView );
 				if ( null === $resolved ) {
 						return array( 'board' => null );
 				}
 
 				$all = '' !== $date && 0 === $sessionId ? true : $this->sanitizeBool( 'all' );
 
-				return array( 'board' => $this->board->sessionBoard( $userId, $resolved, $all ) );
+				return array( 'board' => $this->board->sessionBoard( $userId, $resolved, $all, $teacherView ) );
 			}
 		);
 	}
@@ -214,7 +215,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->run(
 			function () use ( $items, $sessionId ): array {
 				if ( $sessionId > 0 ) {
-					$this->board->assertSessionAccess( get_current_user_id(), $sessionId );
+					$this->board->assertSessionAccess( get_current_user_id(), $sessionId, $this->sanitizeBool( 'teacher_view' ) );
 				}
 				$result = $this->approval->approveMany( get_current_user_id(), $items );
 				if ( $sessionId > 0 ) {
@@ -529,7 +530,7 @@ class ExamConductCallbacks extends BaseController {
 	private function runOnBoard( int $sessionId, callable $action ): void {
 		$this->run(
 			function () use ( $sessionId, $action ): array {
-				$this->board->assertSessionAccess( get_current_user_id(), $sessionId );
+				$this->board->assertSessionAccess( get_current_user_id(), $sessionId, $this->sanitizeBool( 'teacher_view' ) );
 				$action();
 
 				return array( 'board' => $this->boardOf( $sessionId ) );
@@ -539,7 +540,7 @@ class ExamConductCallbacks extends BaseController {
 
 	/** Доска сеанса; с флагом `all` — строки всех сеансов проведения (режим «Все сеансы»), действия при этом те же. */
 	private function boardOf( int $sessionId ): array {
-		return $this->board->sessionBoard( get_current_user_id(), $sessionId, $this->sanitizeBool( 'all' ) );
+		return $this->board->sessionBoard( get_current_user_id(), $sessionId, $this->sanitizeBool( 'all' ), $this->sanitizeBool( 'teacher_view' ) );
 	}
 
 	/**

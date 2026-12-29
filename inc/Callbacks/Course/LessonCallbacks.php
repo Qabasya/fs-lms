@@ -207,8 +207,8 @@ class LessonCallbacks extends BaseController {
 		foreach ( $steps as $step ) {
 			$ref = (int) ( $step->payload['ref'] ?? 0 );
 			if ( $ref > 0 && $step->type->isRef() && ! isset( $existingRefs[ $step->type->value . ':' . $ref ] )
-				&& ! $this->materialAccess->canReadMaterial( $ref, get_current_user_id() ) ) {
-				$this->error( 'Материал шага недоступен.' );
+				&& ! $this->materialAccess->canLinkMaterial( $ref, $lesson_id, get_current_user_id() ) ) {
+				$this->error( 'Материал шага недоступен по ссылке. Выберите независимую копию из банка.' );
 				return;
 			}
 		}

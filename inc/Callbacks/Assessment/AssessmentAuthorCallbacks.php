@@ -97,8 +97,8 @@ class AssessmentAuthorCallbacks extends BaseController {
 				$this->variants->assertExamItems( $assessment, $item_ids, get_current_user_id() );
 			}
 			foreach ( array_diff( $item_ids, $assessment?->taskIds ?? array() ) as $id ) {
-				if ( ! $this->materialAccess->canReadMaterial( (int) $id, get_current_user_id() ) ) {
-					$this->error( 'Задача недоступна.' );
+				if ( ! $this->materialAccess->canLinkMaterial( (int) $id, $assessment_id, get_current_user_id() ) ) {
+					$this->error( 'Задача недоступна по ссылке. Создайте копию.' );
 					return;
 				}
 			}

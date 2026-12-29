@@ -9,7 +9,6 @@ use Inc\DTO\Course\LessonDTO;
 use Inc\DTO\Enrollment\StudentRecordDTO;
 use Inc\Managers\Course\LessonManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
-use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Assessment\AssessmentAccessPolicy;
 use Inc\Services\Course\CoursePreviewAccessGuard;
@@ -28,7 +27,6 @@ class AssessmentAccessPolicyTest extends TestCase {
 	private GroupLessonRepository&MockObject    $groupLessons;
 	private LessonManager&MockObject            $lessons;
 	private LessonAccessPolicy&MockObject       $lessonAccess;
-	private GroupsRepository&MockObject         $groups;
 	private CoursePreviewAccessGuard&MockObject $previewAccess;
 	private AssessmentAccessPolicy              $policy;
 
@@ -38,16 +36,20 @@ class AssessmentAccessPolicyTest extends TestCase {
 		$this->groupLessons = $this->createMock( GroupLessonRepository::class );
 		$this->lessons      = $this->createMock( LessonManager::class );
 		$this->lessonAccess = $this->createMock( LessonAccessPolicy::class );
-		$this->groups       = $this->createMock( GroupsRepository::class );
 		$this->previewAccess = $this->createMock( CoursePreviewAccessGuard::class );
 		$this->policy       = new AssessmentAccessPolicy(
 			$this->records,
 			$this->groupLessons,
 			$this->lessons,
 			$this->lessonAccess,
-			$this->groups,
 			$this->previewAccess,
 		);
+	}
+
+	public function test_direct_preview_delegates_to_object_guard(): void {
+		$this->previewAccess->method( 'canPreviewMaterial' )->with( 7, 100, 'assessment' )->willReturn( true, false );
+		self::assertTrue( $this->policy->canPreview( 7, 100 ) );
+		self::assertFalse( $this->policy->canPreview( 7, 100 ) );
 	}
 
 	public function test_guest_or_invalid_ids_denied(): void {

@@ -206,6 +206,19 @@ class ExamConductViewServiceTest extends TestCase {
 		self::assertSame( 'Лицей 5', $row['school'] );
 	}
 
+	public function test_teacher_view_disables_global_board_even_for_administrator(): void {
+		$this->givenBoard( array(), array() );
+		$board = $this->service->sessionBoard( 10, 7, true, true );
+		self::assertFalse( $board['all'] );
+		self::assertFalse( $board['can_all'] );
+		self::assertFalse( $board['can_manage_event'] );
+	}
+
+	public function test_teacher_view_default_session_uses_assigned_query(): void {
+		$this->sessions->expects( self::once() )->method( 'listForTeacherBetween' )->with( 10, false )->willReturn( array() );
+		self::assertNull( $this->service->defaultSessionId( 10, null, true ) );
+	}
+
 	public function test_session_switcher_carries_active_registration_count(): void {
 		$this->givenBoard( array(), array() );
 		$this->registrations->method( 'countActiveBySession' )->willReturn( 3 );

@@ -18,6 +18,8 @@ use Inc\Managers\Wp\PostManager;
 use Inc\Managers\Wp\TermManager;
 use Inc\Managers\Course\WorkManager;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
+use Inc\Repositories\WPDBRepositories\GroupsRepository;
+use Inc\Enums\Course\CourseAuthorAccess;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Task\TaskFileCopyService;
@@ -27,7 +29,7 @@ use Inc\Services\Task\TaskFileCopyService;
  *
  * Клонирование / форк банков контента (T1.5.11):
  * - cloneLesson / cloneWork / cloneAssessment — независимая копия в том же банке
- * - cloneCourse(shallow|deep) — копия курса; deep рекурсивно форкает уроки
+ * - cloneCourse(shallow|deep) — защищённое копирование курса и вложенных материалов
  * - forkLessonForGroup — групповой форк урока (meta forked_from + forked_for_group)
  * - forkModuleForGroup / forkCourseForGroup — массовый форк
  * - deleteForksForGroup — чистка форков при удалении группы
@@ -46,7 +48,103 @@ class ContentCloneService {
 		private readonly SubjectRepository     $subjects,
 		private readonly TermManager $terms,
 		private readonly TaskFileCopyService $fileCopies,
+		private readonly GroupsRepository $groups,
+		private readonly CourseMaterialAccessService $materialAccess,
+		private readonly CourseAuthorAccessService $authorAccess,
 	) {}
+
+	/**
+	 * Legacy bank actions must create independent content just like the SPA import.
+	 * The transaction locks the source post; rollback removes all new posts and files.
+	 */
+	public function duplicateBankMaterial( string $kind, int $sourceId, string $targetSubject = '', string $mode = 'deep' ): int {
+		$actor = get_current_user_id();
+		$createdIds = array();
+		$fileOps = array();
+		try {
+			return $this->groups->withCourseTransaction( $sourceId, function () use ( $kind, $sourceId, $targetSubject, $mode, $actor, &$createdIds, &$fileOps ): int {
+				$this->posts->clearCache( $sourceId );
+				if ( 'course' === $kind ) {
+					$course = $this->courses->get( $sourceId, true );
+					$access = $course ? $this->authorAccess->mode( $course, $actor ) : null;
+					if ( null === $access ) {
+						throw new \InvalidArgumentException( 'Курс недоступен для копирования.' );
+					}
+					$ids = array_values( array_unique( $course->lessonIds() ) );
+					$modules = $course->modules;
+				foreach ( $ids as $id ) {
+					$this->assertBankLesson( $id );
+				}
+					if ( 'shallow' === $mode ) {
+						if ( CourseAuthorAccess::Owner !== $access ) {
+							throw new \InvalidArgumentException( 'Для чужого курса выберите копирование с уроками.' );
+						}
+						foreach ( $ids as $id ) {
+							if ( ! $this->materialAccess->canShareLesson( $id, $actor ) ) {
+								throw new \InvalidArgumentException( 'В курсе есть чужие уроки. Выберите копирование с уроками.' );
+							}
+						}
+					} else {
+						foreach ( $ids as $id ) {
+							if ( ! $this->materialAccess->canReadLesson( $id, $actor ) ) {
+								throw new \InvalidArgumentException( 'Один из уроков недоступен.' );
+							}
+						}
+						$map = $this->importLessons( $ids, $course->subjectKey, $createdIds, $fileOps )['lessons'];
+						if ( array_diff( $ids, array_keys( $map ) ) ) {
+							throw new \RuntimeException( 'Не удалось скопировать все уроки.' );
+						}
+						$modules = array_map( static fn( ModuleDTO $module ): ModuleDTO => $module->withLessonIds( array_map( static fn( int $id ): int => $map[ $id ], $module->lessonIds ) ), $modules );
+					}
+					$copy = $this->createCourseCopy( $course, $modules );
+				} else {
+					if ( ! $this->materialAccess->canReadMaterial( $sourceId, $actor ) ) {
+						throw new \InvalidArgumentException( 'Материал недоступен для копирования.' );
+					}
+					$source = match ( $kind ) {
+						'lesson' => $this->lessons->get( $sourceId ),
+						'work' => $this->works->get( $sourceId ),
+						'assessment' => $this->assessments->get( $sourceId ),
+						default => null,
+					};
+					if ( null === $source ) {
+						throw new \InvalidArgumentException( 'Материал не найден.' );
+					}
+					$subject = $source->subjectKey;
+					if ( 'work' === $kind && '' !== $targetSubject ) {
+						$target = $this->subjects->getByKey( $targetSubject );
+						if ( null === $target || $target->archived ) {
+							throw new \InvalidArgumentException( 'Предмет недоступен.' );
+						}
+						$subject = $targetSubject;
+					}
+					if ( 'lesson' === $kind ) {
+					$this->assertBankLesson( $sourceId );
+						$copy = $this->importLessons( array( $sourceId ), $subject, $createdIds, $fileOps, ' (копия)' )['lessons'][ $sourceId ] ?? 0;
+					} else {
+						$copy = 'work' === $kind ? $this->cloneWork( $sourceId, $subject ) : $this->cloneAssessment( $sourceId, $subject );
+						if ( $copy > 0 ) {
+							$createdIds[] = $copy;
+							$taskMap = array();
+							$this->isolateCopiedTasks( $copy, 'work' === $kind ? 'item_ids' : 'task_ids', $subject, $taskMap, $createdIds, $fileOps );
+						}
+					}
+				}
+				if ( $copy <= 0 ) {
+					throw new \RuntimeException( 'Не удалось создать копию.' );
+				}
+				$createdIds[] = $copy;
+				return $copy;
+			} );
+		} catch ( \Throwable $error ) {
+			$this->rollbackImportedFiles( $fileOps );
+			throw $error;
+		} finally {
+			foreach ( array_unique( $createdIds ) as $id ) {
+				$this->posts->clearCache( $id );
+			}
+		}
+	}
 
 	/**
 	 * Клон урока: новый пост + копия steps[]. Шаги-ссылки (work/assessment/task) остаются ссылками.
@@ -177,7 +275,7 @@ class ContentCloneService {
 	 * @param int[] $createdIds ID новых постов для очистки кеша после коммита/отката вызывающего.
 	 * @return array{lessons: array<int,int>, works: int, assessments: int} lessons: исходный ID → ID копии
 	 */
-	public function importLessons( array $lessonIds, string $toSubject, array &$createdIds = array(), array &$fileOps = array() ): array {
+	public function importLessons( array $lessonIds, string $toSubject, array &$createdIds = array(), array &$fileOps = array(), string $titleSuffix = '' ): array {
 		$result    = array( 'lessons' => array(), 'works' => 0, 'assessments' => 0 );
 		$workMap   = array();
 		$asmMap    = array();
@@ -225,7 +323,7 @@ class ContentCloneService {
 				new LessonDTO(
 					id        : 0,
 					subjectKey: $toSubject,
-					topic     : $lesson->topic,
+					topic     : $lesson->topic . $titleSuffix,
 					steps     : $steps,
 					authorId  : get_current_user_id(),
 					status    : 'draft',
@@ -377,24 +475,12 @@ class ContentCloneService {
 		return $ref > 0 ? new StepDTO( $step->key, $step->type, array_merge( $step->payload, array( 'ref' => $ref ) ), $step->workType ) : $step;
 	}
 
-	/**
-	 * Клон курса.
-	 * shallow — те же ссылки на уроки (по умолчанию).
-	 * deep    — рекурсивно форкает каждый урок.
-	 *
-	 * @param string $mode 'shallow' | 'deep'
-	 * @return int ID нового курса или 0 при ошибке.
-	 */
-	public function cloneCourse( int $courseId, string $mode = 'shallow' ): int {
-		$course = $this->courses->get( $courseId );
-		if ( null === $course ) {
-			return 0;
-		}
+	/** Compatibility entry point; all course copies use the protected bank operation. */
+	public function cloneCourse( int $courseId, string $mode = 'deep' ): int {
+		return null === $this->courses->get( $courseId ) ? 0 : $this->duplicateBankMaterial( 'course', $courseId, '', $mode );
+	}
 
-		$modules = 'deep' === $mode
-			? $this->deepCloneModules( $course )
-			: $course->modules;
-
+	private function createCourseCopy( CourseDTO $course, array $modules ): int {
 		return $this->courses->create(
 			$course->subjectKey,
 			new CourseDTO(
@@ -500,6 +586,12 @@ class ContentCloneService {
 			&& (int) $this->posts->getMeta( $lessonId, PostMetaName::ForkedForGroup->value ) === $groupId;
 	}
 
+	private function assertBankLesson( int $lessonId ): void {
+		if ( '' !== (string) $this->posts->getMeta( $lessonId, PostMetaName::ForkedForGroup->value ) ) {
+			throw new \InvalidArgumentException( 'Групповой урок недоступен для копирования в банк.' );
+		}
+	}
+
 	/**
 	 * Из списка lesson-id возвращает те, что являются форками указанной группы.
 	 * Один батч-прогрев кэша меты вместо N+1 `getMeta` по одному (Р2.2).
@@ -590,32 +682,4 @@ class ContentCloneService {
 		return $ok;
 	}
 
-	/**
-	 * Deep-клон модулей курса: форкает каждый урок, заменяет ссылки на форки.
-	 *
-	 * @param CourseDTO $course
-	 * @return ModuleDTO[]
-	 */
-	private function deepCloneModules( CourseDTO $course ): array {
-		$modules = array();
-		foreach ( $course->modules as $module ) {
-			$newLessonIds = array();
-			foreach ( $module->lessonIds as $lessonId ) {
-				$cloneId = $this->cloneLesson( $lessonId );
-				if ( $cloneId > 0 ) {
-					$newLessonIds[] = $cloneId;
-				}
-			}
-			$modules[] = new ModuleDTO(
-				id         : $module->id,
-				title      : $module->title,
-				lessonIds  : $newLessonIds,
-				description: $module->description,
-				supplementary: $module->supplementary,
-				sectionId: $module->sectionId,
-			);
-		}
-
-		return $modules;
-	}
 }

@@ -60,6 +60,23 @@ class WorkManager {
 		} );
 	}
 
+	/** A title-only update must not overwrite task metadata from another editor. */
+	public function rename( int $workId, string $title, string $expectedTitle ): bool {
+		return $this->synchronizedMetaChange( $workId, function () use ( $workId, $title, $expectedTitle ): bool {
+			$work = $this->get( $workId );
+			if ( null === $work ) {
+				return false;
+			}
+			if ( $title === $work->title ) {
+				return true;
+			}
+			if ( $expectedTitle !== $work->title ) {
+				throw new \InvalidArgumentException( 'Название работы уже изменилось. Обновите урок.' );
+			}
+			return $this->posts->update( $workId, array( 'post_title' => wp_slash( $title ) ) );
+		} );
+	}
+
 	/** Prime WordPress posts and metadata in bounded batches before reading a work dictionary. */
 	public function prime( array $workIds ): void {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $workIds ), static fn( int $id ): bool => $id > 0 ) ) );

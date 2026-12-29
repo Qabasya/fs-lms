@@ -21,6 +21,9 @@ class CloneCallbacksTest extends TestCase {
 	private CloneCallbacks $callbacks;
 	private $cloneService;
 	private $taskManager;
+	private $groupAccess;
+	private $program;
+	private $groupUsage;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -28,16 +31,18 @@ class CloneCallbacksTest extends TestCase {
 		$GLOBALS['_fs_test_actions'] = array();
 		$this->cloneService          = $this->createMock( ContentCloneService::class );
 		$this->taskManager           = $this->createMock( TaskManager::class );
-		$author = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
-		$author->method( 'forCourse' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
 		$material = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
 		$material->method( 'canReadMaterial' )->willReturn( true );
-		$material->method( 'canReadLesson' )->willReturn( true );
-		$this->callbacks             = new CloneCallbacks( $this->cloneService, $this->taskManager, $author, $material );
+		$material->method( 'canEditLesson' )->willReturn( true );
+		$this->groupAccess = $this->createStub( \Inc\Services\Course\GroupAccessGuard::class );
+		$this->groupAccess->method( 'canTeachGroup' )->willReturn( true );
+		$this->program = $this->createMock( \Inc\Services\Group\ProgramCompositionService::class );
+		$this->groupUsage = $this->createStub( \Inc\Services\Course\GroupLessonUsageGuard::class );
+		$this->callbacks = new CloneCallbacks( $this->cloneService, $this->taskManager, $material, $this->groupAccess, $this->program, $this->groupUsage );
 	}
 
-	public function test_clone_course_defaults_to_shallow(): void {
-		$this->cloneService->expects( $this->once() )->method( 'cloneCourse' )->with( 7, 'shallow' )->willReturn( 70 );
+	public function test_clone_course_defaults_to_deep(): void {
+		$this->cloneService->expects( $this->once() )->method( 'duplicateBankMaterial' )->with( 'course', 7, '', 'deep' )->willReturn( 70 );
 		$_POST = array( 'course_id' => '7' );
 
 		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxCloneCourse() );
@@ -47,31 +52,31 @@ class CloneCallbacksTest extends TestCase {
 	}
 
 	public function test_clone_course_passes_deep_mode(): void {
-		$this->cloneService->expects( $this->once() )->method( 'cloneCourse' )->with( 7, 'deep' )->willReturn( 71 );
+		$this->cloneService->expects( $this->once() )->method( 'duplicateBankMaterial' )->with( 'course', 7, '', 'deep' )->willReturn( 71 );
 		$_POST = array( 'course_id' => '7', 'mode' => 'deep' );
 
 		self::assertSame( 71, fs_test_capture_json( fn() => $this->callbacks->ajaxCloneCourse() )->payload['id'] );
 	}
 
 	public function test_clone_course_ignores_unknown_mode(): void {
-		$this->cloneService->expects( $this->once() )->method( 'cloneCourse' )->with( 7, 'shallow' )->willReturn( 72 );
+		$this->cloneService->expects( $this->once() )->method( 'duplicateBankMaterial' )->with( 'course', 7, '', 'deep' )->willReturn( 72 );
 		$_POST = array( 'course_id' => '7', 'mode' => 'everything' );
 
 		self::assertTrue( fs_test_capture_json( fn() => $this->callbacks->ajaxCloneCourse() )->success );
 	}
 
 	public function test_clone_course_reports_service_failure(): void {
-		$this->cloneService->expects( $this->once() )->method( 'cloneCourse' )->willReturn( 0 );
+		$this->cloneService->expects( $this->once() )->method( 'duplicateBankMaterial' )->willReturn( 0 );
 		$_POST = array( 'course_id' => '7' );
 
 		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxCloneCourse() );
 
 		self::assertFalse( $r->success );
-		self::assertSame( 'Не удалось клонировать курс.', $r->payload );
+		self::assertSame( 'Не удалось создать копию.', $r->payload );
 	}
 
 	public function test_clone_course_requires_id_and_logs_the_field(): void {
-		$this->cloneService->expects( $this->never() )->method( 'cloneCourse' );
+		$this->cloneService->expects( $this->never() )->method( 'duplicateBankMaterial' );
 		$_POST = array();
 
 		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxCloneCourse() );
@@ -82,7 +87,7 @@ class CloneCallbacksTest extends TestCase {
 
 	public function test_clone_denied_without_capability_and_logged(): void {
 		$GLOBALS['_fs_test_can'] = false;
-		$this->cloneService->expects( $this->never() )->method( 'cloneCourse' );
+		$this->cloneService->expects( $this->never() )->method( 'duplicateBankMaterial' );
 		$_POST = array( 'course_id' => '7' );
 
 		$r = fs_test_capture_json( fn() => $this->callbacks->ajaxCloneCourse() );
@@ -92,9 +97,7 @@ class CloneCallbacksTest extends TestCase {
 	}
 
 	public function test_clone_lesson_work_and_assessment_return_copy_id(): void {
-		$this->cloneService->expects( $this->once() )->method( 'cloneLesson' )->with( 3 )->willReturn( 30 );
-		$this->cloneService->expects( $this->once() )->method( 'cloneWork' )->with( 4 )->willReturn( 40 );
-		$this->cloneService->expects( $this->once() )->method( 'cloneAssessment' )->with( 5 )->willReturn( 50 );
+		$this->cloneService->expects( $this->exactly( 3 ) )->method( 'duplicateBankMaterial' )->willReturnMap( array( array( 'lesson', 3, '', 'deep', 30 ), array( 'work', 4, '', 'deep', 40 ), array( 'assessment', 5, '', 'deep', 50 ) ) );
 
 		$_POST = array( 'lesson_id' => '3' );
 		self::assertSame( 30, fs_test_capture_json( fn() => $this->callbacks->ajaxCloneLesson() )->payload['id'] );
@@ -124,10 +127,33 @@ class CloneCallbacksTest extends TestCase {
 	}
 
 	public function test_fork_lesson_for_group_returns_fork_id(): void {
+		$this->program->method( 'getProgramRow' )->willReturn( \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 9, 'group_id' => 2, 'lesson_id' => 3, 'position' => 1 ) ) );
 		$this->cloneService->expects( $this->once() )->method( 'forkLessonForGroup' )->with( 2, 9 )->willReturn( 90 );
 		$_POST = array( 'group_id' => '2', 'group_lesson_id' => '9' );
 
 		self::assertSame( 90, fs_test_capture_json( fn() => $this->callbacks->ajaxForkLessonForGroup() )->payload['id'] );
+	}
+
+	public function test_legacy_fork_refuses_a_mismatched_group(): void {
+		$this->program->method( 'getProgramRow' )->willReturn( \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 9, 'group_id' => 3, 'lesson_id' => 3, 'position' => 1 ) ) );
+		$this->cloneService->expects( self::never() )->method( 'forkLessonForGroup' );
+		$_POST = array( 'group_id' => '2', 'group_lesson_id' => '9' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxForkLessonForGroup() )->success );
+	}
+
+	public function test_legacy_fork_does_not_replace_published_program(): void {
+		$this->program->method( 'getProgramRow' )->willReturn( \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 9, 'group_id' => 2, 'lesson_id' => 3, 'position' => 1 ) ) );
+		$this->program->method( 'isProgramLocked' )->willReturn( true );
+		$this->cloneService->expects( self::never() )->method( 'forkLessonForGroup' );
+		$_POST = array( 'group_id' => '2', 'group_lesson_id' => '9' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxForkLessonForGroup() )->success );
+	}
+
+	public function test_legacy_fork_preserves_issued_lesson(): void {
+		$this->program->method( 'getProgramRow' )->willReturn( \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 9, 'group_id' => 2, 'lesson_id' => 3, 'position' => 1, 'work_ids_snapshot' => '[]' ) ) );
+		$this->cloneService->expects( self::never() )->method( 'forkLessonForGroup' );
+		$_POST = array( 'group_id' => '2', 'group_lesson_id' => '9' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->callbacks->ajaxForkLessonForGroup() )->success );
 	}
 
 	/**

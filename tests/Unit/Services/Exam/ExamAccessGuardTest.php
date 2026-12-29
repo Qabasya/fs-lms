@@ -103,6 +103,24 @@ class ExamAccessGuardTest extends TestCase {
 		}
 	}
 
+	public function test_combined_roles_conduct_only_assigned_sessions_in_teacher_view(): void {
+		$userId = 914;
+		$this->grantCap( $userId, Capability::ManageExams->value );
+		$this->grantCap( $userId, Capability::ManageLmsTeaching->value );
+		$this->grantCap( $userId, Capability::ManageLmsPlatform->value );
+		$event = $this->examEvent( array( 'status' => 'published' ) );
+		$own = $this->examSession( array( 'responsible_user_id' => '914' ) );
+		$foreign = $this->examSession( array( 'responsible_user_id' => '915' ) );
+		try {
+			self::assertTrue( $this->guard->canConductSession( $userId, $foreign, $event ) );
+			self::assertTrue( $this->guard->canConductSession( $userId, $own, $event, true ) );
+			self::assertFalse( $this->guard->canConductSession( $userId, $foreign, $event, true ) );
+			self::assertFalse( $this->guard->canConductSession( $userId, $own, $this->examEvent( array( 'status' => 'draft' ) ), true ) );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][ $userId ] );
+		}
+	}
+
 	public function test_teacher_cannot_manage_even_own_subjects(): void {
 		$userId = 1;
 		$this->grantCap( $userId, Capability::ManageExams->value, true );

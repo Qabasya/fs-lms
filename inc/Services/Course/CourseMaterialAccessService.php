@@ -39,6 +39,85 @@ class CourseMaterialAccessService {
 		return $this->materialAccess( $postId, $actor, true );
 	}
 
+	/**
+	 * Adding a live reference is not copying: it would grant the readers of the
+	 * destination access to the original. Only its owners may widen that scope.
+	 * Published trainer tasks and the unattached common problem bank remain shared.
+	 */
+	public function canLinkMaterial( int $sourceId, int $destinationId, int $actor ): bool {
+		if ( ! $this->canReadMaterial( $sourceId, $actor ) ) {
+			return false;
+		}
+		$post = $this->posts->get( $sourceId );
+		if ( ! $post ) {
+			return false;
+		}
+		if ( 'publish' === $post->post_status && PostTypeResolver::isTaskPostType( $post->post_type ) ) {
+			return true;
+		}
+		if ( PostTypeResolver::isProblemPostType( $post->post_type ) && ! $this->posts->getMeta( $sourceId, PostMetaName::ForkedFrom->value )
+			&& ! $this->usage->materialParents( 'problem', $sourceId ) ) {
+			return true;
+		}
+		$seen = array();
+		$sourceRoots = $this->materialRoots( $sourceId, $seen );
+		$seen = array();
+		$destinationRoots = $this->materialRoots( $destinationId, $seen );
+		if ( ! $sourceRoots || ! $destinationRoots ) {
+			return false;
+		}
+		if ( ! array_diff( $destinationRoots, $sourceRoots ) ) {
+			return true;
+		}
+		foreach ( $sourceRoots as $id ) {
+			$root = $this->posts->get( $id );
+			if ( ! $root || ( PostTypeResolver::isCoursePostType( $root->post_type )
+				? \Inc\Enums\Course\CourseAuthorAccess::Owner !== $this->access->forCourse( $id, $actor )
+				: (int) $root->post_author !== $actor ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** @return int[] Terminal authoring scopes: owning courses or detached materials. */
+	private function materialRoots( int $id, array &$seen ): array {
+		if ( isset( $seen[ $id ] ) ) {
+			return array();
+		}
+		$seen[ $id ] = true;
+		$post = $this->posts->get( $id );
+		if ( ! $post ) {
+			return array();
+		}
+		if ( PostTypeResolver::isCoursePostType( $post->post_type ) ) {
+			return array( $id );
+		}
+		$kind = PostTypeResolver::isAssessmentPostType( $post->post_type ) ? 'assessment' : ContentUsageService::kindOf( $post->post_type );
+		$parents = $this->usage->materialParents( $kind, $id );
+		if ( ! $parents ) {
+			return array( $id );
+		}
+		$roots = array();
+		foreach ( $parents as $entry ) {
+			$roots = array_merge( $roots, $this->materialRoots( (int) $entry['id'], $seen ) );
+		}
+		return array_values( array_unique( $roots ) );
+	}
+
+	/** A shared reference may only be copied by the owner of every containing course. */
+	public function canShareLesson( int $lessonId, int $actor ): bool {
+		if ( ! $this->canEditLesson( $lessonId, $actor ) ) {
+			return false;
+		}
+		foreach ( $this->usage->usageList( 'lesson', $lessonId ) as $entry ) {
+			if ( \Inc\Enums\Course\CourseAuthorAccess::Owner !== $this->access->forCourse( (int) $entry['id'], $actor ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/** Filter authoring references used in list-table menus without changing the deletion index. */
 	public function readableUsageIndex( array $index, int $actor ): array {
 		return array_values( array_filter( $index, fn( array $row ): bool => $this->canReadMaterial( (int) $row[0], $actor ) ) );

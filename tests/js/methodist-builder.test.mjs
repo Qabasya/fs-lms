@@ -350,6 +350,54 @@ function workOptions(previewApi) {
     return { target, api: { previewApi }, s: { type: 'work', title: 'Домашняя работа', payload: { ref: 42 } } };
 }
 
+test('общая работа сначала копируется и открывается по новому ID, старые задания не записываются в копию', async () => {
+    const options = workOptions(async () => ({ title: 'Работа', tasks: [{ id: 8, title: 'Задача', points: 2 }] }));
+    options.s.shared = true;
+    let click, pending, attached;
+    options.target.addEventListener = (name, callback) => { if (name === 'click') click = callback; };
+    options.target.contains = () => true;
+    options.run = action => { pending = action(); };
+    options.api.copy = async (action, params) => {
+        assert.equal(action, 'clone'); assert.deepEqual(params, { work_id: 42 }); return { id: 99 };
+    };
+    options.api.work = () => { throw new Error('Старые ID нельзя сохранять в копию'); };
+    options.attach = item => { attached = item; };
+    await workPanel(options);
+    assert.match(options.target.innerHTML, /data-cmd="copySharedWork"/);
+    assert.doesNotMatch(options.target.innerHTML, /data-points=|data-cmd="taskNew"|data-cmd="renameWork"/);
+    click({ target: { closest: () => ({ dataset: { cmd: 'copySharedWork' } }) } });
+    await pending;
+    assert.deepEqual(attached, { id: 99, title: 'Работа (копия)' });
+    options.readOnly = true;
+    await workPanel(options);
+    assert.doesNotMatch(options.target.innerHTML, /data-cmd="copySharedWork"|data-cmd="renameWork"/);
+});
+
+test('редактор собственной работы показывает Rename и суммарный балл, в чтении не показывает запись', async () => {
+    const options = workOptions(async () => ({ title: 'Работа', tasks: [{ id: 8, title: 'Задача', points: 4 }] }));
+    await workPanel(options);
+    assert.match(options.target.innerHTML, /data-cmd="renameWork"/);
+    assert.match(options.target.innerHTML, /Макс\. балл: 4/);
+    options.readOnly = true;
+    await workPanel(options);
+    assert.doesNotMatch(options.target.innerHTML, /data-cmd="renameWork"|data-cmd="taskNew"|data-points=/);
+});
+
+test('черновое название работы видно после переключения шага, эталон предлагает копировать уроки', () => {
+    globalThis.window = { location: { href: 'https://example.test/profile/' } };
+    try {
+        const lesson = { id: 8, title: 'Урок', steps: [{ key: 'work', type: 'work', work_type: 'practice', payload: { ref: 0 }, draftWorkTitle: 'Новая <работа>' }] };
+        const course = { id: 2, title: 'Курс', modules: [{ id: 'm', title: 'Раздел', lessons: [lesson] }] };
+        const config = { preview: '/preview/', maxSteps: 30 };
+        const writable = builderView(course, lesson, 0, false, new Set(), config, false);
+        assert.match(writable, /value="Новая &lt;работа&gt;"/);
+        assert.match(writable, /data-cmd="createWork"/);
+        const readonly = builderView({ ...course, access_mode: 'view' }, lesson, 0, false, new Set(), config, false);
+        assert.match(readonly, /data-cmd="copyLessons"/);
+        assert.doesNotMatch(readonly, /data-cmd="createWork"|data-cmd="save"|name="workTitle"/);
+    } finally { delete globalThis.window; }
+});
+
 test('повтор после ошибки читает ту же работу один раз и отличает пустую работу от сбоя', async t => {
     const get = t.mock.fn(async () => ({ title: 'Домашняя работа', tasks: [] }));
     get.mock.mockImplementationOnce(async () => { throw new Error('<offline>'); });

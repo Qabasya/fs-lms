@@ -22,6 +22,7 @@ class WorkCallbacksTest extends TestCase {
 		$this->manager = $this->createMock( WorkManager::class );
 		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
 		$access->method( 'canReadMaterial' )->willReturn( true );
+		$access->method( 'canLinkMaterial' )->willReturn( true );
 		$access->method( 'canEditMaterial' )->willReturn( true );
 		$this->cb      = new WorkCallbacks( $this->auth, $this->manager, $access );
 	}
@@ -94,6 +95,25 @@ class WorkCallbacksTest extends TestCase {
 
 		self::assertTrue( $r->success );
 		self::assertSame( 3, $r->payload['count'] );
+	}
+
+	public function test_rename_work_updates_only_title_with_revision(): void {
+		$this->manager->expects( $this->once() )->method( 'rename' )->with( 5, 'Новая работа', 'Старая работа' )->willReturn( true );
+		$this->manager->expects( $this->never() )->method( 'setItemIds' );
+		$_POST = array( 'work_id' => '5', 'title' => 'Новая работа', 'expected_title' => 'Старая работа' );
+		$result = fs_test_capture_json( fn() => $this->cb->ajaxRenameWork() );
+		self::assertTrue( $result->success );
+		self::assertSame( array( 'id' => 5, 'title' => 'Новая работа' ), $result->payload );
+	}
+
+	public function test_rename_work_denies_read_only_collaborator(): void {
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canReadMaterial' )->willReturn( true );
+		$access->method( 'canEditMaterial' )->willReturn( false );
+		$callbacks = new WorkCallbacks( $this->auth, $this->manager, $access );
+		$this->manager->expects( $this->never() )->method( 'rename' );
+		$_POST = array( 'work_id' => '5', 'title' => 'Чужая работа', 'expected_title' => 'Старая работа' );
+		self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxRenameWork() )->success );
 	}
 
 	public function test_save_work_items_errors_when_work_missing(): void {

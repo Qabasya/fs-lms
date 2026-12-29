@@ -79,6 +79,15 @@ class ExamConductCallbacksTest extends TestCase {
 		return new ExamConductCallbacks( $this->conduct, $this->registration, $this->attempts, $this->approval, $this->exports, $this->onSite, $this->retention, $this->createMock( \Inc\Services\Exam\ExamGuestDeletionService::class ), $board );
 	}
 
+	public function test_teacher_view_passes_scope_to_default_session_and_board(): void {
+		$_POST = array( 'teacher_view' => '1', 'all' => '1' );
+		$board = $this->createMock( ExamConductViewService::class );
+		$board->expects( self::once() )->method( 'defaultSessionId' )->with( 10, null, true )->willReturn( 7 );
+		$board->expects( self::once() )->method( 'sessionBoard' )->with( 10, 7, true, true )->willReturn( array( 'all' => false ) );
+		$cb = $this->callbacksWithBoard( $board );
+		self::assertFalse( fs_test_capture_json( fn() => $cb->ajaxGetExamConduct() )->payload['board']['all'] );
+	}
+
 	public function test_subject_switch_keeps_the_session_date_when_the_new_subject_has_one(): void {
 		$_POST = array( 'subject_key' => 'inf_oge', 'date' => '2026-03-12', 'all' => '1' );
 		$board = $this->createMock( ExamConductViewService::class );

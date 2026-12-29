@@ -5,7 +5,11 @@ declare( strict_types=1 );
 namespace Inc\Services\Course;
 
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Assessment\AssessmentKind;
+use Inc\Managers\Wp\PostManager;
+use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
+use Inc\Services\Subject\PostTypeResolver;
 
 /** Course preview follows the authoring grants; delivery follows group rights. */
 class CoursePreviewAccessGuard {
@@ -13,6 +17,11 @@ class CoursePreviewAccessGuard {
 	public function __construct(
 		private readonly GroupsRepository $groups,
 		private readonly CourseAuthorAccessService $authorAccess,
+		private readonly CourseMaterialAccessService $materials,
+		private readonly ContentUsageService $usage,
+		private readonly PostManager $posts,
+		private readonly GroupLessonRepository $groupLessons,
+		private readonly GroupAccessGuard $groupAccess,
 	) {}
 
 	/** Открыть предпросмотр курса — только сотрудники с правом авторинга. */
@@ -39,38 +48,58 @@ class CoursePreviewAccessGuard {
 		return false;
 	}
 
-	/**
-	 * Может ли пользователь ПРОРЕШИВАТЬ предпросмотр — dry-run проверка ответов
-	 * (`PreviewSolveCallbacks`, #5). Гейт по пользователю, а не по курсу: эндпоинты
-	 * принимают `ref` задачи/работы/экзамена, а не `course_id`, и связать ref с
-	 * курсом дёшево нельзя. Достаточное условие — пользователю доступен хотя бы
-	 * один предпросмотр: у сотрудника это так по праву, у преподавателя — если
-	 * хотя бы одной его группе назначен курс. У ученика ни того, ни другого нет,
-	 * поэтому обойти сохранение штатной сдачи через dry-run он не может.
-	 */
-	public function canSolvePreview( int $wpUserId ): bool {
-		if ( $this->isStaffPreviewer( $wpUserId ) ) {
+	/** Dry-run and direct assessment preview must follow the actual material, not just a role. */
+	public function canPreviewMaterial( int $actor, int $id, string $expectedKind ): bool {
+		if ( $actor <= 0 || $id <= 0 ) {
+			return false;
+		}
+		$post = $this->posts->get( $id );
+		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			return false;
+		}
+		$kind = $this->kindFor( $post->post_type );
+		if ( $kind !== $expectedKind && ! ( 'task' === $expectedKind && 'problem' === $kind ) ) {
+			return false;
+		}
+		if ( $this->materials->canReadMaterial( $id, $actor ) ) {
 			return true;
 		}
+		// Official variants keep the independent exam administrator scope.
+		if ( 'assessment' === $kind && user_can( $actor, Capability::ManageExams->value )
+			&& ( user_can( $actor, Capability::Admin->value ) || user_can( $actor, Capability::ManageLmsPlatform->value ) )
+			&& AssessmentKind::fromValueOrDefault( (string) ( $this->posts->taskMeta( $id )['kind'] ?? '' ) )->isExam() ) {
+			return true;
+		}
+		if ( ! user_can( $actor, Capability::ManageLmsTeaching->value )
+			&& ! user_can( $actor, Capability::ManageLmsPlatform->value ) && ! user_can( $actor, Capability::Admin->value ) ) {
+			return false;
+		}
+		$seen = array();
+		return $this->canViewDeliveredMaterial( $actor, $id, $kind, $seen );
+	}
 
-		foreach ( $this->groups->findByTeacherId( $wpUserId ) as $g ) {
-			if ( (int) ( $g->course_id ?? 0 ) > 0 ) {
+	private function canViewDeliveredMaterial( int $actor, int $id, string $kind, array &$seen ): bool {
+		if ( isset( $seen[ $id ] ) ) {
+			return false;
+		}
+		$seen[ $id ] = true;
+		if ( 'lesson' === $kind ) {
+			foreach ( $this->groupLessons->listByLesson( $id ) as $row ) {
+				if ( $this->groupAccess->canManage( $row->groupId, $actor ) ) {
+					return true;
+				}
+			}
+			return false;
+		}
+		foreach ( $this->usage->directMaterialParents( $kind, $id ) as $parent ) {
+			if ( $this->canViewDeliveredMaterial( $actor, (int) $parent['id'], $this->kindFor( $parent['type'] ), $seen ) ) {
 				return true;
 			}
 		}
-
 		return false;
 	}
 
-	/**
-	 * Сотрудник, которому предпросмотр открыт целиком: админ, платформа, автор
-	 * курсов. Публичный, потому что этот же признак нужен доменным гардам, где
-	 * «всё остальное» надо сузить до своей области видимости — напр.
-	 * {@see \Inc\Services\Assessment\AssessmentAccessPolicy::canPreview()}.
-	 */
-	public function isStaffPreviewer( int $wpUserId ): bool {
-		return user_can( $wpUserId, Capability::Admin->value )
-			|| user_can( $wpUserId, Capability::ManageLmsPlatform->value )
-			|| user_can( $wpUserId, Capability::AuthorLmsCourses->value );
+	private function kindFor( string $postType ): string {
+		return PostTypeResolver::isAssessmentPostType( $postType ) ? 'assessment' : ContentUsageService::kindOf( $postType );
 	}
 }

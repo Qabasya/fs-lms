@@ -55,8 +55,8 @@ class WorkCallbacks extends BaseController {
 			// могут содержать то, что сегодняшние правила не пропустили бы — правка состава их не ломает).
 			$added = array_values( array_diff( $item_ids, $work->itemIds ) );
 			foreach ( $added as $id ) {
-				if ( ! $this->materialAccess->canReadMaterial( $id, get_current_user_id() ) ) {
-					$this->error( 'Задание недоступно.' );
+				if ( ! $this->materialAccess->canLinkMaterial( $id, $work_id, get_current_user_id() ) ) {
+					$this->error( 'Задание недоступно по ссылке. Создайте копию.' );
 					return;
 				}
 			}
@@ -98,6 +98,28 @@ class WorkCallbacks extends BaseController {
 		} else {
 			$this->error( 'Работа не найдена.' );
 		}
+	}
+
+	/** Change the title without rewriting the task list or other work settings. */
+	public function ajaxRenameWork(): void {
+		$this->authorize( Nonce::AuthorWork, Capability::AuthorLmsCourses );
+		$id = $this->requireInt( 'work_id' );
+		$title = $this->sanitizeText( 'title' );
+		$expected = $this->sanitizeText( 'expected_title' );
+		if ( '' === $title || ! $this->materialAccess->canEditMaterial( $id, get_current_user_id() ) ) {
+			$this->error( 'Укажите название доступной для изменения работы.' );
+			return;
+		}
+		try {
+			if ( ! $this->workManager->rename( $id, $title, $expected ) ) {
+				$this->error( 'Не удалось сохранить название работы.' );
+				return;
+			}
+		} catch ( \InvalidArgumentException $exception ) {
+			$this->error( $exception->getMessage() );
+			return;
+		}
+		$this->success( array( 'id' => $id, 'title' => $title ) );
 	}
 
 	/**

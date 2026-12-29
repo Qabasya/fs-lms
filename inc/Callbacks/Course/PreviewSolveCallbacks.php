@@ -26,11 +26,8 @@ use Inc\Shared\Traits\Sanitizer;
  * что и штатная сдача (`TaskCheckerRegistry`, `BatchCheckService`), только не
  * пишет результат.
  *
- * Гейт — `CoursePreviewAccessGuard::canSolvePreview()`, тот же владелец правила,
- * что и у самого маршрута предпросмотра: сотрудник (админ/платформа/автор) или
- * преподаватель, чьей группе назначен курс. Капабилити здесь не хватило бы —
- * `AuthorLmsCourses` есть только у методиста, а курс «от роли ученика» должен
- * проходить и преподаватель (З2).
+ * Гейт — `CoursePreviewAccessGuard::canPreviewMaterial()`: полномочия на
+ * конкретный материал, а не только роль. Доступ ученика не меняется.
  *
  * @package Inc\Callbacks\Course
  */
@@ -55,12 +52,13 @@ class PreviewSolveCallbacks extends BaseController {
 	 * правило доступа выражается гуардом, а не одной капабилити (см. класс-док).
 	 * Эндпоинты priv-only (`ajaxActions()` в `PreviewSolveController`, без nopriv).
 	 */
-	private function authorizePreviewSolve(): void {
+	private function authorizePreviewSolve( string $kind ): int {
 		Nonce::PreviewSolve->verify();
-
-		if ( ! $this->access->canSolvePreview( get_current_user_id() ) ) {
+		$id = $this->requireInt( 'ref' );
+		if ( ! $this->access->canPreviewMaterial( get_current_user_id(), $id, $kind ) ) {
 			$this->error( 'У вас недостаточно прав' );
 		}
+		return $id;
 	}
 
 	/**
@@ -69,9 +67,7 @@ class PreviewSolveCallbacks extends BaseController {
 	 * POST: ref (task post id), answer (JSON-encoded mixed).
 	 */
 	public function ajaxPreviewCheckTask(): void {
-		$this->authorizePreviewSolve();
-
-		$taskId    = $this->requireInt( 'ref' );
+		$taskId    = $this->authorizePreviewSolve( 'task' );
 		$rawAnswer = $this->sanitizeAnswerText( 'answer' );
 
 		$task = $this->posts->get( $taskId );
@@ -112,7 +108,7 @@ class PreviewSolveCallbacks extends BaseController {
 	 * (JSON: {"taskId": answer, ...}).
 	 */
 	public function ajaxPreviewCheckWork(): void {
-		$this->authorizePreviewSolve();
+		$id = $this->authorizePreviewSolve( 'work' );
 
 		$answers = json_decode( $this->sanitizeAnswerText( 'answers' ), true );
 		if ( ! is_array( $answers ) ) {
@@ -120,7 +116,7 @@ class PreviewSolveCallbacks extends BaseController {
 			return;
 		}
 
-		$work = $this->works->get( $this->requireInt( 'ref' ) );
+		$work = $this->works->get( $id );
 		if ( null === $work ) {
 			$this->error( 'Работа не найдена.' );
 			return;
@@ -156,15 +152,21 @@ class PreviewSolveCallbacks extends BaseController {
 	 * доверяем (ЕГЭ-композит и per-task-баллы считаются корректно).
 	 */
 	public function ajaxPreviewCheckAssessment(): void {
-		$this->authorizePreviewSolve();
+		$id = $this->authorizePreviewSolve( 'assessment' );
 
-		$assessment = $this->assessments->get( $this->requireInt( 'ref' ) );
+		$assessment = $this->assessments->get( $id );
 		$answers    = json_decode( $this->sanitizeAnswerText( 'answers' ), true );
 		if ( null === $assessment || ! is_array( $answers ) ) {
 			$this->error( 'Экзамен не найден или ответы некорректны.' );
 			return;
 		}
 
+		foreach ( array_keys( $answers ) as $taskId ) {
+			if ( (int) $taskId <= 0 || (string) (int) $taskId !== (string) $taskId || ! in_array( (int) $taskId, $assessment->taskIds, true ) ) {
+				$this->error( 'Задание не входит в состав контрольной.' );
+				return;
+			}
+		}
 		$result = $this->batchCheck->check( $answers, $assessment->taskPoints, $assessment->kind );
 
 		$this->success( array(

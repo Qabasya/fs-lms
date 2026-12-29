@@ -215,6 +215,7 @@ enum AjaxHook: string {
 	case GetStepCandidates         = 'get_step_candidates';          // params: subject_key, kind (work|task|assessment|article|lesson), source (subject|bank), search
 	case GetWorkItemCandidates     = 'get_work_item_candidates';     // params: subject_key, collection, scope, search, source (subject|all|public)
 	case SaveWorkItems             = 'save_work_items';              // params: work_id, item_ids[] (степ-лист работы)
+	case RenameWork                = 'rename_work';                  // params: work_id, title, expected_title
 	case SaveAssessmentItems       = 'save_assessment_items';        // params: assessment_id, item_ids[] (степ-лист контрольной)
 	case GetExamVariants = 'get_exam_variants';
 	case SaveExamVariant = 'save_exam_variant';
@@ -252,7 +253,7 @@ enum AjaxHook: string {
 	case UploadAnswerFile  = 'upload_answer_file';  // params: attempt_id + $_FILES[answer_file] → attachment_id (Эпик 13, D16: двухшаговая загрузка файла ответа для «Развёрнутого ответа» в контрольных)
 
 	// ==== Предпросмотр курса: «сухой прогон» решения (#5, D-2) ====
-	// Только на /course-preview/, гейт CoursePreviewAccessGuard::canSolvePreview()
+	// Только на /course-preview/, гейт CoursePreviewAccessGuard::canPreviewMaterial()
 	// (сотрудник или преподаватель с назначенным группе курсом). Проверяют ответ и
 	// возвращают вердикт БЕЗ сохранения (нет попыток/прогресса/оценок/гейтов).
 

@@ -29,7 +29,7 @@ export function materialBank({ api, course, subjects, step, kind, drawer, run, c
         (paginated ? pickerButtonHtml(subject.label, { ariaLabel: 'Предмет источника', attrs: 'data-cmd="bankSubject"' }) : '')
         + (task ? pickerButtonHtml(source.label, { ariaLabel: 'Источник заданий', attrs: 'data-cmd="bankSource"' }) : '')
         + field('search', 'Поиск')
-        + `<p>${task ? 'Выбранное задание будет скопировано в редактор.' : work ? 'Будет создана копия работы. Задания сохранят ссылки на оригиналы; их можно заменить копиями.' : 'Контрольная будет добавлена по ссылке.'}</p>`
+        + `<p>${task ? 'Выбранное задание будет скопировано в редактор.' : work ? 'Будут созданы независимые копии работы и её заданий.' : 'Будут созданы независимые копии контрольной и её заданий.'}</p>`
         + '<div data-results></div><div data-bank-status role="status"></div>'
         + '<div data-bank-more hidden></div>');
     const results = form.querySelector('[data-results]');
@@ -64,7 +64,7 @@ export function materialBank({ api, course, subjects, step, kind, drawer, run, c
                 rows.push({ ...r, source_subject_key: args.subject_key, source_scope: args.source });
                 results.insertAdjacentHTML('beforeend', `<div class="mc-import-result"><div class="mc-import-row"><span class="mc-bank-title">${esc(r.title)}</span>`
                     + button('bankPreview', icoEye(), i, '', 'Предпросмотр')
-                    + button('bankChoose', task || work ? 'Копировать' : 'Выбрать', i)
+                    + button('bankChoose', 'Копировать', i)
                     + '</div><div class="mc-import-preview" hidden></div></div>');
             });
             status.textContent = rows.length ? '' : 'Ничего не найдено';
@@ -99,8 +99,9 @@ export function materialBank({ api, course, subjects, step, kind, drawer, run, c
         const version = serial;
         if (b.dataset.cmd === 'bankChoose') {
             run(async () => {
-                if (version === serial && form.isConnected) await choose(item);
-                if (form.isConnected) form.parentElement?.remove();
+                if (version !== serial || !form.isConnected) return;
+                await choose(item);
+                form.mcClose?.();
             });
             return;
         }

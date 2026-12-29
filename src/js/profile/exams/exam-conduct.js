@@ -106,6 +106,9 @@ export function renderExamConduct(r, h = {}) {
         return;
     }
     api = createApi(cfg);
+    board = null;
+    unregistered = [];
+    pendingDate = '';
     sessionId = requestedSessionId;
     requestedSessionId = 0;
     // По умолчанию — «Все сеансы»; ссылка на конкретный сеанс (уведомление) открывает именно его.
@@ -120,13 +123,16 @@ export function renderExamConduct(r, h = {}) {
 
 /* ── Данные ───────────────────────────────────────────────────────────── */
 async function load() {
+    const request = api;
     try {
         const all = allSessions ? 1 : 0;
         const params = sessionId ? { session_id: sessionId, all } : (chosenSubject ? { subject_key: chosenSubject, all, ...(pendingDate ? { date: pendingDate } : {}) } : { all });
         pendingDate = '';
-        const data = await api('getConduct', params);
+        const data = await request('getConduct', params);
+        if (request !== api) return;
         board = data.board || null;
     } catch (err) {
+        if (request !== api) return;
         board = null;
         root.innerHTML = emptyState('prof-ktp', icoAlert(30), 'Не удалось загрузить сеанс', ajaxErrorText(err, 'Ошибка загрузки'), true);
         return;
@@ -139,7 +145,7 @@ async function load() {
     }
     fetchedAt = Date.now();
     await loadUnregistered();
-    render();
+    if (request === api) render();
 }
 
 /** Режим «Незаписавшиеся»: в фильтре групп выбран соответствующий пункт. */
@@ -150,9 +156,12 @@ function unregisteredMode() {
 /** Список незаписавшихся учеников направления; вне режима не запрашивается. */
 async function loadUnregistered() {
     if (!unregisteredMode() || !board) { return; }
+    const request = api;
     try {
-        unregistered = (await api('getUnregistered', { session_id: board.session.id })).rows || [];
+        const data = await request('getUnregistered', { session_id: board.session.id });
+        if (request === api) unregistered = data.rows || [];
     } catch (err) {
+        if (request !== api) return;
         unregistered = [];
         view.group = '';
         toast(ajaxErrorText(err, 'Не удалось загрузить незаписавшихся'), 'error');
@@ -175,8 +184,11 @@ function applyBoard(data) {
 }
 
 async function act(action, params, okText) {
+    const request = api;
     try {
-        applyBoard(await api(action, Object.assign({ session_id: sessionId, all: allSessions ? 1 : 0 }, params)));
+        const data = await request(action, Object.assign({ session_id: sessionId, all: allSessions ? 1 : 0 }, params));
+        if (request !== api) return false;
+        applyBoard(data);
         if (okText) { toast(okText); }
         return true;
     } catch (err) {
@@ -524,6 +536,7 @@ export function scoreText(sc) {
 /** Массовое утверждение: отправляет выбранные (или все готовые), показывает итог и закрывает режим выбора. */
 async function approveSelected(event) {
     const anchor = event.currentTarget;
+    const request = api;
     if (approving || anchor.disabled || (anchor.dataset.approve === 'all' && selected.size)) return;
     const items = approvalItems(visibleRows(), selected);
     if (!items.length) { toast('Нет работ, готовых к утверждению', 'error'); return; }
@@ -531,7 +544,9 @@ async function approveSelected(event) {
     anchor.disabled = true;
     try {
         if (!await confirmPopover(anchor, `Утвердить работы (${items.length})?`, 'Утвердить')) return;
-        const result = await api('approveAttempts', { session_id: sessionId, all: allSessions ? 1 : 0, items });
+        if (request !== api) return;
+        const result = await request('approveAttempts', { session_id: sessionId, all: allSessions ? 1 : 0, items });
+        if (request !== api) return;
         toast(approvalSummaryText(result));
         lastSkipped = result.skipped || [];
         selecting = false;

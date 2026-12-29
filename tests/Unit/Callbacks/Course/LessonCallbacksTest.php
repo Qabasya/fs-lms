@@ -31,8 +31,9 @@ class LessonCallbacksTest extends TestCase {
 			->setConstructorArgs( array( $posts, new \Inc\Managers\Course\CourseManager( $posts ),
 				$this->createStub( \Inc\Services\Course\ContentUsageService::class ),
 				$this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class ) ) )
-			->onlyMethods( array( 'canReadMaterial', 'canEditLesson' ) )->getMock();
+			->onlyMethods( array( 'canReadMaterial', 'canEditLesson', 'canLinkMaterial' ) )->getMock();
 		$access->method( 'canReadMaterial' )->willReturn( true );
+		$access->method( 'canLinkMaterial' )->willReturn( true );
 		$access->method( 'canEditLesson' )->willReturn( true );
 		$this->callbacks = new LessonCallbacks(
 			new LessonAuthoringService(

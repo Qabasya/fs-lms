@@ -189,21 +189,30 @@ class ContentUsageService {
 		$related = array_unique( array_merge( array( $postId, $root ), is_array( $children ) ? array_map( 'intval', $children ) : array() ) );
 		$parents = array();
 		foreach ( $related as $id ) {
-			$post = $this->posts->get( $id );
-			if ( ! $post ) {
-				continue;
-			}
-			$subject = PostTypeResolver::subjectFromTaskPostType( $post->post_type );
-			$parents = array_merge( $parents,
-				PostTypeResolver::isProblemPostType( $post->post_type ) ? $this->problemWorkers( $id ) : $this->usageList( 'task', $id ),
-				$this->assessmentsUsingTask( $id )
-			);
-			foreach ( $this->subjectKeysWith( $subject ) as $key ) {
-				foreach ( $this->consumers( PostTypeResolver::lessons( $key ) ) as $lesson ) {
-					$meta = $this->posts->getMeta( $lesson->ID, PostMetaName::Meta->value );
-					if ( is_array( $meta ) && $this->references( $meta, 'steps:task', false, $id ) ) {
-						$parents[] = array( 'id' => $lesson->ID, 'title' => $lesson->post_title, 'type' => $lesson->post_type );
-					}
+			$parents = array_merge( $parents, $this->directMaterialParents( $kind, $id ) );
+		}
+		return array_values( array_column( $parents, null, 'id' ) );
+	}
+
+	/** Exact references, without widening delivery access to sibling tasks in a bundle. */
+	public function directMaterialParents( string $kind, int $id ): array {
+		if ( ! in_array( $kind, array( 'task', 'problem' ), true ) ) {
+			return $this->usageList( $kind, $id );
+		}
+		$post = $this->posts->get( $id );
+		if ( ! $post ) {
+			return array();
+		}
+		$subject = PostTypeResolver::subjectFromTaskPostType( $post->post_type );
+		$parents = array_merge(
+			PostTypeResolver::isProblemPostType( $post->post_type ) ? $this->problemWorkers( $id ) : $this->usageList( 'task', $id ),
+			$this->assessmentsUsingTask( $id )
+		);
+		foreach ( $this->subjectKeysWith( $subject ) as $key ) {
+			foreach ( $this->consumers( PostTypeResolver::lessons( $key ) ) as $lesson ) {
+				$meta = $this->posts->getMeta( $lesson->ID, PostMetaName::Meta->value );
+				if ( is_array( $meta ) && $this->references( $meta, 'steps:task', false, $id ) ) {
+					$parents[] = array( 'id' => $lesson->ID, 'title' => $lesson->post_title, 'type' => $lesson->post_type );
 				}
 			}
 		}

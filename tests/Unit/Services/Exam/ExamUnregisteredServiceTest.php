@@ -37,6 +37,11 @@ class ExamUnregisteredServiceTest extends TestCase {
 		$service->rows( 10, 7 );
 	}
 
+	public function test_teacher_view_disallows_unregistered_report_even_with_admin_capability(): void {
+		$this->expectException( CodedException::class );
+		$this->service( true, array( 1 ), array() )->rows( 10, 7, false, true );
+	}
+
 	public function test_lists_only_students_without_active_registration(): void {
 		$service = $this->service( true, array( 1, 2, 3 ), array( 1 => 'confirmed', 2 => 'cancelled' ) );
 

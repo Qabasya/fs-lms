@@ -1,5 +1,5 @@
 import { esc } from '../utils.js';
-import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap, icoMenu, icoEye, icoCheck } from '../../common/icons.js';
+import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap, icoMenu, icoEye, icoCheck, icoCopy } from '../../common/icons.js';
 
 export const types = {
     text: ['Лекция', icoFile, 'Текст и формулы'],
@@ -70,9 +70,13 @@ function editor(lesson, current, maxSteps, readOnly = false) {
         return row + (s.type === 'text' ? `<label class="mc-field mc-step-title" data-lecture-title><span>Название шага</span><input name="title" value="${esc(s.payload.title || s.title || '')}"></label>` : field('title', 'Название шага', s.payload.title || s.title)) + '<div class="mc-inline" data-inline-step></div>';
     }
     const label = types[s.work_type || s.type]?.[0] || 'Работа';
-    return row + (s.payload.ref ? `<div data-ref></div>` : `<div class="mc-row"><strong>${esc(label)}</strong>${readOnly ? '' : button('bank', 'Выбрать из банка')}</div>`) +
-        (!s.payload.ref && !readOnly && s.type === 'work'
-            ? field('workTitle', 'Название новой работы') + button('createWork', 'Создать работу', '', 'prof-btn-primary') : '');
+    if (s.payload.ref) return row + '<div data-ref></div>';
+    if (readOnly) return row + `<p>${esc(label)} ещё не выбрана.</p>`;
+    if (s.type === 'work') {
+        return row + `<div class="mc-work-empty"><h3>${esc(label)}</h3>${field('workTitle', 'Название работы', s.draftWorkTitle || '')}
+            <div class="mc-row">${button('createWork', 'Создать работу', '', 'prof-btn-primary')}${button('bank', 'Выбрать из банка')}</div></div>`;
+    }
+    return row + `<div class="mc-row"><strong>${esc(label)}</strong>${button('bank', 'Выбрать из банка', '', 'prof-btn-primary')}</div>`;
 }
 
 export function courseActionOptions(course, lesson, mobile = false, currentStep = false) {
@@ -114,7 +118,7 @@ export function builderView(c, lesson, index, compact, folded, config, dirty) {
         ${lesson && !lessonReadOnly ? button('lessonSettings', icoPencil(16), '', '', 'Настроить урок') : ''}
         ${button('settings', icoGear() + `<span class="mc-action-label">${readOnly ? 'О курсе' : 'Настройка курса'}</span>`, '', '', readOnly ? 'О курсе' : 'Настройка курса')}
         ${lesson ? `<a class="prof-btn" data-cmd="preview" href="${esc(url.href)}" target="_blank" rel="noopener" aria-label="Просмотр">${icoEye(16)}<span class="mc-action-label">Просмотр</span></a>` : ''}
-        ${!lessonReadOnly ? button('save', icoCheck(16) + `<span class="mc-action-label">${dirty ? 'Сохранить *' : 'Сохранено'}</span>`, '', 'prof-btn-primary', 'Сохранить') : ''}
+        ${!lessonReadOnly ? button('save', icoCheck(16) + `<span class="mc-action-label">${dirty ? 'Сохранить *' : 'Сохранено'}</span>`, '', 'prof-btn-primary', 'Сохранить') : readOnly && lesson ? button('copyLessons', icoCopy(16) + '<span class="mc-action-label">Скопировать уроки</span>', '', 'prof-btn-primary', 'Скопировать уроки') : ''}
         ${button('courseActions', '⋯', '', '', 'Действия курса и урока')}</header>
         <button type="button" class="mc-tree-backdrop" data-cmd="treeToggle" aria-label="Закрыть структуру курса"></button>
         ${tree(c, lesson, compact, folded)}

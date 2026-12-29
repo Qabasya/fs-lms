@@ -45,7 +45,7 @@ class ExamUnregisteredCallbacks extends BaseController {
 		$sessionId    = $this->requireInt( 'session_id' );
 		$forAdmission = $this->sanitizeBool( 'for_admission' );
 
-		$this->run( fn (): array => array( 'rows' => $this->unregistered->rows( get_current_user_id(), $sessionId, $forAdmission ) ) );
+		$this->run( fn (): array => array( 'rows' => $this->unregistered->rows( get_current_user_id(), $sessionId, $forAdmission, $this->sanitizeBool( 'teacher_view' ) ) ) );
 	}
 
 	/** CSV незаписавшихся: все или выбранные фильтрами. */

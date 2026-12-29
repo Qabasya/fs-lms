@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Course;
 
 use Inc\Repositories\WPDBRepositories\AttendanceRepository;
+use Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository;
 use Inc\Repositories\WPDBRepositories\LessonProgressRepository;
 use Inc\Repositories\WPDBRepositories\SubmissionRepository;
 use Inc\Repositories\WPDBRepositories\TaskAttemptRepository;
@@ -18,8 +19,8 @@ use Inc\Repositories\WPDBRepositories\TaskAttemptRepository;
  * данные журнала. Строка без вовлечённости — безопасный «сирота» после того, как
  * урок вышел из курса (например, ошибочно дублированный черновик).
  *
- * Assessment-попытки не ключуются по `group_lesson_id` и здесь не учитываются
- * (см. AssessmentAttemptRepository — иная связь).
+ * Обычная контрольная теперь также привязана к group_lesson_id. Даже начатая
+ * попытка является учебными данными; официальные экзамены связаны отдельно.
  *
  * @package Inc\Services\Course
  */
@@ -30,6 +31,7 @@ class GroupLessonUsageGuard {
 		private readonly AttendanceRepository     $attendance,
 		private readonly SubmissionRepository     $submissions,
 		private readonly TaskAttemptRepository    $taskAttempts,
+		private readonly AssessmentAttemptRepository $assessmentAttempts,
 	) {}
 
 	/** Есть ли за строкой доставки данные ученика (нельзя авто-удалять). */
@@ -46,7 +48,7 @@ class GroupLessonUsageGuard {
 		if ( $this->taskAttempts->hasAnyByGroupLesson( $groupLessonId ) ) {
 			return true;
 		}
-		return false;
+		return $this->assessmentAttempts->hasAnyByGroupLesson( $groupLessonId );
 	}
 
 	/**
@@ -57,7 +59,8 @@ class GroupLessonUsageGuard {
 	public function hasLearningData( int $groupLessonId ): bool {
 		return ! empty( $this->progress->listByGroupLesson( $groupLessonId ) )
 			|| $this->submissions->hasAnyByGroupLesson( $groupLessonId )
-			|| $this->taskAttempts->hasAnyByGroupLesson( $groupLessonId );
+			|| $this->taskAttempts->hasAnyByGroupLesson( $groupLessonId )
+			|| $this->assessmentAttempts->hasAnyByGroupLesson( $groupLessonId );
 	}
 
 	/** Безопасно ли удалить осиротевшую строку доставки (нет вовлечённости). */

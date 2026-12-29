@@ -442,8 +442,10 @@ class ExamSourceServiceTest extends TestCase {
 
 		$rows = $this->service->list( self::ACTOR, self::EVENT );
 
-		self::assertSame( array( 'id', 'school_name', 'school_key', 'teacher_name', 'grade', 'is_active', 'discount_percent', 'revoked', 'has_link', 'url', 'generation', 'active_holds', 'registered', 'session_ids', 'version' ), array_keys( $rows[0] ) );
+		self::assertSame( array( 'id', 'school_name', 'school_key', 'teacher_name', 'teacher_email', 'invitation_mail', 'grade', 'is_active', 'discount_percent', 'revoked', 'has_link', 'url', 'generation', 'active_holds', 'registered', 'session_ids', 'version' ), array_keys( $rows[0] ) );
 		self::assertStringEndsWith( '?k=k7m2qx', $rows[0]['url'], 'Ссылка для копирования собирается из сохранённого ключа; хеша в ответе нет.' );
+		self::assertSame( '', $rows[0]['teacher_email'] );
+		self::assertSame( array( 'status' => 'unsent', 'at' => null ), $rows[0]['invitation_mail'] );
 		self::assertTrue( $rows[0]['has_link'] );
 		self::assertSame( 3, $rows[0]['generation'] );
 		self::assertSame( 2, $rows[0]['active_holds'] );

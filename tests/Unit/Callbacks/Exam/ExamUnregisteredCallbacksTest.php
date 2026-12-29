@@ -34,6 +34,12 @@ class ExamUnregisteredCallbacksTest extends TestCase {
 		self::assertSame( array( array( 'person_id' => 3 ) ), $response->payload['rows'] );
 	}
 
+	public function test_teacher_view_passes_scope_for_emergency_picker(): void {
+		$_POST = array( 'session_id' => '7', 'for_admission' => '1', 'teacher_view' => '1' );
+		$this->students->expects( self::once() )->method( 'rows' )->with( 10, 7, true, true )->willReturn( array() );
+		self::assertTrue( fs_test_capture_json( fn() => $this->callbacks->ajaxGetExamUnregistered() )->success );
+	}
+
 	public function test_report_uses_the_original_unregistered_mode(): void {
 		$_POST = array( 'session_id' => '7' );
 		$this->students->expects( self::once() )->method( 'rows' )->with( 10, 7, false )->willReturn( array() );
