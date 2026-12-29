@@ -113,6 +113,16 @@ readonly class EmailService {
 		return $result;
 	}
 
+	/** Send the school its registration link and record the transport result. */
+	public function sendExamInvitation( string $email, string $eventTitle, string $teacher, int $grade, string $url ): bool {
+		$template = $this->template->get( EmailTemplateType::ExamInvitation, array(
+			'event_title' => $eventTitle, 'teacher_name' => $teacher, 'grade' => $grade, 'signup_url' => $url,
+		) );
+		$result = $this->send( $email, $template->subject, $template->body );
+		$this->logEvents->dispatch( LogEvent::EmailSent, new EmailSentEvent( get_current_user_id() ?: null, EmailTemplateType::ExamInvitation, null, $email, $result ) );
+		return $result;
+	}
+
 	/**
 	 * Базовый метод отправки письма через wp_mail().
 	 *

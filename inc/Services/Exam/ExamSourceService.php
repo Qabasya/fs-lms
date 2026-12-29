@@ -14,6 +14,7 @@ use Inc\DTO\Exam\ExamEventDTO;
 use Inc\DTO\Exam\ExamSourceDTO;
 use Inc\DTO\Log\Events\EntityChangedEvent;
 use Inc\Enums\Exam\ExamDirection;
+use Inc\Enums\Exam\ExamEventStatus;
 use Inc\Enums\Exam\ExamLogAction;
 use Inc\Enums\Exam\ExamTokenPurpose;
 use Inc\Enums\Log\EntityType;
@@ -27,6 +28,8 @@ use Inc\Repositories\WPDBRepositories\ExamGuestApplicationRepository;
 use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
 use Inc\Repositories\WPDBRepositories\ExamSourceRepository;
 use Inc\Shared\CodedException;
+use Inc\Services\Email\EmailService;
+use Inc\Shared\PluginLogger;
 use Inc\Shared\Traits\TransactionRunner;
 
 /**
@@ -55,6 +58,7 @@ class ExamSourceService {
 		private readonly ExamTime $time,
 		private readonly GuestSessionService $guestSessions,
 		private readonly ExamSessionRepository $sessions,
+		private readonly EmailService $email,
 	) {}
 
 	/**
@@ -198,6 +202,13 @@ class ExamSourceService {
 			'teacher_name'           => $teacher,
 			'label'                  => $school . ', ' . $grade . ' класс',
 		);
+		if ( array_key_exists( 'teacher_email', $input ) ) {
+			$email = trim( (string) $input['teacher_email'] );
+			if ( '' !== $email && ( strlen( $email ) > 254 || ! filter_var( $email, FILTER_VALIDATE_EMAIL ) ) ) {
+				throw new CodedException( ErrorCode::ExamInput, 'Укажите корректный email преподавателя.' );
+			}
+			$fields['teacher_email'] = '' !== $email ? $email : null;
+		}
 		// Скидка по ссылке: меняется только когда поле прислано (правка без него не сбрасывает её).
 		if ( array_key_exists( 'discount_percent', $input ) ) {
 			$discount = (int) $input['discount_percent'];
@@ -268,6 +279,69 @@ class ExamSourceService {
 				return $this->reload( $sourceId );
 			}
 		);
+	}
+
+	/** Reserve the current invitation under the source lock, then send outside the transaction. */
+	public function sendInvitation( int $actor, int $sourceId, int $version, int $generation, string $recipient ): array {
+		$eventId = $this->eventIdOf( $actor, $sourceId );
+		$event = $this->requireEvent( $actor, $eventId );
+		if ( ExamEventStatus::Published->value !== $event->status || ! $event->guestRegistrationEnabled || ( $event->registrationClosesAt && $event->registrationClosesAt <= $this->time->nowUtc() ) ) {
+			throw new CodedException( ErrorCode::ExamState, 'Запись на это проведение недоступна.' );
+		}
+		$claim = $this->inTransactionWithRetry( function () use ( $actor, $sourceId, $eventId, $version, $generation, $recipient ): array {
+			$source = $this->lockSource( $sourceId, $eventId );
+			if ( ! $source->isActive || $source->keyGeneration !== $generation || $source->teacherEmail !== $recipient || ! filter_var( $recipient, FILTER_VALIDATE_EMAIL ) || ! $this->tokens->hasActive( ExamTokenPurpose::Invitation, $sourceId ) ) {
+				throw new CodedException( ErrorCode::ExamState, 'Адресат или ссылка изменились. Обновите список.' );
+			}
+			$previous = $this->mailStatus( $source );
+			if ( in_array( $previous['status'], array( 'sent', 'sending' ), true ) ) {
+				return array( 'done' => $previous );
+			}
+			if ( $source->version !== $version ) {
+				throw $this->stale();
+			}
+			$url = $this->storedUrl( $sourceId );
+			if ( '' === $url ) {
+				throw new CodedException( ErrorCode::ExamState, 'Перевыпустите ссылку приглашения.' );
+			}
+			$state = array( 'status' => 'sending', 'generation' => $generation, 'email' => $recipient, 'at' => $this->time->nowUtc(), 'actor' => $actor, 'claim' => $source->version );
+			if ( ! $this->sources->update( $sourceId, array( 'invitation_mail' => wp_json_encode( $state ) ), $source->version ) ) {
+				throw $this->stale();
+			}
+			return array( 'state' => $state, 'url' => $url, 'teacher' => $source->teacherName, 'grade' => $source->grade );
+		} );
+		if ( isset( $claim['done'] ) ) {
+			return $claim['done'];
+		}
+		$state = $claim['state'];
+		try {
+			$state['status'] = $this->email->sendExamInvitation( $recipient, $event->title, $claim['teacher'], $claim['grade'], $claim['url'] ) ? 'sent' : 'failed';
+		} catch ( \Throwable $error ) {
+			$state['status'] = 'unknown';
+			PluginLogger::exception( 'ExamInvitation', $error, array( 'source_id' => $sourceId ) );
+		}
+		$state['at'] = $this->time->nowUtc();
+		$this->inTransactionWithRetry( function () use ( $sourceId, $eventId, $state ): void {
+			$source = $this->lockSource( $sourceId, $eventId );
+			if ( ( $source->invitationMail['claim'] ?? null ) === $state['claim'] && ! $this->sources->update( $sourceId, array( 'invitation_mail' => wp_json_encode( $state ) ), $source->version ) ) {
+				throw $this->stale();
+			}
+		} );
+		$this->log( ExamLogAction::SourceInvitationMailed, $actor, $eventId, $sourceId, array( 'status' => $state['status'], 'generation' => $generation ) );
+		return array( 'status' => $state['status'], 'at' => $state['at'] );
+	}
+
+	private function mailStatus( ExamSourceDTO $source ): array {
+		$state = $source->invitationMail;
+		if ( ( $state['generation'] ?? null ) !== $source->keyGeneration || ( $state['email'] ?? null ) !== $source->teacherEmail ) {
+			return array( 'status' => 'unsent', 'at' => null );
+		}
+		$status = (string) ( $state['status'] ?? 'unsent' );
+		$at = (string) ( $state['at'] ?? '' );
+		if ( 'sending' === $status && strtotime( $at . ' UTC' ) < strtotime( $this->time->nowUtc() . ' UTC' ) - 600 ) {
+			$status = 'unknown';
+		}
+		return array( 'status' => $status, 'at' => $at );
 	}
 
 	/**
@@ -417,6 +491,8 @@ class ExamSourceService {
 			'school_name'  => $source->schoolName,
 			'school_key'   => (string) ( $source->schoolKey ?? '' ),
 			'teacher_name' => $source->teacherName,
+			'teacher_email' => $source->teacherEmail,
+			'invitation_mail' => $this->mailStatus( $source ),
 			'grade'        => $source->grade,
 			'is_active'    => $source->isActive,
 			'discount_percent' => $source->effectiveDiscount(),

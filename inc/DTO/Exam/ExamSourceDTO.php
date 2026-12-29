@@ -39,6 +39,8 @@ readonly class ExamSourceDTO {
 		public int $discountPercent = 0,
 		/** ID сеансов, на которые разрешена запись по ссылке; null — ограничения нет (все сеансы). */
 		public ?array $allowedSessionIds = null,
+		public string $teacherEmail = '',
+		public array $invitationMail = array(),
 	) {}
 
 	/** Действующая скидка: у открытой записи её не бывает. */
@@ -82,6 +84,8 @@ readonly class ExamSourceDTO {
 			// Строка до миграции 1.0.88 знает только флаг `is_free`: он равен скидке 100 %.
 			discountPercent       : isset( $row['discount_percent'] ) ? (int) $row['discount_percent'] : ( ! empty( $row['is_free'] ) ? 100 : 0 ),
 			allowedSessionIds     : self::decodeSessionIds( $row['session_ids'] ?? null ),
+			teacherEmail          : (string) ( $row['teacher_email'] ?? '' ),
+			invitationMail        : (array) json_decode( (string) ( $row['invitation_mail'] ?? '' ), true ),
 		);
 	}
 

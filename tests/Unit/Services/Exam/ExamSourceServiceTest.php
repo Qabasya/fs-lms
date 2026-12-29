@@ -138,7 +138,7 @@ class ExamSourceServiceTest extends TestCase {
 		) );
 
 		return new ExamSourceService(
-			$this->sources, $this->events, $this->applications, $guard ?? $this->guard, $this->tokens, $formats, $assessments, $this->log, new ExamTime( $clock ), $this->guestSessions, $this->sessions
+			$this->sources, $this->events, $this->applications, $guard ?? $this->guard, $this->tokens, $formats, $assessments, $this->log, new ExamTime( $clock ), $this->guestSessions, $this->sessions, $this->createMock( \Inc\Services\Email\EmailService::class )
 		);
 	}
 

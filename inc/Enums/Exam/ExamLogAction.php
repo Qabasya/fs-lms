@@ -38,6 +38,7 @@ enum ExamLogAction: string {
 	case ApplicationAccepted = 'application_accepted';
 	case ApplicationResolved = 'application_resolved';
 	case ApplicationReleased = 'application_released';
+	case SourceInvitationMailed = 'source_invitation_mailed';
 	case SourceSaved = 'source_saved';
 	case SourceLinkIssued = 'source_link_issued';
 	case SourceLinkReissued = 'source_link_reissued';
@@ -129,6 +130,7 @@ enum ExamLogAction: string {
 			self::ApplicationAccepted => 'Гость: запись без оплаты',
 			self::ApplicationResolved => 'Гость: заявка урегулирована вручную',
 			self::ApplicationReleased => 'Гость: бронь снята',
+			self::SourceInvitationMailed => 'Источник записи: отправка приглашения',
 			self::SourceSaved => 'Источник записи: сохранён',
 			self::SourceLinkIssued => 'Источник записи: ссылка выдана',
 			self::SourceLinkReissued => 'Источник записи: ссылка перевыпущена',
