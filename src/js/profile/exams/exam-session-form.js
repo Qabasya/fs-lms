@@ -4,7 +4,7 @@ import { fieldPickerHtml } from '../picker.js';
    Поповер `prof-grade-pop` + `gp-form` — как у индивидуального занятия (indi-modal.js).
 
    Поля: дата, время начала, вариант, кабинет. Окончание считается из длительности формата варианта и показывается рядом с временем начала.
-   Число мест берётся из кабинета, ответственный — владелец проведения: ни того, ни другого в форме нет (сервер подставляет сам).
+   Число мест берётся из кабинета. Ответственного выбирает администратор из преподавателей предмета.
    «Отображать у учеников» (по умолчанию да): выключено — сеанс видят и записываются на него только гости; выключить можно, лишь когда
    в проведении включена запись гостей по ссылкам школ (иначе флажок заблокирован).
    Ошибка сервера показывается внутри формы, введённое не теряется.
@@ -44,20 +44,27 @@ export function openSessionForm(o) {
     const pop = document.getElementById('profGradePop');
     if (!pop) { return; }
 
-    const { api, event, variants = [], rooms = [], onSaved } = o;
+    const { api, event, variants = [], rooms = [], responsibleChoices = [], canAssignResponsible = false, onSaved } = o;
     const edit = o.edit || null;
     const fixed = o.fixed || {};
-    const locked = !!(edit && edit.is_locked);
-    const cancelled = !!(edit && 'cancelled' === edit.status);
+    const completed = !!edit && (edit.status === 'completed' || event.status === 'completed');
+    const locked = !!(edit && edit.is_locked) || completed;
+    const cancelled = event.status === 'cancelled' || !!(edit && 'cancelled' === edit.status);
     // Заморожен: сеанс отменён — сохранить нельзя. Начатый сеанс сохраняется, но только показ ученикам: время, вариант и кабинет заблокированы. Удалить можно отменённый сеанс и сеанс без записанных
     // (в том числе если все записавшиеся отменили записи). Участники: есть записанные на живой сеанс.
     const frozen = cancelled;
-    const hasPeople = !!edit && !cancelled && Number(edit.occupied) > 0;
+    const hasPeople = !!edit && !cancelled && !completed && Number(edit.occupied) > 0;
 
     const initDate = edit ? edit.date : (fixed.date || event.period_from);
     const initTime = edit ? edit.time_start : DEFAULT_TIME;
     const initVariant = edit ? edit.assessment_id : (fixed.assessmentId || event.default_assessment_id || (variants[0] && variants[0].id) || '');
     const initRoom = edit ? edit.room_id : (rooms.length === 1 ? rooms[0].id : '');
+    const responsibleOptions = responsibleChoices.map(teacher => ({ value: teacher.id, label: teacher.name }));
+    const currentResponsible = edit?.responsible_user_id || '';
+    if (currentResponsible && !responsibleChoices.some(teacher => String(teacher.id) === String(currentResponsible))) {
+        responsibleOptions.push({ value: currentResponsible, label: `${edit.responsible_name || 'Прежний ответственный'} (требуется назначить)` });
+    }
+    const initResponsible = edit ? currentResponsible : (responsibleChoices.length === 1 ? responsibleChoices[0].id : '');
     const dateFixed = !!fixed.date && !edit;
     const lockAttr = locked ? ' disabled' : '';
     const guestsOn = !!event.guest_registration_enabled;
@@ -66,7 +73,7 @@ export function openSessionForm(o) {
     pop.innerHTML = `
         <div class="gp-form gp-indi gp-exam">
         <div class="gp-form-head"><div class="gp-title">${edit ? 'Правка сеанса' : 'Сеанс экзамена'}</div><button type="button" class="prof-icon-ghost" data-es="close" aria-label="Закрыть">${icoX(18)}</button></div>
-        ${locked ? `<div class="gp-warn">${esc(LOCKED_TEXT)}</div>` : ''}
+        ${locked ? `<div class="gp-warn">${esc(completed ? 'Сеанс завершён. Можно передать проверку работ другому преподавателю.' : LOCKED_TEXT)}</div>` : ''}
         ${hasPeople ? `<div class="gp-warn">${esc(PEOPLE_TEXT)}</div>` : ''}
         ${dateFixed
             ? `<div class="gp-field"><span>Дата</span><b class="gp-fixed">${esc(fmtDate(initDate))}</b><input type="hidden" id="esDate" value="${esc(initDate)}"></div>`
@@ -76,13 +83,15 @@ export function openSessionForm(o) {
         ${variantAvailabilityHtml(o.unavailableVariants)}
         <div class="gp-field" id="esAdditionalRow" hidden><span>Дополнительные варианты</span><div id="esAdditional"></div></div>
         <label class="gp-field"><span>Кабинет</span>${fieldPickerHtml(roomOptions(rooms, edit), initRoom, 'id="esRoom" aria-label="Кабинет"' + lockAttr)}</label>
-        <label class="gp-field"><span>Отображать у учеников</span><input type="checkbox" id="esVisible" ${initVisible || !guestsOn ? 'checked' : ''}${!guestsOn || cancelled ? ' disabled' : ''}></label>
+        ${canAssignResponsible ? `<label class="gp-field"><span>Ответственный преподаватель</span>${fieldPickerHtml([{ value: '', label: '— выберите преподавателя —' }, ...responsibleOptions], initResponsible, 'id="esResponsible" aria-label="Ответственный преподаватель"' + (cancelled ? ' disabled' : ''))}</label>` : ''}
+        ${canAssignResponsible && !responsibleChoices.length ? '<div class="gp-hint">У предмета нет действующих преподавателей с правом проведения экзамена.</div>' : ''}
+        <label class="gp-field"><span>Отображать у учеников</span><input type="checkbox" id="esVisible" ${initVisible || !guestsOn ? 'checked' : ''}${!guestsOn || cancelled || completed ? ' disabled' : ''}></label>
         ${guestsOn ? '' : '<div class="gp-hint">Скрыть сеанс от учеников можно, когда в настройках проведения включена запись гостей по ссылкам школ.</div>'}
         <div class="gp-error" id="esError" role="alert" hidden></div>
         <div class="gp-row gp-form-actions gp-session-actions">
             <button type="button" class="prof-btn prof-btn-sm" data-es="cancel">${frozen ? 'Закрыть' : 'Отмена'}</button>
             <div class="gp-session-buttons">
-            ${frozen ? '' : `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-es="save">${edit ? 'Сохранить' : 'Добавить'}</button>`}
+            ${frozen || (completed && !canAssignResponsible) ? '' : `<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-es="save">${edit ? 'Сохранить' : 'Добавить'}</button>`}
             ${hasPeople ? '<button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-es="move">Перенести сеанс</button><button type="button" class="prof-btn prof-btn-sm" data-es="cancel-session">Отменить сеанс</button>' : ''}
             ${edit && !locked && !hasPeople ? '<button type="button" class="prof-btn prof-btn-sm" data-es="delete">Удалить сеанс</button>' : ''}
             </div>
@@ -144,15 +153,27 @@ export function openSessionForm(o) {
                 room_id: $('#esRoom').value,
                 visible_to_students: $('#esVisible').checked ? 1 : 0,
             };
-            if (!params.date || !params.time) { showError('Укажите дату и время начала.'); return; }
-            if (!params.assessment_id) { showError('Выберите вариант.'); return; }
-            if (!params.room_id) { showError('Выберите кабинет.'); return; }
-            if (!$('#esAdditionalRow').hidden) { params.additional_assessment_ids = additional.size ? [...additional] : [0]; }
+            const responsible = $('#esResponsible')?.value;
+            const changingResponsible = canAssignResponsible && String(responsible || '') !== String(currentResponsible);
+            if (canAssignResponsible && (!edit || changingResponsible) && !responsible) { showError('Выберите ответственного преподавателя.'); return; }
+            if (!$('#esAdditionalRow').hidden) params.additional_assessment_ids = additional.size ? [...additional] : [0];
             if (edit) { params.session_id = edit.id; params.version = edit.version; }
+            const otherChanges = edit && (String(params.date) !== String(edit.date) || String(params.time) !== String(edit.time_start)
+                || String(params.assessment_id) !== String(edit.assessment_id) || String(params.room_id) !== String(edit.room_id)
+                || JSON.stringify([...additional]) !== JSON.stringify((edit.additional_assessment_ids || []).map(String)));
+            const visibilityChanged = !$('#esVisible').disabled && params.visible_to_students !== Number(initVisible);
+            const responsibleOnly = edit && changingResponsible && !visibilityChanged && (locked || !otherChanges);
+            if (completed && !responsibleOnly) { showError('Выберите нового ответственного преподавателя.'); return; }
+            if (!responsibleOnly) {
+                if (!params.date || !params.time) { showError('Укажите дату и время начала.'); return; }
+                if (!params.assessment_id) { showError('Выберите вариант.'); return; }
+                if (!params.room_id) { showError('Выберите кабинет.'); return; }
+            }
+            if (canAssignResponsible && (!edit || changingResponsible)) params.responsible_user_id = responsible;
 
             setBusy(true);
             try {
-                await api('saveSession', params);
+                await api('saveSession', responsibleOnly ? { event_id: event.id, session_id: edit.id, version: edit.version, responsible_user_id: responsible, responsible_only: 1 } : params);
             } catch (err) { fail(err); return; }
             closeGradePop();
             toast(edit ? 'Сеанс сохранён' : 'Сеанс добавлен');

@@ -85,12 +85,22 @@ class ExamEventCallbacks extends BaseController {
 		$eventId   = $this->requireInt( 'event_id' );
 		$sessionId = $this->sanitizeInt( 'session_id' );
 		$version   = $this->hasParam( 'version' ) ? $this->sanitizeInt( 'version' ) : null;
+		if ( $this->sanitizeBool( 'responsible_only' ) ) {
+			$responsible = $this->requireInt( 'responsible_user_id' );
+			$this->run( fn (): array => array( 'session' => $this->plans->sessionPayload(
+				$this->events->reassignResponsible( get_current_user_id(), $eventId, $sessionId, $responsible, (int) $version )
+			) ) );
+			return;
+		}
 		$input     = array(
 			'date'          => $this->sanitizeText( 'date' ),
 			'time'          => $this->sanitizeText( 'time' ),
 			'assessment_id' => $this->sanitizeInt( 'assessment_id' ),
 			'room_id'       => $this->sanitizeInt( 'room_id' ),
 		);
+		if ( $this->hasParam( 'responsible_user_id' ) ) {
+			$input['responsible_user_id'] = $this->sanitizeInt( 'responsible_user_id' );
+		}
 		if ( $this->hasParam( 'additional_assessment_ids' ) ) {
 			$input['additional_assessment_ids'] = $this->sanitizeIntList( 'additional_assessment_ids' );
 		}

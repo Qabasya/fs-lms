@@ -11,6 +11,8 @@ namespace Inc\Services\Exam;
 
 use Inc\DTO\Exam\ExamEventDTO;
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Access\UserRole;
+use Inc\Managers\Person\UserManager;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 
 /**
@@ -35,6 +37,7 @@ class ExamAccessGuard {
 	/** Проверяет область доступа сотрудника через существующее хранилище групп. */
 	public function __construct(
 		private readonly GroupsRepository $groups,
+		private readonly UserManager $users,
 		private readonly ExamFormatRegistry $formats = new ExamFormatRegistry(),
 	) {}
 
@@ -53,6 +56,43 @@ class ExamAccessGuard {
 
 		return user_can( $userId, Capability::Admin->value ) ||
 				user_can( $userId, Capability::ManageSubjects->value );
+	}
+
+	/** Назначать ответственного может администратор платформы с правом работы с экзаменами. */
+	public function canAssignResponsible( int $actorUserId ): bool {
+		return user_can( $actorUserId, Capability::ManageExams->value )
+			&& ( user_can( $actorUserId, Capability::Admin->value ) || user_can( $actorUserId, Capability::ManageLmsPlatform->value ) );
+	}
+
+	/** Новый ответственный — действующий преподаватель этого направления. */
+	public function canBeResponsible( int $userId, string $subjectKey ): bool {
+		return null !== $this->activeTeacher( $userId ) && in_array( $subjectKey, $this->subjectKeysFor( $userId ), true );
+	}
+
+	/** @return list<array{id:int,name:string}> */
+	public function responsibleChoices( string $subjectKey ): array {
+		$choices = array();
+		foreach ( $this->groups->findBySubjectKey( $subjectKey ) as $group ) {
+			$id = (int) ( $group->teacher_id ?? 0 );
+			if ( $id <= 0 || ! empty( $group->deleted_at ) || isset( $choices[ $id ] ) ) {
+				continue;
+			}
+			$user = $this->activeTeacher( $id );
+			if ( null !== $user ) {
+				$choices[ $id ] = array( 'id' => $id, 'name' => $user->display_name ?: $user->user_login );
+			}
+		}
+		uasort( $choices, static fn( array $a, array $b ): int => strcmp( $a['name'], $b['name'] ) );
+		return array_values( $choices );
+	}
+
+	private function activeTeacher( int $userId ): ?\WP_User {
+		$user = $this->users->find( $userId );
+		if ( null === $user || ! array_intersect( array( UserRole::FSTeacher->value, 'administrator' ), (array) $user->roles )
+			|| ! user_can( $userId, Capability::ManageLmsTeaching->value ) || ! user_can( $userId, Capability::ManageExams->value ) ) {
+			return null;
+		}
+		return $user;
 	}
 
 	/**

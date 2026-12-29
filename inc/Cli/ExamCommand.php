@@ -7,6 +7,10 @@ namespace Inc\Cli;
 use Inc\Contracts\ServiceInterface;
 use Inc\Controllers\System\CronController;
 use Inc\Services\Exam\ExamAudienceResolver;
+use Inc\Services\Exam\ExamAccessGuard;
+use Inc\Repositories\WPDBRepositories\ExamSessionRepository;
+use Inc\Enums\Exam\ExamEventStatus;
+use Inc\Enums\Exam\ExamSessionStatus;
 use Inc\Services\Exam\ExamTickLock;
 use Inc\Services\Exam\ExamTickService;
 use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
@@ -26,6 +30,8 @@ class ExamCommand implements ServiceInterface {
 		private readonly GroupsRepository         $groups,
 		private readonly ExamTickLock             $tickLock,
 		private readonly ExamTickService          $ticks,
+		private readonly ExamSessionRepository $sessions,
+		private readonly ExamAccessGuard $access,
 	) {}
 
 	public function register(): void {
@@ -35,6 +41,28 @@ class ExamCommand implements ServiceInterface {
 
 		WP_CLI::add_command( 'fs-lms exam audience', array( $this, 'audience' ) );
 		WP_CLI::add_command( 'fs-lms exam tick', array( $this, 'tick' ) );
+		WP_CLI::add_command( 'fs-lms exam responsibility-audit', array( $this, 'responsibilityAudit' ) );
+	}
+
+	/** Инвентаризирует ответственных и незавершённые работы без изменения данных. */
+	public function responsibilityAudit(): void {
+		$rows = $this->sessions->responsibilityRows();
+		$eligible = array();
+		foreach ( $rows as &$row ) {
+			$userId = (int) $row['responsible_user_id'];
+			$subject = (string) $row['subject_key'];
+			$eligible[ $subject ][ $userId ] ??= $this->access->canBeResponsible( $userId, $subject );
+			$row['eligible'] = $eligible[ $subject ][ $userId ];
+			$row['needs_assignment'] = ! $row['eligible']
+				&& ExamEventStatus::Cancelled->value !== $row['event_status']
+				&& ExamSessionStatus::Cancelled->value !== $row['session_status'];
+		}
+		unset( $row );
+		WP_CLI::line( json_encode( array(
+			'session_count' => count( $rows ),
+			'needs_assignment' => count( array_filter( $rows, static fn( array $row ): bool => $row['needs_assignment'] ) ),
+			'sessions' => $rows,
+		), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR ) );
 	}
 
 	/**

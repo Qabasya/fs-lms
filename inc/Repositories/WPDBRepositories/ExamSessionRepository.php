@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Repositories\WPDBRepositories;
 
 use Inc\DTO\Exam\ExamSessionDTO;
+use Inc\Enums\Assessment\AttemptStatus;
 use Inc\Enums\Exam\ExamEventStatus;
 use Inc\Enums\Exam\ExamSessionStatus;
 use Inc\Enums\Settings\TableName;
@@ -16,6 +17,23 @@ class ExamSessionRepository extends AbstractExamRepository {
 	public function __construct( ?\wpdb $wpdb = null ) {
 		parent::__construct( $wpdb );
 		$this->table = TableName::ExamSessions->prefixed();
+	}
+
+	/** Read-only inventory for the transition to session-scoped staff access. */
+	public function responsibilityRows(): array {
+		return $this->readRows( $this->wpdb->prepare(
+			'SELECT s.id AS session_id, s.event_id, s.responsible_user_id, s.status AS session_status,
+			        s.first_started_at, e.subject_key, e.owner_user_id, e.status AS event_status,
+			        COALESCE(a.active_attempts, 0) AS active_attempts, COALESCE(a.unapproved_attempts, 0) AS unapproved_attempts
+			 FROM %i s INNER JOIN %i e ON e.id = s.event_id
+			 LEFT JOIN (SELECT r.session_id, SUM(a.status = %s) AS active_attempts,
+			                SUM(a.status <> %s AND a.approved_at IS NULL) AS unapproved_attempts
+			                FROM %i r INNER JOIN %i a ON a.exam_registration_id = r.id
+			                GROUP BY r.session_id) a ON a.session_id = s.id
+			 ORDER BY s.id',
+			$this->table, TableName::ExamEvents->prefixed(), AttemptStatus::InProgress->value, AttemptStatus::InProgress->value,
+			TableName::ExamRegistrations->prefixed(), TableName::AssessmentAttempts->prefixed()
+		) );
 	}
 
 	public function insert( array $data ): int {

@@ -422,6 +422,44 @@ class ExamEventServiceTest extends TestCase {
 		self::assertSame( self::EVENT, $this->sessionInserted['event_id'] );
 	}
 
+	public function test_session_uses_explicit_responsible_teacher(): void {
+		$this->guard->method( 'canAssignResponsible' )->with( self::ACTOR )->willReturn( true );
+		$this->guard->method( 'canBeResponsible' )->with( 42, 'inf_ege' )->willReturn( true );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'responsible_user_id' => 42 ) ), null, null );
+		self::assertSame( 42, $this->sessionInserted['responsible_user_id'] );
+	}
+
+	public function test_unrelated_teacher_cannot_be_assigned(): void {
+		$this->guard->method( 'canAssignResponsible' )->willReturn( true );
+		$this->guard->method( 'canBeResponsible' )->willReturn( false );
+		$this->sessions->expects( self::never() )->method( 'insert' );
+		$this->assertRefusal( ErrorCode::ExamInput, 'Выберите действующего преподавателя этого направления.', fn () => $this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput( array( 'responsible_user_id' => 42 ) ), null, null ) );
+	}
+
+	public function test_schedule_edit_preserves_existing_responsible_teacher(): void {
+		$this->session = $this->examSession( array( 'responsible_user_id' => '42' ) );
+		$this->sessions->expects( self::once() )->method( 'update' )->with( self::SESSION, self::callback( static fn( array $fields ): bool => ! array_key_exists( 'responsible_user_id', $fields ) ), 1 );
+		$this->service->saveSession( self::ACTOR, self::EVENT, $this->sessionInput(), self::SESSION, 1 );
+	}
+
+	public function test_reassignment_of_started_session_preserves_all_other_data(): void {
+		$this->event = $this->examEvent( array( 'status' => 'completed' ) );
+		$this->session = $this->examSession( array( 'first_started_at' => '2026-03-10 07:05:00', 'occupied_count' => '3' ) );
+		$this->guard->method( 'canAssignResponsible' )->willReturn( true );
+		$this->guard->method( 'canBeResponsible' )->willReturn( true );
+		$this->rooms->expects( self::never() )->method( 'lockForUpdate' );
+		$this->sessions->expects( self::once() )->method( 'update' )->with( self::SESSION, array( 'responsible_user_id' => 42 ), 1 );
+		$this->service->reassignResponsible( self::ACTOR, self::EVENT, self::SESSION, 42, 1 );
+	}
+
+	public function test_reassignment_requires_admin_and_current_session_version(): void {
+		$this->sessions->expects( self::never() )->method( 'update' );
+		$this->assertRefusal( ErrorCode::ExamAccess, 'Нет доступа к этому проведению.', fn () => $this->service->reassignResponsible( self::ACTOR, self::EVENT, self::SESSION, 42, 1 ) );
+		$this->guard->method( 'canAssignResponsible' )->willReturn( true );
+		$this->guard->method( 'canBeResponsible' )->willReturn( true );
+		$this->assertRefusal( ErrorCode::ExamStale, self::STALE, fn () => $this->service->reassignResponsible( self::ACTOR, self::EVENT, self::SESSION, 42, 99 ) );
+	}
+
 	public function test_session_rejects_room_without_capacity(): void {
 		$this->room = $this->room( array( 'seats' => '0' ) );
 		$this->sessions->expects( self::never() )->method( 'insert' );

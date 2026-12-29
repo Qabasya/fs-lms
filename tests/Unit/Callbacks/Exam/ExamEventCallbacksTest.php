@@ -115,6 +115,14 @@ class ExamEventCallbacksTest extends TestCase {
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxSaveExamSession() )->success );
 	}
 
+	public function test_reassignment_delegates_only_session_responsibility(): void {
+		$this->events->expects( self::never() )->method( 'saveSession' );
+		$this->events->expects( self::once() )->method( 'reassignResponsible' )->with( 10, 3, 7, 42, 4 )->willReturn( $this->examSession() );
+		$this->plans->method( 'sessionPayload' )->willReturn( array() );
+		$_POST = array( 'event_id' => '3', 'session_id' => '7', 'version' => '4', 'responsible_user_id' => '42', 'responsible_only' => '1' );
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxSaveExamSession() )->success );
+	}
+
 	public function test_save_session_returns_coded_error_from_service(): void {
 		$this->events->method( 'saveSession' )->willThrowException( new CodedException( ErrorCode::ExamConflict, 'Кабинет занят в это время.' ) );
 		$_POST = array( 'event_id' => '3', 'date' => '2026-03-10', 'time' => '10:00', 'assessment_id' => '500', 'room_id' => '2' );

@@ -69,7 +69,10 @@ class ExamPlanService {
 			$selected = $available[0];
 		}
 
+		$canAssign = $this->guard->canAssignResponsible( $userId );
 		return array(
+			'can_assign_responsible' => $canAssign,
+			'responsible_choices' => $canAssign ? $this->guard->responsibleChoices( $subjectKey ) : array(),
 			'events'   => array_map( array( $this, 'eventSummary' ), $available ),
 			'event'    => null !== $selected ? $this->eventPayload( $selected ) : null,
 			...$this->variants->catalogForSubject( $subjectKey ),
@@ -97,7 +100,9 @@ class ExamPlanService {
 				'owner_user_id'              => $event->ownerUserId,
 				'owner_name'                 => (string) ( $this->users->find( $event->ownerUserId )->display_name ?? '' ),
 				'sessions'                   => array_map(
-					fn ( ExamSessionDTO $session ): array => $this->sessionPayload( $session, $titles ),
+					fn ( ExamSessionDTO $session ): array => $this->sessionPayload( $session, $titles ) + array(
+						'responsible_valid' => $this->guard->canBeResponsible( $session->responsibleUserId, $event->subjectKey ),
+					),
 					$this->sessions->findByEvent( $event->id )
 				),
 			)
@@ -137,6 +142,7 @@ class ExamPlanService {
 			'is_locked'           => $session->isLocked(),
 			'visible_to_students' => $session->visibleToStudents,
 			'responsible_user_id' => $session->responsibleUserId,
+			'responsible_name' => (string) ( $this->users->find( $session->responsibleUserId )->display_name ?? '' ),
 			'version'             => $session->version,
 		);
 	}

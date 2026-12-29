@@ -178,6 +178,50 @@ class ExamEventService {
 		return $this->variantMutex->run( fn (): ExamSessionDTO => $this->saveSessionLocked( $actorUserId, $eventId, $input, $sessionId, $expectedVersion ) );
 	}
 
+	/** Передача уже назначенного сеанса, включая начатые или завершённые работы. */
+	public function reassignResponsible( int $actorUserId, int $eventId, int $sessionId, int $responsible, int $expectedVersion ): ExamSessionDTO {
+		$event = $this->requireEvent( $eventId );
+		$this->assertCanManage( $actorUserId, $event );
+		$this->assertResponsible( $actorUserId, $responsible, $event->subjectKey );
+		$previous = 0;
+		$saved = $this->inTransactionWithRetry( function () use ( $actorUserId, $eventId, $sessionId, $responsible, $expectedVersion, &$previous ): ExamSessionDTO {
+			$event = $this->lockEvent( $eventId );
+			$session = $this->sessions->findForUpdate( $sessionId );
+			if ( null === $session || $session->eventId !== $eventId ) {
+				throw new CodedException( ErrorCode::ExamNotFound, 'Сеанс не найден.' );
+			}
+			$this->assertVersion( $session->version, $expectedVersion );
+			if ( ExamEventStatus::Cancelled->value === $event->status || ExamSessionStatus::Cancelled->value === $session->status ) {
+				throw new CodedException( ErrorCode::ExamState, 'Сеанс отменён: изменить его нельзя.' );
+			}
+			$this->assertResponsible( $actorUserId, $responsible, $event->subjectKey );
+			$previous = $session->responsibleUserId;
+			if ( $previous === $responsible ) {
+				return $session;
+			}
+			if ( ! $this->sessions->update( $sessionId, array( 'responsible_user_id' => $responsible ), $expectedVersion ) ) {
+				throw $this->stale();
+			}
+			return $this->sessions->find( $sessionId ) ?? throw new \RuntimeException( 'Сеанс не найден после сохранения.' );
+		} );
+		if ( $previous !== $responsible ) {
+			ExamLogAction::SessionUpdated->record( array(
+				'event_id' => $eventId, 'session_id' => $sessionId, 'actor' => $actorUserId,
+				'context' => array( 'changes' => array( 'responsible_user_id' => array( $previous, $responsible ) ) ),
+			) );
+		}
+		return $saved;
+	}
+
+	private function assertResponsible( int $actorUserId, int $responsible, string $subjectKey ): void {
+		if ( ! $this->guard->canAssignResponsible( $actorUserId ) ) {
+			throw $this->noAccess();
+		}
+		if ( ! $this->guard->canBeResponsible( $responsible, $subjectKey ) ) {
+			throw new CodedException( ErrorCode::ExamInput, 'Выберите действующего преподавателя этого направления.' );
+		}
+	}
+
 	private function saveSessionLocked( int $actorUserId, int $eventId, array $input, ?int $sessionId, ?int $expectedVersion ): ExamSessionDTO {
 		$early = $this->requireEvent( $eventId );
 		$this->assertCanManage( $actorUserId, $early );
@@ -190,6 +234,11 @@ class ExamEventService {
 			if ( null === $expectedVersion ) {
 				throw $this->stale();
 			}
+		}
+
+		$responsible = array_key_exists( 'responsible_user_id', $input ) ? (int) $input['responsible_user_id'] : null;
+		if ( null !== $responsible ) {
+			$this->assertResponsible( $actorUserId, $responsible, $early->subjectKey );
 		}
 
 		$date         = $this->dateOf( $input['date'] ?? '', 'Укажите дату сеанса.' );
@@ -241,7 +290,7 @@ class ExamEventService {
 		$visibleOnly = null !== $visible && null !== $peek && $peek->assessmentId === $assessmentId && $peek->additionalAssessmentIds === $additional && $peek->scheduledAt === $startUtc && $peek->roomId === $roomId;
 
 		$saved = $this->inTransactionWithRetry(
-			function () use ( $eventId, $sessionId, $expectedVersion, $assessmentId, $additional, $roomId, $startUtc, $endUtc, $visible, $visibleOnly ): ExamSessionDTO {
+			function () use ( $actorUserId, $eventId, $sessionId, $expectedVersion, $assessmentId, $additional, $roomId, $startUtc, $endUtc, $visible, $visibleOnly, $responsible ): ExamSessionDTO {
 				$event = $this->lockEvent( $eventId );
 				$this->assertEditable( $event );
 
@@ -281,8 +330,13 @@ class ExamEventService {
 						'planned_end_at'      => $endUtc,
 						'room_id'             => $roomId,
 						'capacity'            => $room->seats,
-						'responsible_user_id' => $event->ownerUserId,
 					);
+				}
+				if ( null !== $responsible ) {
+					$this->assertResponsible( $actorUserId, $responsible, $event->subjectKey );
+					$fields['responsible_user_id'] = $responsible;
+				} elseif ( null === $current ) {
+					$fields['responsible_user_id'] = $event->ownerUserId;
 				}
 				if ( ! $visibleOnly && ( $additional || ( $current?->additionalAssessmentIds ?? array() ) ) ) {
 					$fields['additional_assessment_ids'] = (string) wp_json_encode( $additional );
@@ -332,12 +386,14 @@ class ExamEventService {
 					array(
 						'scheduled_at_utc' => $startUtc,
 						'room_id'          => $roomId,
+						'responsible_user_id' => $responsible ?? $peek?->responsibleUserId ?? $early->ownerUserId,
 						// Правка сеанса: что было до неё (создание — без «было»).
 						'changes'          => null !== $peek ? array_filter(
 							array(
 								'scheduled_at_utc' => array( $peek->scheduledAt, $startUtc ),
 								'room_id'          => array( $peek->roomId, $roomId ),
 								'assessment_id'    => array( $peek->assessmentId, $assessmentId ),
+								'responsible_user_id' => array( $peek->responsibleUserId, $responsible ?? $peek->responsibleUserId ),
 								'visible_to_students' => array( (int) $peek->visibleToStudents, null === $visible ? (int) $peek->visibleToStudents : (int) $visible ),
 							),
 							static fn ( array $pair ): bool => (string) $pair[0] !== (string) $pair[1]

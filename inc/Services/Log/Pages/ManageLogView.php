@@ -173,7 +173,7 @@ readonly class ManageLogView {
 		$labels = array(
 			'school_name' => 'Школа', 'teacher_name' => 'Преподаватель', 'grade' => 'Класс',
 			'discount_percent' => 'Скидка, %', 'scheduled_at_utc' => 'Начало (UTC)',
-			'room_id' => 'Кабинет (ID)', 'assessment_id' => 'Вариант (ID)', 'visible_to_students' => 'Виден ученикам (1 — да)',
+			'room_id' => 'Кабинет (ID)', 'assessment_id' => 'Вариант (ID)', 'responsible_user_id' => 'Ответственный (ID)', 'visible_to_students' => 'Виден ученикам (1 — да)',
 		);
 		$details = array();
 		foreach ( $row->context as $key => $value ) {

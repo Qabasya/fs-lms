@@ -160,6 +160,8 @@ function bannersHtml() {
         items.push(variant.title + ': ' + variant.reason);
     }
     if (!plan.rooms.length) { items.push('Укажите вместимость кабинетов в „Настройки → Кабинеты“.'); }
+    const unassigned = plan.can_assign_responsible ? (plan.event?.sessions || []).filter(s => s.status !== 'cancelled' && s.responsible_valid === false).length : 0;
+    if (unassigned) items.push(`Сеансов, требующих назначения ответственного: ${unassigned}. Откройте сеанс и выберите преподавателя.`);
     return items.map(t => `<div class="ktp-overflow-banner">${icoAlert(16)}<span>${esc(t)}</span></div>`).join('');
 }
 
@@ -172,6 +174,7 @@ function sessionHtml(s) {
         <span class="pt-title">${esc(s.time_start)} · ${s.occupied}/${s.capacity}</span>
         <span class="pt-meta">${esc(s.assessment_title)}</span>
         <span class="pt-meta">${cancelled ? 'отменён' : esc(s.room_name)}${guestsOnly ? ' · только гости' : ''}</span>
+        ${plan.can_assign_responsible && !cancelled ? `<span class="pt-meta">${s.responsible_valid === false ? 'Требуется назначить преподавателя' : esc(s.responsible_name || 'Ответственный')}</span>` : ''}
     </div>`;
 }
 
@@ -272,7 +275,7 @@ function shiftBy(d) {
 
 function openSession(anchor, fixed, edit = null) {
     openSessionForm({
-        api, anchor, event: plan.event, variants: plan.variants, unavailableVariants: plan.unavailable_variants, rooms: plan.rooms, fixed: fixed || {}, edit, onSaved: reload,
+        api, anchor, event: plan.event, variants: plan.variants, unavailableVariants: plan.unavailable_variants, rooms: plan.rooms, canAssignResponsible: plan.can_assign_responsible, responsibleChoices: plan.responsible_choices, fixed: fixed || {}, edit, onSaved: reload,
     });
 }
 
