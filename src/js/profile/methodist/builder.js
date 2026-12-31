@@ -431,10 +431,18 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         form.addEventListener('change', form.markUnsavedContent);
         form.onsubmit = e => {
             e.preventDefault();
-            if (!submit) return;
+            if (!submit || busy) return;
+            const submitButton = form.querySelector('button[type="submit"]');
+            if (submitButton.disabled) return;
+            const originalLabel = submitButton.textContent;
+            submitButton.textContent = 'Сохранение…';
             run(async () => {
                 const done = await submit(new FormData(form));
                 if (done !== false && form.isConnected) closeDrawer();
+            }).finally(() => {
+                if (!form.isConnected) return;
+                // Creation may replace the button label after the server returns an ID.
+                if (submitButton.textContent === 'Сохранение…') submitButton.textContent = originalLabel;
             });
         };
         form.mcFocus();

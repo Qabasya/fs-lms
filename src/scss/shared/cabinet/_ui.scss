@@ -217,6 +217,7 @@
   font: 500 t.rem(13) var(--font);
   box-shadow: var(--shadow-lg);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition: all 0.22s cubic-bezier(0.2, 0.7, 0.3, 1);
   z-index: $z;
@@ -231,6 +232,7 @@
 
   &.show {
     opacity: 1;
+    visibility: visible;
     transform: translateX(-50%) translateY(0);
   }
 }
