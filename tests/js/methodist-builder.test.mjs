@@ -333,6 +333,15 @@ test('конструктор показывает 15 шагов, пикер и �
         assert.match(html, /data-cmd="picker"/);
         assert.match(html, /class="mc-steps"[^>]*>[\s\S]*data-cmd="step"[\s\S]*<\/div><button[^>]*data-cmd="picker"/);
         assert.match(html, /Шаг 15 из 15/);
+        assert.match(html, /Модулей: 1 · Уроков: 1/);
+        assert.match(html, /mc-lesson-count" aria-hidden="true">15</);
+        assert.match(html, /mc-module mc-module-active/);
+        assert.match(html, /data-cmd="step"[^>]*data-value="14"[^>]*aria-pressed="true"[^>]*aria-label="15\. Лекция"/);
+        assert.doesNotMatch(html, /<span>Лекция<\/span>/);
+        const reader = builderView({ ...course, access_mode: 'view' }, lesson, 14, false, new Set(), {
+            preview: '/preview/', maxSteps: 30, lectureStyle: '/lecture-content.min.css?ver=1',
+        }, false);
+        assert.match(reader, /sandbox srcdoc="&lt;link rel=&quot;stylesheet&quot; href=&quot;\/lecture-content\.min\.css\?ver=1&quot;&gt;Текст"/);
         assert.match(html, /data-save-state="clean"/);
         const folded = builderView(course, lesson, 14, false, new Set(['m1']), { preview: '/preview/', maxSteps: 30 }, true);
         assert.match(folded, /class="mc-tree-body"/);

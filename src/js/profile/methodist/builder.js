@@ -36,6 +36,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const error = err => toast(err.message || 'Не удалось сохранить изменения', 'error');
     const mobileMedia = window.matchMedia('(max-width: 760px)');
     const mobileTree = () => mobileMedia.matches;
+    const stepStripObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(revealActiveStep) : null;
     const unfinishedWork = () => course?.modules.flatMap(m => m.lessons).find(l =>
         l.steps.some(s => s.type === 'work' && !s.payload.ref && s.draftWorkTitle?.trim()));
     function checkUnfinishedWork() {
@@ -72,9 +73,21 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         }
     }
     function clearHeader() {
+        stepStripObserver?.disconnect();
         externalHeader?.remove();
         externalHeader = undefined;
         document.querySelector('.prof-topbar')?.classList.remove('mc-topbar');
+    }
+
+    function revealActiveStep() {
+        const steps = query('.mc-steps');
+        const active = steps?.querySelector('.mc-selected');
+        if (!active || steps.scrollWidth <= steps.clientWidth) return;
+        const chip = active.getBoundingClientRect();
+        const strip = steps.getBoundingClientRect();
+        if (chip.left < strip.left || chip.right > strip.right) {
+            steps.scrollLeft += chip.left - strip.left - (steps.clientWidth - chip.width) / 2;
+        }
     }
     function syncTree() {
         query('.mc-layout')?.classList.toggle('mc-tree-open', treeOpen);
@@ -346,14 +359,14 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 else if (row.bottom > bounds.bottom) tree.scrollTop += row.bottom - bounds.bottom;
             }
         }
-        const activeChip = query('.mc-chip .mc-selected');
-        if (activeChip) {
-            const steps = query('.mc-steps');
-            if (steps.scrollWidth > steps.clientWidth) steps.scrollLeft = Math.max(0, activeChip.offsetLeft - steps.offsetLeft - steps.clientWidth / 2);
+        const stepStrip = query('.mc-steps');
+        if (stepStrip) {
+            revealActiveStep();
+            stepStripObserver?.observe(stepStrip);
         }
         const s = step();
         const inline = query('[data-inline-step]');
-        if (inline && !lessonReadOnly()) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)), compact: !config.scheduledDraft, titleField: query('[data-lecture-title]') });
+        if (inline && !lessonReadOnly()) inlineEditor(inline, s, { tinyState, scheduleSave: changed, registerLectureBlocks: editor => registerLectureBlocks(editor, lectureDialogs(drawer)), compact: !config.scheduledDraft, titleField: query('[data-lecture-title]'), contentCss: config.lectureStyle });
         const saveOrder = modules => run(async () => {
             try { await updateStructure(modules); }
             finally { render(); }

@@ -116,6 +116,13 @@ class BundleLoader extends BaseController {
 	public function enqueueProfile(): void {
 		$config = $this->profileResolver->jsConfig( get_current_user_id() );
 		if ( isset( $config['zones']['methodist'] ) || isset( $config['scheduleAuthor'] ) ) {
+			$lectureStyle = add_query_arg( 'ver', (string) filemtime( $this->path( 'assets/css/lecture-content.min.css' ) ), $this->url( 'assets/css/lecture-content.min.css' ) );
+			if ( isset( $config['zones']['methodist'] ) ) {
+				$config['zones']['methodist']['lectureStyle'] = $lectureStyle;
+			}
+			if ( isset( $config['scheduleAuthor'] ) ) {
+				$config['scheduleAuthor']['lectureStyle'] = $lectureStyle;
+			}
 			wp_enqueue_editor();
 			if ( current_user_can( Capability::UploadFiles->value ) && ! did_action( 'wp_enqueue_media' ) ) {
 				wp_enqueue_media();

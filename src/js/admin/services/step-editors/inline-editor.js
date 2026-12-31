@@ -89,7 +89,7 @@ export function destroyTiny( tinyState ) {
 }
 
 export function inlineEditor( ed, step, ctx ) {
-	const { tinyState, scheduleSave, registerLectureBlocks, compact, titleField } = ctx;
+	const { tinyState, scheduleSave, registerLectureBlocks, compact, titleField, contentCss } = ctx;
 	if ( 'text' === step.type ) {
 		const tid = `fs-se-rte-${ ++editorSequence }`;
 		tinyState.id = tid;
@@ -135,6 +135,7 @@ export function inlineEditor( ed, step, ctx ) {
 				},
 			} );
 			editor.on( 'init', () => {
+				if ( contentCss ) editor.dom.loadCSS( contentCss );
 				editor.formatter.register( 'code_inline', { inline: 'code' } );
 				lastContent = readInlineContent( area, editor );
 				ready = true;

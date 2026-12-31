@@ -32,38 +32,46 @@ export function stepPicker() {
 function tree(c, active, compact, folded) {
     const readOnly = c.access_mode === 'view';
     const sections = c.sections || [];
+    const lessonCount = c.modules.reduce((total, module) => total + module.lessons.length, 0);
     const header = (section, i) => `<div class="mc-section"><strong>${esc(section.title)}</strong>${readOnly ? '' : button('editSection', icoPencil(14), i, 'mc-tools', 'Настроить раздел: ' + section.title) + button('removeSection', icoX(12), i, 'mc-tools', 'Убрать раздел')}</div>`;
-    return `<aside class="mc-tree" aria-label="Структура курса"><div class="mc-row mc-tree-head"><strong>Структура курса</strong>
+    return `<aside class="mc-tree" aria-label="Структура курса"><div class="mc-row mc-tree-head"><div class="mc-tree-heading"><strong>Структура курса</strong><small>Модулей: ${c.modules.length} · Уроков: ${lessonCount}</small></div>
         ${button('compact', compact ? icoChevronRight() : icoChevronLeft(), '', 'mc-desktop-tree-toggle', compact ? 'Развернуть структуру' : 'Свернуть структуру', `aria-expanded="${!compact}"`)}${button('treeToggle', icoX(16), '', 'mc-mobile-tree-close', 'Закрыть структуру курса')}</div><div class="mc-tree-body">
         ${c.modules.map((m, n) => {
             const sectionIndex = sections.findIndex(s => s.id === m.section_id);
             const label = sectionIndex >= 0 && c.modules[n - 1]?.section_id !== m.section_id ? header(sections[sectionIndex], sectionIndex)
                 : m.supplementary && !c.modules[n - 1]?.supplementary ? '<div class="mc-section"><strong>Дополнительные темы</strong></div>' : '';
-            return label + `<div class="mc-module" data-index="${n}">
-            <div class="mc-row">${button('fold', `<i class="mc-module-caret">${icoCaret(14)}</i><small>${n+1}</small><span>${esc(m.title)}</span>`, n, 'mc-module-title', m.title, `aria-expanded="${!folded.has(m.id)}"`)}
+            return label + `<div class="mc-module${m.lessons.includes(active) ? ' mc-module-active' : ''}" data-index="${n}">
+            <div class="mc-row">${button('fold', `<i class="mc-module-caret">${icoCaret(14)}</i><small class="mc-module-number">${n+1}</small><span>${esc(m.title)}</span>`, n, 'mc-module-title', m.title, `aria-expanded="${!folded.has(m.id)}"`)}
             ${readOnly ? '' : button('addLesson', icoPlus(14), n, 'mc-add-lesson', 'Добавить урок в ' + m.title) + button('moduleActions', '⋯', n, 'mc-module-actions', 'Действия модуля: ' + m.title)}</div>
             <div class="mc-lessons"${folded.has(m.id) ? ' hidden' : ''}>${m.lessons.map((l,i) =>
-                button('lesson', `<small class="mc-lesson-number">${n+1}.${i+1}</small><span>${esc(l.title)}</span>`,
+                button('lesson', `<small class="mc-lesson-number">${n+1}.${i+1}</small><span>${esc(l.title)}</span><small class="mc-lesson-count" aria-hidden="true">${l.steps.length}</small>`,
                     l.id, l === active ? 'mc-selected' : '', `${l.title} · Шагов: ${l.steps.length}`)).join('')}</div></div>`; }).join('')}
         ${sections.map((section,i) => c.modules.some(m => m.section_id === section.id) ? '' : header(section,i)).join('')}
         </div>${readOnly ? '' : '<div class="mc-tree-footer">' + button('addStructure', icoPlus()+'<span>Добавить</span>', '', '', 'Добавить в структуру курса') + '</div>'}</aside>`;
 }
 
-function editor(lesson, current, maxSteps, readOnly = false) {
+function editor(lesson, current, maxSteps, readOnly = false, lectureStyle = '') {
     const s = lesson.steps[current];
     const chips = lesson.steps.map((x, i) => {
-        const [label, icon] = types[x.work_type || x.type] || types.practice;
+        const key = x.work_type || x.type;
+        const [label, icon] = types[key] || types.practice;
         const tip = `${i+1}. ${label}${x.title && x.title !== label ? ' · '+x.title : ''}`;
-        return `<div class="mc-chip mc-type-${visualType(x.work_type || x.type)}" data-index="${i}">${button('step', `<small>${i+1}</small>${icon(18)}`, i, i === current ? 'mc-selected' : '', tip)}
+        return `<div class="mc-chip mc-type-${visualType(key)}" data-index="${i}">${button('step', `<small>${i+1}</small>${icon(22)}`, i, i === current ? 'mc-selected' : '', tip)}
             ${readOnly ? '' : button('remove', icoX(12), i, 'mc-remove', 'Удалить шаг')}</div>`;
     }).join('');
-    const row = `<div class="mc-step-navigation"><div class="mc-step-strip"><div class="mc-steps" role="group" aria-label="Шаги урока">${chips}</div>${!readOnly && lesson.steps.length < maxSteps ? button('picker', icoPlus(17), '', 'mc-plus', 'Добавить шаг') : ''}</div>${s ? `<div class="mc-active-step"><span>Шаг ${current + 1} из ${lesson.steps.length} · ${esc(types[s.work_type || s.type]?.[0] || 'Работа')}</span>${readOnly ? '<span class="mc-mobile-readonly">Только чтение</span>' : button('stepActions', '⋯', current, 'mc-step-actions', 'Действия текущего шага')}</div>` : ''}</div>`;
+    const activeType = s?.work_type || s?.type;
+    const [activeLabel, activeIcon] = types[activeType] || ['Работа', icoBook];
+    const row = `<div class="mc-step-navigation">
+        <div class="mc-step-nav-heading"><strong>Шаги урока</strong><span>Шаг ${current + 1} из ${lesson.steps.length}</span></div>
+        <div class="mc-step-strip"><div class="mc-steps" role="group" aria-label="Шаги урока">${chips}</div>${!readOnly && lesson.steps.length < maxSteps ? button('picker', icoPlus(23), '', 'mc-plus', 'Добавить шаг') : ''}</div>
+        </div><div class="mc-active-step mc-type-${visualType(activeType)}"><span class="mc-step-kind">${activeIcon(16)}${esc(activeLabel)}</span>
+        ${readOnly ? '<span class="mc-mobile-readonly">Только чтение</span>' : button('stepActions', '⋯', current, 'mc-step-actions', 'Действия текущего шага')}</div>`;
     if (!s) return readOnly ? '<p>В уроке пока нет шагов.</p>' : `<div class="mc-empty-state"><h3>В уроке пока нет шагов</h3>${button('picker', icoPlus(16) + ' Добавить шаг', '', 'prof-btn-primary')}</div>`;
     if (s.type === 'text' || s.type === 'video' || s.type === 'broadcast') {
         if (readOnly) {
             const title = esc(s.payload.title || s.title || '');
             const body = s.type === 'text'
-                ? '<iframe class="mc-read-lecture" title="Материалы лекции" sandbox srcdoc="' + esc(s.payload.content || '') + '"></iframe>'
+                ? '<iframe class="mc-read-lecture" title="Материалы лекции" sandbox srcdoc="' + esc((lectureStyle ? `<link rel="stylesheet" href="${esc(lectureStyle)}">` : '') + (s.payload.content || '')) + '"></iframe>'
                 : '<p>' + esc(s.payload.description || '') + '</p><p>' + esc(s.payload.url || '') + '</p>';
             return row + '<h3>' + title + '</h3>' + body;
         }
@@ -126,7 +134,7 @@ export function builderView(c, lesson, index, compact, folded, config, dirty) {
         <button type="button" class="mc-tree-backdrop" data-cmd="treeToggle" aria-label="Закрыть структуру курса"></button>
         ${tree(c, lesson, compact, folded)}
         <article class="mc-editor">${c.open_warning ? `<p>${esc(c.open_warning)}</p>` : ''}
-        ${lesson ? editor(lesson, index, config.maxSteps, lessonReadOnly) : hasLessons ? `<div class="mc-empty-state"><h3>Выберите урок в структуре курса</h3>${button('treeToggle', 'Выбрать урок', '', 'mc-mobile-tree-toggle prof-btn-primary')}</div>` : `<div class="mc-empty-state"><h3>${c.modules.length ? 'В курсе пока нет уроков' : 'В курсе пока нет модулей'}</h3>${readOnly ? '' : c.modules.length
+        ${lesson ? editor(lesson, index, config.maxSteps, lessonReadOnly, config.lectureStyle) : hasLessons ? `<div class="mc-empty-state"><h3>Выберите урок в структуре курса</h3>${button('treeToggle', 'Выбрать урок', '', 'mc-mobile-tree-toggle prof-btn-primary')}</div>` : `<div class="mc-empty-state"><h3>${c.modules.length ? 'В курсе пока нет уроков' : 'В курсе пока нет модулей'}</h3>${readOnly ? '' : c.modules.length
             ? button('addLesson', icoPlus(16) + ' Добавить первый урок', 0, 'prof-btn-primary') : button('addModule', icoPlus(16) + ' Добавить первый модуль', '', 'prof-btn-primary')}</div>`}</article>
     </div>`;
 }

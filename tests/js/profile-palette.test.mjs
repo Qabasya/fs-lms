@@ -26,4 +26,10 @@ test('profile uses only Mantine palette literals, including common components', 
     assert.equal(palette.get('--mantine-color-red-8'), '#e03131');
     assert.equal(palette.get('--mantine-color-green-7'), '#37b24d');
     assert.equal(palette.get('--mantine-color-yellow-6'), '#fab005');
+
+    const lectureSource = fileURLToPath(new URL('../../src/scss/profile/lecture-content.scss', import.meta.url));
+    const lectureCss = postcss.parse(compile(lectureSource, { logger: Logger.silent }).css);
+    lectureCss.walkDecls('color', ({ value }) => {
+        assert.ok(value === 'inherit' || value === palette.get('--mantine-color-gray-8'), value);
+    });
 });

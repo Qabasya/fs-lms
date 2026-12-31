@@ -1,0 +1,8 @@
+// Лекция в изолированных документах TinyMCE и режима чтения.
+@use '../shared/tokens' as tokens;
+
+body,
+body pre,
+body code {
+  color: tokens.mantine('gray', 8);
+}

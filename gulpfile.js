@@ -29,6 +29,7 @@ const paths = {
         frontend: './src/scss/frontend/frontend.scss',
         common: './src/scss/common/common.scss',
         profile: './src/scss/profile/profile.scss',
+        lectureContent: './src/scss/profile/lecture-content.scss',
         player: './src/scss/player/player.scss',
         assessment: './src/scss/assessment/assessment.scss',
         kege: './src/scss/kege/kege.scss',
@@ -247,12 +248,12 @@ function stylesFrontend() {
 }
 
 function stylesProfile() {
-    return gulp.src(paths.scss.profile)
+    return gulp.src([paths.scss.profile, paths.scss.lectureContent])
         .pipe(guard())
         .pipe(sourcemaps.init())
         .pipe(sass())
         .pipe(postcss([fontScale(), autoprefixer(), cssnano()]))
-        .pipe(rename('profile.min.css'))
+        .pipe(rename({ suffix: '.min' }))
         .pipe(sourcemaps.write(paths.output.maps))
         .pipe(gulp.dest(paths.output.css));
 }
@@ -328,7 +329,7 @@ function imagesCopy() {
  * Вывод — во временный каталог (.scss-check, в .gitignore), реальные бандлы не трогаются.
  */
 function stylesCheck() {
-    return gulp.src([paths.scss.admin, paths.scss.frontend, paths.scss.common, paths.scss.profile, paths.scss.player, paths.scss.assessment, paths.scss.kege, paths.scss.fonts])
+    return gulp.src([paths.scss.admin, paths.scss.frontend, paths.scss.common, paths.scss.profile, paths.scss.lectureContent, paths.scss.player, paths.scss.assessment, paths.scss.kege, paths.scss.fonts])
         .pipe(sass({ includePaths: [paths.scss.common] }))
         .pipe(gulp.dest('./.scss-check'));
 }
