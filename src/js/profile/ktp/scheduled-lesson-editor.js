@@ -1,6 +1,5 @@
 import { esc, toast, closeCtxMenu } from '../utils.js';
 import { pickerButtonHtml, openOptionPicker } from '../picker.js';
-import { mountCourseBuilder } from '../methodist/builder.js';
 import { createApi } from '../api.js';
 
 let active = null;
@@ -19,7 +18,7 @@ export async function openScheduledLessonEditor({ api, config, groupId, courseId
     panel.setAttribute('aria-label', 'Новый урок из расписания');
     document.body.append(panel);
     active = { address: window.location.href };
-    let builder, assigned;
+    let builder, assigned, mountCourseBuilder;
     function close() {
         closeCtxMenu();
         builder?.dispose();
@@ -53,7 +52,11 @@ export async function openScheduledLessonEditor({ api, config, groupId, courseId
     }
     panel.innerHTML = '<p class="rev-loading">Загрузка…</p>';
     try {
-        const course = await api('getScheduledContext', params);
+        const [course, editor] = await Promise.all([
+            api('getScheduledContext', params),
+            import(/* webpackChunkName: "profile-course-builder" */ '../methodist/builder.js'),
+        ]);
+        mountCourseBuilder = editor.mountCourseBuilder;
         const modules = course.modules.map(m => ({ value: m.id, label: m.title }));
         let selected = modules[0];
         const drafts = (course.scheduled_drafts || []).map(d => '<button type="button" class="prof-btn" data-draft="' + Number(d.id) + '">' + esc(d.title + ' · ' + d.module) + '</button>').join('');

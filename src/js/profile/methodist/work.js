@@ -18,8 +18,11 @@ import { materialPreview } from './material-bank.js';
 export async function workPanel(options) {
     const { target, s, api, subject, templates, run, drawer, render, bank, attach } = options;
     const ref = Number(s.payload.ref);
-    const current = () => target.isConnected && Number(s.payload.ref) === ref;
+    const current = () => target.isConnected && !options.signal?.aborted && Number(s.payload.ref) === ref;
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (options.signal?.aborted) return;
+    options.signal?.addEventListener('abort', abort, { once: true });
     const timeout = setTimeout(() => controller.abort(), 15000);
     target.innerHTML = `<div role="status">${esc(s.title)} · Загрузка заданий…</div>`;
     let data;
@@ -41,6 +44,7 @@ export async function workPanel(options) {
         return;
     } finally {
         clearTimeout(timeout);
+        options.signal?.removeEventListener('abort', abort);
     }
     if (!current()) return;
     const tasks = data.tasks;
@@ -104,7 +108,7 @@ export async function workPanel(options) {
     });
     target.addEventListener('click', e => {
         const b = e.target.closest('[data-cmd]');
-        if (!b || !target.contains(b)) return;
+        if (!b || !target.contains(b) || !current() || options.isBusy?.()) return;
         if (b.dataset.cmd === 'copySharedWork' && canModify && s.shared) {
             run(async () => {
                 const copy = await api.copy('clone', { work_id: ref });
@@ -135,7 +139,7 @@ export async function workPanel(options) {
                 }
                 break;
             case 'taskEdit':
-                if (task) confirmPopover(b, 'Создать отдельную копию задания?', 'Продолжить').then(ok => { if (ok && current()) makeTask(task, true); });
+                if (task) confirmPopover(b, 'Создать отдельную копию задания?', 'Продолжить').then(ok => { if (ok && current() && !options.isBusy?.()) makeTask(task, true); });
                 break;
             case 'taskRemove':
                 if (task) confirmPopover(b, 'Убрать задание из работы?', 'Убрать', { danger: true }).then(ok => { if (ok && current()) run(() => saveItems(ids.filter(id => id !== Number(task.id)))); });

@@ -5,7 +5,7 @@ import { initFieldPickers, pickerButtonHtml, openOptionPicker } from './picker.j
 import { canHideMenu, orderedMenu, menuItemHtml, wireMenuEditor } from './menu-customization.js';
 import { persistHomeLayout } from './home-layout-preferences.js';
 import { createApi } from './api.js';
-import { mountCourseBuilder } from './methodist/builder.js';
+import { loadCourseBuilder } from './methodist/load-builder.js';
 import { getChildId } from './learner-child.js';
 import { esc, shortName, chipBg, chipHtml, subjectColorClass, closeGradePop, requestGradePopClose, closeCtxMenu, openCtxMenuRaw, toast } from './utils.js';
 import { icoHome, icoUsers, icoJournal, icoDocCheck, icoInbox, icoSwap, icoCalendarBoard, icoBook, icoStar, icoClock, icoCaret, icoGear, icoLogout, icoPencil } from '../common/icons.js';
@@ -72,7 +72,7 @@ function learnerScreen(name) {
 
 /* ── Screen registry: key → renderer ─────────────────────────────────── */
 const SCREENS = {
-    'course-builder': root => { builder = mountCourseBuilder(root, zones.methodist, closeMenuOnMobile, () => { lastProfileAddress = window.location.href; }); },
+    'course-builder': root => { builder = loadCourseBuilder(root, zones.methodist, closeMenuOnMobile, () => { lastProfileAddress = window.location.href; }); },
     'manage-print':       (root) => { cleanupManagePrint = mountManageOperational(root, zones.manage.print, 'print'); },
     'manage-home':        (root) => { cleanupManageHome = renderManageHome(root, zones.manage.settings); },
     'manage-users':       (root) => { cleanupManageUsers = mountManageUsers(root, { ...zones.manage.users, navigate: url => {

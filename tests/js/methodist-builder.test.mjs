@@ -12,6 +12,103 @@ import { lessonLibraryRow } from '../../src/js/profile/methodist/lesson-library.
 import { bankOrigins, bankBreadcrumb, bankOriginRef, bankFilterOptions, resetBankFilters, mountMethodistBank } from '../../src/js/profile/methodist/bank-catalog.js';
 import { lessonBank, lessonPreviewHtml } from '../../src/js/profile/methodist/lesson-bank.js';
 import { inlineEditor, destroyTiny, readInlineContent } from '../../src/js/admin/services/step-editors/inline-editor.js';
+import { mountCourseBuilder } from '../../src/js/profile/methodist/builder.js';
+import { loadCourseBuilder } from '../../src/js/profile/methodist/load-builder.js';
+
+test('lazy builder ignores abandoned routes and loads the latest destination only once', async () => {
+    let finish, loads = 0, active = true;
+    const calls = [];
+    const root = { classList: { contains: () => active } };
+    const controller = loadCourseBuilder(root, {}, () => {}, () => {}, () => {
+        loads++;
+        return new Promise(resolve => { finish = resolve; });
+    });
+    const module = { mountCourseBuilder: () => ({ route: (...args) => calls.push(args), canLeave: () => false }) };
+    assert.equal(loads, 0);
+    controller.route(1);
+    assert.equal(await controller.canLeave(), true);
+    active = false;
+    finish(module);
+    await Promise.resolve();
+    assert.deepEqual(calls, []);
+    active = true;
+    controller.route(2);
+    controller.route(3);
+    assert.equal(loads, 2);
+    finish(module);
+    await Promise.resolve();
+    assert.deepEqual(calls, [[3]]);
+    assert.equal(await controller.canLeave(), false);
+});
+
+test('lazy builder offers a retry after the module fails to load', async () => {
+    const retry = {};
+    const root = { classList: { contains: () => true }, querySelector: () => retry };
+    let attempts = 0, selected;
+    const controller = loadCourseBuilder(root, {}, () => {}, () => {}, async () => {
+        if (++attempts === 1) throw new Error('Offline');
+        return { mountCourseBuilder: () => ({ route: id => { selected = id; } }) };
+    });
+    controller.route(7);
+    await Promise.resolve();
+    assert.match(root.innerHTML, /Повторить загрузку/);
+    retry.onclick();
+    await Promise.resolve();
+    assert.equal(selected, 7);
+    assert.equal(attempts, 2);
+});
+
+test('builder serializes saves and retains changes received during an in-flight save', async t => {
+    const listeners = {};
+    const root = {
+        querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {},
+        addEventListener(name, callback) { listeners[name] = callback; }, removeEventListener() {},
+    };
+    globalThis.document = { querySelector: () => null, getElementById: () => null };
+    globalThis.window = { matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} };
+    t.after(() => { delete globalThis.document; delete globalThis.window; });
+    const calls = [];
+    let respond;
+    t.mock.method(globalThis, 'fetch', (_url, { body }) => {
+        calls.push(body);
+        return new Promise(resolve => { respond = (data, success = true) => resolve({ json: async () => ({ success, data }) }); });
+    });
+    const lesson = { id: 8, title: 'Урок', steps_revision: 'r1', steps: [{ key: 's1', type: 'text', payload: { title: '' } }] };
+    const builder = mountCourseBuilder(root, {
+        subjects: [], lesson: { actions: { save: 'save' } }, scheduledDraft: { start: '' }, maxSteps: 15,
+    }, () => {});
+    builder.openScheduled({ course: { id: 2, subject_key: 'math', title: 'Курс', modules: [{ title: 'Модуль', lessons: [lesson] }] } });
+    const edit = value => listeners.input({ target: { name: 'title', value, closest: () => true } });
+    edit('Первый текст');
+    const leaving = builder.canLeave();
+    assert.equal(await builder.canLeave(), false);
+    assert.equal(calls.length, 1);
+    edit('Новый текст');
+    respond({ count: 1, steps_revision: 'r2' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].get('steps[0][payload][title]'), 'Первый текст');
+    assert.equal(calls[1].get('steps[0][payload][title]'), 'Новый текст');
+    assert.equal(calls[1].get('expected_steps_revision'), 'r2');
+    respond({ count: 1, steps_revision: 'r3' });
+    assert.equal(await leaving, true);
+    assert.equal(await builder.canLeave(), true);
+    assert.equal(calls.length, 2);
+    edit('Повтор после сбоя');
+    const failed = builder.canLeave();
+    respond({ message: 'Не удалось сохранить' }, false);
+    assert.equal(await failed, false);
+    const retry = builder.canLeave();
+    assert.equal(calls[3].get('expected_steps_revision'), 'r3');
+    assert.equal(calls[3].get('steps[0][payload][title]'), 'Повтор после сбоя');
+    respond({ count: 1, steps_revision: 'r4' });
+    assert.equal(await retry, true);
+    lesson.steps.push({ key: 'work', type: 'work', payload: { ref: 0 }, draftWorkTitle: 'Незавершённая работа' });
+    assert.equal(await builder.canLeave(), false);
+    lesson.steps.at(-1).draftWorkTitle = '';
+    assert.equal(await builder.canLeave(), true);
+    builder.dispose();
+});
 
 test('methodist course list uses the same canonical links and collaborator labels on every screen', () => {
     const courses = [{ id: 8, title: '<ЕГЭ>', access_mode: 'view', author_name: 'Иванов' }, { id: 9, title: 'ОГЭ', access_mode: 'owner' }];
@@ -659,6 +756,21 @@ test('долгое чтение прерывается и оставляет п�
     await loading;
     assert.match(options.target.innerHTML, /Сервер долго не отвечает/);
     assert.match(options.target.innerHTML, /Повторить/);
+});
+
+test('leaving a work aborts its read without rendering an error or retry', async () => {
+    const navigation = new AbortController();
+    let requestSignal;
+    const options = workOptions((_action, _params, { signal }) => new Promise((resolve, reject) => {
+        requestSignal = signal;
+        signal.addEventListener('abort', () => reject(signal.reason));
+    }));
+    options.signal = navigation.signal;
+    const loading = workPanel(options);
+    navigation.abort();
+    await loading;
+    assert.equal(requestSignal.aborted, true);
+    assert.doesNotMatch(options.target.innerHTML, /Повторить|Не удалось/);
 });
 
 test('поздний успех или ошибка предыдущего шага не меняют открытую работу', async () => {

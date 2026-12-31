@@ -25,7 +25,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const tinyState = { id: null };
     let courses, course, lesson, index = 0, compact = false, treeOpen = false, busy = false, dirty = false;
     let routeId, generation = 0, libraryActive = false, disposeLibrary, externalHeader, runOrigin, drawerReturnFocus;
-    let renderedLesson, renderedStep;
+    let renderedLesson, renderedStep, editRevision = 0, workRead;
     const libraryStates = Object.fromEntries(['lesson', 'work', 'task'].map(kind => [kind, { subject: config.subjects[0]?.key, status: '', search: '', page: 1, course: '', lesson: '', work: '', type: '' }]));
     const step = () => lesson?.steps[index];
     const courseReadOnly = () => course?.access_mode === 'view';
@@ -36,6 +36,26 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     const error = err => toast(err.message || 'Не удалось сохранить изменения', 'error');
     const mobileMedia = window.matchMedia('(max-width: 760px)');
     const mobileTree = () => mobileMedia.matches;
+    const unfinishedWork = () => course?.modules.flatMap(m => m.lessons).find(l =>
+        l.steps.some(s => s.type === 'work' && !s.payload.ref && s.draftWorkTitle?.trim()));
+    function checkUnfinishedWork() {
+        const draft = unfinishedWork();
+        if (!draft) return true;
+        toast(`Урок «${draft.title}»: создайте работу или очистите её черновое название перед выходом.`, 'error');
+        return false;
+    }
+    function keepWorkTitles(tree) {
+        for (const module of tree.modules) {
+            const previousModule = course.modules.find(m => m.id === module.id);
+            for (const node of module.lessons) {
+                const old = previousModule?.lessons.find(l => l.id === node.id);
+                for (const s of node.steps) {
+                    const draft = old?.steps.find(previous => previous.key === s.key)?.draftWorkTitle;
+                    if (s.type === 'work' && !s.payload.ref && draft) s.draftWorkTitle = draft;
+                }
+            }
+        }
+    }
     const saveButton = () => externalHeader?.querySelector('[data-cmd=save]') || query('[data-cmd=save]');
     function saveLabel(label) {
         const b = saveButton();
@@ -100,6 +120,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                     courses = fresh;
                     if (!entry || entry.access_mode !== course.access_mode) {
                         const id = course.id;
+                        workRead?.abort();
                         destroyTiny(tinyState);
                         closeDrawer();
                         course = null;
@@ -138,14 +159,15 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     }
 
     function route(value, view, selected = 0, moduleId = '', stepKey = '') {
+        if (busy) return;
         routeId = Number(value);
         const wantsLibrary = view === 'lessons' || view === 'works';
         selected = Number(selected);
-        if (busy) return;
         run(async () => {
             await save();
             if (dirty) return;
             closeMenu();
+            workRead?.abort();
             destroyTiny(tinyState);
             closeDrawer();
             leaveLibrary();
@@ -237,24 +259,30 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (lessonReadOnly()) return;
         tinyState.flush?.();
         if (!dirty) return;
-        const steps = lesson.steps.map(({ key, type, payload, work_type }) => ({ key, type, payload, work_type }));
-        saveLabel('Сохраняю…');
-        let saved;
-        try {
-            saved = await api.lesson('save', { ...subject(), lesson_id: lesson.id, steps, expected_steps_revision: lesson.steps_revision });
-            if (saved.count !== steps.length) throw new Error('Число сохранённых шагов не совпало. Проверьте урок.');
-        } catch (err) {
-            saveLabel('Ошибка · Повторить');
-            throw err;
+        while (dirty) {
+            const revision = editRevision;
+            const steps = lesson.steps.map(({ key, type, payload, work_type }) => ({ key, type, payload, work_type }));
+            saveLabel('Сохраняю…');
+            let saved;
+            try {
+                saved = await api.lesson('save', { ...subject(), lesson_id: lesson.id, steps, expected_steps_revision: lesson.steps_revision });
+                if (saved.count !== steps.length) throw new Error('Число сохранённых шагов не совпало. Проверьте урок.');
+            } catch (err) {
+                saveLabel('Ошибка · Повторить');
+                throw err;
+            }
+            lesson.steps_revision = saved.steps_revision;
+            // Media/editor callbacks can change the lesson while a save is in flight.
+            tinyState.flush?.();
+            dirty = editRevision !== revision;
         }
-        lesson.steps_revision = saved.steps_revision;
-        dirty = false;
         saveLabel(config.scheduledDraft ? 'Сохранить черновик' : 'Сохранено');
     }
 
     function changed() {
         if (lessonReadOnly()) return;
         dirty = true;
+        editRevision++;
         saveLabel(config.scheduledDraft ? 'Сохранить черновик *' : 'Сохранить *');
     }
 
@@ -276,6 +304,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
 
     function render() {
         leaveLibrary();
+        workRead?.abort();
         if (!config.scheduledDraft) {
             setCourseUrl(course.id);
             const title = document.getElementById('profTbTitle');
@@ -353,8 +382,11 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         }, { grid: true });
         const target = query('[data-ref]');
         const restoreEditorScroll = () => { if (version === generation && query('.mc-editor')) query('.mc-editor').scrollTop = editorScroll; };
-        if (target) workPanel({ target, s, api, readOnly: lessonReadOnly(), subject: subject(), templates: config.taskTemplates[s.work_type || 'practice'], run, drawer, render, bank, attach })
-            .then(restoreEditorScroll).catch(err => { target.textContent = err.message; });
+        if (target) {
+            workRead = new AbortController();
+            workPanel({ target, s, api, readOnly: lessonReadOnly(), subject: subject(), templates: config.taskTemplates[s.work_type || 'practice'], run, drawer, render, bank, attach, signal: workRead.signal, isBusy: () => busy })
+                .then(restoreEditorScroll).catch(err => { if (target.isConnected) target.textContent = err.message; });
+        }
         else restoreEditorScroll();
     }
 
@@ -419,12 +451,19 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (!course && !libraryActive) renderEmptyCourseList();
         let selected = config.subjects[0];
         if (!selected) return toast('Нет активных предметов', 'error');
+        let createdId;
         const form = drawer('Создать курс', button('subject', esc(selected.name))+field('name','Название курса'), 'Создать черновик', async data => {
             const title = required(data);
-            const { id } = await api.course('create', { subject_key: selected.key, title });
-            courses.unshift({ id, title, subject: selected.key, status: 'draft', access_mode: 'owner' });
-            sidebar();
-            await open(id);
+            if (!createdId) {
+                const { id } = await api.course('create', { subject_key: selected.key, title });
+                createdId = id;
+                courses.unshift({ id, title, subject: selected.key, status: 'draft', access_mode: 'owner' });
+                sidebar();
+                form.elements.name.readOnly = true;
+                form.querySelector('[data-cmd="subject"]').disabled = true;
+                form.querySelector('[type="submit"]').textContent = 'Открыть созданный курс';
+            }
+            await open(createdId);
         });
         const b = form.querySelector('[data-cmd="subject"]');
         b.onclick = () => openOptionPicker(b, config.subjects.map(x => ({ value: x.key, label: x.name })), selected.key, key => {
@@ -444,6 +483,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         const currentStepKey = step()?.key;
         const tree = await api.course('getTree', { course_id: course.id });
         destroyTiny(tinyState);
+        keepWorkTitles(tree);
         course = tree;
         dirty = false;
         lesson = tree.modules.flatMap(m => m.lessons).find(l => l.id === selected) || tree.modules.flatMap(m => m.lessons)[0];
@@ -531,6 +571,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         });
         if (forLesson) return;
         form.hasUnsavedSettings = () => Object.keys(patchFor(new FormData(form), 'basic')).length > 2 || Object.keys(patchFor(new FormData(form), 'access')).length > 2;
+        const initializedTabs = new Set();
         const syncTabs = () => {
             form.querySelectorAll('[data-settings-tab]').forEach(button => {
                 const active = button.dataset.settingsTab === tab;
@@ -539,6 +580,15 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             });
             form.querySelectorAll('[data-settings-panel]').forEach(panel => { panel.hidden = panel.dataset.settingsPanel !== tab; });
             form.querySelector('button[type=submit]').hidden = tab !== 'basic' && (tab !== 'access' || !canAccess);
+            if (initializedTabs.has(tab)) return;
+            initializedTabs.add(tab);
+            if (tab === 'collaborators' && config.course.actions.getCollaborators) {
+                mountCollaborators(form.querySelector('[data-collaborators]'), course, api.course);
+            }
+            if (tab === 'groups') {
+                const assignment = form.querySelector('[data-assignment]');
+                if (assignment) mountAssignmentPanel(assignment, { course, groups: config.assignmentGroups || [], api: assignmentApi, run });
+            }
         };
         form.querySelectorAll('[data-settings-tab]').forEach(button => button.onclick = async () => {
             if (button.dataset.settingsTab === tab) return;
@@ -565,10 +615,6 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         refresh.onclick = async () => {
             if (await confirmPopover(refresh, 'Обновить настройки? Несохранённые изменения формы будут потеряны.', 'Обновить') && form.isConnected) run(reloadCourseSettings);
         };
-        const collaborators = form.querySelector('[data-collaborators]');
-        if (collaborators && config.course.actions.getCollaborators) mountCollaborators(collaborators, course, api.course);
-        const assignment = form.querySelector('[data-assignment]');
-        if (assignment && !course.online_source_id) mountAssignmentPanel(assignment, { course, groups: config.assignmentGroups || [], api: assignmentApi, run });
         const image = form.querySelector('[data-cover-preview]');
         const pick = form.querySelector('[data-cmd="pickCover"]');
         const clear = form.querySelector('[data-cmd="clearCover"]');
@@ -662,6 +708,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                 const tree = await api.course('getTree', { course_id: course.id });
                 const selected = tree.modules.flatMap(m => m.lessons).find(l => l.id === lesson.id);
                 if (!selected) throw new Error('Импортированный урок не найден в дереве');
+                keepWorkTitles(tree);
                 course = tree;
                 lesson = selected;
             } catch (err) {
@@ -741,7 +788,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     });
     function handleClick(e, action = null) {
         const b = e.target.closest('[data-cmd]');
-        if (!b || busy) return;
+        if (!b) return;
+        if (busy) { e.preventDefault(); return; }
         const cmd = action || b.dataset.cmd;
         const n = action === 'remove' ? index : Number(b.dataset.value);
         if (cmd === 'treeToggle') {
@@ -759,6 +807,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             return;
         }
         if (cmd === 'createOnline') {
+            if (!checkUnfinishedWork()) return;
             run(async () => {
                 await save();
                 const source = course;
@@ -777,6 +826,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             return;
         }
         if (cmd === 'copyLessons') {
+            if (!checkUnfinishedWork()) return;
             run(async () => {
                 await save();
                 mountCopyLessons({ source: course, courses, api: api.course, drawer, subjects: config.subjects, onCreated: item => {
@@ -788,7 +838,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (courseReadOnly() && !['step','lesson','compact','fold','settings','reloadCourse','preview','dismiss','expandDrawer','new','retry'].includes(cmd)) return;
         if (lessonReadOnly() && ['save','picker','remove','stepActions','bank','createWork','lessonSettings'].includes(cmd)) return;
         if (cmd === 'scheduleBack' || cmd === 'scheduleFinish' || cmd === 'schedulePublish') {
-            if (!config.scheduledDraft) return;
+            if (!config.scheduledDraft || !checkUnfinishedWork()) return;
             run(async () => {
                 await save();
                 if (cmd === 'scheduleBack') config.scheduledDraft.close();
@@ -922,7 +972,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (cmd === 'dismiss') {
             const form = query('.mc-drawer');
             if (form && (form.hasUnsavedSettings?.() ?? form.hasUnsavedContent?.())) {
-                confirmPopover(b, 'Закрыть редактор без сохранения?', 'Закрыть').then(ok => { if (ok && form.isConnected) closeDrawer(); });
+                confirmPopover(b, 'Закрыть редактор без сохранения?', 'Закрыть').then(ok => { if (ok && !busy && form.isConnected) closeDrawer(); });
             } else closeDrawer();
             return;
         }
@@ -978,6 +1028,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             return;
         }
         if (!['save','new','settings','lessonSettings','addModule','editModule','addSection','editSection','lesson','bank','createWork'].includes(cmd)) return;
+        if (cmd === 'new' && !checkUnfinishedWork()) return;
         run(async () => {
             await save();
             if (cmd === 'new') createForm();
@@ -1004,7 +1055,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     root.addEventListener('click', handleClick);
     const beforeUnload = e => {
         tinyState.flush?.();
-        if (dirty || busy || query('.mc-drawer button[type="submit"]')) {
+        if (dirty || busy || unfinishedWork() || query('.mc-drawer button[type="submit"]')) {
             e.preventDefault();
             e.returnValue = '';
         }
@@ -1019,9 +1070,12 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             toast('Сохраните или закройте открытый редактор', 'error');
             return false;
         }
+        if (!checkUnfinishedWork()) return false;
         await run(save);
         if (dirty) return false;
         closeDrawer();
+        workRead?.abort();
+        leaveLibrary();
         return true;
     }
 
@@ -1032,6 +1086,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         render();
     }
     function dispose() {
+        workRead?.abort();
+        root.removeEventListener('click', handleClick);
         window.removeEventListener('beforeunload', beforeUnload);
         mobileMedia.removeEventListener?.('change', syncTree);
         clearHeader();

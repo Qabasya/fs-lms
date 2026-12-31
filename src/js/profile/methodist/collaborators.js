@@ -9,7 +9,7 @@ export const collaboratorModes = [
 ];
 
 export function mountCollaborators(panel, course, api) {
-    let model, results = [], selected = null, mode = 'view', version = 0, timer, busy = false;
+    let model, results = [], selected = null, mode = 'view', version = 0, timer, busy = false, searchRead;
     const params = { course_id: course.id };
     panel.innerHTML = '<h4>Соавторы</h4><div data-collaborator-list>Загрузка соавторов…</div>'
         + '<div data-collaborator-add hidden>'
@@ -70,7 +70,7 @@ export function mountCollaborators(panel, course, api) {
     }
 
     async function change(id, nextMode) {
-        if (busy) return;
+        if (busy || !panel.isConnected) return;
         busy = true;
         status.textContent = 'Сохранение…';
         syncAdd();
@@ -93,10 +93,12 @@ export function mountCollaborators(panel, course, api) {
 
     async function loadSearch() {
         const serial = ++version;
+        searchRead?.abort();
+        searchRead = new AbortController();
         pickerStatus.textContent = 'Поиск…';
         select.disabled = true;
         try {
-            const data = await api('searchCollaborators', { ...params, search: search.value.trim() });
+            const data = await api('searchCollaborators', { ...params, search: search.value.trim() }, { signal: searchRead.signal });
             if (!panel.isConnected || serial !== version) return;
             results = data.users;
             pickerStatus.textContent = results.length ? '' : 'Подходящих сотрудников нет. Нужна действующая роль методиста.';
@@ -112,6 +114,7 @@ export function mountCollaborators(panel, course, api) {
     search.oninput = () => {
         selected = null;
         version++;
+        searchRead?.abort();
         clearTimeout(timer);
         syncAdd();
         timer = setTimeout(loadSearch, 200);
@@ -122,7 +125,7 @@ export function mountCollaborators(panel, course, api) {
     }, { keyboard: true });
     modeButton.onclick = () => openOptionPicker(modeButton, collaboratorModes, mode, value => { mode = value; syncAdd(); }, { keyboard: true });
     grant.onclick = () => selected && change(selected.id, mode);
-    panel.closest('form')?.addEventListener('mc:close', () => { version++; clearTimeout(timer); });
+    panel.closest('form')?.addEventListener('mc:close', () => { version++; clearTimeout(timer); searchRead?.abort(); });
     async function load() {
         try {
             const data = await api('getCollaborators', params);
