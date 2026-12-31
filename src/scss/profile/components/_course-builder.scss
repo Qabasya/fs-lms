@@ -77,7 +77,21 @@
   button span { min-width: 0; white-space: normal; overflow-wrap: anywhere; flex: 1; text-align: left; }
   button small { color: var(--muted-2); flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .mc-tools { font-size: 12px; }
-  .mc-module-title, .mc-lessons button { border-color: transparent; background: transparent; padding: 5px 6px; }
+
+  .mc-module-title, .mc-lessons button {
+    height: auto;
+    min-height: 34px;
+    border-color: transparent;
+    background: transparent;
+    padding: 5px 6px;
+
+    > span:not(.mc-module-caret) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+    }
+  }
   .mc-module-title:hover, .mc-lessons button:hover { background: var(--surface-2); }
   .mc-module-actions, .mc-add-lesson { border-color: transparent; padding: 4px; background: transparent; }
   .mc-module > .mc-row { gap: tokens.$spacing-xs; }
@@ -99,7 +113,9 @@
     .mc-tools,
     .mc-add-lesson,
     .mc-module-caret,
-    button span { display: none; }
+    button span,
+    .mc-module-title > span:not(.mc-module-caret),
+    .mc-lessons button > span:not(.mc-module-caret) { display: none; }
     .mc-lessons { padding: 0; margin: 0; border: 0; }
     .mc-module-actions { min-width: 20px; padding: 2px; }
 

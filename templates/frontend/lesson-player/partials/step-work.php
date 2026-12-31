@@ -184,7 +184,9 @@ $work_meta_line = sprintf(
 						<?php else : ?>
 						<span class="wnote">
 							<?php
-							if ( 'file_only' === ( $work_task['widget_data']['type'] ?? '' ) ) {
+							if ( $is_preview ) {
+								esc_html_e( 'Пробный ответ не сохраняется.', 'fs-lms' );
+							} elseif ( 'file_only' === ( $work_task['widget_data']['type'] ?? '' ) ) {
 								esc_html_e( 'Файл отправится преподавателю при завершении работы.', 'fs-lms' );
 							} elseif ( $work_task_checkable && (int) ( $render['checks_max'] ?? 0 ) > 0 ) {
 								echo esc_html(

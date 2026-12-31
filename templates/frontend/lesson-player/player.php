@@ -88,6 +88,8 @@ $lesson_pct  = $steps_total > 0 ? (int) round( $steps_done / $steps_total * 100 
 // в кабинет: материалы урока ему закрыты.
 if ( $locked_parent ) {
 	$back_url = $profile_url;
+} elseif ( $can_edit ) {
+	$back_url = add_query_arg( array( 'zone' => 'methodist', 'screen' => 'course-builder', 'course' => $course_id, 'lesson' => (int) $view['lesson_id'] ), $profile_url );
 } elseif ( $is_teacher || $is_preview ) {
 	$back_url = add_query_arg( array_filter( array( 'screen' => 'teacher-courses', 'course' => $course_id ) ), $profile_url );
 } else {
@@ -204,17 +206,16 @@ $next_url    = null !== $next_lesson
 						// Ручное задание сдавать нечем — как инлайн-шаг, оно засчитывается при открытии (core.js).
 
 						// Кнопка «Редактировать» (Фаза 5, #15-E) — только в preview для роли с
-						// правом редактирования курса. Ссылочные шаги (task/work/assessment) —
-						// по ref (post id, как и раньше); text/video — по стабильному step.key.
+						// правом редактирования курса. Открываем конкретный шаг в кабинете методиста.
 						$edit_url = '';
 						if ( $can_edit ) {
-							$ref      = (int) ( $step['render']['ref'] ?? 0 );
-							$edit_url = admin_url( sprintf(
-								'admin.php?page=fs_lms_course_builder&course=%d&lesson=%d%s',
-								(int) ( $view['course_id'] ?? 0 ),
-								(int) $view['lesson_id'],
-								$ref > 0 ? '&step_ref=' . $ref : '&step_key=' . rawurlencode( $step['key'] )
-							) );
+							$edit_url = add_query_arg( array(
+								'zone'   => 'methodist',
+								'screen' => 'course-builder',
+								'course' => $course_id,
+								'lesson' => (int) $view['lesson_id'],
+								'step'   => $step['key'],
+							), $profile_url );
 						}
 						?>
 						<section
@@ -257,7 +258,7 @@ $next_url    = null !== $next_lesson
 				<div class="lesson-end" id="fsLessonEnd" hidden>
 					<div class="le-t"><?php esc_html_e( 'Это последний шаг урока', 'fs-lms' ); ?></div>
 					<div class="le-actions">
-						<a class="b b-pri" href="<?php echo esc_url( $back_url ); ?>">
+						<a class="b b-pri" data-player-back href="<?php echo esc_url( $back_url ); ?>">
 							<?php echo Icon::Back->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 							<?php echo $is_teacher || $is_preview ? esc_html__( 'Вернуться к курсу', 'fs-lms' ) : esc_html__( 'К моим урокам', 'fs-lms' ); ?>
 						</a>

@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 
 class WorkPointsTemplateTest extends TestCase {
 
-	private function render( array $overrides = array() ): string {
+	private function render( array $overrides = array(), bool $is_preview = false ): string {
 		$render = $overrides + array(
 			'work_found' => true, 'ref' => 55, 'title' => 'Работа',
 			'work_type' => 'independent', 'work_type_label' => 'Самостоятельная работа',
@@ -21,7 +21,6 @@ class WorkPointsTemplateTest extends TestCase {
 				array( 'task_id' => 72, 'title' => 'Вторая задача', 'max_score' => 5, 'auto_grade' => false, 'template' => 'text_task', 'widget_data' => array() ),
 			),
 		);
-		$is_preview = false;
 		$is_teacher_view = false;
 		$edit_url = '';
 		ob_start();
@@ -45,6 +44,14 @@ class WorkPointsTemplateTest extends TestCase {
 		$xpath = new DOMXPath( $document );
 		self::assertCount( 2, $xpath->query( '//div[@class="th"]/span[@data-practice-badge][@hidden]/following-sibling::*[1][@data-task-points]' ) );
 		self::assertCount( 2, $xpath->query( '//div[@class="practice-task-actions"]/button[@data-practice-submit][@disabled][not(@hidden)]' ) );
+	}
+
+	public function test_preview_does_not_promise_saved_answers_or_teacher_review(): void {
+		$html = $this->render( array(), true );
+		self::assertStringContainsString( 'Пробный ответ не сохраняется.', $html );
+		self::assertStringNotContainsString( 'Ответ сохраняется автоматически', $html );
+		self::assertStringNotContainsString( 'Развёрнутый ответ оценивает преподаватель', $html );
+		self::assertStringContainsString( 'Ответ сохраняется автоматически', $this->render() );
 	}
 
 	public function test_student_sees_both_oge_13_conditions_in_work(): void {

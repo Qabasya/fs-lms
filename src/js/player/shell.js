@@ -55,6 +55,9 @@ function initBack() {
 
 	const referrer = document.referrer;
 	link.href = profileReturnUrl( { referrer, profileUrl, stored, fallback: link.href } );
+	document.querySelectorAll( '.wb-back, [data-player-back]' ).forEach( ( back ) => {
+		back.href = link.href;
+	} );
 	if ( profileReferrer( referrer, profileUrl ) ) {
 		try { window.sessionStorage.setItem( BACK_STORAGE_KEY, link.href ); } catch ( e ) { /* хранилище закрыто */ }
 	}
