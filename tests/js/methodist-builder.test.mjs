@@ -753,6 +753,8 @@ test('долгое чтение прерывается и оставляет п�
     const loading = workPanel(options);
     assert.match(options.target.innerHTML, /Загрузка заданий/);
     t.mock.timers.tick(15000);
+    assert.match(options.target.innerHTML, /Загрузка заданий/);
+    t.mock.timers.tick(30000);
     await loading;
     assert.match(options.target.innerHTML, /Сервер долго не отвечает/);
     assert.match(options.target.innerHTML, /Повторить/);

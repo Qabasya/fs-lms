@@ -23,7 +23,7 @@ export async function workPanel(options) {
     const abort = () => controller.abort();
     if (options.signal?.aborted) return;
     options.signal?.addEventListener('abort', abort, { once: true });
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
     target.innerHTML = `<div role="status">${esc(s.title)} · Загрузка заданий…</div>`;
     let data;
     try {
