@@ -37,6 +37,8 @@ class PassedWorksServiceTest extends TestCase {
 	private WorkManager&\PHPUnit\Framework\MockObject\MockObject $works;
 	private WorkMarksService&\PHPUnit\Framework\MockObject\MockObject $marks;
 	private PassedWorksService $service;
+	private bool $canWrite = true;
+	private array $writeChecks = array();
 	private ContinuationWorkProgressService $continuations;
 
 	protected function setUp(): void {
@@ -79,6 +81,12 @@ class PassedWorksServiceTest extends TestCase {
 			(object) array( 'studentPersonId' => 11, 'snapshotLastName' => 'Петров', 'snapshotFirstName' => 'Пётр' ),
 		) );
 
+		$guard = $this->createMock( \Inc\Services\Course\GroupAccessGuard::class );
+		$guard->method( 'canWriteJournal' )->willReturnCallback( function ( int $groupId, int $userId, bool $teacherView ): bool {
+			$this->writeChecks[] = array( $groupId, $userId, $teacherView );
+			return $this->canWrite;
+		} );
+
 		$this->service = new PassedWorksService(
 			$this->teacherGroups,
 			$groups,
@@ -95,6 +103,7 @@ class PassedWorksServiceTest extends TestCase {
 			$this->createStub( \Inc\Managers\Wp\PostManager::class ),
 			$this->createStub( \Inc\Repositories\WPDBRepositories\AttendanceRepository::class ),
 			$this->createStub( \Inc\Services\Assessment\TaskPreviewService::class ),
+			$guard,
 		);
 	}
 
@@ -698,6 +707,29 @@ class PassedWorksServiceTest extends TestCase {
 		$this->submissionService->expects( $this->once() )->method( 'creditWork' )->with( 11, 5, 3, 7 )->willReturn( true );
 
 		self::assertSame( 1, $this->service->credit( 5, 3, array(), 7, false ) );
+	}
+
+	public function test_read_only_teacher_can_view_students_but_not_credit_or_revoke(): void {
+		$this->canWrite = false;
+		$this->groupLessons->method( 'find' )->willReturn( $this->row() );
+		$this->deadlines->method( 'assignedWorks' )->willReturn( array( $this->work() ) );
+		$this->submissionService->expects( $this->never() )->method( 'creditWork' );
+		$this->submissionService->expects( $this->never() )->method( 'revokeWorkCredit' );
+
+		$students = $this->service->students( 5, 3, 7, false );
+		self::assertCount( 2, $students );
+		self::assertSame( array( false, false ), array_column( $students, 'can_write' ) );
+		self::assertNull( $this->service->credit( 5, 3, array(), 7, false ) );
+		self::assertNull( $this->service->uncredit( 5, 3, 10, 7, false ) );
+		self::assertSame( array_fill( 0, 3, array( 1, 7, true ) ), $this->writeChecks );
+	}
+
+	public function test_office_credit_uses_office_write_scope(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->row() );
+		$this->deadlines->method( 'assignedWorks' )->willReturn( array( $this->work() ) );
+		$this->submissionService->expects( $this->once() )->method( 'creditWork' )->with( 10, 5, 3, 7 )->willReturn( true );
+		self::assertSame( 1, $this->service->credit( 5, 3, array( 10 ), 7, true ) );
+		self::assertSame( array( array( 1, 7, false ) ), $this->writeChecks );
 	}
 
 	public function test_credit_is_denied_for_group_outside_access(): void {

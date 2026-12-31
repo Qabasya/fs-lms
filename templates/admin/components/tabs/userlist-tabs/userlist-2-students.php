@@ -230,7 +230,7 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 					$contractParts[] = $record->contractNo ?? '—';
 
 					if ( ! $record->isTrial && isset( $transferGroups[ $groupId ] ) ) {
-						$transferRecords[] = array( 'id' => $record->id, 'group' => $groupId, 'subject' => $group->subject_key, 'name' => $groupTitle );
+						$transferRecords[] = array( 'id' => $record->id, 'group' => $groupId, 'subject' => $group->subject_key, 'name' => $groupTitle, 'shared' => ! empty( $group->is_shared ) );
 					}
 
 					$enrollmentsList[] = array(
@@ -380,7 +380,7 @@ $sortUrl    = add_query_arg( $activeFilters, $baseUrl );
 				<select id="fs-transfer-to" name="group_id" required>
 					<option value="">Выберите группу</option>
 					<?php foreach ( $transferGroups as $group ) : ?>
-						<option value="<?php echo esc_attr( (string) $group->id ); ?>" data-subject="<?php echo esc_attr( $group->subject_key ); ?>">
+						<option value="<?php echo esc_attr( (string) $group->id ); ?>" data-subject="<?php echo esc_attr( $group->subject_key ); ?>" data-shared="<?php echo ! empty( $group->is_shared ) ? '1' : '0'; ?>">
 							<?php echo esc_html( $group->name . ' · ' . $group->academic_period_id ); ?>
 						</option>
 					<?php endforeach; ?>

@@ -23,6 +23,7 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Access\UserRole;
 use Inc\Managers\Person\UserManager;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
+use Inc\Services\Course\TeacherSubjectsService;
 
 /**
  * Администратор платформы управляет проведениями, преподаватель — назначенными сеансами.
@@ -72,11 +73,11 @@ class ExamAccessGuard {
 
 	/** Предметы назначенных сеансов доступны и после смены групп преподавателя. */
 	public function assignedSubjectKeys( int $userId ): array {
-		return $this->canConductOwn( $userId ) ? $this->sessions->assignedSubjectKeys( $userId ) : array();
+		return $this->canConductOwn( $userId ) ? TeacherSubjectsService::filterKeys( $userId, $this->sessions->assignedSubjectKeys( $userId ) ) : array();
 	}
 
 	public function canConductSession( int $userId, ExamSessionDTO $session, ExamEventDTO $event, bool $teacherView = false ): bool {
-		if ( $session->eventId !== $event->id ) {
+		if ( $session->eventId !== $event->id || ! TeacherSubjectsService::allowsSubject( $userId, $event->subjectKey ) ) {
 			return false;
 		}
 		if ( ! $teacherView && $this->isExamAdministrator( $userId ) ) {
@@ -89,56 +90,67 @@ class ExamAccessGuard {
 			&& ExamSessionStatus::Cancelled->value !== $session->status;
 	}
 
-	public function canConductGuestSession( int $userId, ExamSessionDTO $session, ExamEventDTO $event ): bool {
-		return user_can( $userId, Capability::ManageExamGuests->value ) && $this->canConductSession( $userId, $session, $event );
+	public function canConductGuestSession( int $userId, ExamSessionDTO $session, ExamEventDTO $event, bool $teacherView = false ): bool {
+		return user_can( $userId, Capability::ManageExamGuests->value ) && $this->canConductSession( $userId, $session, $event, $teacherView );
 	}
 
-	public function canConductGuestParticipation( int $userId, ExamParticipationDTO $participation, ExamEventDTO $event ): bool {
-		return user_can( $userId, Capability::ManageExamGuests->value ) && $this->canConductParticipation( $userId, $participation, $event );
+	public function canConductGuestParticipation( int $userId, ExamParticipationDTO $participation, ExamEventDTO $event, bool $teacherView = false ): bool {
+		return user_can( $userId, Capability::ManageExamGuests->value ) && $this->canConductParticipation( $userId, $participation, $event, false, $teacherView );
 	}
 
-	public function canConductRegistration( int $userId, ExamRegistrationDTO $registration, ExamEventDTO $event, bool $lock = false ): bool {
+	public function canConductRegistration( int $userId, ExamRegistrationDTO $registration, ExamEventDTO $event, bool $lock = false, bool $teacherView = false ): bool {
 		$session = $lock ? $this->sessions->findForUpdate( $registration->sessionId ) : $this->sessions->find( $registration->sessionId );
-		return null !== $session && $this->canConductSession( $userId, $session, $event );
+		return null !== $session && $this->canConductSession( $userId, $session, $event, $teacherView );
 	}
 
 	/** Сеанс попытки определяется по её выданной записи, а не по текущему владельцу проведения. */
-	public function canConductAttempt( int $userId, AttemptDTO $attempt, ExamParticipationDTO $participation, ExamEventDTO $event, bool $lock = false ): bool {
+	public function canConductAttempt( int $userId, AttemptDTO $attempt, ExamParticipationDTO $participation, ExamEventDTO $event, bool $lock = false, bool $teacherView = false ): bool {
 		if ( $attempt->examParticipationId !== $participation->id || $participation->eventId !== $event->id ) {
 			return false;
 		}
 		$registrationId = $attempt->examRegistrationId ?? ( $participation->currentAttemptId === $attempt->id ? $participation->activeRegistrationId : null );
 		if ( null === $registrationId ) {
 			// Старые результаты без привязки к записи остаются доступны администратору.
-			return $this->isExamAdministrator( $userId );
+			return ! $teacherView && $this->isExamAdministrator( $userId );
 		}
 		$registration = $this->registrations->find( $registrationId );
 		return null !== $registration && $registration->participationId === $participation->id
-			&& $this->canConductRegistration( $userId, $registration, $event, $lock );
+			&& $this->canConductRegistration( $userId, $registration, $event, $lock, $teacherView );
 	}
 
-	public function canConductParticipation( int $userId, ExamParticipationDTO $participation, ExamEventDTO $event, bool $lock = false ): bool {
+	public function canConductParticipation( int $userId, ExamParticipationDTO $participation, ExamEventDTO $event, bool $lock = false, bool $teacherView = false ): bool {
 		if ( $participation->eventId !== $event->id ) {
 			return false;
 		}
 		if ( null !== $participation->currentAttemptId ) {
 			$attempt = $this->attempts->find( $participation->currentAttemptId );
-			return null !== $attempt && $this->canConductAttempt( $userId, $attempt, $participation, $event, $lock );
+			return null !== $attempt && $this->canConductAttempt( $userId, $attempt, $participation, $event, $lock, $teacherView );
 		}
 		$registration = null !== $participation->activeRegistrationId ? $this->registrations->find( $participation->activeRegistrationId ) : null;
 		return null !== $registration && $registration->participationId === $participation->id
-			? $this->canConductRegistration( $userId, $registration, $event, $lock )
-			: $this->isExamAdministrator( $userId );
+			? $this->canConductRegistration( $userId, $registration, $event, $lock, $teacherView )
+			: ! $teacherView && $this->isExamAdministrator( $userId );
 	}
 
 	/** Новый ответственный — действующий преподаватель этого направления. */
 	public function canBeResponsible( int $userId, string $subjectKey ): bool {
-		return null !== $this->activeTeacher( $userId ) && in_array( $subjectKey, $this->subjectKeysFor( $userId ), true );
+		return null !== $this->activeTeacher( $userId ) && ( TeacherSubjectsService::enforcementEnabled()
+			? TeacherSubjectsService::allowsSubject( $userId, $subjectKey )
+			: in_array( $subjectKey, $this->subjectKeysFor( $userId ), true ) );
 	}
 
 	/** @return list<array{id:int,name:string}> */
 	public function responsibleChoices( string $subjectKey ): array {
 		$choices = array();
+		if ( TeacherSubjectsService::enforcementEnabled() ) {
+			foreach ( get_users( array( 'role__in' => array( UserRole::FSTeacher->value, 'administrator' ) ) ) as $user ) {
+				if ( $this->canBeResponsible( (int) $user->ID, $subjectKey ) ) {
+					$choices[ $user->ID ] = array( 'id' => (int) $user->ID, 'name' => $user->display_name ?: $user->user_login );
+				}
+			}
+			uasort( $choices, static fn( array $a, array $b ): int => strcmp( $a['name'], $b['name'] ) );
+			return array_values( $choices );
+		}
 		foreach ( $this->groups->findBySubjectKey( $subjectKey ) as $group ) {
 			$id = (int) ( $group->teacher_id ?? 0 );
 			if ( $id <= 0 || ! empty( $group->deleted_at ) || isset( $choices[ $id ] ) ) {
@@ -187,7 +199,7 @@ class ExamAccessGuard {
 
 		$keys = array_keys( $subjects );
 		sort( $keys );
-		return $keys;
+		return TeacherSubjectsService::filterKeys( $userId, $keys );
 	}
 
 	/**
@@ -239,7 +251,7 @@ class ExamAccessGuard {
 		$examSubjects = array_values( array_filter( $allSubjectKeys, fn ( string $key ): bool => $this->formats->supportsSubject( $key ) ) );
 
 		if ( $this->isGlobal( $userId ) || $this->canViewAnonymousStats( $userId ) ) {
-			return $examSubjects;
+			return TeacherSubjectsService::filterKeys( $userId, $examSubjects );
 		}
 
 		return $this->assignedSubjectKeys( $userId );

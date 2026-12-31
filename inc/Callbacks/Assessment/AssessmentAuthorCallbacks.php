@@ -195,6 +195,7 @@ class AssessmentAuthorCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorAssessment, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' ) ?: 'Новая задача';
 		$id          = $this->authoringService->createPrivateTaskDraft( $subject_key, $title );
 

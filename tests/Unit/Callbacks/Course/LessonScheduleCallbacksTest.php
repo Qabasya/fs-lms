@@ -38,6 +38,15 @@ class LessonScheduleCallbacksTest extends TestCase {
 		$this->cb = new LessonScheduleCallbacks( $this->schedule, $this->calendar, $this->program, $this->guard );
 	}
 
+	public function test_teacher_calendar_does_not_inherit_planning_access(): void {
+		$this->guard->expects( $this->once() )->method( 'canTeachGroup' )->with( 5, $this->anything(), true )->willReturn( false );
+		$this->guard->expects( $this->never() )->method( 'canPlanGroup' );
+		$this->calendar->expects( $this->never() )->method( 'getCalendar' );
+		$_POST = array( 'group_id' => '5', 'teacher_view' => '1' );
+
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupCalendar() )->success );
+	}
+
 	public function test_bulk_scheduling_actions_are_not_available(): void {
 		self::assertFalse( method_exists( $this->cb, 'ajaxReflowSchedule' ) );
 		self::assertFalse( method_exists( $this->cb, 'ajaxUnscheduleGroup' ) );

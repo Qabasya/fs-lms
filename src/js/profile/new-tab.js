@@ -19,6 +19,7 @@ const INNER_CONTROLS = 'button, a, input, select, textarea, label';
 export function hrefOf(el) {
     if (el.dataset.href) { return el.dataset.href; }
     if (el.dataset.url) { return el.dataset.url; }
+    if (el.href && el.matches('a[href]')) { return el.href; }
     // Сайдбар: адрес совпадает с глубокой ссылкой, которую app.js разбирает при загрузке (экран / ?gid / ?course).
     if (el.matches('.prof-nav-item[data-go]')) { return profileUrl({ screen: el.dataset.go }); }
     if (el.matches('.prof-group-item[data-grp]')) { return profileUrl({ screen: 'groups', gid: el.dataset.grp }); }
@@ -38,6 +39,12 @@ export function hrefOf(el) {
         return profileUrl({ screen, attempt: el.dataset.srcId });
     }
     if ('submission' === el.dataset.srcType && ['works', 'summary', 'activity'].includes(screen)) {
+        const current = new URL(window.location.href);
+        if (current.searchParams.get('screen') === screen && current.searchParams.has('group_tab') && current.searchParams.has('gid')) {
+            current.searchParams.delete('attempt');
+            current.searchParams.set('submission', el.dataset.srcId);
+            return current.href;
+        }
         return profileUrl({ screen, submission: el.dataset.srcId });
     }
     // Карточка «Главной» с группой открывает журнал этой группы (состояние журнала — journal_g, см. nav-state.js).

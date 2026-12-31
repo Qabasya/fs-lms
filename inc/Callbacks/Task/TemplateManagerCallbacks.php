@@ -104,6 +104,7 @@ class TemplateManagerCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key', 'GET', 'Недостаточно данных. Error code: #TMC108' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->requireKey( 'term_slug', 'GET', 'Недостаточно данных. Error code: #TMC108' );
 
 		$assignment = $this->metaboxes->getAssignment( $subject_key, $term_slug );
@@ -154,6 +155,7 @@ class TemplateManagerCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key', error: 'Недостаточно данных. Error code: #TMC172' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->requireKey( 'term_slug', error: 'Недостаточно данных. Error code: #TMC173' );
 		$text        = $this->sanitizeHtml( 'text' );
 
@@ -184,6 +186,7 @@ class TemplateManagerCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key', 'GET', 'Недостаточно данных. Error code: #TMC206' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->requireKey( 'term_slug', 'GET', 'Недостаточно данных. Error code: #TMC207' );
 
 		$result = $this->boilerplates->getDefaultBoilerplate( $subject_key, $term_slug );

@@ -37,6 +37,7 @@ class CourseCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$scope       = $this->sanitizeKey( 'scope' );
 		$search      = $this->sanitizeText( 'search' );
 

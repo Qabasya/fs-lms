@@ -426,14 +426,14 @@ readonly class ProgramCompositionService {
 	}
 
 	/**
-	 * Индивидуальная группа (`access_mode = 'individual'`): занятия ставятся вручную, публикации КТП нет.
+	 * Индивидуальная группа с плавающим графиком: занятия ставятся вручную, публикации КТП нет.
 	 *
 	 * @param int $groupId ID группы
 	 */
 	public function isIndividualGroup( int $groupId ): bool {
 		$group = $this->groups->findById( $groupId );
 
-		return null !== $group && \Inc\Enums\Course\AccessMode::Individual === \Inc\Enums\Course\AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) );
+		return null !== $group && \Inc\Enums\Course\GroupType::fromGroup( $group )->hasFloatingIndividualSchedule();
 	}
 
 	/**

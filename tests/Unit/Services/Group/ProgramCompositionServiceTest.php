@@ -175,6 +175,13 @@ class ProgramCompositionServiceTest extends TestCase {
 		$this->service->publishProgram( 5, 99 );
 	}
 
+	public function test_fixed_individual_program_can_be_published_and_locked(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'individual', 'individual_schedule_fixed' => 1, 'program_locked_at' => '2026-05-20 10:00:00' ) );
+		$this->groups->expects( self::once() )->method( 'setProgramLocked' )->with( 5, self::anything() );
+		self::assertTrue( $this->service->isProgramLocked( 5 ) );
+		$this->service->publishProgram( 5, 99 );
+	}
+
 	public function test_unpublish_program_clears_lock(): void {
 		$this->groups->expects( self::once() )->method( 'setProgramLocked' )->with( 5, null );
 

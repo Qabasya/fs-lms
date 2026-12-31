@@ -31,6 +31,22 @@ use Inc\Services\Subject\ContentKindResolver;
  * @package Inc\Services\Course
  */
 class ContentUsageService {
+	/** Read-only snapshot for one bank request; never persists across writes or requests. */
+	private ?array $bankConsumers = null;
+	private array $bankReferences = array();
+
+	public function withBankConsumerSnapshot( callable $read ): array {
+		$previous = $this->bankConsumers;
+		$previousReferences = $this->bankReferences;
+		$this->bankConsumers = array();
+		$this->bankReferences = array();
+		try {
+			return $read();
+		} finally {
+			$this->bankConsumers = $previous;
+			$this->bankReferences = $previousReferences;
+		}
+	}
 
 	/**
 	 * Все непустые (не-trash) статусы — ссылка существует, пока существует пост.
@@ -154,18 +170,7 @@ class ContentUsageService {
 
 		$result = array();
 		foreach ( $cpts as $cpt ) {
-			foreach ( $this->consumers( $cpt ) as $consumer ) {
-				$meta = $this->posts->getMeta( $consumer->ID, PostMetaName::Meta->value );
-				$meta = is_array( $meta ) ? $meta : array();
-
-				if ( $this->references( $meta, $field, $is_scalar, $postId ) ) {
-					$result[] = array(
-						'id'    => $consumer->ID,
-						'title' => $consumer->post_title,
-						'type'  => $consumer->post_type,
-					);
-				}
-			}
+			$result = array_merge( $result, $this->referencingConsumers( $cpt, $field, $is_scalar, $postId ) );
 		}
 
 		return $result;
@@ -209,12 +214,7 @@ class ContentUsageService {
 			$this->assessmentsUsingTask( $id )
 		);
 		foreach ( $this->subjectKeysWith( $subject ) as $key ) {
-			foreach ( $this->consumers( PostTypeResolver::lessons( $key ) ) as $lesson ) {
-				$meta = $this->posts->getMeta( $lesson->ID, PostMetaName::Meta->value );
-				if ( is_array( $meta ) && $this->references( $meta, 'steps:task', false, $id ) ) {
-					$parents[] = array( 'id' => $lesson->ID, 'title' => $lesson->post_title, 'type' => $lesson->post_type );
-				}
-			}
+			$parents = array_merge( $parents, $this->referencingConsumers( PostTypeResolver::lessons( $key ), 'steps:task', false, $id ) );
 		}
 		return array_values( array_column( $parents, null, 'id' ) );
 	}
@@ -233,6 +233,72 @@ class ContentUsageService {
 			}
 		}
 		return array_map( 'array_values', $index );
+	}
+
+	/** Full visible authoring paths, preserving every module and every parent. */
+	public function bankPaths( callable $canRead, callable $canReadCourse, string $kind = 'task', ?callable $canReadLesson = null ): array {
+		$paths = array( 'lesson' => array(), 'work' => array(), 'task' => array() );
+		$subjects = $this->subjectKeysWith();
+		$lessonCourses = array();
+		$allLessonParents = array();
+		foreach ( $subjects as $subject ) {
+			foreach ( $this->consumers( PostTypeResolver::courses( $subject ) ) as $course ) {
+				$visible = $canReadCourse( $course->ID );
+				$meta = $this->posts->getMeta( $course->ID, PostMetaName::Meta->value );
+				foreach ( ModuleDTO::fromList( is_array( $meta['modules'] ?? null ) ? $meta['modules'] : array() ) as $module ) {
+					foreach ( $module->lessonIds as $id ) {
+						$allLessonParents[ $subject ][ $id ][ $course->ID ] = array( 'id' => $course->ID );
+						if ( $visible ) {
+							$lessonCourses[ $id ][] = array( 'course_id' => $course->ID, 'course_title' => $course->post_title, 'module_id' => $module->id, 'module_title' => $module->title, 'subject_key' => $subject );
+						}
+					}
+				}
+			}
+		}
+		foreach ( $subjects as $subject ) {
+			foreach ( $this->consumers( PostTypeResolver::lessons( $subject ) ) as $lesson ) {
+				if ( $this->posts->getMeta( $lesson->ID, PostMetaName::ForkedForGroup->value ) || ! ( $canReadLesson ? $canReadLesson( $lesson->ID, array_values( $allLessonParents[ $subject ][ $lesson->ID ] ?? array() ) ) : $canRead( $lesson->ID ) ) ) {
+					continue;
+				}
+				$origins = $lessonCourses[ $lesson->ID ] ?? array( array( 'subject_key' => $subject ) );
+				$meta = 'lesson' === $kind ? array() : $this->posts->getMeta( $lesson->ID, PostMetaName::Meta->value );
+				$meta = is_array( $meta ) ? $meta : array();
+				$workRefs = array_merge( $this->stepRefs( $meta, 'work' ), $this->stepRefs( $meta, 'assessment' ) );
+				$taskRefs = 'task' === $kind ? $this->stepRefs( $meta, 'task' ) : array();
+				foreach ( $origins as $origin ) {
+					$path = $origin + array( 'lesson_id' => $lesson->ID, 'lesson_title' => $lesson->post_title );
+					$paths['lesson'][ $lesson->ID ][] = $path;
+					foreach ( $workRefs as $id ) {
+						$paths['work'][ $id ][] = $path;
+					}
+					foreach ( $taskRefs as $id ) {
+						$paths['task'][ $id ][] = $path;
+					}
+				}
+			}
+		}
+		if ( 'task' !== $kind ) {
+			return $paths;
+		}
+		foreach ( $subjects as $subject ) {
+			foreach ( array( PostTypeResolver::works( $subject ) => 'item_ids', PostTypeResolver::assessments( $subject ) => 'task_ids' ) as $type => $field ) {
+				foreach ( $this->consumers( $type ) as $work ) {
+					if ( ! $canRead( $work->ID ) ) {
+						unset( $paths['work'][ $work->ID ] );
+						continue;
+					}
+					$origins = $paths['work'][ $work->ID ] ?? array( array( 'subject_key' => $subject ) );
+					$meta = $this->posts->getMeta( $work->ID, PostMetaName::Meta->value );
+					foreach ( $origins as $origin ) {
+						$path = $origin + array( 'work_id' => $work->ID, 'work_title' => $work->post_title );
+						foreach ( (array) ( $meta[ $field ] ?? array() ) as $id ) {
+							$paths['task'][ (int) $id ][] = $path;
+						}
+					}
+				}
+			}
+		}
+		return $paths;
 	}
 
 	/**
@@ -388,18 +454,7 @@ class ContentUsageService {
 	private function problemWorkers( int $problemId ): array {
 		$result = array();
 		foreach ( $this->subjects->readAll() as $subject ) {
-			foreach ( $this->consumers( PostTypeResolver::works( $subject->key ) ) as $work ) {
-				$meta    = $this->posts->getMeta( $work->ID, PostMetaName::Meta->value );
-				$meta    = is_array( $meta ) ? $meta : array();
-				$ids     = array_map( 'intval', is_array( $meta['item_ids'] ?? null ) ? $meta['item_ids'] : array() );
-				if ( in_array( $problemId, $ids, true ) ) {
-					$result[] = array(
-						'id'    => $work->ID,
-						'title' => $work->post_title,
-						'type'  => $work->post_type,
-					);
-				}
-			}
+			$result = array_merge( $result, $this->referencingConsumers( PostTypeResolver::works( $subject->key ), 'item_ids', false, $problemId ) );
 		}
 		return $result;
 	}
@@ -414,18 +469,7 @@ class ContentUsageService {
 	private function assessmentsUsingTask( int $taskId ): array {
 		$result = array();
 		foreach ( $this->subjects->readAll() as $subject ) {
-			foreach ( $this->consumers( PostTypeResolver::assessments( $subject->key ) ) as $assessment ) {
-				$meta = $this->posts->getMeta( $assessment->ID, PostMetaName::Meta->value );
-				$meta = is_array( $meta ) ? $meta : array();
-				$ids  = array_map( 'intval', is_array( $meta['task_ids'] ?? null ) ? $meta['task_ids'] : array() );
-				if ( in_array( $taskId, $ids, true ) ) {
-					$result[] = array(
-						'id'    => $assessment->ID,
-						'title' => $assessment->post_title,
-						'type'  => $assessment->post_type,
-					);
-				}
-			}
+			$result = array_merge( $result, $this->referencingConsumers( PostTypeResolver::assessments( $subject->key ), 'task_ids', false, $taskId ) );
 		}
 		return $result;
 	}
@@ -525,27 +569,50 @@ class ContentUsageService {
 	 * @param array  $meta
 	 * @param string $field
 	 * @param bool   $is_scalar
-	 * @param int    $postId
-	 * @return bool
+	 * @return int[]
 	 */
-	private function references( array $meta, string $field, bool $is_scalar, int $postId ): bool {
+	private function referenceIds( array $meta, string $field, bool $is_scalar ): array {
 		// Ссылки урока живут в шагах (steps:work) — извлекаем по типу шага.
 		if ( str_starts_with( $field, 'steps:' ) ) {
-			return in_array( $postId, $this->stepRefs( $meta, substr( $field, 6 ) ), true );
+			return $this->stepRefs( $meta, substr( $field, 6 ) );
 		}
 
 		// Ссылки курса на уроки живут в модулях (modules:lesson) — разворачиваем modules[].lesson_ids.
 		if ( str_starts_with( $field, 'modules:' ) ) {
-			return in_array( $postId, $this->moduleLessonIds( $meta ), true );
+			return $this->moduleLessonIds( $meta );
 		}
 
 		$value = $meta[ $field ] ?? null;
 
 		if ( $is_scalar ) {
-			return (int) $value === $postId;
+			return array( (int) $value );
 		}
 
-		return is_array( $value ) && in_array( $postId, array_map( 'intval', $value ), true );
+		return is_array( $value ) ? array_map( 'intval', $value ) : array();
+	}
+
+	/** One reverse index per relation within a read-only bank snapshot; ordinary callers see live data. */
+	private function referencingConsumers( string $cpt, string $field, bool $isScalar, int $id ): array {
+		$key = $cpt . ':' . $field . ':' . (int) $isScalar;
+		$snapshot = null !== $this->bankConsumers;
+		if ( $snapshot && isset( $this->bankReferences[ $key ] ) ) {
+			return $this->bankReferences[ $key ][ $id ] ?? array();
+		}
+		$index = array();
+		foreach ( $this->consumers( $cpt ) as $post ) {
+			$meta = $this->posts->getMeta( $post->ID, PostMetaName::Meta->value );
+			$ids = $this->referenceIds( is_array( $meta ) ? $meta : array(), $field, $isScalar );
+			if ( ! $snapshot ) {
+				$ids = in_array( $id, $ids, true ) ? array( $id ) : array();
+			}
+			foreach ( array_unique( $ids ) as $ref ) {
+				$index[ $ref ][] = array( 'id' => $post->ID, 'title' => $post->post_title, 'type' => $post->post_type );
+			}
+		}
+		if ( $snapshot ) {
+			$this->bankReferences[ $key ] = $index;
+		}
+		return $index[ $id ] ?? array();
 	}
 
 	/**
@@ -557,6 +624,16 @@ class ContentUsageService {
 	 * @return int[]
 	 */
 	private function stepRefs( array $meta, string $kind ): array {
+		if ( 'task' === $kind ) {
+			// Legacy direct lesson references are no longer authorable but still protect existing material.
+			$ids = array();
+			foreach ( (array) ( $meta['steps'] ?? array() ) as $step ) {
+				if ( 'task' === ( $step['type'] ?? '' ) && ! empty( $step['payload']['ref'] ) ) {
+					$ids[] = (int) $step['payload']['ref'];
+				}
+			}
+			return $ids;
+		}
 		$type = match ( $kind ) {
 			'work'       => StepType::Work,
 			'assessment' => StepType::Assessment,
@@ -618,9 +695,16 @@ class ContentUsageService {
 	 * @return \WP_Post[]
 	 */
 	private function consumers( string $consumer_cpt ): array {
-		return $this->posts->search( $consumer_cpt, array(
+		if ( null !== $this->bankConsumers && array_key_exists( $consumer_cpt, $this->bankConsumers ) ) {
+			return $this->bankConsumers[ $consumer_cpt ];
+		}
+		$result = $this->posts->search( $consumer_cpt, array(
 			'status' => self::STATUSES,
 			'limit'  => -1,
 		) );
+		if ( null !== $this->bankConsumers ) {
+			$this->bankConsumers[ $consumer_cpt ] = $result;
+		}
+		return $result;
 	}
 }

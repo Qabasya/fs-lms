@@ -49,11 +49,13 @@ class JournalCallbacks extends BaseController {
 		$groupId = $this->requireInt( 'group_id' );
 		$userId  = get_current_user_id();
 
-		if ( $this->guard->isSelfPacedGroup( $groupId ) || ! $this->guard->canManage( $groupId, $userId ) ) {
+		if ( $this->guard->isSelfPacedGroup( $groupId ) || ! $this->guard->canManage( $groupId, $userId, $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 
-		$this->success( $this->journal->forGroup( $groupId ) );
+		$payload = $this->journal->forGroup( $groupId );
+		$payload['can_write'] = $this->guard->canWriteJournal( $groupId, $userId, $this->sanitizeBool( 'teacher_view' ) );
+		$this->success( $payload );
 	}
 
 	/**
@@ -67,7 +69,7 @@ class JournalCallbacks extends BaseController {
 		$userId        = get_current_user_id();
 
 		$row = $this->groupLessons->find( $groupLessonId );
-		if ( ! $row || ! $this->guard->canWriteJournal( $row->groupId, $userId ) ) {
+		if ( ! $row || ! $this->guard->canWriteJournal( $row->groupId, $userId, $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 		$this->guardNotFuture( $row );
@@ -90,7 +92,7 @@ class JournalCallbacks extends BaseController {
 		$userId        = get_current_user_id();
 
 		$row = $this->groupLessons->find( $groupLessonId );
-		if ( ! $row || ! $this->guard->canWriteJournal( $row->groupId, $userId ) ) {
+		if ( ! $row || ! $this->guard->canWriteJournal( $row->groupId, $userId, $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 		$this->guardNotFuture( $row );
@@ -113,7 +115,7 @@ class JournalCallbacks extends BaseController {
 		$userId        = get_current_user_id();
 
 		$row = $this->groupLessons->find( $groupLessonId );
-		if ( ! $row || ! $this->guard->canWriteJournal( $row->groupId, $userId ) ) {
+		if ( ! $row || ! $this->guard->canWriteJournal( $row->groupId, $userId, $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 		$this->guardNotFuture( $row );

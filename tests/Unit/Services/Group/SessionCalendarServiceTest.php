@@ -101,4 +101,11 @@ class SessionCalendarServiceTest extends TestCase {
 
 		self::assertSame( array(), $this->service->generate( 5 ) );
 	}
+
+	public function test_fixed_individual_group_generates_regular_slots(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 5, 'academic_period_id' => 'p', 'access_mode' => 'individual', 'individual_schedule_fixed' => 1 ) );
+		$this->groups->method( 'getMeetings' )->willReturn( array( array( 'weekday' => 6, 'time' => '09:00', 'duration_min' => 60, 'room' => 2 ) ) );
+		$this->periods->method( 'getById' )->willReturn( new AcademicPeriodDTO( id: 'p', name: 'Test', start_date: '2026-05-02', end_date: '2026-05-16', holidays: array( '2026-05-09' ) ) );
+		self::assertSame( array( '2026-05-02 09:00:00', '2026-05-16 09:00:00' ), array_column( $this->service->generate( 5 ), 'scheduled_at' ) );
+	}
 }

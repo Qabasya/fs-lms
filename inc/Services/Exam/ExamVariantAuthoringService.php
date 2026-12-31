@@ -14,6 +14,7 @@ use Inc\Services\Assessment\EgeCompletenessChecker;
 use Inc\Services\Course\CourseAuthorAccessService;
 use Inc\Services\Course\CourseMaterialAccessService;
 use Inc\Services\Course\LessonAuthoringService;
+use Inc\Services\Course\TeacherSubjectsService;
 use Inc\Services\Subject\PostTypeResolver;
 
 /** Редактирование самостоятельных экзаменационных вариантов в кабинете методиста. */
@@ -34,7 +35,7 @@ class ExamVariantAuthoringService {
 
 	public function catalog( int $actor, string $subject ): array {
 		$this->assertAuthor( $actor );
-		if ( ! $this->formats->supportsSubject( $subject ) ) {
+		if ( ! TeacherSubjectsService::allowsSubject( $actor, $subject ) || ! $this->formats->supportsSubject( $subject ) ) {
 			throw new \DomainException( 'Предмет не имеет настроенного формата экзамена.' );
 		}
 		$rows = array();
@@ -88,7 +89,7 @@ class ExamVariantAuthoringService {
 
 	public function create( int $actor, string $subject, string $title, string $kind ): array {
 		$this->assertAuthor( $actor );
-		if ( ! $this->formats->supportsSubject( $subject ) || ! ( AssessmentKind::tryFrom( $kind )?->isExam() ?? false )
+		if ( ! TeacherSubjectsService::allowsSubject( $actor, $subject ) || ! $this->formats->supportsSubject( $subject ) || ! ( AssessmentKind::tryFrom( $kind )?->isExam() ?? false )
 			|| ! in_array( $kind, array_column( $this->formats->optionsForSubject( $subject ), 'value' ), true ) || '' === $title ) {
 			throw new \DomainException( 'Укажите название и формат экзамена этого предмета.' );
 		}

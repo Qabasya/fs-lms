@@ -29,6 +29,8 @@ class ContentCloneServiceTest extends TestCase {
 	private $groups;
 	private $materialAccess;
 	private $authorAccess;
+	private \Inc\Services\Template\TemplateResolver $templates;
+	private \Inc\Repositories\OptionsRepositories\MetaBoxRepository $metaboxes;
 	private ?\Inc\Enums\Course\CourseAuthorAccess $courseMode = \Inc\Enums\Course\CourseAuthorAccess::Owner;
 	private bool $shareLesson = true;
 
@@ -53,6 +55,8 @@ class ContentCloneServiceTest extends TestCase {
 		$this->materialAccess->method( 'canShareLesson' )->willReturnCallback( fn() => $this->shareLesson );
 		$this->authorAccess = $this->createMock( \Inc\Services\Course\CourseAuthorAccessService::class );
 		$this->authorAccess->method( 'mode' )->willReturnCallback( fn() => $this->courseMode );
+		$this->metaboxes = $this->createStub( \Inc\Repositories\OptionsRepositories\MetaBoxRepository::class );
+		$this->templates = new \Inc\Services\Template\TemplateResolver( $this->metaboxes, $this->posts );
 		$this->service = new ContentCloneService(
 			$this->posts,
 			$this->lessons,
@@ -66,6 +70,7 @@ class ContentCloneServiceTest extends TestCase {
 			$this->groups,
 			$this->materialAccess,
 			$this->authorAccess,
+			$this->templates,
 		);
 	}
 
@@ -376,6 +381,33 @@ class ContentCloneServiceTest extends TestCase {
 		// Исходные работа и урок не тронуты.
 		self::assertSame( 'py_works', get_post( 101 )->post_type );
 		self::assertSame( 101, (int) $this->lessons->get( 100 )->steps[1]->payload['ref'] );
+	}
+
+	public function test_import_preserves_effective_template_without_source_taxonomy(): void {
+		$this->seedPythonLesson();
+		$this->metaboxes->method( 'getAssignment' )->willReturnCallback(
+			static fn( string $subject, string $number ) => 'py' === $subject && 'py_5' === $number
+				? new \Inc\DTO\Task\TaskTemplateAssignmentDTO( 'py', 'py_5', 'choice_task' ) : null
+		);
+		$previousTerms = $GLOBALS['_fs_test_post_terms'] ?? array();
+		$GLOBALS['_fs_test_post_terms'] = array( 5 => array( 'py_task_number' => array( (object) array( 'slug' => 'py_5' ) ) ) );
+		try {
+			// A global assignment takes priority over an old per-post standard template.
+			self::assertSame( 'choice_task', $this->templates->resolveId( get_post( 5 ) ) );
+			// Legacy-only template must survive too.
+			$this->posts->updateMeta( 6, PostMetaName::TemplateType->value, '' );
+			$this->posts->updateMeta( 6, '_fs_lms_template_type', 'fill_task' );
+			$result = $this->service->importLessons( array( 100 ), 'oge' );
+			$lesson = $this->lessons->get( $result['lessons'][100] );
+			$work = $this->works->get( (int) $lesson->steps[1]->payload['ref'] );
+			foreach ( array( 'choice_task', 'fill_task' ) as $index => $expected ) {
+				$copyId = $work->itemIds[$index];
+				self::assertSame( $expected, $this->posts->getMeta( $copyId, PostMetaName::TemplateType->value ) );
+				self::assertSame( $expected, $this->templates->resolveId( get_post( $copyId ) ) );
+			}
+		} finally {
+			$GLOBALS['_fs_test_post_terms'] = $previousTerms;
+		}
 	}
 
 	public function test_import_copies_local_files_and_attachments_with_independent_storage(): void {

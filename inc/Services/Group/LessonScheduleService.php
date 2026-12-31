@@ -5,7 +5,7 @@ declare( strict_types=1 );
 namespace Inc\Services\Group;
 
 use Inc\DTO\Course\GroupLessonDTO;
-use Inc\Enums\Course\AccessMode;
+use Inc\Enums\Course\GroupType;
 use Inc\Enums\Course\LessonStatus;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -339,11 +339,11 @@ readonly class LessonScheduleService {
 		return $warnings;
 	}
 
-	/** Индивидуальная группа (`access_mode = 'individual'`): без слотов, дат расставляет преподаватель. */
+	/** Индивидуальная группа с плавающим графиком: без регулярных слотов. */
 	private function isIndividualGroup( int $groupId ): bool {
 		$group = $this->groups->findById( $groupId );
 
-		return null !== $group && AccessMode::Individual === AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) );
+		return null !== $group && GroupType::fromGroup( $group )->hasFloatingIndividualSchedule();
 	}
 
 	/**

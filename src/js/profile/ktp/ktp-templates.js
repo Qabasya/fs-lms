@@ -58,7 +58,7 @@ function recordingIconHtml(t, videoEnabled) {
         return `<button type="button" class="pt-recording pt-recording--ok" data-glid="${t.group_lesson_id}" data-url="${esc(t.recording_url || '')}" data-link="${esc(t.recording_link || '')}" title="Есть запись занятия — изменить ссылку" aria-label="Запись занятия есть">${icoCamera(13, 'var(--ok)')}</button>`;
     }
     // Шаг «Трансляция» отменён: записи не будет, красная камера не нужна.
-    if ('held' === t.status && t.is_over !== false && !t.recording_skipped) {
+    if ('held' === t.status && t.is_over !== false && !t.recording_skipped && !t.broadcast_disabled) {
         const hint = videoEnabled
             ? 'Занятие прошло, записи нет — дождитесь авто-привязки или добавьте ссылку вручную'
             : 'Занятие прошло, записи нет — добавить ссылку вручную';
@@ -84,7 +84,8 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     const isContinuation = t.part > 1;
     const canRemoveContinuation = isContinuation && t.can_move !== false;
     const canReplace = !individual && !isContinuation && (t.total_parts || 1) === 1 && !!t.lesson_id && t.can_replace !== false;
-    const moreKind = isContinuation ? 'remove' : 'none';
+    const moreKind = !locked && canRemoveContinuation ? 'remove' : 'none';
+    const canToggleBroadcast = !!t.scheduled_at && !['cancelled', 'moved'].includes(t.status);
     // #16: карточка урока = тема (жирная) / кабинет / преподаватель, друг под другом.
     // Номер убран; метка продолжения (part/total) прикреплена к теме.
     // Этап 2 (★): клик по карточке ведёт в плеер курса (teacher-режим) — карточка
@@ -95,10 +96,11 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
             ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
             ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
-            ${canTeach && !locked && (canReplace || canRemoveContinuation || individual) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${canReplace ? ' data-replace="1"' : ''} aria-label="Действия">⋮</button>` : ''}
+            ${canTeach && (canToggleBroadcast || (!locked && (canReplace || canRemoveContinuation || individual))) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${!locked && canReplace ? ' data-replace="1"' : ''}${canToggleBroadcast ? ` data-broadcast-disabled="${t.broadcast_disabled ? 1 : 0}"` : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(t.topic || 'Без названия')}${partLabel(t)}</span>
         ${draftBadge(t)}
+        ${t.broadcast_disabled ? '<span class="pt-meta">Без трансляции</span>' : ''}
         ${t.room ? `<span class="pt-meta">${esc(t.room)}</span>` : ''}
         ${t.teacher ? `<span class="pt-meta pt-teacher">${esc(surnameInitials(t.teacher))}</span>` : ''}
     </div>`;
@@ -116,6 +118,7 @@ export function extraCardHtml(x, canTeach = true) {
             ${canTeach ? `<button type="button" class="pt-more pt-extra-more" data-extra="${esc(x.extra_key)}" aria-label="Изменить дополнительное занятие">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(x.topic || 'Без темы')}</span>
+        ${x.broadcast_disabled ? '<span class="pt-meta">Без трансляции</span>' : ''}
         <span class="pt-meta">${esc(span)}${x.room ? ` · ${esc(x.room)}` : ''}</span>
         <span class="pt-meta">${count} ${plural(count, 'ученик', 'ученика', 'учеников')}</span>
     </div>`;

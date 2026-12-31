@@ -195,7 +195,7 @@ export const GroupModal = {
             }
             this.$broadcastInput.val(data.broadcast_url ?? '');
             const mode = data.access_mode || 'scheduled';
-            const type = groupTypeFromStorage(mode, !!data.is_shared);
+            const type = groupTypeFromStorage(mode, !!data.is_shared, !!data.individual_schedule_fixed);
             this.$accessModeSel.find('[data-legacy]').remove();
             if (type.startsWith('legacy_')) {
                 this.$accessModeSel.append($('<option>').attr('data-legacy', '1').val(type).text('Старое сочетание типов — сохраняется без преобразования'));

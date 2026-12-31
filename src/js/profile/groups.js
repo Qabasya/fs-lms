@@ -17,6 +17,7 @@ const STATUS_LABEL = { scheduled: 'запланировано', done: 'пров�
 let root = null;
 let state = null;
 let api = null;
+let summaryApi = null;
 let rosterRequest = 0;
 
 export function renderGroups(r, handlers = {}) {
@@ -31,6 +32,7 @@ export function renderGroups(r, handlers = {}) {
         handlers,
     };
     api = createApi(state.cfg);
+    summaryApi = createApi(p.summary);
     if (!state.groups.length || !state.cfg) { root.innerHTML = empty('Нет групп', 'За вами не закреплены группы.'); return; }
     if (handlers.deferLoad) return;
     load();
@@ -49,7 +51,10 @@ async function load() {
     const request = ++rosterRequest;
     root.innerHTML = '<div class="rev-loading">Загрузка…</div>';
     try {
-        const data = await api('getRoster', { group_id: state.groupId });
+        const independent = !!group()?.self_paced_course_id;
+        const data = independent
+            ? await summaryApi('getStudents', { group_id: state.groupId })
+            : await api('getRoster', { group_id: state.groupId });
         if (request !== rosterRequest) return;
         state.data = data;
     } catch (e) {
@@ -60,14 +65,15 @@ async function load() {
     render();
 }
 
-function group() { return state.groups.find(g => g.id === state.groupId) || state.groups[0]; }
+function group() { return state.groups.find(g => String(g.id) === String(state.groupId)); }
 
 /* ── Render ───────────────────────────────────────────────────────────── */
 function render() {
     const g = group();
     const d = state.data;
+    const independent = !!g.self_paced_course_id;
     const rows = d.students.length
-        ? d.students.map(studentRow).join('')
+        ? d.students.map(s => studentRow(s, independent, d.can_create_individual === true)).join('')
         : '<div class="j-empty">В группе нет активных учеников.</div>';
 
     root.innerHTML = `
@@ -78,8 +84,8 @@ function render() {
                 <div class="pr-sub">${esc(g.subject)} · ${d.students.length} уч.</div>
             </div>
             <div class="pr-head-actions">
-                <button class="prof-btn prof-btn-sm" data-act="journal">Журнал</button>
-                ${state.handlers.openActivity && !g.self_paced_course_id ? '<button class="prof-btn prof-btn-sm" data-act="activity">Активность</button>' : ''}
+                ${!independent ? '<button class="prof-btn prof-btn-sm" data-act="journal">Журнал</button>' : ''}
+                ${state.handlers.openActivity && !independent ? '<button class="prof-btn prof-btn-sm" data-act="activity">Активность</button>' : ''}
             </div>
         </div>
         <div class="pr-list">${rows}</div>
@@ -103,9 +109,9 @@ function render() {
     }
 }
 
-function studentRow(s) {
+function studentRow(s, independent, canCreateIndividual) {
     const linked = 'function' === typeof state.handlers.openSummary;
-    const indis = s.individual.length
+    const indis = independent ? '' : s.individual?.length
         ? `<div class="pr-indis">${s.individual.map(x => `
             <span class="pr-indi pr-indi-${esc(x.status)}" data-tooltip="${esc(STATUS_LABEL[x.status] || x.status)}" data-tooltip-placement="anchor">
                 <span class="pr-indi-date">${x.date ? esc(fmtDate(x.date)) : '—'}</span>${x.label ? ' · ' + esc(x.label) : ''}
@@ -118,7 +124,7 @@ function studentRow(s) {
             <div class="pr-name">${esc(s.name)}</div>
             ${indis}
         </div>
-        <button class="prof-btn prof-btn-sm prof-btn-ghost" data-add-indi data-pid="${s.person_id}">＋ Индивидуальное</button>
+        ${!independent && canCreateIndividual ? `<button class="prof-btn prof-btn-sm prof-btn-ghost" data-add-indi data-pid="${s.person_id}">＋ Индивидуальное</button>` : ''}
     </div>`;
 }
 
@@ -126,6 +132,7 @@ function studentRow(s) {
 // Инд. занятие из «Группы»: общая модалка (B2) с фиксированными группой и учеником;
 // дата/время/кабинет/тема выбираются, тема = урок банка (lesson_id).
 function openIndiForm(pid, anchor) {
+    if (group()?.self_paced_course_id || state.data?.can_create_individual !== true) return;
     const s = state.data.students.find(x => x.person_id === pid);
     const groups = window.fsProfile?.groups || [];
     openIndiModal({
@@ -133,7 +140,7 @@ function openIndiForm(pid, anchor) {
         anchor,
         groups,
         fixed: {
-            group: groups.find(g => g.id === state.groupId) || { id: state.groupId, name: '' },
+            group: group(),
             student: { person_id: pid, name: s ? s.name : '' },
         },
         onSaved: load,

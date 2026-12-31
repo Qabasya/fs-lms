@@ -45,6 +45,10 @@ export function renderWorkReview(root, { onBack, onLoaded } = {}) {
     wrRoot   = root;
     onBackCb = typeof onBack === 'function' ? onBack : () => {};
     onLoadedCb = typeof onLoaded === 'function' ? onLoaded : () => {};
+}
+
+/** API принадлежит текущей зоне, а не зоне первой загрузки SPA. */
+function bindReviewApis() {
     const p = window.fsProfile || {};
     reviewApi       = p.review ? createApi(p.review) : null;
     attemptGradeApi = p.attemptGrade ? createApi(p.attemptGrade) : null;
@@ -66,6 +70,8 @@ export async function openWorkReview(sourceType, sourceId, from, { keepScroll = 
     correcting = false;
     current  = { sourceType, sourceId };
     if (!wrRoot) { return; }
+    bindReviewApis();
+    const opening = current;
     if (!reviewApi) { toast('Оценивание недоступно', 'error'); return; }
 
     // Перечитывание после действия на экране (оценка, утверждение): без заглушки «Загрузка…» и с прежней прокруткой —
@@ -76,13 +82,14 @@ export async function openWorkReview(sourceType, sourceId, from, { keepScroll = 
     try {
         d = await reviewApi('getDetail', { source_type: sourceType, source_id: sourceId });
     } catch (e) {
-        wrRoot.innerHTML = `<div class="wr-loading">${esc(e.message)}</div>`;
+        if (current === opening) wrRoot.innerHTML = `<div class="wr-loading">${esc(e.message)}</div>`;
         return;
     }
 
     // «Пройти заново» (.docs/Tasks.md): история прошлых раундов сдачи — только
     // для работ (submission), у экзаменов каждая попытка и так отдельная запись.
     // Не критично для основного экрана — молчаливо пропускаем при сбое.
+    if (current !== opening) return;
     let history = [];
     if ('work' === d.kind && d.submission_id && !d.taskwise_practice) {
         try {
@@ -91,12 +98,19 @@ export async function openWorkReview(sourceType, sourceId, from, { keepScroll = 
         } catch { /* пилюли просто не покажутся */ }
     }
 
+    if (current !== opening) return;
     render(d, history);
     if (scroll) { restoreScroll(scroll); }
     onLoadedCb(d);
 }
 
-/** Перечитывает деталь на месте: прокрутка экрана сохраняется (см. {@see openWorkReview}). */
+/** Закрывает общую секцию и инвалидирует незавершённое чтение. */
+export function closeWorkReview() {
+    current = null;
+    if (wrRoot) wrRoot.replaceChildren();
+}
+
+/** Перечитывает деталь на месте: прокрутка экрана сохраняется. */
 function reload() {
     if (current) { openWorkReview(current.sourceType, current.sourceId, returnTo, { keepScroll: true }); }
 }
@@ -122,6 +136,7 @@ function render(d, history = []) {
         ? d.tasks.map(t => renderTask(t, taskContext(d))).join('')
         : '<div class="sum-detail-empty">В работе нет задач.</div>';
     const isExam = !!d.exam;
+    const canWrite = d.can_write !== false;
     const scoreLine = isExam
         ? examScoreLine(d)
         : ((d.score !== null && d.score !== undefined)
@@ -130,17 +145,17 @@ function render(d, history = []) {
 
     const isApproved = !!d.approved_at;
     // Экзаменная попытка ученика (ЕГЭ и ОГЭ) утверждается, когда проверка закончена; гостю кнопки нет (`approvable` приходит с сервера).
-    const canApprove = isExam
+    const canApprove = canWrite && (isExam
         ? (!!d.approvable && !!attemptGradeApi)
-        : (d.kind === 'exam' && d.attempt_id && attemptGradeApi && d.assessment_kind === APPROVABLE_KIND && !isApproved);
+        : (d.kind === 'exam' && d.attempt_id && attemptGradeApi && d.assessment_kind === APPROVABLE_KIND && !isApproved));
     // Tasks.md п. 6: работа с разбором по заданиям не имеет единой формы оценки
     // (оценивание поштучное, D4) — без этой кнопки её нечем было вывести из
     // состояния «ждёт проверки» в «проверена».
-    const canComplete = d.kind === 'work' && !d.taskwise_practice && d.submission_id && OPEN_STATUSES.includes(d.status);
+    const canComplete = canWrite && d.kind === 'work' && !d.taskwise_practice && d.submission_id && OPEN_STATUSES.includes(d.status);
 
     // «Засчитать работу»: все ещё не зачтённые задания получают полный балл. Только работа и только те задания,
     // которые можно засчитать поштучно (у них есть строка сдачи задания).
-    const creditableTasks = d.kind === 'work' && !d.taskwise_practice && batchGradeApi && d.submission_id && !d.gradable
+    const creditableTasks = canWrite && d.kind === 'work' && !d.taskwise_practice && batchGradeApi && d.submission_id && !d.gradable
         ? (d.tasks || []).filter((t) => t.task_submission_id && 'correct' !== t.verdict)
         : [];
 
@@ -151,7 +166,7 @@ function render(d, history = []) {
     const approvalReason = showApproval && !isApproved && !canApprove
         ? (d.readiness_reason || 'Утвердить можно, когда проверены все задания') : '';
 
-    const grading = d.gradable ? `
+    const grading = canWrite && d.gradable ? `
         <div class="wr-foot">
             <div class="smf-fields">
                 <label>Балл<input type="number" id="grScore" step="1" min="0" value="${d.score ?? ''}"></label>
@@ -185,7 +200,7 @@ function render(d, history = []) {
                     ${isExam && d.correctable && examApi && !correcting ? '<button class="prof-btn prof-btn-sm sum-correct">Исправить результат</button>' : ''}
                     ${creditableTasks.length ? '<button class="prof-btn prof-btn-sm sum-credit-work">Засчитать работу</button>' : ''}
                     ${canComplete ? '<button class="prof-btn prof-btn-sm prof-btn-primary sum-complete">Проверка завершена</button>' : ''}
-                    ${isExam ? '' : '<button class="prof-btn prof-btn-sm sum-reset">Сбросить попытки</button>'}
+                    ${isExam || !canWrite ? '' : '<button class="prof-btn prof-btn-sm sum-reset">Сбросить попытки</button>'}
                 </div>
                 ${taskChipsHtml(d)}
             </div>
@@ -194,7 +209,7 @@ function render(d, history = []) {
             <div class="wr-body">
                 <div class="wr-tasks prof-swap" data-wr-tasks>${liveTasksHtml}</div>
                 ${d.attachment_url ? attachmentBlock(d) : ''}
-                ${d.scan_required ? scanCard(d.scan, { editable: !!attemptGradeApi && ['submitted', 'graded'].includes(d.status), approved: isApproved, maxBytes: d.scan_max_bytes }) : ''}
+                ${d.scan_required ? scanCard(d.scan, { editable: !!attemptGradeApi && (!isApproved || d.correctable) && ['submitted', 'graded'].includes(d.status), approved: isApproved, maxBytes: d.scan_max_bytes }) : ''}
                 ${d.feedback ? `<div class="sum-fb"><b>Комментарий:</b> ${esc(d.feedback)}</div>` : ''}
             </div>
             ${grading}
@@ -206,6 +221,7 @@ function render(d, history = []) {
     if (guestResultLink) { wireGuestResultLink(wrRoot, d); }
 
     const wireLiveTaskControls = () => {
+        if (!canWrite) return;
         if (d.kind === 'exam' && d.attempt_id && attemptGradeApi) {
             if (d.hybrid && !isApproved) wireHybridGrading(wrRoot, d);
             else wireAttemptGrading(wrRoot, d);
@@ -217,7 +233,7 @@ function render(d, history = []) {
     if (d.taskwise_practice) wirePracticeHistory(wrRoot, d.submission_id);
     initCodeBlocks();
 
-    if (d.gradable) { wireGrading(wrRoot, d.submission_id); }
+    if (canWrite && d.gradable) { wireGrading(wrRoot, d.submission_id); }
     if (showApproval && !isApproved) { wireApprove(wrRoot, d); }
     if (canComplete) { wireComplete(wrRoot, d); }
     if (creditableTasks.length) { wireWorkCredit(wrRoot, d, creditableTasks, canComplete); }
@@ -462,6 +478,7 @@ function durationMeta(sec) {
 
 /* Контекст общего renderer'а задач: режим manage; оценивать можно, только если для источника подключён транспорт. */
 function taskContext(d) {
+    if (d.can_write === false) return { mode: 'read_only', kind: d.kind, taskwisePractice: !!d.taskwise_practice };
     return { mode: 'manage', kind: d.kind, taskwisePractice: !!d.taskwise_practice, canGradeAttempt: !!attemptGradeApi && (!d.hybrid || !d.approved_at), canGradeBatch: !!batchGradeApi };
 }
 

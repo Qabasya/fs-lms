@@ -80,6 +80,7 @@ enum AjaxHook: string {
 	case GetManageIntegrationSettings = 'get_manage_integration_settings';
 	case GetManageConsultationSettings = 'get_manage_consultation_settings';
 	case SaveManageRoles             = 'save_manage_roles';
+	case SaveStaffSubjects           = 'save_staff_subjects';
 	case GetRoomDirectory             = 'get_room_directory';
 
 	// ==================== Группы ====================
@@ -319,6 +320,7 @@ enum AjaxHook: string {
 	case GetWorkDeadlines        = 'get_work_deadlines';  // params: group_lesson_id — работы занятия + текущие per-work дедлайны (T12.3, D13)
 	case SaveWorkDeadlines       = 'save_work_deadlines'; // params: group_lesson_id, deadlines (JSON {work_id:'Y-m-d H:i:s'|''}) — не блокируется lock КТП (T12.3, D13)
 	case SetRecordingUrl         = 'set_recording_url';   // params: group_lesson_id, recording_url — ручная правка ссылки на запись занятия (З3)
+	case SetLessonBroadcast      = 'set_lesson_broadcast';
 
 	// ==== Индивидуальные занятия (ЛК преподавателя, Эпик 4) ====
 	case CreateIndividualLesson  = 'create_individual_lesson'; // params: group_id, student_person_id, scheduled_at[, ends_at, lesson_id, label, teacher_user_id, room_id]

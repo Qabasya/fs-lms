@@ -6,6 +6,7 @@ namespace Inc\Callbacks\Course;
 
 use Inc\Core\BaseController;
 use Inc\Enums\Access\Capability;
+use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Wp\Nonce;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Services\Course\EffectiveWorksResolver;
@@ -53,6 +54,22 @@ class LessonDeliveryCallbacks extends BaseController {
 
 	protected function programService(): ProgramCompositionService {
 		return $this->program;
+	}
+
+	/** Delivery setting, independent of course structure and KTP publication. */
+	public function ajaxSetLessonBroadcast(): void {
+		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
+		$row = $this->requireProgramRow( $this->requireInt( 'group_lesson_id' ), teachingOnly: true );
+		if ( ! $row->scheduledAt || LessonStatus::fromValueOrDefault( $row->status )->freesSlot() || ! $this->hasParam( 'broadcast_disabled' ) ) {
+			$this->error( 'Выберите назначенное занятие и режим трансляции.' );
+			return;
+		}
+		$disabled = $this->sanitizeBool( 'broadcast_disabled' );
+		if ( ! $this->groupLessons->setBroadcastDisabled( $row, $disabled ) ) {
+			$this->error( 'Не удалось изменить режим трансляции.' );
+			return;
+		}
+		$this->success( array( 'broadcast_disabled' => $disabled ) );
 	}
 
 	public function ajaxSetLessonExtraWorks(): void {

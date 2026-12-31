@@ -43,6 +43,9 @@ class CourseNativeAccessService {
 		if ( 'read_post' === $cap && 'publish' === $post->post_status && PostTypeResolver::isTaskPostType( $post->post_type ) ) {
 			return $caps;
 		}
+		if ( ! TeacherSubjectsService::allowsPost( $actor, $post ) ) {
+			return array( 'do_not_allow' );
+		}
 		if ( in_array( $post->post_status, array( 'auto-draft', 'trash' ), true ) && (int) $post->post_author === $actor && $this->access->eligibleAuthor( $actor ) ) {
 			return $caps;
 		}
@@ -161,6 +164,9 @@ class CourseNativeAccessService {
 		$rows = array();
 		if ( $this->access->eligibleAuthor( $actor ) ) {
 			foreach ( $this->posts->search( $type, array( 'status' => self::LIST_STATUSES, 'limit' => -1 ) ) as $post ) {
+				if ( ! TeacherSubjectsService::allowsPost( $actor, $post ) ) {
+					continue;
+				}
 				if ( $this->posts->getMeta( $post->ID, PostMetaName::TaskBundleParentId->value ) ) {
 					continue;
 				}

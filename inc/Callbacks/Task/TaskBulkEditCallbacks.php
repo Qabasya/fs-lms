@@ -40,6 +40,7 @@ class TaskBulkEditCallbacks extends BaseController {
 		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		$subjectKey = $this->requireKey( 'subject_key', error: 'Не указан предмет.' );
+		$this->requireStaffSubject( $subjectKey );
 		$taskNumber = $this->sanitizeKey( 'task_number' );
 
 		$this->success(
@@ -80,6 +81,7 @@ class TaskBulkEditCallbacks extends BaseController {
 		$this->authorizeAll( Nonce::Manager, array( Capability::ManageSubjects, Capability::AuthorLmsCourses ) );
 
 		$subjectKey = $this->requireKey( 'subject_key', error: 'Не указан предмет.' );
+		$this->requireStaffSubject( $subjectKey );
 
 		$list = array_map(
 			fn( array $row ): array => $row + array( 'author' => $this->users->find( $row['actor_user_id'] )?->display_name ?? '—' ),
@@ -131,6 +133,7 @@ class TaskBulkEditCallbacks extends BaseController {
 	 */
 	private function planFromRequest(): array {
 		$subjectKey = $this->requireKey( 'subject_key', error: 'Не указан предмет.' );
+		$this->requireStaffSubject( $subjectKey );
 		$csv        = $this->unslashRawString( 'csv' );
 
 		try {

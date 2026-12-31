@@ -1,15 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveProfileRoute, zoneUrl } from '../../src/js/profile/zone-navigation.js';
-import { courseStructure, moveCourseLesson, orderCourseModules } from '../../src/js/common/course-structure.js';
+import { courseStructure, moveAdjacent, moveCourseLesson, moveCourseModule, orderCourseModules } from '../../src/js/common/course-structure.js';
 import { builderView, stepPicker, courseActionOptions } from '../../src/js/profile/methodist/view.js';
-import { taskFieldParams, workPanel } from '../../src/js/profile/methodist/work.js';
+import { methodistCourseListHtml } from '../../src/js/profile/sidebar-menu.js';
+import { taskDrawer, taskFieldParams, workPanel } from '../../src/js/profile/methodist/work.js';
 import { appendParam, createApi } from '../../src/js/profile/api.js';
 import { courseSettingsPatch, groupsForCourse } from '../../src/js/profile/methodist/course-settings.js';
 import { materialBank, materialPreview } from '../../src/js/profile/methodist/material-bank.js';
 import { lessonLibraryRow } from '../../src/js/profile/methodist/lesson-library.js';
+import { bankOrigins, bankBreadcrumb, bankOriginRef, bankFilterOptions, resetBankFilters, mountMethodistBank } from '../../src/js/profile/methodist/bank-catalog.js';
 import { lessonBank, lessonPreviewHtml } from '../../src/js/profile/methodist/lesson-bank.js';
 import { inlineEditor, destroyTiny, readInlineContent } from '../../src/js/admin/services/step-editors/inline-editor.js';
+
+test('methodist course list uses the same canonical links and collaborator labels on every screen', () => {
+    const courses = [{ id: 8, title: '<ЕГЭ>', access_mode: 'view', author_name: 'Иванов' }, { id: 9, title: 'ОГЭ', access_mode: 'owner' }];
+    const html = methodistCourseListHtml(courses, 'https://example.test/profile/?zone=methodist&screen=ktp&gid=7', 8);
+    assert.match(html, /course=8&amp;screen=course-builder/);
+    assert.match(html, /aria-current="page"[^>]*>\s*<span class="prof-menu-title">&lt;ЕГЭ&gt;<small>Иванов · Только чтение<\/small>/);
+    assert.match(html, /view=create/);
+    assert.doesNotMatch(html, /gid=7|<ЕГЭ>/);
+    assert.doesNotMatch(methodistCourseListHtml(courses, 'https://example.test/profile/'), /aria-current=/);
+    assert.match(methodistCourseListHtml([], 'https://example.test/profile/', 0, true), /aria-current="page"[^>]*>\+ Создать курс/);
+});
+
+test('course sidebar keeps access and online labels in a single secondary line with a full tooltip', () => {
+    const html = methodistCourseListHtml([{ id: 8, title: '<ЕГЭ>', online_source_id: 1, access_mode: 'view', author_name: 'Иванов' }], 'https://example.test/profile/');
+    assert.match(html, /data-tooltip="&lt;ЕГЭ&gt; · Онлайн-программа · Иванов · Только чтение"/);
+    assert.match(html, /<small>Онлайн-программа · Иванов · Только чтение<\/small>/);
+    assert.equal((html.match(/<small>/g) || []).length, 1);
+});
 
 test('lecture content is read from the active visual or HTML tab', () => {
     const textarea = { value: '<p>HTML</p>' };
@@ -214,11 +234,21 @@ test('конструктор показывает 15 шагов, пикер и �
         assert.match(html, /mc-compact/);
         assert.match(html, /step=14/);
         assert.match(html, /data-cmd="picker"/);
+        assert.match(html, /class="mc-steps"[^>]*>[\s\S]*data-cmd="step"[\s\S]*<\/div><button[^>]*data-cmd="picker"/);
+        assert.match(html, /Шаг 15 из 15/);
+        assert.match(html, /data-save-state="clean"/);
+        const folded = builderView(course, lesson, 14, false, new Set(['m1']), { preview: '/preview/', maxSteps: 30 }, true);
+        assert.match(folded, /class="mc-tree-body"/);
+        assert.match(folded, /data-cmd="fold"[^>]*aria-expanded="false"/);
+        assert.match(folded, /class="mc-lessons" hidden/);
+        assert.match(folded, /mc-lesson-number">1\.1/);
+        assert.match(folded, /data-save-state="dirty"/);
+        assert.equal((folded.match(/data-cmd="step"/g) || []).length, 15);
         assert.match(html, /data-cmd="courseActions"/);
         assert.ok(courseActionOptions(course, lesson).some(item => item.value === 'removeLesson'));
         assert.ok(!courseActionOptions({ ...course, access_mode: 'view' }, lesson).some(item => item.value === 'removeLesson'));
-        assert.ok(courseActionOptions(course, lesson, true, true).some(item => item.value === 'remove'));
-        assert.ok(courseActionOptions(course, lesson, true, true).some(item => item.value === 'preview'));
+        assert.match(html, /data-cmd="stepActions"/);
+        assert.ok(courseActionOptions(course, lesson, true).some(item => item.value === 'preview'));
         assert.match(html, /data-cmd="treeToggle"/);
         assert.match(html, /data-cmd="moduleActions"/);
         assert.match(html, /data-cmd="addStructure"/);
@@ -232,6 +262,55 @@ test('конструктор показывает 15 шагов, пикер и �
         assert.match(scheduled, /data-cmd="schedulePublish"/);
         assert.match(scheduled, /data-cmd="scheduleBack"/);
         assert.doesNotMatch(scheduled, /Настройка курса|data-cmd="removeModule"/);
+    } finally { delete globalThis.window; }
+});
+
+test('перемещение сохраняет объекты, границы списка и принадлежность модулей разделам', () => {
+    const first = { id: 1 }, second = { id: 2 }, lessons = [first, second];
+    const modules = [{ id: 'm1', section_id: 'a', lessons }, { id: 'm2', section_id: 'a', lessons: [] }, { id: 'm3', section_id: 'b', lessons: [] }];
+    assert.deepEqual(moveAdjacent(lessons, 0, 1), [second, first]);
+    assert.equal(moveAdjacent(lessons, 0, -1), lessons);
+    assert.equal(moveAdjacent(lessons, 1, 1), lessons);
+    assert.equal(moveAdjacent(lessons, -1, 1), lessons);
+    assert.equal(moveAdjacent(lessons, 0, 2), lessons);
+    assert.equal(moveCourseModule(modules, 1, 1), modules);
+    assert.deepEqual(moveCourseModule(modules, 1, -1), [modules[1], modules[0], modules[2]]);
+    assert.deepEqual(lessons, [first, second]);
+    const course = { modules };
+    assert.ok(courseActionOptions(course, first).some(o => o.value === 'lessonDown'));
+    assert.ok(!courseActionOptions(course, first).some(o => o.value === 'lessonUp'));
+    assert.ok(courseActionOptions(course, second).some(o => o.value === 'lessonUp'));
+    assert.ok(!courseActionOptions({ ...course, access_mode: 'view' }, first).some(o => ['lessonDown','lessonUp'].includes(o.value)));
+});
+
+test('фильтры банка сбрасываются вместе с предметом и не показывают устаревшие названия', () => {
+    const state = { subject: 'inf_oge', status: 'draft', search: '5', course: '11', lesson: '8', work: '2', type: 'practice', page: 5 };
+    assert.deepEqual(bankFilterOptions('course', [{ id: 11, title: 'Доступный курс' }], '11').at(-1), { value: '11', label: 'Доступный курс' });
+    assert.deepEqual(bankFilterOptions('course', [], '11').at(-1), { value: '11', label: 'Выбранный фильтр (нет совпадений)' });
+    resetBankFilters(state);
+    assert.deepEqual(state, { subject: '__all__', status: '', search: '', course: '', lesson: '', work: '', type: '', page: 1 });
+    assert.equal(bankOriginRef({ id: 21, kind: 'task' }, { work_id: 7 }), 7);
+    assert.equal(bankOriginRef({ id: 21, kind: 'task' }, {}), 21);
+    assert.equal(bankOriginRef({ id: 21, kind: 'lesson' }, {}), 0);
+});
+
+test('пустой курс и пустой урок предлагают одно основное действие, читатель не может добавлять', () => {
+    globalThis.window = { location: { href: 'https://example.test/profile/' } };
+    try {
+        const config = { preview: '/preview/', maxSteps: 30 };
+        const course = { id: 2, title: 'Курс', modules: [] };
+        const empty = builderView(course, null, 0, false, new Set(), config, false);
+        assert.match(empty, /data-cmd="addModule"/);
+        assert.doesNotMatch(empty, /data-cmd="save"/);
+        const lesson = { id: 10, title: 'Новый урок', steps: [] };
+        course.modules.push({ id: 'm', title: 'Модуль', lessons: [lesson] });
+        const unselected = builderView(course, null, 0, false, new Set(), config, false);
+        assert.match(unselected, /Выберите урок в структуре курса/);
+        assert.doesNotMatch(unselected, /Добавить первый урок|data-cmd="save"/);
+        const writable = builderView(course, lesson, 0, false, new Set(), config, false);
+        assert.equal((writable.match(/data-cmd="picker"/g) || []).length, 1);
+        const readonly = builderView({ ...course, access_mode: 'view' }, lesson, 0, false, new Set(), config, false);
+        assert.doesNotMatch(readonly, /data-cmd="picker"|data-cmd="addLesson"|data-cmd="addStructure"|data-cmd="save"/);
     } finally { delete globalThis.window; }
 });
 
@@ -342,6 +421,88 @@ test('lesson library renders readiness and only links accessible courses', () =>
     assert.ok(lessonLibraryRow({ ...row, ready: true, courses: [] }, new Set()).includes('mc-ready'));
 });
 
+test('bank origins keep multiple course/module/lesson/work paths and escape titles', () => {
+    const first = { course_id: 7, course_title: 'ЕГЭ <курс>', module_title: 'Модуль 1', lesson_title: 'Урок', work_title: 'Работа' };
+    const second = { ...first, module_title: 'Модуль 2' };
+    assert.equal(bankBreadcrumb(first, 'lesson'), 'ЕГЭ <курс> → Модуль 1');
+    assert.equal(bankBreadcrumb(first, 'work'), 'ЕГЭ <курс> → Модуль 1 → Урок');
+    const html = bankOrigins({ id: 21, kind: 'task', origins: [first, second] });
+    assert.ok(html.includes('ЕГЭ &lt;курс&gt; → Модуль 1 → Урок → Работа'));
+    assert.ok(html.includes('ЕГЭ &lt;курс&gt; → Модуль 2 → Урок → Работа'));
+    assert.ok(html.includes('data-bank-course="7"'));
+    assert.ok(!html.includes('<курс>'));
+    assert.ok(bankOrigins({ origins: [] }).includes('Не входит в доступные курсы'));
+});
+
+test('bank origin chooser cannot navigate from a disposed bank or an outdated result page', async () => {
+    const controls = new Map();
+    const el = { isConnected: true, querySelector(key) {
+        if (!controls.has(key)) controls.set(key, {});
+        return controls.get(key);
+    } };
+    const root = { querySelector: () => el };
+    const state = {};
+    resetBankFilters(state);
+    const origins = [{ course_id: 7, module_id: 'a', course_title: 'Course', module_title: 'First', lesson_id: 21 }, { course_id: 7, module_id: 'b', course_title: 'Course', module_title: 'Second', lesson_id: 21 }];
+    const chooser = { dataset: { bankOrigin: '1' } };
+    const opened = [];
+    const dispose = mountMethodistBank(root, {
+        subjects: [{ key: 'inf', name: 'Информатика' }], courses: [{ id: 7 }], view: 'lessons', states: { lesson: state },
+        api: { course: async () => ({ rows: [{ id: 21, kind: 'lesson', title: 'Lesson', subject_key: 'inf', origins }], filters: {}, total: 1, has_more: false }) },
+        drawer: () => ({ querySelectorAll: () => [chooser] }), onOpen: (...args) => opened.push(args),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const link = { dataset: { bankCourse: '7', bankPath: '21' } };
+    const event = { target: { closest: selector => selector === '[data-bank-course]' ? link : null } };
+    await el.onclick(event);
+    chooser.onclick();
+    assert.deepEqual(opened, [[7, 21, 0, 'b']]);
+    el.querySelector('[data-bank-search]').oninput({ target: { value: 'new search' } });
+    await el.onclick(event);
+    chooser.onclick();
+    assert.equal(opened.length, 1);
+    dispose();
+    await el.onclick(event);
+    chooser.onclick();
+    assert.equal(opened.length, 1);
+});
+
+test('bank aborts obsolete reads immediately and never renders a late reply', async () => {
+    const controls = new Map();
+    const el = { isConnected: true, querySelector(key) {
+        if (!controls.has(key)) controls.set(key, {});
+        return controls.get(key);
+    } };
+    const root = { querySelector: () => el };
+    const state = {};
+    resetBankFilters(state);
+    const requests = [];
+    let secondStarted;
+    const next = new Promise(resolve => { secondStarted = resolve; });
+    const dispose = mountMethodistBank(root, {
+        subjects: [{ key: 'inf', name: 'Информатика' }], courses: [], view: 'lessons', states: { lesson: state },
+        api: { course: (action, params, { signal }) => new Promise(resolve => {
+            requests.push({ params, signal, resolve });
+            if (requests.length === 2) secondStarted();
+        }) }, drawer: () => {}, onOpen: () => {},
+    });
+    try {
+        el.querySelector('[data-bank-search]').oninput({ target: { value: 'new search' } });
+        assert.equal(requests[0].signal.aborted, true);
+        requests[0].resolve({ rows: [], filters: {}, total: 99, has_more: true });
+        await Promise.resolve();
+        assert.equal(el.querySelector('[data-bank-page]').textContent, '');
+        await next;
+        assert.equal(requests[1].params.search, 'new search');
+        assert.equal(requests[1].signal.aborted, false);
+        dispose();
+        assert.equal(requests[1].signal.aborted, true);
+        requests[1].resolve({ rows: [], filters: {}, total: 10, has_more: true });
+        await Promise.resolve();
+        assert.equal(el.querySelector('[data-bank-page]').textContent, '');
+    } finally { dispose(); }
+});
+
 function workOptions(previewApi) {
     const target = {
         isConnected: true, retry: {}, addEventListener() {},
@@ -349,6 +510,40 @@ function workOptions(previewApi) {
     };
     return { target, api: { previewApi }, s: { type: 'work', title: 'Домашняя работа', payload: { ref: 42 } } };
 }
+
+test('редактор задания блокирует сохранение до загрузки полей и предлагает повтор при ошибке', async () => {
+    const retry = {}, submit = {}, trigger = {};
+    const fields = {
+        classList: { contains: () => false }, querySelectorAll: () => [],
+        querySelector: selector => selector.includes('retryTaskFields') ? retry : null,
+        addEventListener() {}, removeEventListener() {},
+    };
+    const controls = { '[data-task-fields]': fields, '[data-cmd="template"]': trigger, 'button[type="submit"]': submit };
+    const form = { isConnected: true, querySelector: selector => controls[selector], addEventListener() {} };
+    let attempts = 0, saveForm;
+    globalThis.window = {};
+    globalThis.MutationObserver = class { observe() {} disconnect() {} };
+    try {
+        taskDrawer({
+            api: { task: async action => {
+                assert.equal(action, 'getForm');
+                if (++attempts === 1) throw new Error('Сеть недоступна');
+                return { html: '<input name="answer">' };
+            } },
+            subject: {}, options: [{ value: 'standard_task', label: 'Текст' }],
+            drawer: (title, html, label, save) => { saveForm = save; return form; },
+        });
+        assert.equal(submit.disabled, true);
+        await Promise.resolve();
+        assert.match(fields.innerHTML, /role="alert"/);
+        assert.match(fields.innerHTML, /retryTaskFields/);
+        await assert.rejects(() => saveForm(new FormData()), /Дождитесь загрузки/);
+        await retry.onclick();
+        assert.equal(attempts, 2);
+        assert.equal(submit.disabled, false);
+        assert.equal(fields.innerHTML, '<input name="answer">');
+    } finally { delete globalThis.MutationObserver; delete globalThis.window; }
+});
 
 test('общая работа сначала копируется и открывается по новому ID, старые задания не записываются в копию', async () => {
     const options = workOptions(async () => ({ title: 'Работа', tasks: [{ id: 8, title: 'Задача', points: 2 }] }));
@@ -364,7 +559,7 @@ test('общая работа сначала копируется и откры�
     options.attach = item => { attached = item; };
     await workPanel(options);
     assert.match(options.target.innerHTML, /data-cmd="copySharedWork"/);
-    assert.doesNotMatch(options.target.innerHTML, /data-points=|data-cmd="taskNew"|data-cmd="renameWork"/);
+    assert.doesNotMatch(options.target.innerHTML, /data-points=|data-cmd="taskNew"|data-cmd="renameWork"|data-cmd="taskEdit"|data-cmd="taskRemove"/);
     click({ target: { closest: () => ({ dataset: { cmd: 'copySharedWork' } }) } });
     await pending;
     assert.deepEqual(attached, { id: 99, title: 'Работа (копия)' });
@@ -378,9 +573,44 @@ test('редактор собственной работы показывает 
     await workPanel(options);
     assert.match(options.target.innerHTML, /data-cmd="renameWork"/);
     assert.match(options.target.innerHTML, /Макс\. балл: 4/);
+    assert.match(options.target.innerHTML, /mc-task-list-heading/);
+    assert.match(options.target.innerHTML, /data-cmd="taskEdit"/);
+    assert.match(options.target.innerHTML, /data-cmd="taskRemove"/);
+    assert.match(options.target.innerHTML, /aria-expanded="false"/);
     options.readOnly = true;
     await workPanel(options);
-    assert.doesNotMatch(options.target.innerHTML, /data-cmd="renameWork"|data-cmd="taskNew"|data-points=/);
+    assert.doesNotMatch(options.target.innerHTML, /data-cmd="renameWork"|data-cmd="taskNew"|data-points=|data-cmd="taskEdit"|data-cmd="taskRemove"/);
+});
+
+test('перемещение задачи из меню сохраняет баллы по ID и недоступно для общей работы и читателя', async () => {
+    const options = workOptions(async () => ({ title: 'Работа', tasks: [{ id: 8, title: 'Первая', points: 4 }, { id: 9, title: 'Вторая', points: 2 }] }));
+    let click, pending, calls = 0;
+    options.target.addEventListener = (name, callback) => { if (name === 'click') click = callback; };
+    options.target.contains = () => true;
+    options.run = action => { pending = action(); };
+    options.render = () => {};
+    options.api.work = async (action, params) => {
+        calls++;
+        assert.equal(action, 'save');
+        assert.deepEqual(params, { work_id: 42, item_ids: [9, 8], task_points: { 8: 4, 9: 2 } });
+    };
+    const move = () => click({ target: { closest: () => ({ dataset: { cmd: 'taskDown', value: '0' } }) } });
+    await workPanel(options);
+    assert.match(options.target.innerHTML, /data-cmd="taskDown"/);
+    assert.match(options.target.innerHTML, /data-cmd="taskUp"/);
+    move();
+    await pending;
+    assert.equal(calls, 1);
+    options.s.shared = true;
+    await workPanel(options);
+    assert.doesNotMatch(options.target.innerHTML, /data-cmd="task(?:Up|Down)"/);
+    move();
+    options.s.shared = false;
+    options.readOnly = true;
+    await workPanel(options);
+    assert.doesNotMatch(options.target.innerHTML, /data-cmd="task(?:Up|Down)"/);
+    move();
+    assert.equal(calls, 1);
 });
 
 test('черновое название работы видно после переключения шага, эталон предлагает копировать уроки', () => {

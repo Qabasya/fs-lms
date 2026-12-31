@@ -91,16 +91,12 @@ class AdminController extends BaseController implements ServiceInterface {
 	 * @return void
 	 */
 	public function register(): void {
-		// Сбор конфигураций главных страниц
-		$pages = $this->buildMainPages();
-
-		// Сбор конфигураций всех подстраниц
-		$subpages = $this->buildAllSubPages();
-
-		// Передаём данные в регистратор и выполняем регистрацию
-		$this->menu_registrar->addPages( $pages )
-							->addSubPages( $subpages )
-							->register();
+		// Предметные пункты зависят от текущего пользователя, которого ещё нет при загрузке плагина.
+		add_action( 'admin_menu', function (): void {
+			$this->menu_registrar->addPages( $this->buildMainPages() )
+								->addSubPages( $this->buildAllSubPages() )
+								->register();
+		} );
 
 		// Удаляем дублирующиеся пункты меню, созданные WordPress автоматически
 		$this->removeAutoSubMenuItems();

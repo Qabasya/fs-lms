@@ -16,6 +16,8 @@ test( 'transfer form restricts target choices and submits the selected enrollmen
         { value: '1', dataset: { subject: 'prog' } },
         { value: '2', dataset: { subject: 'prog' } },
         { value: '3', dataset: { subject: 'math' } },
+        { value: '4', dataset: { subject: 'prog', shared: '1' } },
+        { value: '5', dataset: { subject: 'prog', shared: '1' } },
     ] };
     const form = {
         elements: { record_id: source, group_id: target },
@@ -51,10 +53,14 @@ test( 'transfer form restricts target choices and submits the selected enrollmen
         person: '5', name: 'Ученик', records: JSON.stringify( [
             { id: 11, group: 1, subject: 'prog', name: 'ПРОГ-2' },
             { id: 12, group: 3, subject: 'math', name: 'МАТ-1' },
+            { id: 13, group: 4, subject: 'prog', name: 'Общий курс', shared: true },
         ] ),
     } } );
     assert.equal( dialog.open, true );
-    assert.deepEqual( target.options.slice( 1 ).map( o => o.disabled ), [ true, false, true ] );
+    assert.deepEqual( target.options.slice( 1 ).map( o => o.disabled ), [ true, false, true, true, true ] );
+    source.value = '13';
+    listeners.change();
+    assert.deepEqual( target.options.slice( 1 ).map( o => o.disabled ), [ true, true, true, true, false ] );
     source.value = '12';
     listeners.change();
     assert.equal( confirm.disabled, true );

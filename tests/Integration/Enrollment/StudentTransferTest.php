@@ -25,13 +25,14 @@ final class StudentTransferTest extends TestCase {
 
 	private FakeWpdb $db;
 	private StudentTransferService $service;
+	private bool $sourceShared = true;
 
 	protected function setUp(): void {
 		$this->db = new FakeWpdb();
 		$GLOBALS['wpdb'] = $this->db;
 		$groups = $this->createStub( GroupsRepository::class );
-		$groups->method( 'findById' )->willReturn( (object) array(
-			'name' => 'Общая группа', 'subject_key' => 'physics', 'is_shared' => 1,
+		$groups->method( 'findById' )->willReturnCallback( fn( int $id ) => (object) array(
+			'name' => 'Группа', 'subject_key' => 'physics', 'is_shared' => 1 === $id ? (int) $this->sourceShared : 1,
 			'deleted_at' => null, 'self_paced_course_id' => null,
 		) );
 		$row = GroupLessonDTO::fromArray( array( 'id' => 208, 'group_id' => 2, 'lesson_id' => 3, 'position' => 5 ) );
@@ -100,6 +101,18 @@ final class StudentTransferTest extends TestCase {
 			$this->service->transfer( 8, 11, 2, 9 );
 		} finally {
 			self::assertSame( array(), $this->db->inserts );
+			self::assertSame( 'ROLLBACK', $this->db->lastQuery() );
+		}
+	}
+
+	public function testRejectsTransferBetweenPrimaryAndSharedWithoutChangingEnrollment(): void {
+		$this->sourceShared = false;
+		$this->expectException( \DomainException::class );
+		try {
+			$this->service->transfer( 5, 11, 2, 9 );
+		} finally {
+			self::assertSame( array(), $this->db->inserts );
+			self::assertSame( array(), $this->db->updates );
 			self::assertSame( 'ROLLBACK', $this->db->lastQuery() );
 		}
 	}

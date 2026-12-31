@@ -51,6 +51,7 @@ class TaskContentCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskContent, Capability::AuthorLmsCourses );
 
 		$subjectKey = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subjectKey );
 		$templateId = $this->requireKey( 'template' );
 		$postId     = $this->sanitizeInt( 'post_id' );
 		$inline     = $this->sanitizeBool( 'inline_form' );
@@ -155,6 +156,7 @@ class TaskContentCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskContent, Capability::AuthorLmsCourses );
 
 		$subjectKey = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subjectKey );
 		$templateId = $this->requireKey( 'template' );
 		$title      = $this->requireText( 'title' );
 		$postId     = $this->sanitizeInt( 'post_id' );

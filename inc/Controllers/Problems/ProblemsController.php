@@ -17,6 +17,7 @@ use Inc\Enums\Subject\TaskTemplate;
 use Inc\Registrars\ProblemBankRegistrar;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Subject\PostTypeResolver;
+use Inc\Services\Course\TeacherSubjectsService;
 use Inc\Services\Task\TaskPublishGuard;
 use Inc\Services\Task\TaskPublishValidator;
 use Inc\Services\Template\TemplateRegistry;
@@ -112,7 +113,7 @@ class ProblemsController extends BaseController implements ServiceInterface {
 		}
 
 		$subject = $this->sanitizeGetKey( 'fs_lms_subject' );
-		if ( null === $this->subjects->getByKey( $subject ) ) {
+		if ( null === $this->subjects->getByKey( $subject ) || ! TeacherSubjectsService::allowsSubject( get_current_user_id(), $subject ) ) {
 			return;
 		}
 
@@ -292,7 +293,7 @@ class ProblemsController extends BaseController implements ServiceInterface {
 	public function renderSubjectMetabox( \WP_Post $post ): void {
 		$subject     = $this->queryOrMetaSubject( $post );
 		$number      = (string) $this->posts->getMeta( $post->ID, PostMetaName::BankTaskNumber->value );
-		$allSubjects = $this->subjects->readAll();
+		$allSubjects = array_filter( $this->subjects->readAll(), static fn( $item ): bool => TeacherSubjectsService::allowsSubject( get_current_user_id(), $item->key ) );
 		$numbers = $this->filters->numberOptionsBySubject( $allSubjects );
 		$templates = array();
 		foreach ( $numbers as $key => $options ) {
@@ -341,6 +342,9 @@ class ProblemsController extends BaseController implements ServiceInterface {
 		}
 
 		$subject = $this->sanitizeKey( PostMetaName::BankTaskSubject->value );
+		if ( ! TeacherSubjectsService::allowsSubject( get_current_user_id(), $subject ) ) {
+			return;
+		}
 		if ( null === $this->subjects->getByKey( $subject ) ) {
 			$subject = '';
 		}
@@ -426,6 +430,7 @@ class ProblemsController extends BaseController implements ServiceInterface {
 
 		if ( $this->hasParam( 'subject_key' ) && $this->hasParam( 'task_number' ) ) {
 			$subject = $this->sanitizeKey( 'subject_key' );
+			$this->requireStaffSubject( $subject );
 			$number = $this->sanitizeText( 'task_number' );
 			if ( ( '' !== $subject && null === $this->subjects->getByKey( $subject ) )
 				|| ( '' !== $number && ( '' === $subject || ! in_array( $number, $this->filters->numberOptionsFor( $subject ), true ) ) ) ) {

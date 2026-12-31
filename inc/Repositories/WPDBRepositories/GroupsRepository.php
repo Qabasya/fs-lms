@@ -244,6 +244,10 @@ class GroupsRepository {
 			$bindings[] = $type->accessMode()->value;
 			$where[] = 'is_shared = %d';
 			$bindings[] = $type->isShared() ? 1 : 0;
+			if ( in_array( $type, array( GroupType::Individual, GroupType::IndividualFixed ), true ) ) {
+				$where[] = 'individual_schedule_fixed = %d';
+				$bindings[] = GroupType::IndividualFixed === $type ? 1 : 0;
+			}
 		}
 
 		$sql = 'SELECT * FROM %i WHERE ' . implode( ' AND ', $where ) . ' ORDER BY name ASC';

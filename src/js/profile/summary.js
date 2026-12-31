@@ -251,7 +251,7 @@ function workCard(w) {
         sourceId:   w.source_id,
         rowClass:   'sum-work-card',
         // Работа без сдачи (занятие прошло) — можно засчитать; со сдачей — карточка открывается.
-        action:     w.credited && worksApi
+        action:     state.data?.can_write === false ? '' : w.credited && worksApi
             ? `<button type="button" class="prof-btn prof-btn-sm sum-credit" data-undo data-gl="${w.group_lesson_id}" data-work="${w.work_id}">Отменить зачёт</button>`
             : (!w.source_id && w.work_id && worksApi
                 ? `<button type="button" class="prof-btn prof-btn-sm sum-credit" data-gl="${w.group_lesson_id}" data-work="${w.work_id}">Засчитать</button>`

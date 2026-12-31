@@ -79,6 +79,38 @@ class TeacherCoursesCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetTaughtCourseProgram() )->success );
 	}
 
+	public function test_teacher_view_cannot_inherit_author_or_office_access_to_foreign_course(): void {
+		$this->courses->method( 'get' )->willReturn( $this->course() );
+		$this->guard->expects( $this->once() )->method( 'teachingGroupsForCourse' )->with( 7, 5 )->willReturn( array() );
+		$this->guard->expects( $this->never() )->method( 'canViewProgram' );
+		$this->preview->expects( $this->never() )->method( 'program' );
+		$_POST = array( 'course_id' => '5', 'teacher_view' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetTaughtCourseProgram() )->success );
+	}
+
+	public function test_teacher_view_uses_covered_group_only_and_opens_delivery_not_preview(): void {
+		$this->courses->method( 'get' )->willReturn( $this->course() );
+		$this->guard->method( 'teachingGroupsForCourse' )->with( 7, 5 )->willReturn( array( (object) array( 'id' => 3, 'course_id' => 5 ) ) );
+		$this->guard->expects( $this->never() )->method( 'canPreview' );
+		$this->groupLessons->expects( $this->never() )->method( 'listHeldLessonIdsByCourse' );
+		$this->groups->expects( $this->never() )->method( 'findByTeacherId' );
+		$this->preview->method( 'program' )->willReturn( array(
+			array( 'title' => 'M1', 'lessons' => array( array( 'id' => 10 ), array( 'id' => 11 ) ) ),
+		) );
+		$this->groupLessons->expects( $this->once() )->method( 'listByGroup' )->with( 3 )->willReturn( array(
+			GroupLessonDTO::fromArray( array( 'id' => 31, 'group_id' => 3, 'lesson_id' => 10, 'position' => 1, 'scheduled_at' => '2000-01-01 10:00:00' ) ),
+		) );
+		$_POST = array( 'course_id' => '5', 'teacher_view' => '1' );
+		$result = fs_test_capture_json( fn() => $this->cb->ajaxGetTaughtCourseProgram() );
+		self::assertTrue( $result->success );
+		self::assertFalse( $result->payload['can_preview'] );
+		$lessons = $result->payload['modules'][0]['lessons'];
+		self::assertTrue( $lessons[0]['held'] );
+		self::assertStringContainsString( 'gid=3', $lessons[0]['teacher_url'] );
+		self::assertFalse( $lessons[1]['held'] );
+		self::assertSame( '', $lessons[1]['teacher_url'] );
+	}
+
 	public function test_teacher_gets_own_group_lesson_url_and_no_preview(): void {
 		$this->courses->method( 'get' )->willReturn( $this->course() );
 		$this->guard->method( 'canViewProgram' )->willReturn( true );

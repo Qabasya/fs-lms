@@ -19,7 +19,7 @@ import { DOW_RU, MONTHS_RU } from './constants.js';
 import { groupPickerBtnHtml, openGroupPicker } from './picker.js';
 import { availableTopics, computeMonths, individualMonths, initialCursor, shiftMonth, monthCells, durationMinutes, endAfter, hasStarted, suggestLessonTime } from './ktp/ktp-calendar-model.js';
 import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, themeCardHtml, lessonTimesHtml, placedThemeHtml, extraCardHtml, ktpHelpHtml, openProgramHtml, emptyStateHtml, changeCourseHtml, noGroupsHtml } from './ktp/ktp-templates.js';
-import { openTopicPicker, attachDeadlinesClick, attachPlacedThemeClick, attachRecordingClick, attachThemeActionsClick } from './ktp/ktp-popovers.js';
+import { openTopicPicker, attachDeadlinesClick, attachPlacedThemeClick, attachRecordingClick, attachThemeActionsClick, broadcastActionLabel, changeLessonBroadcast } from './ktp/ktp-popovers.js';
 import { INDI_ID, loadIndividual } from './ktp/ktp-individual.js';
 import { openIndiModal } from './indi-modal.js';
 import { openOffScheduleModal } from './ktp/ktp-offschedule-modal.js';
@@ -435,7 +435,7 @@ function renderCalendar() {
     // Индикатор записи занятия — тоже ведёт в плеер (Этап 2, ★); тоже delivery, доступен даже при lock КТП.
     grid.querySelectorAll('.pt-recording').forEach(el => attachRecordingClick(el, api, reloadCalendar));
     grid.querySelectorAll('.pt-more:not(.pt-extra-more)').forEach(el =>
-        attachThemeActionsClick(el, api, reloadCalendar, individual ? editLessonTime : null,
+        attachThemeActionsClick(el, api, reloadCalendar, individual && !isLocked() ? editLessonTime : null,
             () => availableTopics(state.data.themes), replacePlacedTopic));
     grid.querySelectorAll('.kd-lesson[data-start]').forEach(btn => btn.addEventListener('click', event => {
         event.stopPropagation();
@@ -462,7 +462,12 @@ function renderCalendar() {
         grid.querySelectorAll('.pt-extra-more').forEach(btn => btn.addEventListener('click', e => {
             e.stopPropagation();
             const extra = (state.data.extras || []).find(x => x.extra_key === btn.dataset.extra);
-            if (extra) { openIndiModal({ api, anchor: btn, groups: state.teachingGroups, extra, onSaved: reloadCalendar }); }
+            if (!extra) return;
+            openCtxMenu(btn, [{ v: 'edit', label: 'Изменить занятие' }, { v: 'broadcast', label: broadcastActionLabel(extra.broadcast_disabled) }], action => {
+                if (!btn.isConnected) return;
+                if (action === 'edit') openIndiModal({ api, anchor: btn, groups: state.teachingGroups, extra, onSaved: reloadCalendar });
+                else changeLessonBroadcast(api, reloadCalendar, extra.group_lesson_id, extra.broadcast_disabled);
+            });
         }));
     }
     if (canTeachCalendar() && !isLocked()) {

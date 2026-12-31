@@ -73,6 +73,9 @@ class PlayerModeSwitchService {
 		}
 
 		foreach ( $this->groups->findByTeacherId( $userId ) as $group ) {
+			if ( ! TeacherSubjectsService::allowsSubject( $userId, (string) ( $group->subject_key ?? '' ) ) ) {
+				continue;
+			}
 			foreach ( $this->groupLessons->listByGroup( (int) $group->id ) as $row ) {
 				if ( $row->lessonId === $lessonId && LessonKind::Group === $row->kind ) {
 					return PageRoutes::LessonPlayer->lessonUrl( $row->groupId, $row->id );

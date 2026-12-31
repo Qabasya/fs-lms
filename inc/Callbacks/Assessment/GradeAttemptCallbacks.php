@@ -52,7 +52,7 @@ class GradeAttemptCallbacks extends BaseController {
 	public function ajaxUploadExamScan(): void {
 		$this->authorize( Nonce::GradeAttempt, Capability::ManageLmsTeaching );
 		try {
-			$result = $this->scans->upload( get_current_user_id(), $this->requireInt( 'attempt_id' ), $this->sanitizeInt( 'result_version' ), $this->uploadedFile( 'scan' ), $this->sanitizeMultilineText( 'reason' ) );
+			$result = $this->scans->upload( get_current_user_id(), $this->requireInt( 'attempt_id' ), $this->sanitizeInt( 'result_version' ), $this->uploadedFile( 'scan' ), $this->sanitizeMultilineText( 'reason' ), $this->sanitizeBool( 'teacher_view' ) );
 		} catch ( \Inc\Shared\CodedException $error ) {
 			$this->fail( $error->errorCode, $error->getMessage() );
 			return;
@@ -67,7 +67,7 @@ class GradeAttemptCallbacks extends BaseController {
 	public function ajaxDownloadExamScan(): void {
 		$this->authorize( Nonce::GradeAttempt, Capability::ManageLmsTeaching );
 		$this->scanResponder->send(
-			$this->scans->forStaff( get_current_user_id(), $this->sanitizeGetInt( 'attempt_id' ), $this->sanitizeGetKey( 'scan' ) ),
+			$this->scans->forStaff( get_current_user_id(), $this->sanitizeGetInt( 'attempt_id' ), $this->sanitizeGetKey( 'scan' ), $this->sanitizeBool( 'teacher_view', 'GET' ) ),
 			1 === $this->sanitizeGetInt( 'download' )
 		);
 	}
@@ -105,7 +105,7 @@ class GradeAttemptCallbacks extends BaseController {
 					'level' => $this->sanitizeText( 'score' ),
 					'scores' => json_decode( $this->sanitizeText( 'criteria_scores' ), true ) ?? array(),
 				);
-				$updated = $this->hybridReview->grade( $attempt, $taskId, $entry, $feedback, get_current_user_id(), $this->sanitizeInt( 'result_version' ) );
+				$updated = $this->hybridReview->grade( $attempt, $taskId, $entry, $feedback, get_current_user_id(), $this->sanitizeInt( 'result_version' ), $this->sanitizeBool( 'teacher_view' ) );
 			} catch ( \Inc\Shared\CodedException $error ) {
 				$this->fail( $error->errorCode, $error->getMessage() );
 				return;
@@ -281,7 +281,7 @@ class GradeAttemptCallbacks extends BaseController {
 
 		// Экзамен утверждает отдельный сервис: версия результата, блокировка участия, событие в outbox (8.5).
 		if ( $attempt->isExam() ) {
-			$result = $this->examApproval->approve( get_current_user_id(), $attemptId, $this->sanitizeInt( 'result_version' ) );
+			$result = $this->examApproval->approve( get_current_user_id(), $attemptId, $this->sanitizeInt( 'result_version' ), $this->sanitizeBool( 'teacher_view' ) );
 			if ( ExamApprovalService::STATUS_APPROVED !== $result['status'] ) {
 				$reason = (string) ( $result['reason'] ?? '' );
 				$this->fail(
@@ -309,10 +309,10 @@ class GradeAttemptCallbacks extends BaseController {
 	 */
 	private function canGrade( AttemptDTO $attempt, int $userId ): bool {
 		if ( $attempt->isExam() ) {
-			return $this->examConduct->canManageAttempt( $userId, $attempt );
+			return $this->examConduct->canManageAttempt( $userId, $attempt, $this->sanitizeBool( 'teacher_view' ) );
 		}
 
-		return null !== $attempt->groupId && $this->guard->canWriteJournal( (int) $attempt->groupId, $userId );
+		return null !== $attempt->groupId && $this->guard->canWriteJournal( (int) $attempt->groupId, $userId, $this->sanitizeBool( 'teacher_view' ) );
 	}
 
 	/**

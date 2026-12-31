@@ -96,8 +96,13 @@ $pin-focus-width: t.rem(2);
 // ── Геометрия оболочки кабинета (bundle-специфика; тема — общая)
 :root {
   --profile-control-height: #{$control-height};
-  --side-w: #{t.rem(244)};
+  --side-w: 240px;
+  --side-row-h: 40px;
   --top-h: #{t.rem(60)};
+}
+
+@media (max-width: $breakpoint-mobile) {
+  :root { --side-w: #{t.rem(244)}; }
 }
 
 // Геометрия таблицы рейтинга, согласованная с журналом.

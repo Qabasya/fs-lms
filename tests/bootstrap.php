@@ -219,6 +219,9 @@ if (!function_exists('add_action')) {
     // Как add_filter() выше — do_action() не хранит подписчиков, поэтому это тоже no-op;
     // достаточно, чтобы register()-методы контроллеров/подписчиков не падали в тестах.
     function add_action(string $hook, callable $callback, int $priority = 10, int $acceptedArgs = 1): bool {
+        if (isset($GLOBALS['_fs_test_action_collector'])) {
+            ($GLOBALS['_fs_test_action_collector'])($hook, $callback, $priority);
+        }
         return true;
     }
 }
@@ -279,6 +282,20 @@ if (!function_exists('get_userdata')) {
 }
 if (!function_exists('clean_user_cache')) {
     function clean_user_cache(int|WP_User $user): void {}
+}
+if (!function_exists('get_user_meta')) {
+    function get_user_meta(int $id, string $key, bool $single = false): mixed {
+        $values = $GLOBALS['_test_user_meta'][$id] ?? [];
+        return $single ? ($values[$key] ?? '') : (array_key_exists($key, $values) ? [$values[$key]] : []);
+    }
+}
+if (!function_exists('update_user_meta')) {
+    function update_user_meta(int $id, string $key, mixed $value): bool {
+        if (($GLOBALS['_test_user_meta'][$id][$key] ?? null) === $value) { return false; }
+        if (!empty($GLOBALS['_test_user_meta_fail'])) { return false; }
+        $GLOBALS['_test_user_meta'][$id][$key] = $value;
+        return true;
+    }
 }
 if (!function_exists('user_can')) {
     function user_can(int $userId, string $cap): bool {

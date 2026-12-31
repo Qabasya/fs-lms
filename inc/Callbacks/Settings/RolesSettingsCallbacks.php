@@ -9,6 +9,7 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Access\UserRole;
 use Inc\Enums\Wp\Nonce;
 use Inc\Managers\Person\UserManager;
+use Inc\Services\Course\TeacherSubjectsService;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
 
@@ -25,6 +26,7 @@ class RolesSettingsCallbacks extends BaseController {
 
 	public function __construct(
 		private readonly UserManager $userManager,
+		private readonly TeacherSubjectsService $subjects,
 	) {
 		parent::__construct();
 	}
@@ -41,6 +43,26 @@ class RolesSettingsCallbacks extends BaseController {
 	public function ajaxSaveManageRoles(): void {
 		$this->authorizeAll( Nonce::SaveRoles, array( Capability::ManageLmsPlatform, Capability::ManageLmsRoles ) );
 		$this->saveRoles();
+	}
+
+	public function ajaxSaveStaffSubjects(): void {
+		$this->authorizeAll( Nonce::SaveRoles, array( Capability::ManageLmsPlatform, Capability::ManageLmsRoles ) );
+		$userId = $this->requireInt( 'user_id' );
+		if ( $userId === get_current_user_id() ) {
+			$this->error( 'Нельзя изменить собственный предметный доступ.' );
+			return;
+		}
+		try {
+			$keys = json_decode( $this->unslashRawString( 'subjects' ), false, 32, JSON_THROW_ON_ERROR );
+			$saved = $this->subjects->saveAssignedSubjects( $userId, $keys );
+		} catch ( \JsonException ) {
+			$this->error( 'Некорректный список предметов.' );
+			return;
+		} catch ( \InvalidArgumentException | \RuntimeException $error ) {
+			$this->error( $error->getMessage() );
+			return;
+		}
+		$this->success( array( 'subjects' => $saved ) );
 	}
 
 	private function saveRoles(): void {

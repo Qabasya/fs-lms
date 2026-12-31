@@ -34,3 +34,18 @@ test('строки внимания в новой вкладке сохраня�
     assert.equal(hrefOf(row('dashboard', { attentionScreen: 'journal', attentionGroup: '12', attentionDate: '2026-11-28' })), 'https://site.test/profile/?screen=journal&gid=12&date=2026-11-28');
     assert.equal(hrefOf(row('dashboard', { attentionScreen: 'summary', attentionGroup: '12', attentionPerson: '5' })), 'https://site.test/profile/?screen=summary&gid=12&pid=5');
 });
+
+test('native group links keep their exact tab and zone when opened separately', () => {
+    const href = 'https://site.test/profile/?screen=works&zone=learn&gid=2&group_tab=works';
+    assert.equal(hrefOf({ href, dataset: { grp: '2' }, matches: selector => selector === 'a[href]' }), href);
+});
+
+test('group submission deep link keeps the selected group, filters and teaching scope', () => {
+    const original = window.location.href;
+    try {
+        window.location.href = 'https://site.test/profile/?zone=learn&screen=works&gid=2&group_tab=works&works_p=4';
+        assert.equal(hrefOf(row('works', { srcType: 'submission', srcId: '5' })), window.location.href + '&submission=5');
+        window.location.href = 'https://site.test/profile/?zone=manage&screen=dashboard';
+        assert.equal(hrefOf(row('dashboard', { attentionScreen: 'works', attentionGroup: '12' })), 'https://site.test/profile/?zone=manage&screen=works&gid=12');
+    } finally { window.location.href = original; }
+});

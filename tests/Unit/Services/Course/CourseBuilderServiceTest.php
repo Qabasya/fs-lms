@@ -13,6 +13,7 @@ use Inc\Services\Course\ContentCloneService;
 use Inc\Services\Course\ContentUsageService;
 use Inc\Services\Course\CourseBuilderService;
 use Inc\Services\Course\OpenCourseValidator;
+use Inc\Services\Template\TemplateResolver;
 use PHPUnit\Framework\TestCase;
 
 class CourseBuilderServiceTest extends TestCase {
@@ -25,6 +26,7 @@ class CourseBuilderServiceTest extends TestCase {
 	private GroupsRepository $groups;
 	private \Inc\Services\Course\SelfPacedContentGuard $guard;
 	private ?\Closure $beforeStructureLock = null;
+	private int $unreadableCourse = 0;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -60,6 +62,7 @@ class CourseBuilderServiceTest extends TestCase {
 			$this->guard,
 			$this->authorAccessStub(),
 			$this->materialAccessStub(),
+			new TemplateResolver( new \Inc\Repositories\OptionsRepositories\MetaBoxRepository(), $posts ),
 		);
 	}
 
@@ -72,11 +75,71 @@ class CourseBuilderServiceTest extends TestCase {
 		return $access;
 	}
 
+	public function test_bank_catalog_filters_paths_before_pagination_and_excludes_unreadable_material(): void {
+		$posts = new PostManager();
+		$paths = array();
+		for ( $id = 100; $id <= 151; $id++ ) {
+			fs_test_seed_post( array( 'ID' => $id, 'post_type' => 'inf_works', 'post_title' => 'Работа ' . $id ), array( 'fs_lms_meta' => array( 'work_type' => 'practice' ) ) );
+			$paths[ $id ] = array( array( 'course_id' => 1, 'course_title' => 'Первый', 'lesson_id' => 11, 'lesson_title' => 'Урок 11' ) );
+		}
+		$paths[150][] = array( 'course_id' => 2, 'course_title' => 'Второй', 'lesson_id' => 22, 'lesson_title' => 'Урок 22' );
+		$paths[151] = array( array( 'course_id' => 3, 'course_title' => 'Чужой', 'lesson_id' => 33, 'lesson_title' => 'Чужой урок' ) );
+		fs_test_seed_post( array( 'ID' => 152, 'post_type' => 'py_works', 'post_title' => 'Работа Python' ), array( 'fs_lms_meta' => array( 'work_type' => 'homework' ) ) );
+		$paths[152] = array( array( 'course_id' => 4, 'course_title' => 'Python', 'lesson_id' => 44, 'lesson_title' => 'Урок 44' ) );
+		$usage = $this->createStub( ContentUsageService::class );
+		$usage->method( 'withBankConsumerSnapshot' )->willReturnCallback( static fn( callable $read ): array => $read() );
+		$usage->method( 'bankPaths' )->willReturn( array( 'work' => $paths ) );
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canReadMaterial' )->willReturnCallback( static fn( int $id ): bool => 151 !== $id );
+		$service = new CourseBuilderService( $this->courses, $this->lessons, $posts, $this->cloneService, $this->groups, $this->createMock( OpenCourseValidator::class ), $usage, $this->selfPacedService(), $this->guard, $this->authorAccessStub(), $access, new TemplateResolver( new \Inc\Repositories\OptionsRepositories\MetaBoxRepository(), $posts ) );
+		$result = $service->bankCatalog( 'work', 'inf', '', '', 1, array( 'course' => 2, 'lesson' => 22 ), 'practice' );
+		self::assertSame( array( 150 ), array_column( $result['rows'], 'id' ) );
+		self::assertCount( 2, $result['rows'][0]['origins'] );
+		self::assertSame( 'inf', $result['rows'][0]['subject_key'] );
+		self::assertFalse( $result['has_more'] );
+		self::assertNotContains( 3, array_column( $result['filters']['course'], 'id' ) );
+		self::assertSame( array( 22 ), array_column( $result['filters']['lesson'], 'id' ) );
+		self::assertSame( array(), $service->bankCatalog( 'work', 'inf', '', '', 1, array( 'course' => 2, 'lesson' => 11 ) )['rows'] );
+		$all = $service->bankCatalog( 'work', '__all__', '', '', 1, array(), 'homework', array( 'inf', 'py' ) );
+		self::assertSame( array( 152 ), array_column( $all['rows'], 'id' ) );
+		self::assertSame( 'py', $all['rows'][0]['subject_key'] );
+		self::assertSame( array( 4 ), array_column( $all['filters']['course'], 'id' ) );
+		self::assertSame( array( 44 ), array_column( $all['filters']['lesson'], 'id' ) );
+		self::assertContains( 'practice', array_column( $all['filters']['type'], 'id' ) );
+		$page = $service->bankCatalog( 'work', '__all__', '', '', 1, array(), '', array( 'inf', 'py' ) );
+		self::assertSame( array( 'inf' ), array_values( array_unique( array_column( $page['rows'], 'subject_key' ) ) ) );
+	}
+
+	public function test_task_bank_filters_by_effective_template_instead_of_old_post_meta(): void {
+		$posts = new PostManager();
+		$meta = \Inc\Enums\Wp\PostMetaName::TemplateType->value;
+		fs_test_seed_post( array( 'ID' => 80, 'post_type' => 'inf_tasks', 'post_title' => 'A', 'post_status' => 'publish' ), array( $meta => 'standard_task' ) );
+		fs_test_seed_post( array( 'ID' => 81, 'post_type' => 'inf_tasks', 'post_title' => 'B', 'post_status' => 'publish' ), array( '_fs_lms_template_type' => 'fill_task' ) );
+		$usage = $this->createStub( ContentUsageService::class );
+		$usage->method( 'withBankConsumerSnapshot' )->willReturnCallback( static fn( callable $read ): array => $read() );
+		$usage->method( 'bankPaths' )->willReturn( array( 'task' => array() ) );
+		$access = $this->createStub( \Inc\Services\Course\CourseMaterialAccessService::class );
+		$access->method( 'canReadMaterial' )->willReturn( true );
+		$metaboxes = $this->createStub( \Inc\Repositories\OptionsRepositories\MetaBoxRepository::class );
+		$metaboxes->method( 'getAssignment' )->willReturnCallback( static fn( string $subject, string $number ) => 'inf' === $subject && 'inf_5' === $number ? new \Inc\DTO\Task\TaskTemplateAssignmentDTO( 'inf', 'inf_5', 'choice_task' ) : null );
+		$service = new CourseBuilderService( $this->courses, $this->lessons, $posts, $this->cloneService, $this->groups, $this->createMock( OpenCourseValidator::class ), $usage, $this->selfPacedService(), $this->guard, $this->authorAccessStub(), $access, new TemplateResolver( $metaboxes, $posts ) );
+		$previousTerms = $GLOBALS['_fs_test_post_terms'] ?? array();
+		$GLOBALS['_fs_test_post_terms'] = array( 80 => array( 'inf_task_number' => array( (object) array( 'slug' => 'inf_5' ) ) ) );
+		try {
+			$result = $service->bankCatalog( 'task', 'inf', '', '', 1, array(), 'choice_task' );
+			self::assertSame( array( 80 ), array_column( $result['rows'], 'id' ) );
+			self::assertContains( 'choice_task', array_column( $result['filters']['type'], 'id' ) );
+			self::assertSame( array( 81 ), array_column( $service->bankCatalog( 'task', 'inf', '', '', 1, array(), 'fill_task' )['rows'], 'id' ) );
+		} finally {
+			$GLOBALS['_fs_test_post_terms'] = $previousTerms;
+		}
+	}
+
 	private function authorAccessStub(): \Inc\Services\Course\CourseAuthorAccessService {
 		$access = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
 		$access->method( 'eligibleAuthor' )->willReturn( true );
 		$access->method( 'mode' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
-		$access->method( 'forCourse' )->willReturn( \Inc\Enums\Course\CourseAuthorAccess::Owner );
+		$access->method( 'forCourse' )->willReturnCallback( fn( int $id ) => $id === $this->unreadableCourse ? null : \Inc\Enums\Course\CourseAuthorAccess::Owner );
 		return $access;
 	}
 
@@ -116,6 +179,19 @@ class CourseBuilderServiceTest extends TestCase {
 		self::assertSame( array( 10, 11, 12 ), $this->courses->get( 1 )->lessonIds() );
 		self::assertSame( 'draft', $this->courses->get( $id )->status );
 		self::assertSame( $id, $this->service->createOnlineDraft( 1, array( 10, 12 ), 'Онлайн', 'request-key-123456' ) );
+		$this->guard->expects( self::once() )->method( 'onlineProblems' )->willReturn( array( 'Пустой урок' ) );
+		self::assertStringContainsString( 'Пустой урок', $this->service->buildTree( $id )['open_warning'] );
+	}
+
+	public function test_online_draft_retry_rechecks_current_access_to_existing_copy(): void {
+		$this->seedCourse( 1, 'inf', array( array( 'id' => 'm1', 'title' => 'Первый', 'lesson_ids' => array( 10 ) ) ) );
+		$this->seedLesson( 110, 'inf', array() );
+		$this->cloneService->expects( self::once() )->method( 'importLessons' )->willReturn( array( 'lessons' => array( 10 => 110 ) ) );
+		$id = $this->service->createOnlineDraft( 1, array( 10 ), 'Онлайн', 'request-key-123456' );
+		$this->unreadableCourse = $id;
+		$this->expectException( \InvalidArgumentException::class );
+		$this->expectExceptionMessage( 'Созданная онлайн-программа недоступна.' );
+		$this->service->createOnlineDraft( 1, array( 10 ), 'Онлайн', 'request-key-123456' );
 	}
 
 	public function test_sections_survive_legacy_structure_save_and_can_be_removed(): void {
@@ -301,6 +377,7 @@ class CourseBuilderServiceTest extends TestCase {
 			$this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ),
 			$this->authorAccessStub(),
 			$this->materialAccessStub(),
+			new TemplateResolver( new \Inc\Repositories\OptionsRepositories\MetaBoxRepository(), $posts ),
 		);
 
 		return array( $service, $posts );
@@ -312,7 +389,7 @@ class CourseBuilderServiceTest extends TestCase {
 		$posts->expects( self::never() )->method( 'updateStatus' );
 		$service = new CourseBuilderService( new CourseManager( $posts ), new LessonManager( $posts ), $posts,
 			$this->cloneService, $this->createMock( GroupsRepository::class ), $this->createMock( OpenCourseValidator::class ),
-			$this->usage, $this->selfPacedService(), $this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ), $this->authorAccessStub(), $this->materialAccessStub() );
+			$this->usage, $this->selfPacedService(), $this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ), $this->authorAccessStub(), $this->materialAccessStub(), new TemplateResolver( new \Inc\Repositories\OptionsRepositories\MetaBoxRepository(), $posts ) );
 		self::assertTrue( $service->updateCourseMeta( 1, null, null, selfPacedEnabled: false, audienceSubjectKeys: array() ) );
 	}
 

@@ -88,7 +88,7 @@ class ExamApprovalService {
 	 *
 	 * @return array{status: 'approved'|'skipped', reason?: string}
 	 */
-	public function approve( int $actorUserId, int $attemptId, int $expectedVersion ): array {
+	public function approve( int $actorUserId, int $attemptId, int $expectedVersion, bool $teacherView = false ): array {
 		// Участие определяется до транзакции: внутри неё первым оператором должна быть блокировка.
 		$peek            = $this->attempts->find( $attemptId );
 		$participationId = $peek?->examParticipationId;
@@ -101,7 +101,7 @@ class ExamApprovalService {
 		if ( null === $participation || null === $event ) {
 			return $this->skipped( self::REASON_NOT_FOUND );
 		}
-		if ( ! $this->guard->canConductAttempt( $actorUserId, $peek, $participation, $event ) ) {
+		if ( ! $this->guard->canConductAttempt( $actorUserId, $peek, $participation, $event, false, $teacherView ) ) {
 			return $this->skipped( self::REASON_NO_ACCESS );
 		}
 		$snapshot = $this->hybridReview?->snapshot( $peek );
@@ -110,14 +110,14 @@ class ExamApprovalService {
 		}
 
 		$outcome = $this->inTransactionWithRetry(
-			function () use ( $actorUserId, $attemptId, $participationId, $expectedVersion, $event ): array {
+			function () use ( $actorUserId, $attemptId, $participationId, $expectedVersion, $event, $teacherView ): array {
 				$locked  = $this->participations->findForUpdate( $participationId );
 				$attempt = $this->attempts->find( $attemptId );
 				if ( null === $locked || null === $attempt || $attempt->examParticipationId !== $participationId ) {
 						return $this->skipped( self::REASON_NOT_FOUND );
 				}
 
-				if ( ! $this->guard->canConductAttempt( $actorUserId, $attempt, $locked, $event, true ) ) {
+				if ( ! $this->guard->canConductAttempt( $actorUserId, $attempt, $locked, $event, true, $teacherView ) ) {
 					return $this->skipped( self::REASON_NO_ACCESS );
 				}
 				if ( AttemptStatus::InProgress === $attempt->status ) {
@@ -176,14 +176,14 @@ class ExamApprovalService {
 	 *
 	 * @return array{approved: int, skipped: list<array{attempt_id: int, reason: string, reason_label: string}>}
 	 */
-	public function approveMany( int $actorUserId, array $items ): array {
+	public function approveMany( int $actorUserId, array $items, bool $teacherView = false ): array {
 		$approved = 0;
 		$skipped  = array();
 
 		foreach ( $items as $item ) {
 			$attemptId = (int) $item['attempt_id'];
 			try {
-				$result = $this->approve( $actorUserId, $attemptId, (int) $item['result_version'] );
+				$result = $this->approve( $actorUserId, $attemptId, (int) $item['result_version'], $teacherView );
 			} catch ( \Throwable $e ) {
 				PluginLogger::exception( 'ExamApproval', $e, array( 'attempt_id' => $attemptId ), true );
 				$result = $this->skipped( self::REASON_ERROR );

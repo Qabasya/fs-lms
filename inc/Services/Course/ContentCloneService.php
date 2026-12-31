@@ -23,6 +23,7 @@ use Inc\Enums\Course\CourseAuthorAccess;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Task\TaskFileCopyService;
+use Inc\Services\Template\TemplateResolver;
 
 /**
  * Class ContentCloneService
@@ -51,6 +52,7 @@ class ContentCloneService {
 		private readonly GroupsRepository $groups,
 		private readonly CourseMaterialAccessService $materialAccess,
 		private readonly CourseAuthorAccessService $authorAccess,
+		private readonly TemplateResolver $templates,
 	) {}
 
 	/**
@@ -113,7 +115,7 @@ class ContentCloneService {
 					$subject = $source->subjectKey;
 					if ( 'work' === $kind && '' !== $targetSubject ) {
 						$target = $this->subjects->getByKey( $targetSubject );
-						if ( null === $target || $target->archived ) {
+						if ( null === $target || $target->archived || ! TeacherSubjectsService::allowsSubject( $actor, $targetSubject ) ) {
 							throw new \InvalidArgumentException( 'Предмет недоступен.' );
 						}
 						$subject = $targetSubject;
@@ -276,6 +278,10 @@ class ContentCloneService {
 	 * @return array{lessons: array<int,int>, works: int, assessments: int} lessons: исходный ID → ID копии
 	 */
 	public function importLessons( array $lessonIds, string $toSubject, array &$createdIds = array(), array &$fileOps = array(), string $titleSuffix = '' ): array {
+		$actor = get_current_user_id();
+		if ( ! TeacherSubjectsService::allowsSubject( $actor, $toSubject ) ) {
+			throw new \InvalidArgumentException( 'Предмет назначения недоступен.' );
+		}
 		$result    = array( 'lessons' => array(), 'works' => 0, 'assessments' => 0 );
 		$workMap   = array();
 		$asmMap    = array();
@@ -286,10 +292,19 @@ class ContentCloneService {
 			if ( null === $lesson ) {
 				continue;
 			}
+			if ( ! TeacherSubjectsService::allowsSubject( $actor, $lesson->subjectKey ) ) {
+				throw new \InvalidArgumentException( 'Предмет исходного урока недоступен.' );
+			}
 
 			$steps = array();
 			foreach ( $lesson->steps as $step ) {
 				$ref = (int) ( $step->payload['ref'] ?? 0 );
+				if ( $ref > 0 && $step->type->isRef() && TeacherSubjectsService::enforcementEnabled() ) {
+					$post = $this->posts->get( $ref );
+					if ( ! $post || ! TeacherSubjectsService::allowsPost( $actor, $post ) ) {
+						throw new \InvalidArgumentException( 'В уроке есть материал недоступного предмета.' );
+					}
+				}
 				if ( StepType::Work === $step->type && $ref > 0 ) {
 					if ( ! isset( $workMap[ $ref ] ) ) {
 						$workMap[ $ref ] = $this->cloneWork( $ref, $toSubject, '' );
@@ -394,7 +409,7 @@ class ContentCloneService {
 		}
 		$post = $this->posts->get( $id );
 		if ( ! $post || ( ! PostTypeResolver::isTaskPostType( $post->post_type ) && ! PostTypeResolver::isProblemPostType( $post->post_type ) )
-			|| in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+			|| in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! TeacherSubjectsService::allowsPost( get_current_user_id(), $post ) ) {
 			throw new \InvalidArgumentException( 'Задание #' . $id . ' недоступно для копирования.' );
 		}
 		$copy = $this->posts->insert( array(
@@ -416,7 +431,8 @@ class ContentCloneService {
 			$number = $term ? (string) $term->name : $number;
 		}
 		$meta = array(
-			PostMetaName::TemplateType->value => $this->posts->getMeta( $id, PostMetaName::TemplateType->value ),
+			// Private problem copies have no source task-number taxonomy. Preserve the effective checker template.
+			PostMetaName::TemplateType->value => $this->templates->resolveId( $post ),
 			PostMetaName::Meta->value => $this->fileCopies->copyMeta( $this->posts->taskMeta( $id ), $subject, $copy, $createdIds, $fileOps ),
 			PostMetaName::BankTaskSubject->value => $subject,
 			PostMetaName::BankTaskNumber->value => $number,

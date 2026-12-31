@@ -104,7 +104,7 @@ class LessonPlayerServiceTest extends TestCase {
 		self::assertNull( $this->service->buildView( 42, $this->makeGroupLesson() ) );
 	}
 
-	private function makeGroupLesson( int $id = 1, int $lessonId = 10, ?string $recordingUrl = null, ?string $recordingLink = null, string $status = 'scheduled', ?string $start = null, bool $attendance = false ): GroupLessonDTO {
+	private function makeGroupLesson( int $id = 1, int $lessonId = 10, ?string $recordingUrl = null, ?string $recordingLink = null, string $status = 'scheduled', ?string $start = null, bool $attendance = false, bool $broadcastDisabled = false ): GroupLessonDTO {
 		return new GroupLessonDTO(
 			id               : $id,
 			groupId          : 5,
@@ -126,6 +126,7 @@ class LessonPlayerServiceTest extends TestCase {
 			updatedByUserId  : null,
 			status           : $status,
 			recordingLink    : $recordingLink,
+			broadcastDisabled: $broadcastDisabled,
 		);
 	}
 
@@ -266,6 +267,18 @@ class LessonPlayerServiceTest extends TestCase {
 		self::assertCount( 2, $steps );
 		self::assertSame( LessonPlayerService::LIVE_STEP_KEY, $steps[0]['key'] );
 		self::assertSame( '', $steps[0]['render']['stream_url'] );
+	}
+
+	public function test_self_study_starts_with_lesson_content_even_for_teacher(): void {
+		$steps = $this->liveSteps( $this->makeGroupLesson( broadcastDisabled: true ), 'https://stream.example.com/live', true );
+		self::assertCount( 1, $steps );
+		self::assertSame( 's1', $steps[0]['key'] );
+	}
+
+	public function test_self_study_preserves_existing_recording(): void {
+		$steps = $this->liveSteps( $this->makeGroupLesson( recordingLink: 'https://disk.example.com/rec', broadcastDisabled: true ) );
+		self::assertSame( LessonPlayerService::LIVE_STEP_KEY, $steps[0]['key'] );
+		self::assertSame( 'https://disk.example.com/rec', $steps[0]['render']['record_link'] );
 	}
 
 	public function test_live_step_after_lesson_plays_recording_file(): void {

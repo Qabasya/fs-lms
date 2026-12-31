@@ -105,6 +105,8 @@ function createController(root, doc) {
         const ids = (node.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
         node.setAttribute('aria-describedby', [...new Set([...ids, tip.id])].join(' '));
         tip.textContent = value;
+        if (node.hasAttribute('data-tooltip-multiline')) tip.classList.add('fs-ui-tooltip-multiline');
+        else tip.classList.remove('fs-ui-tooltip-multiline');
         tip.hidden = false;
         move(event);
         observer.observe(doc.body, { childList: true, subtree: true });

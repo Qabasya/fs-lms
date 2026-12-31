@@ -57,6 +57,7 @@ class ExamHoldService {
 		private readonly GuestParticipantMaterializer $materializer,
 		private readonly ExamParticipationRepository $participations,
 		private readonly ExamManualResolutionRepository $resolutions,
+		private readonly ExamAccessGuard $guard,
 	) {}
 
 	/**
@@ -68,7 +69,7 @@ class ExamHoldService {
 	 *
 	 * @throws CodedException Параметры или повтор запроса некорректны, запись закрыта, заявка дублируется либо мест нет.
 	 */
-	public function capture( array $data, int $ttlMinutes ): ExamGuestApplicationDTO {
+	public function capture( array $data, int $ttlMinutes, bool $teacherView = false ): ExamGuestApplicationDTO {
 		$eventId      = (int) ( $data['event_id'] ?? 0 );
 		$sessionId    = (int) ( $data['session_id'] ?? 0 );
 		$sourceId     = (int) ( $data['source_id'] ?? 0 );
@@ -81,11 +82,18 @@ class ExamHoldService {
 		}
 
 		return $this->inTransactionWithRetry(
-			function () use ( $data, $eventId, $sessionId, $sourceId, $identityHash, $requestKey, $staffUserId, $ttlMinutes ): ExamGuestApplicationDTO {
+			function () use ( $data, $eventId, $sessionId, $sourceId, $identityHash, $requestKey, $staffUserId, $ttlMinutes, $teacherView ): ExamGuestApplicationDTO {
 				// Первый оператор транзакции — блокировка сеанса: ею сериализуются заявки, ученики и освобождение на этот сеанс.
 				$session = $this->sessions->findForUpdate( $sessionId );
 				if ( null === $session || $session->eventId !== $eventId ) {
 						throw new CodedException( ErrorCode::ExamClosed, 'Сеанс не найден.' );
+				}
+
+				if ( null !== $staffUserId ) {
+					$staffEvent = $this->events->find( $eventId );
+					if ( null === $staffEvent || ! $this->guard->canConductGuestSession( $staffUserId, $session, $staffEvent, $teacherView ) ) {
+						throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
+					}
 				}
 
 				$existing = $this->applications->findBySourceAndRequestKey( $sourceId, $requestKey );
@@ -233,8 +241,8 @@ class ExamHoldService {
 	 *
 	 * @throws CodedException Заявка не найдена, бронь не действует/истекла либо запись не создалась.
 	 */
-	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null ): ExamGuestApplicationDTO {
-		return $this->inTransactionWithRetry( function () use ( $actorUserId, $applicationId, $reason, $expectedSessionId ): ExamGuestApplicationDTO {
+	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null, bool $teacherView = false ): ExamGuestApplicationDTO {
+		return $this->inTransactionWithRetry( function () use ( $actorUserId, $applicationId, $reason, $expectedSessionId, $teacherView ): ExamGuestApplicationDTO {
 			$application = $this->applications->findForUpdate( $applicationId );
 			if ( null === $application || ( null !== $expectedSessionId && $expectedSessionId !== $application->sessionId ) ) {
 				throw new CodedException( ErrorCode::ExamNotFound, 'Заявка не найдена.' );
@@ -247,7 +255,7 @@ class ExamHoldService {
 			}
 
 			$participantId = $application->participantId ?? $this->createParticipant( $application );
-			$result = $this->registrations->confirmHeld( $participantId, $application->sessionId, 'app-' . $application->id, $application->sourceId, $actorUserId );
+			$result = $this->registrations->confirmHeld( $participantId, $application->sessionId, 'app-' . $application->id, $application->sourceId, $actorUserId, $teacherView );
 			$accepted = $this->finalize( $application, $participantId, $result->participationId, $result->registrationId );
 			$this->resolutions->insert(
 				array(

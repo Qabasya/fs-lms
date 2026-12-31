@@ -108,6 +108,29 @@ class CourseAssignmentServiceTest extends TestCase {
 		$this->service->assign( 1, 5, 99 );
 	}
 
+	public function test_online_delivery_only_writes_to_linked_service_group(): void {
+		$course = new CourseDTO( 5, 'inf', 'Онлайн', '', array( new ModuleDTO( 'm', 'Модуль', array( 10 ) ) ), 1, 'draft' );
+		$this->courseManager->method( 'get' )->willReturn( $course );
+		$this->courseManager->method( 'onlineSource' )->willReturn( 2 );
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 1, 'subject_key' => 'inf', 'access_mode' => 'open', 'course_id' => 5, 'self_paced_course_id' => 5 ) );
+		$this->groupLessons->expects( self::once() )->method( 'add' )->with( self::callback( static fn( GroupLessonInputDTO $row ): bool => 1 === $row->groupId && 10 === $row->lessonId && 'open' === $row->visibility ) );
+		$this->dispatcher->expects( self::never() )->method( 'dispatch' );
+		self::assertSame( 1, $this->service->prepareOnlineDelivery( 1, 5, 99 ) );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->assign( 1, 5, 99 );
+	}
+
+	public function test_online_delivery_rejects_ordinary_group_before_writes(): void {
+		$course = new CourseDTO( 5, 'inf', 'Онлайн', '', array(), 1, 'draft' );
+		$this->courseManager->method( 'get' )->willReturn( $course );
+		$this->courseManager->method( 'onlineSource' )->willReturn( 2 );
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 1, 'subject_key' => 'inf', 'access_mode' => 'open', 'course_id' => 5, 'self_paced_course_id' => 0 ) );
+		$this->groupLessons->expects( self::never() )->method( 'add' );
+		$this->groups->expects( self::never() )->method( 'update' );
+		$this->expectException( \InvalidArgumentException::class );
+		$this->service->prepareOnlineDelivery( 1, 5, 99 );
+	}
+
 	public function test_service_group_allows_same_course_sync_without_replacing_identity(): void {
 		$this->groups->method( 'findById' )->willReturn( (object) array( 'id' => 1, 'subject_key' => 'inf', 'access_mode' => 'open', 'self_paced_course_id' => 5 ) );
 		$this->courseManager->method( 'get' )->willReturn( $this->makeCourse( lessonIds: array() ) );

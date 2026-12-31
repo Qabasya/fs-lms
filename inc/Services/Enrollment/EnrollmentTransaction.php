@@ -77,6 +77,9 @@ readonly class EnrollmentTransaction {
 			if ( $group && (int) ( $group->self_paced_course_id ?? 0 ) > 0 ) {
 				throw new \DomainException( 'Самостоятельный курс не поддерживает обычное зачисление.' );
 			}
+			if ( ! empty( $group->is_shared ) ) {
+				throw new \DomainException( 'В общий курс добавляйте учеников через список группы.' );
+			}
 			$now = $this->clock->now( 'mysql', true );
 
 			$studentPersonId  = $existingStudent?->id ?? $this->people->createOrFindBy( $this->studentInput( $student ) );

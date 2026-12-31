@@ -32,9 +32,15 @@ class TeacherGroupResolver {
 	public function idsFor( int $userId, bool $allGroups ): array {
 		$ids = array();
 		foreach ( $allGroups ? $this->groups->findAll() : $this->groups->findByTeacherId( $userId ) as $g ) {
+			if ( ! TeacherSubjectsService::allowsSubject( $userId, (string) ( $g->subject_key ?? '' ) ) ) {
+				continue;
+			}
 			$ids[ (int) $g->id ] = true;
 		}
 		foreach ( $this->substitutions->findUpcomingOrActiveBySubstitute( $userId, current_time( 'Y-m-d' ) ) as $sub ) {
+			if ( TeacherSubjectsService::enforcementEnabled() && ! TeacherSubjectsService::allowsSubject( $userId, (string) ( $this->groups->findById( $sub->groupId )->subject_key ?? '' ) ) ) {
+				continue;
+			}
 			$ids[ $sub->groupId ] = true;
 		}
 

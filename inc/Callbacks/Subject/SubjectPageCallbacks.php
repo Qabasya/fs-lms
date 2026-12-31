@@ -125,6 +125,10 @@ class SubjectPageCallbacks extends BaseController {
 		$page = $this->sanitizeText( 'page', 'GET' );
 		// str_replace() — удаляет префикс 'fs_subject_' из слага страницы
 		$key  = str_replace( 'fs_subject_', '', $page );
+		if ( ! \Inc\Services\Course\TeacherSubjectsService::allowsSubject( get_current_user_id(), $key ) ) {
+			$this->renderNotice( 'Нет доступа к предмету.' );
+			return;
+		}
 
 		$subject = $this->subjects->getByKey( $key );
 		if ( ! $subject ) {

@@ -130,6 +130,7 @@ class WorkCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorWork, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$task_type   = $this->sanitizeInt( 'task_type' );
 		$collection  = $this->sanitizeInt( 'collection' );
 		$scope       = $this->sanitizeKey( 'scope' );
@@ -155,6 +156,7 @@ class WorkCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorWork, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$collection  = $this->sanitizeInt( 'collection' );
 		$scope       = $this->sanitizeKey( 'scope' );
 		$search      = $this->sanitizeText( 'search' );
@@ -162,6 +164,9 @@ class WorkCallbacks extends BaseController {
 		$page        = max( 1, $this->sanitizeInt( 'page' ) );
 		$work_type   = $this->sanitizeKey( 'work_type' );
 		$target      = $this->sanitizeKey( 'target_subject' );
+		if ( '' !== $target ) {
+			$this->requireStaffSubject( $target );
+		}
 
 		if ( ! in_array( $scope, array( 'mine', 'subject' ), true ) ) {
 			$scope = 'mine';
@@ -183,6 +188,7 @@ class WorkCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorWork, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 
 		$raw    = $this->authoringService->getCollections( $subject_key );
 		$result = array();
@@ -201,6 +207,7 @@ class WorkCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorWork, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' ) ?: 'Новая работа';
 		$work_type   = $this->sanitizeKey( 'work_type' );
 
@@ -232,8 +239,10 @@ class WorkCallbacks extends BaseController {
 
 		$title = $this->sanitizeText( 'title' ) ?: 'Новая задача';
 
+		$subject = $this->sanitizeKey( 'subject_key' );
+		$this->requireStaffSubject( $subject );
 		try {
-			$id = $this->authoringService->createProblemDraft( $title );
+			$id = $this->authoringService->createProblemDraft( $title, $subject );
 			$this->success( array( 'id' => $id, 'title' => $title ) );
 		} catch ( \Throwable $e ) {
 			$this->error( 'Не удалось создать задачу: ' . $e->getMessage() );

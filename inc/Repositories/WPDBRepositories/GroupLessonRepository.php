@@ -19,7 +19,7 @@ class GroupLessonRepository {
 	 */
 	/** Занятие без записи: пусты и указатель хранилища, и внешняя ссылка. */
 	/** Записи нет и не ожидается: `recording_skipped` — преподаватель отменил шаг «Трансляция» (запись общая с соседним занятием). */
-	private const NO_RECORDING = "( recording_url IS NULL OR recording_url = '' ) AND ( recording_link IS NULL OR recording_link = '' ) AND recording_skipped = 0";
+	private const NO_RECORDING = "( recording_url IS NULL OR recording_url = '' ) AND ( recording_link IS NULL OR recording_link = '' ) AND recording_skipped = 0 AND broadcast_disabled = 0";
 
 	private const HAS_ATTENDANCE = 'EXISTS( SELECT 1 FROM %i a WHERE a.group_lesson_id = gl.id ) AS has_attendance';
 
@@ -391,6 +391,24 @@ class GroupLessonRepository {
 			array( 'broadcast_url' => $url ),
 			array( 'id' => $id )
 		);
+	}
+
+	/** One write covers all participants of an extra lesson; existing links are retained. */
+	public function setBroadcastDisabled( GroupLessonDTO $lesson, bool $disabled ): bool {
+		if ( LessonKind::Group === $lesson->kind && null === $lesson->extraKey && $lesson->scheduledAt && ! LessonStatus::fromValueOrDefault( $lesson->status )->freesSlot() ) {
+			// Несколько тем одного группового занятия пользуются одной трансляцией (SAME_SESSION).
+			return false !== $this->wpdb->query( $this->wpdb->prepare(
+				"UPDATE %i SET broadcast_disabled = %d WHERE group_id = %d AND scheduled_at = %s AND kind = 'group' AND status IN ('scheduled','held')",
+				$this->table, $disabled ? 1 : 0, $lesson->groupId, $lesson->scheduledAt
+			) );
+		}
+		if ( null !== $lesson->extraKey && $lesson->scheduledAt && ! LessonStatus::fromValueOrDefault( $lesson->status )->freesSlot() ) {
+			return false !== $this->wpdb->query( $this->wpdb->prepare(
+				"UPDATE %i SET broadcast_disabled = %d WHERE group_id = %d AND extra_key = %s AND scheduled_at = %s AND status IN ('scheduled','held')",
+				$this->table, $disabled ? 1 : 0, $lesson->groupId, $lesson->extraKey, $lesson->scheduledAt
+			) );
+		}
+		return false !== $this->wpdb->update( $this->table, array( 'broadcast_disabled' => $disabled ? 1 : 0 ), array( 'id' => $lesson->id ) );
 	}
 
 	/**

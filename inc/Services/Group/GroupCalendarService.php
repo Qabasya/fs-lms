@@ -239,6 +239,7 @@ readonly class GroupCalendarService {
 				'recording_url'   => $canTeach ? $row->recordingUrl : null,
 				'recording_link'  => $canTeach ? $row->recordingLink : null,
 				'recording_skipped' => $row->recordingSkipped || null !== $row->sessionHeadId,
+				'broadcast_disabled' => $row->broadcastDisabled,
 				'status'          => $row->status,
 				'can_move'        => $canMove,
 				'can_replace'     => null !== $row->scheduledAt && $row->scheduledAt > $now

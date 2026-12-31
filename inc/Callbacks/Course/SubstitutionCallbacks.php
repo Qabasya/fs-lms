@@ -43,7 +43,7 @@ class SubstitutionCallbacks extends BaseController {
 	}
 
 	public function ajaxAssignSubstitute(): void {
-		$this->authorize( Nonce::Substitution, Capability::ManageSchedule );
+		$this->authorizeOffice();
 
 		$groupId             = $this->requireInt( 'group_id' );
 		$substituteTeacherId = $this->requireInt( 'substitute_teacher_id' );
@@ -69,7 +69,7 @@ class SubstitutionCallbacks extends BaseController {
 	}
 
 	public function ajaxRevokeSubstitute(): void {
-		$this->authorize( Nonce::Substitution, Capability::ManageSchedule );
+		$this->authorizeOffice();
 
 		$id = $this->requireInt( 'substitution_id' );
 		$this->service->revoke( $id );
@@ -84,7 +84,7 @@ class SubstitutionCallbacks extends BaseController {
 	 * Params: group_id
 	 */
 	public function ajaxGetGroupSubstitutions(): void {
-		$this->authorize( Nonce::Substitution, Capability::ManageSchedule );
+		$this->authorizeOffice();
 
 		$groupId = $this->requireInt( 'group_id' );
 
@@ -99,7 +99,7 @@ class SubstitutionCallbacks extends BaseController {
 	 * Params: group_id
 	 */
 	public function ajaxGetSubstitutionsData(): void {
-		$this->authorize( Nonce::Substitution, Capability::ManageSchedule );
+		$this->authorizeOffice();
 
 		$groupId = $this->requireInt( 'group_id' );
 
@@ -125,7 +125,7 @@ class SubstitutionCallbacks extends BaseController {
 	 * Params: group_id, room_id (''=снять), valid_from, valid_to
 	 */
 	public function ajaxSetRoomOverride(): void {
-		$this->authorize( Nonce::Substitution, Capability::ManageSchedule );
+		$this->authorizeOffice();
 
 		$groupId   = $this->requireInt( 'group_id' );
 		$roomId    = $this->sanitizeInt( 'room_id' ) ?: null;
@@ -184,5 +184,12 @@ class SubstitutionCallbacks extends BaseController {
 			),
 			$this->service->listByGroup( $groupId )
 		);
+	}
+
+	private function authorizeOffice(): void {
+		$this->authorize( Nonce::Substitution, Capability::ManageSchedule );
+		if ( $this->sanitizeBool( 'teacher_view' ) ) {
+			$this->error( __( 'Нет доступа к управлению заменами.', 'fs-lms' ) );
+		}
 	}
 }

@@ -202,6 +202,7 @@ readonly class IndividualLessonService {
 					'room'            => ( $effRoomId && isset( $room[ $effRoomId ] ) ) ? $room[ $effRoomId ] : '',
 					'lesson_id'       => $row->lessonId,
 					'broadcast_url'   => (string) ( $row->broadcastUrl ?? '' ),
+					'broadcast_disabled' => $row->broadcastDisabled,
 					'topic'           => $lesson?->topic ?? ( $row->label ?? '' ),
 					// Вход в плеер (teacher-режим) — как у темы КТП; занятие без урока не кликабельно.
 					'player_url'      => $row->lessonId ? PageRoutes::LessonPlayer->lessonUrl( $groupId, $row->id ) : '',
@@ -307,7 +308,7 @@ readonly class IndividualLessonService {
 		}
 		foreach ( $studentPersonIds as $personId ) {
 			if ( ! isset( $existing[ $personId ] ) ) {
-				$id = $this->insertIndividual( $groupId, $personId, $scheduledAt, $endsAt, $newLesson, $template->label, $template->teacherUserId, $actorUserId, $newRoom, $extraKey, $broadcastUrl );
+				$id = $this->insertIndividual( $groupId, $personId, $scheduledAt, $endsAt, $newLesson, $template->label, $template->teacherUserId, $actorUserId, $newRoom, $extraKey, $broadcastUrl, $template->broadcastDisabled );
 				$this->copyRecording( $recorded, $id );
 			}
 		}
@@ -435,7 +436,7 @@ readonly class IndividualLessonService {
 	}
 
 	/** Вставка индивидуального занятия и событие обучения. */
-	private function insertIndividual( int $groupId, int $studentPersonId, string $scheduledAt, ?string $endsAt, ?int $lessonId, ?string $label, ?int $teacherUserId, int $actorUserId, ?int $roomId, ?string $extraKey = null, ?string $broadcastUrl = null ): int {
+	private function insertIndividual( int $groupId, int $studentPersonId, string $scheduledAt, ?string $endsAt, ?int $lessonId, ?string $label, ?int $teacherUserId, int $actorUserId, ?int $roomId, ?string $extraKey = null, ?string $broadcastUrl = null, bool $broadcastDisabled = false ): int {
 		$id = $this->groupLessons->add( new GroupLessonInputDTO(
 			groupId         : $groupId,
 			lessonId        : $lessonId,
@@ -452,6 +453,7 @@ readonly class IndividualLessonService {
 			roomId          : $roomId,
 			extraKey        : $extraKey,
 			broadcastUrl    : $broadcastUrl,
+			broadcastDisabled: $broadcastDisabled,
 		) );
 
 		$this->events->lessonChanged( $groupId, $id, $actorUserId );

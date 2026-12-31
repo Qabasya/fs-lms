@@ -4,7 +4,7 @@ declare( strict_types=1 );
 
 namespace Inc\Services\Group;
 
-use Inc\Enums\Course\AccessMode;
+use Inc\Enums\Course\GroupType;
 use Inc\Repositories\OptionsRepositories\AcademicPeriodRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 
@@ -34,8 +34,8 @@ class SessionCalendarService {
 			return array();
 		}
 
-		// Индивидуальная группа: штатных слотов нет, даже если в `meetings` остались записи.
-		if ( AccessMode::Individual === AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) ) ) {
+		// Плавающая индивидуальная группа не использует оставшиеся старые meetings.
+		if ( GroupType::fromGroup( $group )->hasFloatingIndividualSchedule() ) {
 			return array();
 		}
 

@@ -25,6 +25,8 @@ class SelfPacedCourseServiceTest extends TestCase {
 	private PostManager $posts;
 	private GroupsRepository $groups;
 	private CourseAssignmentService $assignment;
+	private GroupLessonRepository $lessons;
+	private SelfPacedContentGuard $guard;
 	private SelfPacedCourseService $service;
 
 	protected function setUp(): void {
@@ -35,6 +37,8 @@ class SelfPacedCourseServiceTest extends TestCase {
 		$this->groups->method( 'withSelfPacedLifecycleLock' )->willReturnCallback( static fn( callable $fn ): mixed => $fn() );
 		$this->groups->method( 'withCourseTransaction' )->willReturnCallback( static fn( int $id, callable $fn ): mixed => $fn() );
 		$this->assignment = $this->createMock( CourseAssignmentService::class );
+		$this->lessons = $this->createMock( GroupLessonRepository::class );
+		$this->guard = $this->createMock( SelfPacedContentGuard::class );
 		$subjects = $this->createMock( SubjectRepository::class );
 		$subjects->method( 'readAll' )->willReturn( array( SubjectDTO::fromArray( array( 'key' => 'inf', 'name' => 'Информатика' ) ) ) );
 		$periods = $this->createMock( AcademicPeriodRepository::class );
@@ -43,8 +47,8 @@ class SelfPacedCourseServiceTest extends TestCase {
 		$access = $this->createStub( \Inc\Services\Course\CourseAuthorAccessService::class );
 		$access->method( 'mode' )->willReturnCallback( static fn( $course, int $actor ) => $course->authorId === $actor ? \Inc\Enums\Course\CourseAuthorAccess::Owner : null );
 		$this->service = new SelfPacedCourseService( $this->courses, $this->posts, $this->groups,
-			$this->createMock( GroupLessonRepository::class ), $this->assignment,
-			$this->createMock( SelfPacedContentGuard::class ), $subjects, $periods, $access );
+			$this->lessons, $this->assignment,
+			$this->guard, $subjects, $periods, $access );
 		fs_test_seed_post( array( 'ID' => 15, 'post_type' => 'inf_courses', 'post_author' => 7, 'post_status' => 'draft' ),
 			array( PostMetaName::Meta->value => array( 'modules' => array() ) ) );
 	}
@@ -66,6 +70,34 @@ class SelfPacedCourseServiceTest extends TestCase {
 		self::assertTrue( $course->selfPacedEnabled );
 		self::assertSame( array( 'inf' ), $course->audienceSubjectKeys );
 		self::assertSame( 27, $course->serviceGroupId );
+	}
+
+	public function test_online_delivery_uses_one_service_group_and_never_opens_school_enrollment(): void {
+		update_post_meta( 15, PostMetaName::CourseOnlineSource->value, 14 );
+		update_post_meta( 15, PostMetaName::Meta->value, array( 'modules' => array( array( 'id' => 'm', 'title' => 'M', 'lesson_ids' => array( 10 ) ) ) ) );
+		$group = (object) array( 'id' => 27, 'self_paced_course_id' => 15, 'course_id' => 15, 'access_mode' => 'open', 'is_shared' => 0, 'deleted_at' => null );
+		$this->groups->method( 'findBySelfPacedCourse' )->willReturnOnConsecutiveCalls( null, $group );
+		$this->groups->method( 'findById' )->willReturn( $group );
+		$this->groups->expects( self::once() )->method( 'create' )->with( self::callback( static fn( array $row ): bool => 15 === $row['self_paced_course_id'] && 'open' === $row['access_mode'] && '[]' === $row['meetings'] ) )->willReturn( 27 );
+		$this->assignment->expects( self::exactly( 2 ) )->method( 'prepareOnlineDelivery' )->with( 27, 15, 7 );
+		$this->assignment->expects( self::never() )->method( 'assign' );
+		$this->lessons->method( 'listByGroup' )->with( 27, true, true )->willReturn( array( \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 101, 'group_id' => 27, 'lesson_id' => 10, 'position' => 0, 'visibility' => 'open' ) ) ) );
+		self::assertSame( 27, $this->service->prepareOnlineDeliveryLocked( 15, 7 ) );
+		self::assertSame( 27, $this->service->prepareOnlineDeliveryLocked( 15, 7 ) );
+		$course = $this->courses->get( 15 );
+		self::assertSame( 'draft', $course->status );
+		self::assertFalse( $course->selfPacedEnabled );
+		self::assertSame( array(), $course->audienceSubjectKeys );
+		self::assertSame( 27, $course->serviceGroupId );
+	}
+
+	public function test_online_delivery_refuses_incomplete_candidate_before_group_creation(): void {
+		update_post_meta( 15, PostMetaName::CourseOnlineSource->value, 14 );
+		$this->guard->method( 'onlineProblems' )->willReturn( array( 'Нет уроков' ) );
+		$this->groups->expects( self::never() )->method( 'create' );
+		$this->assignment->expects( self::never() )->method( 'prepareOnlineDelivery' );
+		$this->expectExceptionMessage( 'Нет уроков' );
+		$this->service->prepareOnlineDeliveryLocked( 15, 7 );
 	}
 
 	public function test_editor_without_assignment_permission_can_save_details_without_changing_access(): void {

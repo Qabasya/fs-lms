@@ -48,7 +48,7 @@ class RankingAccessService {
 		}
 		$result = array();
 		foreach ( $this->subjects->readActive() as $subject ) {
-			if ( null === $owned || isset( $owned[ $subject->key ] ) ) {
+			if ( ( null === $owned || isset( $owned[ $subject->key ] ) ) && \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $userId, $subject->key ) ) {
 				$result[] = array(
 					'key'  => (string) $subject->key,
 					'name' => (string) $subject->name,

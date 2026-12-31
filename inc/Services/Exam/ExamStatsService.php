@@ -91,6 +91,9 @@ class ExamStatsService {
 			$filters = array( 'subject_key' => $filters['subject_key'] ?? '' );
 		}
 		$subject   = (string) ( $filters['subject_key'] ?? '' );
+		if ( ! \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $actorUserId, $subject ) ) {
+			throw new CodedException( ErrorCode::ExamAccess, 'Предмет недоступен.' );
+		}
 		$eventId   = (int) ( $filters['event_id'] ?? 0 );
 		$sessionId = (int) ( $filters['session_id'] ?? 0 );
 		$audience  = (string) ( $filters['audience'] ?? 'all' );

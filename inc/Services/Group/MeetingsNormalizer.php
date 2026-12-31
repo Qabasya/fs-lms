@@ -43,6 +43,24 @@ class MeetingsNormalizer {
 		return $out;
 	}
 
+	/** Fixed individual schedules must contain real, complete time intervals. */
+	public static function isValidFixedSchedule( array $entries ): bool {
+		if ( ! $entries ) {
+			return false;
+		}
+		foreach ( $entries as $entry ) {
+			if ( ! is_array( $entry ) || ! self::normalizeEntry( $entry ) ) {
+				return false;
+			}
+			$start = self::toMinutes( (string) ( $entry['start'] ?? '' ) );
+			$end = self::toMinutes( (string) ( $entry['end'] ?? '' ) );
+			if ( null === $start || null === $end || $end <= $start ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * Превращает запись `{day,start,end}` в надмножество с каноническими полями.
 	 * Возвращает null, если день недели невалиден.

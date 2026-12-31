@@ -1,12 +1,14 @@
 import { esc, toast } from '../utils.js';
 import { icoGrip, icoPencil, icoPlus } from '../../common/icons.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
+import { renderRowActions } from '../../common/components/row-actions.js';
+import { moveAdjacent } from '../../common/course-structure.js';
 import { wireSortable } from '../home-customization.js';
 import { openOptionPicker, pickerButtonHtml } from '../picker.js';
 import { mountLegacySelectPickers } from '../manage/legacy-select-picker.js';
 import { TaskFields } from '../../admin/services/task-fields.js';
 import { registerBlockButtons } from '../../tinymce/editor-blocks.js';
-import { button, field, types } from './view.js';
+import { button, field } from './view.js';
 import { materialPreview } from './material-bank.js';
 
 /**
@@ -53,25 +55,28 @@ export async function workPanel(options) {
         await api.work('save', { work_id: ref, item_ids: next, task_points: taskPoints });
         render();
     };
-    const rows = tasks.map((t, i) => `<div class="mc-taskrow" data-id="${Number(t.id)}">
-        ${editable ? icoGrip(14) : ''}<span>${i + 1}.</span>
-        ${button('taskDetails', esc(t.title), i, 'mc-task-title')}
+    const rows = tasks.map((t, i) => `<div class="mc-taskrow mc-work-taskrow${editable ? ' mc-task-editable' : ''}" data-id="${Number(t.id)}">
+        <span class="mc-task-position">${editable ? icoGrip(14) : ''}<span>${i + 1}.</span></span>
+        ${button('taskDetails', esc(t.title), i, 'mc-task-title', '', 'aria-expanded="false"')}
         ${editable ? `<input class="mc-points" type="number" min="1" max="999" step="1" required value="${Number(t.points ?? 1)}"
             aria-label="Баллы за задание ${i+1}" data-points="${Number(t.id)}">` : ''}
-        ${editable ? button('taskActions', '⋯', i, '', 'Действия задания') : `<span class="mc-task-points">${Number(t.points ?? 1)} балл.</span>`}
+        ${editable ? renderRowActions([
+            { label: 'Изменить копию задания', icon: 'edit', 'data-cmd': 'taskEdit', 'data-value': i },
+            ...(i > 0 ? [{ label: 'Поднять задание выше', 'data-cmd': 'taskUp', 'data-value': i }] : []),
+            ...(i < tasks.length - 1 ? [{ label: 'Опустить задание ниже', 'data-cmd': 'taskDown', 'data-value': i }] : []),
+            { label: 'Убрать задание из работы', icon: 'delete', 'data-cmd': 'taskRemove', 'data-value': i },
+        ], { variant: 'icons' }) : `<span class="mc-task-points">${Number(t.points ?? 1)}</span>`}
         <div class="mc-task-preview" hidden></div>
     </div>`).join('');
     const total = tasks.reduce((sum, t) => sum + Number(t.points ?? 1), 0);
     target.innerHTML = `<div class="mc-row mc-work-heading"><div class="mc-work-title"><h3>${esc(data.title)}</h3>
         ${editable ? button('renameWork', icoPencil(16), '', 'mc-rename-work', 'Изменить название работы') : ''}</div>
-        <span>${esc(types[s.work_type || s.type]?.[0] || 'Работа')}</span>
         ${!options.readOnly ? button('bank', 'Заменить из банка', '', 'mc-replace-work') : ''}
         ${!editable && data.preview_url ? `<a class="prof-btn" href="${esc(data.preview_url)}" target="_blank" rel="noopener">Предпросмотр ↗</a>` : ''}</div>
         ${s.shared && canModify ? `<div class="mc-shared-work"><span>Работа используется в других уроках. Создайте свою копию для редактирования.</span>${button('copySharedWork', 'Создать копию', '', 'prof-btn-primary')}</div>` : ''}
-        ${tasks.length ? `<div class="mc-work-summary"><span>Заданий: ${tasks.length}</span><span>Макс. балл: ${total}</span></div>` : ''}
-        <div class="mc-tasks">${rows || '<p>В работе пока нет заданий.</p>'}</div>
-        ${editable ? `<div class="mc-row">${button('taskNew', icoPlus()+' Создать задание', '', 'prof-btn-primary')}
-        ${button('taskBank','Из банка заданий')}</div>` : ''}`;
+        <div class="mc-row mc-work-toolbar"><div class="mc-work-summary"><span>Заданий: ${tasks.length}</span><span>Макс. балл: ${total}</span></div>
+        ${editable ? `<div class="mc-row">${button('taskBank','Из банка заданий')}${button('taskNew', icoPlus()+' Создать задание', '', 'prof-btn-primary')}</div>` : ''}</div>
+        ${tasks.length ? `<div class="mc-work-tasklist"><div class="mc-task-list-heading${editable ? ' mc-task-editable' : ''}"><span>№</span><span>Задание</span><span>Баллы</span>${editable ? '<span>Действия</span>' : ''}</div><div class="mc-tasks">${rows}</div></div>` : '<div class="mc-tasks mc-tasks-empty"><p>В работе пока нет заданий.</p></div>'}`;
     const makeTask = (source, replace = false) => taskDrawer({
         api, subject, drawer, source, replace, options: templates, workType: s.work_type || 'practice', sourceWorkId: replace ? ref : 0,
         onSave: id => replace
@@ -129,14 +134,18 @@ export async function workPanel(options) {
                     if (!panel.hidden) panel.innerHTML = materialPreview(task, 'task');
                 }
                 break;
-            case 'taskActions':
-                openOptionPicker(b, [{value:'copy',label:'Изменить копию'}, {value:'remove',label:'Убрать задание'}], '', async action => {
-                    if (!target.isConnected) return;
-                    if (action === 'copy') {
-                        if (await confirmPopover(b, 'Создать отдельную копию задания?', 'Продолжить') && target.isConnected) makeTask(task, true);
-                    } else if (await confirmPopover(b, 'Убрать задание из работы?', 'Убрать', { danger: true }) && target.isConnected) run(() => saveItems(ids.filter(id => id !== Number(task.id))));
-                }, { keyboard: true });
+            case 'taskEdit':
+                if (task) confirmPopover(b, 'Создать отдельную копию задания?', 'Продолжить').then(ok => { if (ok && current()) makeTask(task, true); });
                 break;
+            case 'taskRemove':
+                if (task) confirmPopover(b, 'Убрать задание из работы?', 'Убрать', { danger: true }).then(ok => { if (ok && current()) run(() => saveItems(ids.filter(id => id !== Number(task.id)))); });
+                break;
+            case 'taskUp':
+            case 'taskDown': {
+                const next = moveAdjacent(ids, Number(b.dataset.value), b.dataset.cmd === 'taskUp' ? -1 : 1);
+                if (next !== ids && current()) run(() => saveItems(next));
+                break;
+            }
             case 'taskNew': makeTask(null); break;
             case 'taskBank':
                 bank(true, async item => {
@@ -173,7 +182,7 @@ export function taskDrawer({ api, subject, drawer, source, replace, onSave, opti
     const form = drawer(source ? 'Копия задания' : 'Новое задание',
         field('taskTitle', 'Название', source?.title)
         + (bankTaskNumber ? `<label class="mc-field">Номер задания<input type="number" name="bankNumber" min="1" step="1" value="${Number(bankTaskNumber)}" required></label>` : '')
-        + pickerButtonHtml(options.find(o => o.value === template).label, { ariaLabel: 'Шаблон задания', disabled: Boolean(source), attrs: 'data-cmd="template"' })
+        + '<div class="mc-task-template"><strong>Шаблон задания</strong>' + pickerButtonHtml(options.find(o => o.value === template).label, { ariaLabel: 'Шаблон задания', disabled: Boolean(source), attrs: 'data-cmd="template"' }) + '</div>'
         + '<div data-task-fields></div>', replace ? 'Заменить копией' : 'Добавить задание', async data => {
         if (createdId) {
             await onSave(createdId);
@@ -191,6 +200,7 @@ export function taskDrawer({ api, subject, drawer, source, replace, onSave, opti
     });
     const fields = form.querySelector('[data-task-fields]');
     const trigger = form.querySelector('[data-cmd="template"]');
+    const submitButton = form.querySelector('button[type="submit"]');
     let clearFields = () => {};
     form.addEventListener('mc:close', () => { serial++; clearFields(); });
     form.addEventListener('submit', () => {
@@ -203,7 +213,8 @@ export function taskDrawer({ api, subject, drawer, source, replace, onSave, opti
         clearFields();
         const version = ++serial;
         loaded = false;
-        fields.textContent = 'Загрузка…';
+        submitButton.disabled = true;
+        fields.innerHTML = '<p role="status">Загрузка полей задания…</p>';
         try {
             const result = await api.task('getForm', { ...subject, template, post_id: source?.id || 0, inline_form: 1, source_work_id: sourceWorkId, ...sourceParams });
             if (version !== serial || !form.isConnected) return;
@@ -239,8 +250,12 @@ export function taskDrawer({ api, subject, drawer, source, replace, onSave, opti
                 b.title = 'Нет доступа к медиатеке';
             });
             loaded = true;
+            submitButton.disabled = false;
         } catch (err) {
-            if (version === serial) fields.textContent = err.message;
+            if (version === serial && form.isConnected) {
+                fields.innerHTML = `<p role="alert">${esc(err.message || 'Не удалось загрузить поля задания.')}</p>${button('retryTaskFields', 'Повторить')}`;
+                fields.querySelector('[data-cmd="retryTaskFields"]').onclick = load;
+            }
         }
     }
     trigger.onclick = () => {

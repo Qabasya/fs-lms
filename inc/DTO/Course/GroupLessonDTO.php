@@ -82,6 +82,7 @@ readonly class GroupLessonDTO {
 		public ?string $broadcastUrl = null,
 		/** Первая тема этого же занятия, если текущая тема дополнительная. */
 		public ?int $sessionHeadId = null,
+		public bool $broadcastDisabled = false,
 	) {}
 
 	/**
@@ -90,7 +91,7 @@ readonly class GroupLessonDTO {
 	 * @param string|null $groupUrl `groups.broadcast_url`
 	 */
 	public function effectiveBroadcastUrl( ?string $groupUrl ): string {
-		return (string) ( $this->broadcastUrl ?? $groupUrl ?? '' );
+		return $this->broadcastDisabled ? '' : (string) ( $this->broadcastUrl ?? $groupUrl ?? '' );
 	}
 
 	public static function fromArray( array $row ): self {
@@ -127,6 +128,7 @@ readonly class GroupLessonDTO {
 			extraKey        : isset( $row['extra_key'] ) && '' !== $row['extra_key'] ? (string) $row['extra_key'] : null,
 			sessionHeadId   : isset( $row['session_head_id'] ) ? (int) $row['session_head_id'] : null,
 			broadcastUrl    : isset( $row['broadcast_url'] ) && '' !== $row['broadcast_url'] ? (string) $row['broadcast_url'] : null,
+			broadcastDisabled: ! empty( $row['broadcast_disabled'] ),
 		);
 	}
 

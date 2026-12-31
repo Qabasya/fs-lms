@@ -9,6 +9,7 @@ use Inc\DTO\Profile\ProfileContext;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Access\UserRole;
 use Inc\Enums\Course\AccessMode;
+use Inc\Enums\Course\GroupType;
 use Inc\Enums\Course\WorkType;
 use Inc\Enums\Subject\TaskTemplate;
 use Inc\Enums\Wp\AjaxHook;
@@ -18,6 +19,7 @@ use Inc\Managers\Course\CourseManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Course\TeacherGroupResolver;
+use Inc\Services\Course\TeacherSubjectsService;
 use Inc\Services\Exam\ExamAccessGuard;
 use Inc\Services\Profile\Learner\LearnerRankingSection;
 
@@ -56,6 +58,9 @@ final class TeacherProfileView implements ProfileViewInterface {
 	public function builderConfig( ProfileContext $context ): array {
 		$subjects = array();
 		foreach ( $this->subjects->readActive() as $subject ) {
+			if ( ! TeacherSubjectsService::allowsSubject( $context->wpUserId, $subject->key ) ) {
+				continue;
+			}
 			$subjects[] = array( 'key' => $subject->key, 'name' => $subject->name );
 		}
 		$templates = array();
@@ -85,7 +90,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 		return array(
 			'assignment' => $assignment,
 			'assignmentGroups' => $groups,
-			'audienceSubjects' => array_values( array_map( static fn( $subject ): array => array( 'key' => $subject->key, 'name' => $subject->name, 'archived' => $subject->archived ), $this->subjects->readAll() ) ),
+			'audienceSubjects' => array_values( array_map( static fn( $subject ): array => array( 'key' => $subject->key, 'name' => $subject->name, 'archived' => $subject->archived ), array_filter( $this->subjects->readAll(), static fn( $subject ): bool => TeacherSubjectsService::allowsSubject( $context->wpUserId, $subject->key ) ) ) ),
 			'subjects' => $subjects,
 			'taskTemplates' => $templates,
 			'preview' => PageRoutes::CoursePreview->url(),
@@ -326,6 +331,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 		$rows = ( UserRole::FSOffice === $context->role )
 			? $this->groups->findAll()
 			: $this->groups->findByTeacherId( $context->wpUserId );
+		$rows = array_values( array_filter( $rows, static fn( $group ): bool => TeacherSubjectsService::allowsSubject( $context->wpUserId, (string) ( $group->subject_key ?? '' ) ) ) );
 
 		$config = array(
 			'ranking' => array(
@@ -498,6 +504,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 
 	/** Группы с действующим/будущим замещением также присутствуют в переходах с главной. */
 	private function withCoveringGroups( array $rows, ProfileContext $context ): array {
+		$rows = array_values( array_filter( $rows, static fn( $group ): bool => TeacherSubjectsService::allowsSubject( $context->wpUserId, (string) ( $group->subject_key ?? '' ) ) ) );
 		$byId = array_column( $rows, null, 'id' );
 		foreach ( $this->teacherGroups->idsFor( $context->wpUserId, false ) as $groupId ) {
 			if ( isset( $byId[ $groupId ] ) ) {
@@ -525,6 +532,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'broadcast_url' => $canTeach ? (string) ( $g->broadcast_url ?? '' ) : '', // ссылка по умолчанию в модалке доп. занятия
 				// Эпик 15: открытая группа — фронт скрывает КТП/посещаемость.
 				'access_mode' => AccessMode::fromValueOrDefault( (string) ( $g->access_mode ?? '' ) )->value,
+				'group_type' => GroupType::fromGroup( $g )->value,
 			),
 			$rows
 		);
@@ -543,6 +551,7 @@ final class TeacherProfileView implements ProfileViewInterface {
 				'getDeadlines'  => AjaxHook::GetWorkDeadlines->jsAction(),
 				'saveDeadlines' => AjaxHook::SaveWorkDeadlines->jsAction(),
 				'setRecordingUrl' => AjaxHook::SetRecordingUrl->jsAction(),
+				'setLessonBroadcast' => AjaxHook::SetLessonBroadcast->jsAction(),
 				'replaceTopic'  => AjaxHook::ReplaceProgramTopic->jsAction(),
 				'removeContinuation' => AjaxHook::RemoveProgramContinuation->jsAction(),
 				'getIndividual'    => AjaxHook::GetIndividualSlots->jsAction(),

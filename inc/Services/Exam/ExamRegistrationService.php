@@ -131,10 +131,10 @@ class ExamRegistrationService {
 	 *
 	 * @throws CodedException Нет доступа к проведению либо запись нарушает оставшиеся правила.
 	 */
-	public function registerByStaff( int $actorUserId, int $personId, int $sessionId, string $requestKey ): RegistrationResultDTO {
+	public function registerByStaff( int $actorUserId, int $personId, int $sessionId, string $requestKey, bool $teacherView = false ): RegistrationResultDTO {
 		$session = $this->sessions->find( $sessionId );
 		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
-		if ( null === $session || null === $event || ! $this->accessGuard->canConductSession( $actorUserId, $session, $event ) ) {
+		if ( null === $session || null === $event || ! $this->accessGuard->canConductSession( $actorUserId, $session, $event, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 
@@ -153,7 +153,8 @@ class ExamRegistrationService {
 				array(),
 				null,
 				true,
-				true
+				true,
+				$teacherView
 			)
 		);
 	}
@@ -170,10 +171,10 @@ class ExamRegistrationService {
 	 *
 	 * @throws CodedException Ключ повтора некорректен, участие или сеанс недоступны либо активная запись конфликтует.
 	 */
-	public function confirmHeld( int $participantId, int $sessionId, string $requestKey, int $sourceId, ?int $recordedBy = null ): RegistrationResultDTO {
+	public function confirmHeld( int $participantId, int $sessionId, string $requestKey, int $sourceId, ?int $recordedBy = null, bool $teacherView = false ): RegistrationResultDTO {
 		$this->assertRequestKey( $requestKey );
 
-		return $this->registerLocked( $participantId, ExamAudience::Guest, $sessionId, $requestKey, null, true, $sourceId, array(), $recordedBy );
+		return $this->registerLocked( $participantId, ExamAudience::Guest, $sessionId, $requestKey, null, true, $sourceId, array(), $recordedBy, false, false, $teacherView );
 	}
 
 	/**
@@ -212,7 +213,7 @@ class ExamRegistrationService {
 	 *
 	 * @throws CodedException Сеанс закрыт, запись конфликтует с правилами или свободных мест нет.
 	 */
-	private function registerLocked( int $participantId, ExamAudience $audience, int $sessionId, string $requestKey, ?int $actorUserId, bool $seatHeld, ?int $sourceId, array $warnings, ?int $recordedBy = null, bool $overCapacity = false, bool $emergency = false ): RegistrationResultDTO {
+	private function registerLocked( int $participantId, ExamAudience $audience, int $sessionId, string $requestKey, ?int $actorUserId, bool $seatHeld, ?int $sourceId, array $warnings, ?int $recordedBy = null, bool $overCapacity = false, bool $emergency = false, bool $teacherView = false ): RegistrationResultDTO {
 		// Блокировка 1: участник (сериализует проверку пересечений между проведениями).
 		$this->lockParticipant( $participantId );
 
@@ -237,7 +238,7 @@ class ExamRegistrationService {
 				// must lock both sessions in ID order, never target then source.
 				$result        = $active->sessionId === $sessionId
 					? new RegistrationResultDTO( $active->id, $participation->id, $sessionId, ExamRegistrationStatus::Confirmed, $this->freeSeats( $sessionId ) )
-					: $this->moveRegistration( $participation, $active, $sessionId, true, $actorUserId, 'Экстренное добавление участника', true );
+					: $this->moveRegistration( $participation, $active, $sessionId, true, $actorUserId, 'Экстренное добавление участника', true, $teacherView );
 				$encodedResult = wp_json_encode( $result->toArray() );
 				$this->rememberOperation( $participantId, self::OP_REGISTER, $requestKey, (string) $sessionId, is_string( $encodedResult ) ? $encodedResult : '' );
 				return $result;
@@ -251,11 +252,11 @@ class ExamRegistrationService {
 			throw new CodedException( ErrorCode::ExamClosed, 'Сеанс не найден.' );
 		}
 
-		if ( $seatHeld && null !== $recordedBy && ! $this->accessGuard->canConductGuestSession( $recordedBy, $session, $event ) ) {
+		if ( $seatHeld && null !== $recordedBy && ! $this->accessGuard->canConductGuestSession( $recordedBy, $session, $event, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 
-		if ( null !== $actorUserId && ! $this->staffMayConduct( $actorUserId, $session, $event, $participation ) ) {
+		if ( null !== $actorUserId && ! $this->staffMayConduct( $actorUserId, $session, $event, $participation, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 
@@ -453,7 +454,7 @@ class ExamRegistrationService {
 	 *
 	 * @throws \InvalidArgumentException Не указана обязательная причина отмены.
 	 */
-	public function cancelByStaff( int $actorUserId, int $registrationId, string $reason ): void {
+	public function cancelByStaff( int $actorUserId, int $registrationId, string $reason, bool $teacherView = false ): void {
 		$reason = trim( $reason );
 		if ( '' === $reason ) {
 			throw new \InvalidArgumentException( 'Укажите причину отмены.' );
@@ -461,10 +462,10 @@ class ExamRegistrationService {
 
 		$peek          = $this->registrations->find( $registrationId );
 		$participation = null !== $peek ? $this->participations->find( $peek->participationId ) : null;
-		$this->assertStaffScope( $actorUserId, $participation, $peek );
+		$this->assertStaffScope( $actorUserId, $participation, $peek, $teacherView );
 
 		$this->inTransactionWithRetry(
-			function () use ( $actorUserId, $registrationId, $reason, $participation ): void {
+			function () use ( $actorUserId, $registrationId, $reason, $participation, $teacherView ): void {
 				$locked       = $this->participations->findForUpdate( (int) $participation?->id );
 				$registration = $this->registrations->find( $registrationId );
 				if ( null === $locked || null === $registration || 1 !== $registration->activeSlot ) {
@@ -477,7 +478,7 @@ class ExamRegistrationService {
 				$sessions = $this->sessions->lockInOrder( array( $registration->sessionId ) );
 				$session  = $sessions[ $registration->sessionId ] ?? null;
 				$event = null !== $session ? $this->events->find( $session->eventId ) : null;
-				if ( null === $session || null === $event || ! $this->staffMayConduct( $actorUserId, $session, $event, $locked ) ) {
+				if ( null === $session || null === $event || ! $this->staffMayConduct( $actorUserId, $session, $event, $locked, $teacherView ) ) {
 					throw new CodedException( ErrorCode::ExamAccess, 'Экзамен недоступен.' );
 				}
 
@@ -493,7 +494,7 @@ class ExamRegistrationService {
 	 *
 	 * @throws \InvalidArgumentException Не указана обязательная причина переноса.
 	 */
-	public function transferByStaff( int $actorUserId, int $registrationId, int $newSessionId, string $reason ): RegistrationResultDTO {
+	public function transferByStaff( int $actorUserId, int $registrationId, int $newSessionId, string $reason, bool $teacherView = false ): RegistrationResultDTO {
 		$reason = trim( $reason );
 		if ( '' === $reason ) {
 			throw new \InvalidArgumentException( 'Укажите причину переноса.' );
@@ -501,10 +502,10 @@ class ExamRegistrationService {
 
 		$peek          = $this->registrations->find( $registrationId );
 		$participation = null !== $peek ? $this->participations->find( $peek->participationId ) : null;
-		$this->assertStaffScope( $actorUserId, $participation, $peek );
+		$this->assertStaffScope( $actorUserId, $participation, $peek, $teacherView );
 
 		return $this->inTransactionWithRetry(
-			function () use ( $actorUserId, $registrationId, $newSessionId, $reason, $participation ): RegistrationResultDTO {
+			function () use ( $actorUserId, $registrationId, $newSessionId, $reason, $participation, $teacherView ): RegistrationResultDTO {
 				$this->lockParticipant( (int) $participation?->participantId );
 				$locked  = $this->participations->findForUpdate( (int) $participation?->id );
 				$current = $this->registrations->find( $registrationId );
@@ -515,7 +516,7 @@ class ExamRegistrationService {
 						throw new CodedException( ErrorCode::ExamNotFound, 'Действующей записи нет.' );
 				}
 
-				$result = $this->moveRegistration( $locked, $current, $newSessionId, true, $actorUserId, $reason );
+				$result = $this->moveRegistration( $locked, $current, $newSessionId, true, $actorUserId, $reason, false, $teacherView );
 				// Перенос оплаченного гостя — ручное решение: строка с причиной, старым и новым сеансом (8.8.5).
 				if ( ExamAudience::Guest->value === $locked->audience ) {
 					$this->resolutions->insert(
@@ -565,7 +566,7 @@ class ExamRegistrationService {
 	 *
 	 * @throws CodedException Перенос нарушает правила, вместимость или действительность записи.
 	 */
-	private function moveRegistration( ExamParticipationDTO $participation, ExamRegistrationDTO $current, int $newSessionId, bool $byStaff, ?int $actorUserId, ?string $reason, bool $emergency = false ): RegistrationResultDTO {
+	private function moveRegistration( ExamParticipationDTO $participation, ExamRegistrationDTO $current, int $newSessionId, bool $byStaff, ?int $actorUserId, ?string $reason, bool $emergency = false, bool $teacherView = false ): RegistrationResultDTO {
 		if ( $current->sessionId === $newSessionId ) {
 			throw new CodedException( ErrorCode::ExamConflict, 'Вы уже записаны на этот сеанс.' );
 		}
@@ -591,8 +592,8 @@ class ExamRegistrationService {
 		}
 
 		if ( $byStaff && ( null === $actorUserId
-			|| ! $this->staffMayConduct( $actorUserId, $oldSession, $event, $participation )
-			|| ! $this->staffMayConduct( $actorUserId, $newSession, $event, $participation ) ) ) {
+			|| ! $this->staffMayConduct( $actorUserId, $oldSession, $event, $participation, $teacherView )
+			|| ! $this->staffMayConduct( $actorUserId, $newSession, $event, $participation, $teacherView ) ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 
@@ -857,20 +858,20 @@ class ExamRegistrationService {
 	 *
 	 * @throws CodedException Запись отсутствует либо её проведение недоступно сотруднику.
 	 */
-	private function assertStaffScope( int $actorUserId, ?ExamParticipationDTO $participation, ?ExamRegistrationDTO $registration ): void {
+	private function assertStaffScope( int $actorUserId, ?ExamParticipationDTO $participation, ?ExamRegistrationDTO $registration, bool $teacherView = false ): void {
 		$event = null !== $participation ? $this->events->find( $participation->eventId ) : null;
 		$session = null !== $registration ? $this->sessions->find( $registration->sessionId ) : null;
-		if ( null === $event || null === $session || ! $this->staffMayConduct( $actorUserId, $session, $event, $participation ) ) {
+		if ( null === $event || null === $session || ! $this->staffMayConduct( $actorUserId, $session, $event, $participation, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Запись не найдена.' );
 		}
 	}
 
-	private function staffMayConduct( int $actorUserId, ExamSessionDTO $session, ExamEventDTO $event, ExamParticipationDTO $participation ): bool {
-		$officeForGuest = ExamAudience::Guest->value === $participation->audience
+	private function staffMayConduct( int $actorUserId, ExamSessionDTO $session, ExamEventDTO $event, ExamParticipationDTO $participation, bool $teacherView = false ): bool {
+		$officeForGuest = ! $teacherView && ExamAudience::Guest->value === $participation->audience
 			&& user_can( $actorUserId, Capability::ManageLmsPlatform->value )
 			&& user_can( $actorUserId, Capability::ResolveExamPayments->value );
 		return $session->eventId === $event->id && $participation->eventId === $event->id
-			&& ( $officeForGuest || $this->accessGuard->canConductSession( $actorUserId, $session, $event ) );
+			&& ( $officeForGuest || $this->accessGuard->canConductSession( $actorUserId, $session, $event, $teacherView ) );
 	}
 
 	/**

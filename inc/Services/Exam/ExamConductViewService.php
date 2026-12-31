@@ -150,6 +150,9 @@ class ExamConductViewService {
 		$next = null;
 		$last = null;
 		foreach ( $list as $row ) {
+			if ( ! \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $actorUserId, (string) ( $row['subject_key'] ?? '' ) ) ) {
+				continue;
+			}
 			$id    = (int) $row['id'];
 			$start = (string) $row['scheduled_at'];
 			$end   = (string) $row['planned_end_at'];

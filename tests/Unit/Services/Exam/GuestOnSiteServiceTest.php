@@ -144,6 +144,13 @@ class GuestOnSiteServiceTest extends TestCase {
 		self::assertSame( 'phone', $result['candidates'][0]['match'] );
 	}
 
+	public function test_teacher_view_keeps_duplicate_warning_without_foreign_identity(): void {
+		$this->applications->expects( self::once() )->method( 'duplicateCandidatesByHashes' )->with( 3, 'N', 'P', 0, 10, true )->willReturn( array( array( 'participant_id' => 0, 'participation_id' => 0, 'match' => 'restricted' ) ) );
+		$this->applications->expects( self::never() )->method( 'apply' );
+		$result = $this->build()->add( 10, 7, 14, $this->form(), $this->ctx(), 'rk', false, true );
+		self::assertSame( 'needs_confirmation', $result['status'] );
+		self::assertSame( array( array( 'name' => '', 'participation_id' => 0, 'match' => 'restricted' ) ), $result['candidates'] );
+	}
 	public function test_guest_without_phone_still_checks_duplicate_name(): void {
 		$this->applications->expects( self::once() )->method( 'duplicateCandidatesByHashes' )->willReturn( array( array( 'participant_id' => 2, 'participation_id' => 5, 'match' => 'name' ) ) );
 		$this->applications->expects( self::never() )->method( 'apply' );

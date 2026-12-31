@@ -33,7 +33,7 @@ class CourseAuthorAccessService {
 
 	public function mode( CourseDTO $course, int $userId ): ?CourseAuthorAccess {
 		if ( ! in_array( $course->status, array( 'draft', 'publish', 'private', ContentLifecycleService::STATUS_ARCHIVED ), true )
-			|| ! $this->eligibleAuthor( $userId ) ) {
+			|| ! $this->eligibleAuthor( $userId ) || ! TeacherSubjectsService::allowsSubject( $userId, $course->subjectKey ) ) {
 			return null;
 		}
 		if ( $course->authorId === $userId ) {
@@ -60,7 +60,7 @@ class CourseAuthorAccessService {
 		}
 		$previous = $this->groups->withCourseTransaction( $courseId, function () use ( $courseId, $newOwner ): int {
 			$course = $this->courses->get( $courseId, true );
-			if ( ! $course || $this->eligibleAuthor( $course->authorId ) ) {
+			if ( ! $course || $this->eligibleAuthor( $course->authorId ) || ! TeacherSubjectsService::allowsSubject( $newOwner, $course->subjectKey ) ) {
 				throw new \InvalidArgumentException( 'У курса уже есть действующий автор.' );
 			}
 			$this->courses->recoverOwner( $courseId, $newOwner );
@@ -93,7 +93,7 @@ class CourseAuthorAccessService {
 			if ( null === $access || ! $access->canEdit() || $course->authorId === $targetId ) {
 				throw new \InvalidArgumentException( 'Нет права управлять соавторами курса.' );
 			}
-			if ( null !== $mode && ! $this->eligibleAuthor( $targetId ) ) {
+			if ( null !== $mode && ( ! $this->eligibleAuthor( $targetId ) || ! TeacherSubjectsService::allowsSubject( $targetId, $course->subjectKey ) ) ) {
 				throw new \InvalidArgumentException( 'Сотруднику нужна действующая роль методиста.' );
 			}
 

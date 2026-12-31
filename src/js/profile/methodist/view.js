@@ -1,5 +1,5 @@
 import { esc } from '../utils.js';
-import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap, icoMenu, icoEye, icoCheck, icoCopy } from '../../common/icons.js';
+import { icoBook, icoCamera, icoClock, icoDocCheck, icoFile, icoHome, icoJournal, icoPlus, icoX, icoGear, icoChevronLeft, icoChevronRight, icoPencil, icoSwap, icoMenu, icoEye, icoCheck, icoCopy, icoCaret } from '../../common/icons.js';
 
 export const types = {
     text: ['Лекция', icoFile, 'Текст и формулы'],
@@ -12,9 +12,10 @@ export const types = {
     assessment: ['Экзамен', icoDocCheck, 'Из банка контрольных'],
 };
 
-export const button = (cmd, label, value = '', cls = '', tip = '') =>
+export const button = (cmd, label, value = '', cls = '', tip = '', attrs = '') =>
     `<button type="button" class="prof-btn ${cls}" data-cmd="${cmd}" data-value="${esc(String(value))}"
-        ${tip ? `aria-label="${esc(tip)}" data-tooltip="${esc(tip)}" data-tooltip-placement="top"` : ''}>${label}</button>`;
+        ${cmd === 'step' ? `aria-pressed="${cls.includes('mc-selected')}"` : cmd === 'lesson' && cls.includes('mc-selected') ? 'aria-current="page"' : ''}
+        ${tip ? `aria-label="${esc(tip)}" data-tooltip="${esc(tip)}" data-tooltip-placement="top"` : ''} ${attrs}>${label}</button>`;
 
 export const field = (name, label, value = '', multiline = false) =>
     `<label class="mc-field">${esc(label)}${multiline
@@ -32,21 +33,20 @@ function tree(c, active, compact, folded) {
     const readOnly = c.access_mode === 'view';
     const sections = c.sections || [];
     const header = (section, i) => `<div class="mc-section"><strong>${esc(section.title)}</strong>${readOnly ? '' : button('editSection', icoPencil(14), i, 'mc-tools', 'Настроить раздел: ' + section.title) + button('removeSection', icoX(12), i, 'mc-tools', 'Убрать раздел')}</div>`;
-    return `<aside class="mc-tree"><div class="mc-row"><strong>Структура курса</strong>
-        ${button('compact', compact ? icoChevronRight() : icoChevronLeft(), '', 'mc-desktop-tree-toggle', compact ? 'Развернуть структуру' : 'Свернуть структуру')}${button('treeToggle', icoX(16), '', 'mc-mobile-tree-close', 'Закрыть структуру курса')}</div>
+    return `<aside class="mc-tree" aria-label="Структура курса"><div class="mc-row mc-tree-head"><strong>Структура курса</strong>
+        ${button('compact', compact ? icoChevronRight() : icoChevronLeft(), '', 'mc-desktop-tree-toggle', compact ? 'Развернуть структуру' : 'Свернуть структуру', `aria-expanded="${!compact}"`)}${button('treeToggle', icoX(16), '', 'mc-mobile-tree-close', 'Закрыть структуру курса')}</div><div class="mc-tree-body">
         ${c.modules.map((m, n) => {
             const sectionIndex = sections.findIndex(s => s.id === m.section_id);
             const label = sectionIndex >= 0 && c.modules[n - 1]?.section_id !== m.section_id ? header(sections[sectionIndex], sectionIndex)
                 : m.supplementary && !c.modules[n - 1]?.supplementary ? '<div class="mc-section"><strong>Дополнительные темы</strong></div>' : '';
             return label + `<div class="mc-module" data-index="${n}">
-            <div class="mc-row">${button('fold', `${n+1}<span>${esc(m.title)}</span>`, n, 'mc-module-title', m.title)}
-            ${readOnly ? '' : button('moduleActions', '⋯', n, 'mc-module-actions', 'Действия модуля: ' + m.title)}</div>
-            ${folded.has(m.id) ? '' : `<div class="mc-lessons">${m.lessons.map((l,i) =>
-                button('lesson', `${n+1}.${i+1}<span>${esc(l.title)}</span><small>${l.steps.length}</small>`,
-                    l.id, l === active ? 'mc-selected' : '', l.title)).join('')}</div>
-            ${readOnly ? '' : button('addLesson', icoPlus(14), n, 'mc-add-lesson', 'Добавить урок в ' + m.title)}`}</div>`; }).join('')}
+            <div class="mc-row">${button('fold', `<i class="mc-module-caret">${icoCaret(14)}</i><small>${n+1}</small><span>${esc(m.title)}</span>`, n, 'mc-module-title', m.title, `aria-expanded="${!folded.has(m.id)}"`)}
+            ${readOnly ? '' : button('addLesson', icoPlus(14), n, 'mc-add-lesson', 'Добавить урок в ' + m.title) + button('moduleActions', '⋯', n, 'mc-module-actions', 'Действия модуля: ' + m.title)}</div>
+            <div class="mc-lessons"${folded.has(m.id) ? ' hidden' : ''}>${m.lessons.map((l,i) =>
+                button('lesson', `<small class="mc-lesson-number">${n+1}.${i+1}</small><span>${esc(l.title)}</span>`,
+                    l.id, l === active ? 'mc-selected' : '', `${l.title} · Шагов: ${l.steps.length}`)).join('')}</div></div>`; }).join('')}
         ${sections.map((section,i) => c.modules.some(m => m.section_id === section.id) ? '' : header(section,i)).join('')}
-        ${readOnly ? '' : '<div class="mc-tree-footer">' + button('addStructure', icoPlus()+'<span>Добавить</span>', '', '', 'Добавить в структуру курса') + '</div>'}</aside>`;
+        </div>${readOnly ? '' : '<div class="mc-tree-footer">' + button('addStructure', icoPlus()+'<span>Добавить</span>', '', '', 'Добавить в структуру курса') + '</div>'}</aside>`;
 }
 
 function editor(lesson, current, maxSteps, readOnly = false) {
@@ -57,8 +57,8 @@ function editor(lesson, current, maxSteps, readOnly = false) {
         return `<div class="mc-chip mc-type-${visualType(x.work_type || x.type)}" data-index="${i}">${button('step', `<small>${i+1}</small>${icon(18)}`, i, i === current ? 'mc-selected' : '', tip)}
             ${readOnly ? '' : button('remove', icoX(12), i, 'mc-remove', 'Удалить шаг')}</div>`;
     }).join('');
-    const row = `<div class="mc-steps">${chips}${!readOnly && lesson.steps.length < maxSteps ? button('picker', icoPlus(17), '', 'mc-plus', 'Добавить шаг') : ''}</div>`;
-    if (!s) return row + (readOnly ? '<p>В уроке пока нет шагов.</p>' : '<p>Добавьте первый шаг урока.</p>');
+    const row = `<div class="mc-step-navigation"><div class="mc-step-strip"><div class="mc-steps" role="group" aria-label="Шаги урока">${chips}</div>${!readOnly && lesson.steps.length < maxSteps ? button('picker', icoPlus(17), '', 'mc-plus', 'Добавить шаг') : ''}</div>${s ? `<div class="mc-active-step"><span>Шаг ${current + 1} из ${lesson.steps.length} · ${esc(types[s.work_type || s.type]?.[0] || 'Работа')}</span>${readOnly ? '<span class="mc-mobile-readonly">Только чтение</span>' : button('stepActions', '⋯', current, 'mc-step-actions', 'Действия текущего шага')}</div>` : ''}</div>`;
+    if (!s) return readOnly ? '<p>В уроке пока нет шагов.</p>' : `<div class="mc-empty-state"><h3>В уроке пока нет шагов</h3>${button('picker', icoPlus(16) + ' Добавить шаг', '', 'prof-btn-primary')}</div>`;
     if (s.type === 'text' || s.type === 'video' || s.type === 'broadcast') {
         if (readOnly) {
             const title = esc(s.payload.title || s.title || '');
@@ -67,25 +67,28 @@ function editor(lesson, current, maxSteps, readOnly = false) {
                 : '<p>' + esc(s.payload.description || '') + '</p><p>' + esc(s.payload.url || '') + '</p>';
             return row + '<h3>' + title + '</h3>' + body;
         }
-        return row + (s.type === 'text' ? `<label class="mc-field mc-step-title" data-lecture-title><span>Название шага</span><input name="title" value="${esc(s.payload.title || s.title || '')}"></label>` : field('title', 'Название шага', s.payload.title || s.title)) + '<div class="mc-inline" data-inline-step></div>';
+        return row + (s.type === 'text' ? `<label class="mc-field mc-step-title" data-lecture-title><span>Название шага</span><input name="title" aria-label="Название шага" placeholder="Название шага" value="${esc(s.payload.title || s.title || '')}"></label>` : field('title', 'Название шага', s.payload.title || s.title)) + '<div class="mc-inline" data-inline-step></div>';
     }
     const label = types[s.work_type || s.type]?.[0] || 'Работа';
     if (s.payload.ref) return row + '<div data-ref></div>';
     if (readOnly) return row + `<p>${esc(label)} ещё не выбрана.</p>`;
     if (s.type === 'work') {
-        return row + `<div class="mc-work-empty"><h3>${esc(label)}</h3>${field('workTitle', 'Название работы', s.draftWorkTitle || '')}
+        return row + `<div class="mc-work-empty"><h3>Создать или выбрать работу</h3>${field('workTitle', 'Название работы', s.draftWorkTitle || '')}
             <div class="mc-row">${button('createWork', 'Создать работу', '', 'prof-btn-primary')}${button('bank', 'Выбрать из банка')}</div></div>`;
     }
     return row + `<div class="mc-row"><strong>${esc(label)}</strong>${button('bank', 'Выбрать из банка', '', 'prof-btn-primary')}</div>`;
 }
 
-export function courseActionOptions(course, lesson, mobile = false, currentStep = false) {
+export function courseActionOptions(course, lesson, mobile = false) {
     const writable = course.access_mode !== 'view';
+    const lessons = course.modules.find(m => m.lessons.includes(lesson))?.lessons || [];
+    const position = lessons.indexOf(lesson);
     return [
         ...(mobile ? [{value:'settings',label: writable ? 'Настройка курса' : 'О курсе'}] : []),
-        ...(mobile && lesson && writable && lesson.can_edit !== false ? [{value:'lessonSettings',label:'Настроить урок'}] : []),
+        ...(lesson && writable && lesson.can_edit !== false ? [{value:'lessonSettings',label:'Настроить урок'}] : []),
         ...(mobile && lesson ? [{value:'preview',label:'Просмотр урока'}] : []),
-        ...(mobile && lesson && writable && lesson.can_edit !== false && currentStep ? [{value:'remove',label:'Удалить текущий шаг'}] : []),
+        ...(writable && position > 0 ? [{value:'lessonUp',label:'Поднять урок выше'}] : []),
+        ...(writable && position >= 0 && position < lessons.length - 1 ? [{value:'lessonDown',label:'Опустить урок ниже'}] : []),
         ...(lesson && writable && course.modules.length > 1 ? [{value:'moveLesson',label:'Переместить урок'}] : []),
         ...(lesson && writable ? [{value:'removeLesson',label:'Убрать урок из курса'}] : []),
         ...(course.modules.some(m => m.lessons.length) ? [{value:'copyLessons',label:'Скопировать уроки'}] : []),
@@ -111,19 +114,19 @@ export function builderView(c, lesson, index, compact, folded, config, dirty) {
     }
     const readOnly = c.access_mode === 'view';
     const lessonReadOnly = readOnly || lesson?.can_edit === false;
+    const hasLessons = c.modules.some(m => m.lessons.length > 0);
     return `<div class="mc-layout ${compact ? 'mc-compact' : ''}">
         <header class="mc-row mc-course-header">${button('treeToggle', icoMenu(), '', 'mc-mobile-tree-toggle', 'Структура курса')}
-        <div class="mc-title"><small>${esc(c.title)}${module ? ' / '+esc(module.title) : ''}</small><strong>${esc(lesson?.title || 'Структура курса')}</strong></div>
-        <span class="mc-lesson-status">${readOnly || lessonReadOnly ? 'Только чтение' : lesson ? (lesson.published ? 'Опубликован' : 'Черновик') : ''}</span>
-        ${lesson && !lessonReadOnly ? button('lessonSettings', icoPencil(16), '', '', 'Настроить урок') : ''}
-        ${button('settings', icoGear() + `<span class="mc-action-label">${readOnly ? 'О курсе' : 'Настройка курса'}</span>`, '', '', readOnly ? 'О курсе' : 'Настройка курса')}
+        <div class="mc-title"><small data-tooltip="${esc(c.title + (module ? ' / ' + module.title : ''))}">${esc(c.title)}${module ? ' / '+esc(module.title) : ''}</small><strong data-tooltip="${esc(lesson?.title || c.title)}">${esc(lesson?.title || 'Структура курса')}</strong></div>
+        ${lesson || readOnly ? `<span class="mc-lesson-status" data-lesson-status="${lessonReadOnly ? 'readonly' : lesson.published ? 'published' : 'draft'}">${lessonReadOnly ? 'Только чтение' : lesson.published ? 'Опубликован' : 'Черновик'}</span>` : ''}
+        ${button('settings', icoGear(), '', 'mc-secondary-action', readOnly ? 'О курсе' : 'Настройка курса')}
         ${lesson ? `<a class="prof-btn" data-cmd="preview" href="${esc(url.href)}" target="_blank" rel="noopener" aria-label="Просмотр">${icoEye(16)}<span class="mc-action-label">Просмотр</span></a>` : ''}
-        ${!lessonReadOnly ? button('save', icoCheck(16) + `<span class="mc-action-label">${dirty ? 'Сохранить *' : 'Сохранено'}</span>`, '', 'prof-btn-primary', 'Сохранить') : readOnly && lesson ? button('copyLessons', icoCopy(16) + '<span class="mc-action-label">Скопировать уроки</span>', '', 'prof-btn-primary', 'Скопировать уроки') : ''}
+        ${!lessonReadOnly && lesson ? button('save', icoCheck(16) + `<span class="mc-action-label">${dirty ? 'Сохранить *' : 'Сохранено'}</span>`, '', `mc-save${dirty ? ' prof-btn-primary' : ''}`, dirty ? 'Сохранить изменения' : 'Все изменения сохранены', `data-save-state="${dirty ? 'dirty' : 'clean'}"`) : readOnly && lesson ? button('copyLessons', icoCopy(16) + '<span class="mc-action-label">Скопировать уроки</span>', '', 'prof-btn-primary', 'Скопировать уроки') : ''}
         ${button('courseActions', '⋯', '', '', 'Действия курса и урока')}</header>
         <button type="button" class="mc-tree-backdrop" data-cmd="treeToggle" aria-label="Закрыть структуру курса"></button>
         ${tree(c, lesson, compact, folded)}
         <article class="mc-editor">${c.open_warning ? `<p>${esc(c.open_warning)}</p>` : ''}
-        ${lesson ? editor(lesson, index, config.maxSteps, lessonReadOnly) : readOnly ? '<p>В курсе пока нет уроков.</p>' : c.modules.length
-            ? button('addLesson', '+ Добавить первый урок', 0) : button('addModule', '+ Добавить первый модуль')}</article>
+        ${lesson ? editor(lesson, index, config.maxSteps, lessonReadOnly) : hasLessons ? `<div class="mc-empty-state"><h3>Выберите урок в структуре курса</h3>${button('treeToggle', 'Выбрать урок', '', 'mc-mobile-tree-toggle prof-btn-primary')}</div>` : `<div class="mc-empty-state"><h3>${c.modules.length ? 'В курсе пока нет уроков' : 'В курсе пока нет модулей'}</h3>${readOnly ? '' : c.modules.length
+            ? button('addLesson', icoPlus(16) + ' Добавить первый урок', 0, 'prof-btn-primary') : button('addModule', icoPlus(16) + ' Добавить первый модуль', '', 'prof-btn-primary')}</div>`}</article>
     </div>`;
 }

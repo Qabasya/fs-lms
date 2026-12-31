@@ -27,6 +27,7 @@ class HybridExamReviewService {
 		private readonly AssessmentAttemptRepository $attempts,
 		private readonly HybridExamGradeService $grading,
 		private readonly ExamTime $time,
+		private readonly ExamAccessGuard $guard,
 		private readonly ?\Inc\Repositories\WPDBRepositories\ExamRegistrationRepository $registrations = null,
 		private readonly ?\Inc\Repositories\WPDBRepositories\ExamSessionRepository $sessions = null,
 	) {}
@@ -48,13 +49,17 @@ class HybridExamReviewService {
 		return false !== $index ? 'Вариант ' . ( $index + 1 ) : '';
 	}
 
-	public function grade( AttemptDTO $attempt, int $taskId, array $entry, string $feedback, int $actor, int $version ): AttemptDTO {
-		$updated = $this->inTransactionWithRetry( function () use ( $attempt, $taskId, $entry, $feedback, $actor, $version ): AttemptDTO {
+	public function grade( AttemptDTO $attempt, int $taskId, array $entry, string $feedback, int $actor, int $version, bool $teacherView = false ): AttemptDTO {
+		$updated = $this->inTransactionWithRetry( function () use ( $attempt, $taskId, $entry, $feedback, $actor, $version, $teacherView ): AttemptDTO {
 			$participation = $this->participations->findForUpdate( (int) $attempt->examParticipationId );
 			$current = $this->attempts->find( $attempt->id );
 			if ( null === $participation || null === $current || $current->examParticipationId !== $participation->id || $participation->currentAttemptId !== $current->id
 				|| $current->isApproved() || ! in_array( $current->status, array( AttemptStatus::Submitted, AttemptStatus::Graded ), true ) ) {
 				throw new CodedException( ErrorCode::ExamState, 'Работа недоступна для оценки.' );
+			}
+			$event = $this->events->find( $participation->eventId );
+			if ( null === $event || ! $this->guard->canConductAttempt( $actor, $current, $participation, $event, true, $teacherView ) ) {
+				throw new CodedException( ErrorCode::ExamAccess, 'Работа недоступна для оценки.' );
 			}
 			$snapshot = $this->snapshot( $current );
 			$row = $this->manualGrade( $current, $snapshot ?? array(), $taskId, $entry );

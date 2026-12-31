@@ -19,12 +19,18 @@ class GroupTypeTest extends TestCase {
 		}
 	}
 
-	public function test_only_four_canonical_types_can_be_created(): void {
-		self::assertCount( 4, GroupType::selectable() );
+	public function test_only_canonical_types_and_individual_schedule_variants_can_be_created(): void {
+		self::assertCount( 5, GroupType::selectable() );
 		foreach ( GroupType::selectable() as $type ) {
 			self::assertFalse( $type->isLegacy() );
 		}
 		self::assertSame( AccessMode::Scheduled, GroupType::Shared->accessMode() );
 		self::assertFalse( GroupType::Individual->isShared() );
+		self::assertSame( GroupType::IndividualFixed, GroupType::fromStorage( 'individual', false, true ) );
+		self::assertSame( AccessMode::Individual, GroupType::IndividualFixed->accessMode() );
+		self::assertTrue( GroupType::IndividualFixed->hasSchedule() );
+		self::assertFalse( GroupType::IndividualFixed->hasFloatingIndividualSchedule() );
+		self::assertTrue( GroupType::Individual->hasFloatingIndividualSchedule() );
+		self::assertSame( GroupType::LegacyIndividualShared, GroupType::fromStorage( 'individual', true, true ) );
 	}
 }

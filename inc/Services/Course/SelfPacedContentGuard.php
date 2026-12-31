@@ -18,6 +18,7 @@ use Inc\Managers\Wp\PostManager;
 use Inc\Repositories\OptionsRepositories\SubjectRepository;
 use Inc\Services\Subject\PostTypeResolver;
 use Inc\Services\Task\TaskCheckerRegistry;
+use Inc\Services\Task\TaskPublishValidator;
 use Inc\Services\Template\TemplateResolver;
 
 /** Candidate validation for explicitly self-paced courses; legacy open groups are unchanged. */
@@ -45,6 +46,7 @@ class SelfPacedContentGuard {
 		private readonly SubjectRepository $subjects,
 		private readonly TemplateResolver $templates,
 		private readonly TaskCheckerRegistry $checkers,
+		private readonly TaskPublishValidator $taskValidator,
 	) {}
 
 	/** Validate an explicit self-paced candidate before enabling or publishing. */
@@ -52,6 +54,22 @@ class SelfPacedContentGuard {
 		if ( $course->selfPacedEnabled ) {
 			$this->inspect( $course );
 		}
+	}
+
+	/** Check a complete online candidate without enabling school self-enrollment. */
+	public function onlineProblems( CourseDTO $course ): array {
+		$ids = $course->lessonIds();
+		if ( ! $ids ) {
+			return array( 'В онлайн-программе нет уроков.' );
+		}
+		$problems = $this->problems( $course, strict: true );
+		// Group delivery stores each lesson once; do not silently lose a repeated lesson.
+		foreach ( array_count_values( $ids ) as $id => $count ) {
+			if ( $count > 1 ) {
+				$problems[] = 'Урок #' . $id . ' включён в онлайн-программу несколько раз.';
+			}
+		}
+		return $problems;
 	}
 
 	/** Validate a task-number change before the relationship is written. */
@@ -108,41 +126,67 @@ class SelfPacedContentGuard {
 	 * @throws \InvalidArgumentException Incompatible self-paced content.
 	 */
 	private function inspect( CourseDTO $course, int $changedId = 0, string $key = '', mixed $value = null, ?array $candidateTerms = null ): void {
+		$problems = $this->problems( $course, $changedId, $key, $value, $candidateTerms );
+		if ( array() !== $problems ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain message is escaped by the rendering caller.
+			throw new \InvalidArgumentException( 'Самостоятельный курс должен содержать только автопроверяемый контент: ' . implode( '; ', array_unique( $problems ) ) );
+		}
+	}
+
+	private function problems( CourseDTO $course, int $changedId = 0, string $key = '', mixed $value = null, ?array $candidateTerms = null, bool $strict = false ): array {
 		$affected = 0 === $changedId || $course->id === $changedId;
 		$problems = array();
 		foreach ( $course->lessonIds() as $lessonId ) {
 			$affected = $affected || $lessonId === $changedId;
 			$post     = $this->posts->get( $lessonId );
-			if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) ) {
-				$problems[] = 'Урок не найден';
+			if ( null === $post || ! PostTypeResolver::isLessonPostType( $post->post_type ) || ( $strict && ! in_array( $post->post_status, array( 'draft', 'publish', 'private' ), true ) ) ) {
+				$problems[] = $strict ? 'Урок #' . $lessonId . ' недоступен' : 'Урок не найден';
 				continue;
 			}
 			$lesson = LessonDTO::fromPost( $post, $this->meta( $lessonId, $changedId, $key, $value ) );
-			foreach ( $lesson->steps as $step ) {
+			if ( $strict && null !== ( $error = CoursePublishValidator::lessonContentError( $lesson ) ) ) {
+				$problems[] = $error;
+			}
+			foreach ( $lesson->steps as $index => $step ) {
+				$prefix = $strict ? sprintf( '«%s», шаг %d: ', $lesson->topic, $index + 1 ) : '';
 				$ref = (int) ( $step->payload['ref'] ?? 0 );
+				if ( $strict && StepType::Video === $step->type ) {
+					if ( '' === trim( (string) ( $step->payload['url'] ?? '' ) ) ) {
+						$problems[] = $prefix . 'Нет ссылки на видео';
+					}
+					foreach ( (array) ( $step->payload['attachments'] ?? array() ) as $attachmentId ) {
+						if ( ! wp_get_attachment_url( (int) $attachmentId ) ) {
+							$problems[] = $prefix . 'Вложение #' . (int) $attachmentId . ' недоступно';
+						}
+					}
+				}
 				if ( StepType::Assessment === $step->type ) {
 					$affected   = $affected || $ref === $changedId;
-					$problems[] = 'Контрольные недоступны';
+					$problems[] = $prefix . 'Контрольные недоступны';
 				} elseif ( StepType::Work === $step->type ) {
 					$affected = $affected || $ref === $changedId;
 					$work     = $this->posts->get( $ref );
-					if ( null === $work || ! PostTypeResolver::isWorkPostType( $work->post_type ) ) {
-						$problems[] = 'Работа не найдена';
+					if ( null === $work || ! PostTypeResolver::isWorkPostType( $work->post_type ) || ( $strict && ! in_array( $work->post_status, array( 'draft', 'publish', 'private' ), true ) ) ) {
+						$problems[] = $prefix . 'Работа не найдена';
 						continue;
 					}
 					$meta = $this->meta( $ref, $changedId, $key, $value );
+					if ( $strict && empty( $meta['item_ids'] ) ) {
+						$problems[] = $prefix . 'В работе нет заданий';
+					}
 					foreach ( (array) ( $meta['item_ids'] ?? array() ) as $taskId ) {
 						$taskId   = (int) $taskId;
 						$affected = $affected || $taskId === $changedId;
-						$this->checkTask( $taskId, $changedId, $key, $value, $problems, $candidateTerms );
+						$taskProblems = array();
+						$this->checkTask( $taskId, $changedId, $key, $value, $taskProblems, $candidateTerms, $strict );
+						foreach ( $taskProblems as $problem ) {
+							$problems[] = $prefix . ( $strict ? 'Задание #' . $taskId . ': ' : '' ) . $problem;
+						}
 					}
 				}
 			}
 		}
-		if ( $affected && array() !== $problems ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain message is escaped by the rendering caller.
-			throw new \InvalidArgumentException( 'Самостоятельный курс должен содержать только автопроверяемый контент: ' . implode( '; ', array_unique( $problems ) ) );
-		}
+		return $affected ? array_values( array_unique( $problems ) ) : array();
 	}
 
 	/** Read metadata with an optional unsaved replacement. */
@@ -152,9 +196,9 @@ class SelfPacedContentGuard {
 	}
 
 	/** Check that a referenced task exists and has an automatic checker. */
-	private function checkTask( int $id, int $changedId, string $key, mixed $value, array &$problems, ?array $candidateTerms = null ): void {
+	private function checkTask( int $id, int $changedId, string $key, mixed $value, array &$problems, ?array $candidateTerms = null, bool $strict = false ): void {
 		$post = $this->posts->get( $id );
-		if ( null === $post || ( ! PostTypeResolver::isTaskPostType( $post->post_type ) && ! PostTypeResolver::isProblemPostType( $post->post_type ) ) ) {
+		if ( null === $post || ( ! PostTypeResolver::isTaskPostType( $post->post_type ) && ! PostTypeResolver::isProblemPostType( $post->post_type ) ) || ( $strict && ! in_array( $post->post_status, array( 'draft', 'publish', 'private' ), true ) ) ) {
 			$problems[] = 'Задача не найдена';
 			return;
 		}
@@ -162,6 +206,10 @@ class SelfPacedContentGuard {
 			? TaskTemplate::tryFrom( $this->templates->resolveId( $post, $candidateTerms, array( $key => $value ) ) ) : TaskTemplate::tryFrom( $this->templates->resolveId( $post ) );
 		if ( null === $template || ! $this->checkers->has( $template ) ) {
 			$problems[] = 'Задача без автопроверки';
+			return;
+		}
+		if ( $strict && null !== ( $error = $this->taskValidator->getSoftError( $this->meta( $id, $changedId, $key, $value ), $template->value ) ) ) {
+			$problems[] = $error;
 		}
 	}
 }

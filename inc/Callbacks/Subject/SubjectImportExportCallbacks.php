@@ -63,6 +63,7 @@ class SubjectImportExportCallbacks extends BaseController {
 
 		// Получение и проверка существования предмета
 		$key     = $this->requireKey( 'key', error: 'ID предмета обязателен' );
+		$this->requireStaffSubject( $key );
 		$subject = $this->subjects->getByKey( $key );
 
 		if ( ! $subject ) {
@@ -88,6 +89,7 @@ class SubjectImportExportCallbacks extends BaseController {
 	 */
 	public function ajaxPreviewSubjectImport(): void {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
+		$this->requireStaffSubject( '' );
 
 		$data = $this->decodeImportPayload();
 
@@ -109,6 +111,7 @@ class SubjectImportExportCallbacks extends BaseController {
 	public function ajaxImportSubject(): void {
 		// Проверка прав доступа
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
+		$this->requireStaffSubject( '' );
 
 		$data = $this->decodeImportPayload();
 

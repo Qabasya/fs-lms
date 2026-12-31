@@ -5,7 +5,7 @@
    ══════════════════════════════════════════════════════════════════════ */
 
 import { esc, toast, openCtxMenu, openCtxMenuRaw, closeCtxMenu } from '../utils.js';
-import { icoCalendar, icoSwap, icoTrash } from '../../common/icons.js';
+import { icoCalendar, icoSwap, icoTrash, icoCamera } from '../../common/icons.js';
 import { topicChoices, toLocalInputValue, fromLocalInputValue } from './ktp-calendar-model.js';
 
 /* ── Дедлайны работ занятия (T12.3, D13) ─────────────────────────────────
@@ -147,6 +147,16 @@ export function attachThemeActionsClick(btn, api, reload, onEdit, getPool, onRep
     });
 }
 
+export const broadcastActionLabel = disabled => disabled ? 'Включить трансляцию' : 'Без трансляции';
+
+export async function changeLessonBroadcast(api, reload, glid, disabled) {
+    try {
+        await api('setLessonBroadcast', { group_lesson_id: glid, broadcast_disabled: disabled ? 0 : 1 });
+        toast(disabled ? 'Трансляция включена' : 'Занятие без трансляции');
+        await reload();
+    } catch (e) { toast(e.message, 'error'); }
+}
+
 function openReplaceMenu(glid, anchorEl, pool, onReplace) {
     const items = pool.length
         ? pool.map(t => `<div class="ctx-item" data-pool="${t.group_lesson_id}">${esc(t.topic || 'Без названия')}</div>`).join('')
@@ -165,6 +175,7 @@ function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool
     if (onEdit) items.push(`<div class="ctx-item" data-act="edit">${icoCalendar(16)}Изменить дату и время</div>`);
     if (remove) items.push(`<div class="ctx-item" data-act="remove">${icoTrash(16)}Убрать продолжение</div>`);
     if (getPool) items.push(`<div class="ctx-item" data-act="replace">${icoSwap(16)}Заменить тему занятия…</div>`);
+    if (anchorEl.dataset.broadcastDisabled !== undefined) items.push(`<div class="ctx-item" data-act="broadcast">${icoCamera(16)}${broadcastActionLabel(anchorEl.dataset.broadcastDisabled === '1')}</div>`);
     openCtxMenuRaw(items.join(''), anchorEl);
     const menu = document.getElementById('profCtxMenu');
     menu?.querySelectorAll('[data-act]').forEach(item => item.addEventListener('click', async () => {
@@ -173,6 +184,7 @@ function openThemeActionsMenu(glid, anchorEl, api, reload, kind, onEdit, getPool
         const act = item.dataset.act;
         if ('edit' === act) { onEdit(glid, anchorEl); return; }
         if ('replace' === act) { openReplaceMenu(glid, anchorEl, getPool(), onReplace); return; }
+        if ('broadcast' === act) { await changeLessonBroadcast(api, reload, glid, anchorEl.dataset.broadcastDisabled === '1'); return; }
         try {
             await api('removeContinuation', { group_lesson_id: glid });
             toast('Продолжение убрано');

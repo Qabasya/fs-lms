@@ -71,6 +71,7 @@ class ScheduleController extends AjaxController {
 			array( AjaxHook::GetWorkDeadlines,        $this->delivery ),
 			array( AjaxHook::SaveWorkDeadlines,       $this->delivery ),
 			array( AjaxHook::SetRecordingUrl,         $this->delivery ),
+			array( AjaxHook::SetLessonBroadcast,      $this->delivery ),
 		);
 	}
 }

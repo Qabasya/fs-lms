@@ -25,6 +25,7 @@ export const StudentTransferManager = {
             for ( const option of target.options ) {
                 if ( ! option.value ) continue;
                 option.disabled = option.dataset.subject !== selected?.subject ||
+                    (option.dataset.shared === '1') !== Boolean(selected?.shared) ||
                     records.some( record => record.group === Number( option.value ) );
                 option.hidden = option.disabled;
             }

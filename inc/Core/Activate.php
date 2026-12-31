@@ -105,6 +105,8 @@ class Activate {
 		$migration_runner->register( new \Inc\Migrations\Migration_1_0_115() );
 		$migration_runner->register( new \Inc\Migrations\Migration_1_0_116() );
 		$migration_runner->register( new \Inc\Migrations\Migration_1_0_117() );
+		$migration_runner->register( new \Inc\Migrations\Migration_1_0_118() );
+		$migration_runner->register( new \Inc\Migrations\Migration_1_0_119() );
 		$migration_runner->run();
 
 		// Автоматическое создание страниц входа, регистрации и профиля

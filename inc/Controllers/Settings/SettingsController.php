@@ -144,6 +144,7 @@ class SettingsController extends AjaxController {
 			array( AjaxHook::GetManageIntegrationSettings, $this->manageSettingsCallbacks ),
 			array( AjaxHook::GetManageConsultationSettings, $this->manageSettingsCallbacks ),
 			array( AjaxHook::SaveManageRoles, $this->rolesCallbacks ),
+			array( AjaxHook::SaveStaffSubjects, $this->rolesCallbacks ),
 			array( AjaxHook::GetRoomDirectory, $this->manageSettingsCallbacks ),
 			// Сохранение кастомного шаблона email-письма
 			array( AjaxHook::SaveEmailTemplate, $this->emailTemplateCallbacks ),

@@ -35,6 +35,7 @@ class GroupRosterCallbacksTest extends TestCase {
 
 	public function test_get_group_roster_returns_students(): void {
 		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->expects( self::once() )->method( 'canTeachGroup' )->with( 1, self::anything(), false )->willReturn( true );
 		$this->roster->expects( $this->once() )
 			->method( 'forGroup' )
 			->with( 1 )
@@ -46,6 +47,17 @@ class GroupRosterCallbacksTest extends TestCase {
 		self::assertTrue( $r->success );
 		self::assertCount( 1, $r->payload['students'] );
 		self::assertSame( 9001, $r->payload['students'][0]['person_id'] );
+		self::assertTrue( $r->payload['can_create_individual'] );
+	}
+
+	public function test_roster_read_access_does_not_offer_individual_creation_without_teaching_access(): void {
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->expects( self::once() )->method( 'canTeachGroup' )->with( 1, self::anything(), true )->willReturn( false );
+		$this->roster->method( 'forGroup' )->willReturn( array( 'students' => array() ) );
+		$_POST = array( 'group_id' => '1', 'teacher_view' => '1' );
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxGetGroupRoster() );
+		self::assertTrue( $r->success );
+		self::assertFalse( $r->payload['can_create_individual'] );
 	}
 
 	public function test_forged_service_group_id_cannot_expose_roster_to_content_manager(): void {
@@ -68,6 +80,14 @@ class GroupRosterCallbacksTest extends TestCase {
 		$_POST = array( 'group_id' => '808', 'student_person_id' => '9001' );
 
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxGetStudentSummary() )->success );
+	}
+
+	public function test_teacher_roster_does_not_inherit_office_access(): void {
+		$this->guard->expects( $this->once() )->method( 'canManage' )->with( 5, $this->anything(), true )->willReturn( false );
+		$this->roster->expects( $this->never() )->method( 'forGroup' );
+		$_POST = array( 'group_id' => '5', 'teacher_view' => '1' );
+
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetGroupRoster() )->success );
 	}
 
 	public function test_get_group_roster_denied_when_not_manager(): void {
@@ -114,6 +134,21 @@ class GroupRosterCallbacksTest extends TestCase {
 		self::assertTrue( $r->success );
 		self::assertSame( 'math', $r->payload['groups'][0]['subject_key'] );
 		self::assertSame( 9001, $r->payload['students'][0]['person_id'] );
+	}
+
+	public function test_scoped_participant_directory_uses_existing_group_filter(): void {
+		$this->guard->expects( self::once() )->method( 'canManage' )->with( 808, self::anything(), true )->willReturn( true );
+		$this->directory->expects( self::once() )->method( 'forTeacher' )->with( self::anything(), false, 808 )
+			->willReturn( array( 'groups' => array(), 'students' => array() ) );
+		$_POST = array( 'group_id' => '808', 'teacher_view' => '1' );
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxGetTeacherStudents() )->success );
+	}
+
+	public function test_scoped_participant_directory_rejects_foreign_group(): void {
+		$this->guard->expects( self::once() )->method( 'canManage' )->with( 808, self::anything(), true )->willReturn( false );
+		$this->directory->expects( self::never() )->method( 'forTeacher' );
+		$_POST = array( 'group_id' => '808', 'teacher_view' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetTeacherStudents() )->success );
 	}
 
 	public function test_content_management_right_does_not_bypass_service_participant_scope(): void {

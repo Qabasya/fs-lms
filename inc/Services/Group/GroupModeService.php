@@ -36,10 +36,9 @@ readonly class GroupModeService {
 	/**
 	 * Переводит группу в другой режим.
 	 *
-	 * В индивидуальную — только группу, где не больше одного активного ученика; расписание
-	 * (`meetings`), кабинет группы и блокировка публикации КТП снимаются: даты ставятся занятиям
-	 * вручную. Занятия, уже стоящие на датах, остаются как есть. Обратно в «по расписанию» —
-	 * расписание преподаватель задаёт в карточке группы.
+	 * В индивидуальную — только группу с не более чем одним активным учеником.
+	 * Плавающий график снимает регулярные слоты и публикацию КТП, фиксированный сохраняет их.
+	 * Уже назначенные занятия не изменяются.
 	 *
 	 * @param int        $groupId ID группы
 	 * @param AccessMode $target  Новый режим
@@ -49,8 +48,8 @@ readonly class GroupModeService {
 	 * @throws \InvalidArgumentException Если группа не найдена
 	 * @throws \DomainException          Если режим менять нельзя (открытая группа, больше одного ученика)
 	 */
-	public function change( int $groupId, AccessMode $target, ?GroupType $type = null ): bool {
-		return (bool) $this->inTransaction( function () use ( $groupId, $target, $type ): bool {
+	public function change( int $groupId, AccessMode $target, ?GroupType $type = null, array $fields = array() ): bool {
+		return (bool) $this->inTransaction( function () use ( $groupId, $target, $type, $fields ): bool {
 			// Под блокировкой строки группы: зачисление ученика параллельно со сменой режима ждёт своей очереди.
 			$this->groups->lockForUpdate( $groupId );
 
@@ -64,7 +63,7 @@ readonly class GroupModeService {
 			}
 
 			$current = AccessMode::fromValueOrDefault( (string) ( $group->access_mode ?? '' ) );
-			$currentType = GroupType::fromStorage( $current->value, 1 === (int) ( $group->is_shared ?? 0 ) );
+			$currentType = GroupType::fromGroup( $group );
 			$type ??= $current === $target
 				? $currentType
 				: GroupType::fromStorage( $target->value, $currentType->isShared() && AccessMode::Scheduled === $target );
@@ -74,32 +73,44 @@ readonly class GroupModeService {
 			if ( ( $currentType->isLegacy() || $type->isLegacy() ) && $currentType !== $type ) {
 				throw new \DomainException( 'Старое сочетание типов требует отдельной проверки прогресса; здесь его можно только сохранить.' );
 			}
-			$shared = $type->isShared();
-			$sharedChanged = $shared !== ( 1 === (int) ( $group->is_shared ?? 0 ) );
-			$extra = $sharedChanged ? array( 'is_shared' => $shared ? 1 : 0 ) : array();
-			if ( $current === $target ) {
-				return $sharedChanged ? $this->groups->update( $groupId, $extra ) : false;
-			}
-
-			if ( AccessMode::Open === $current || AccessMode::Open === $target ) {
+			if ( $current !== $target && ( AccessMode::Open === $current || AccessMode::Open === $target ) ) {
 				throw new \DomainException( 'Режим открытой группы изменить нельзя: он задаётся при создании.' );
 			}
 
-			if ( AccessMode::Individual === $target ) {
+			if ( AccessMode::Individual === $target && $currentType !== $type ) {
 				$active = $this->records->countActiveByGroup( $groupId );
 				if ( $active > 1 ) {
 					throw new \DomainException( sprintf( 'В группе %d учеников — индивидуальной может быть только группа из одного ученика.', $active ) );
 				}
-
-				return $this->groups->update( $groupId, array_merge( $extra, array(
-					'access_mode'       => $target->value,
-					'meetings'          => '[]',
-					'room_id'           => null,
-					'program_locked_at' => null,
-				) ) );
 			}
 
-			return $this->groups->update( $groupId, array_merge( $extra, array( 'access_mode' => $target->value ) ) );
+			// Поля карточки и смена типа сохраняются одной операцией под блокировкой группы.
+			$fields = array_intersect_key( $fields, array_flip( array( 'teacher_id', 'broadcast_url', 'room_id', 'meetings' ) ) );
+			if ( ! $type->hasSchedule() ) {
+				unset( $fields['room_id'], $fields['meetings'] );
+			}
+			if ( GroupType::IndividualFixed === $type ) {
+				$meetings = json_decode( (string) ( $fields['meetings'] ?? $group->meetings ?? '[]' ), true );
+				if ( ! is_array( $meetings ) || ! MeetingsNormalizer::isValidFixedSchedule( $meetings ) ) {
+					throw new \DomainException( 'Для фиксированного графика укажите хотя бы одно занятие в неделю.' );
+				}
+			}
+			if ( $currentType->isShared() !== $type->isShared() ) {
+				$fields['is_shared'] = $type->isShared() ? 1 : 0;
+			}
+			if ( ( GroupType::IndividualFixed === $currentType ) !== ( GroupType::IndividualFixed === $type ) ) {
+				$fields['individual_schedule_fixed'] = GroupType::IndividualFixed === $type ? 1 : 0;
+			}
+			if ( $current !== $target ) {
+				$fields['access_mode'] = $target->value;
+			}
+			if ( $currentType !== $type && $type->hasFloatingIndividualSchedule() ) {
+				$fields = array_merge( $fields, array( 'meetings' => '[]', 'room_id' => null, 'program_locked_at' => null ) );
+			}
+			if ( $fields && ! $this->groups->update( $groupId, $fields ) ) {
+				throw new \DomainException( 'Ошибка обновления группы.' );
+			}
+			return $currentType !== $type;
 		} );
 	}
 }

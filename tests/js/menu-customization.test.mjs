@@ -27,6 +27,13 @@ test('moving exam links changes order only inside their block', () => {
     assert.deepEqual(reorderMenu(['home','grades','exam-plan','exam-results'], ['exam-plan','exam-results'], ['exam-results','exam-plan']), ['home','grades','exam-results','exam-plan']);
 });
 
+test('ordinary menu rows are keyboard reachable and isolated entries have no reorder arrows', () => {
+    assert.match(menuItemHtml(items[0], '', false, true), /role="button" tabindex="0"/);
+    const isolated = menuItemHtml(items[0], '', true, true, false);
+    assert.match(isolated, /data-menu-eye/);
+    assert.doesNotMatch(isolated, /data-menu-shift|tabindex="0"/);
+});
+
 test('editor eye restores hidden entry and touch arrows commit order without activating links', async () => {
     const { wireMenuEditor } = await import('../../src/js/profile/menu-customization.js');
     const callbacks = {};

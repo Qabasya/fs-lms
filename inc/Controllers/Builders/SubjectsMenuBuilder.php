@@ -149,6 +149,6 @@ class SubjectsMenuBuilder {
 	 * @return SubjectDTO[]
 	 */
 	private function getBankSubjects(): array {
-		return array_filter( $this->getSubjects(), static fn( SubjectDTO $s ): bool => $s->hasBank );
+		return array_filter( $this->getSubjects(), static fn( SubjectDTO $s ): bool => $s->hasBank && \Inc\Services\Course\TeacherSubjectsService::allowsSubject( get_current_user_id(), $s->key ) );
 	}
 }

@@ -116,4 +116,9 @@ $tooltip-shadow: $shadow-toast;
   overflow: hidden;
 
   &[hidden] { display: none; }
+
+  &.fs-ui-tooltip-multiline {
+    white-space: pre-line;
+    max-width: min(rem(480), calc(100vw - $spacing-xl));
+  }
 }

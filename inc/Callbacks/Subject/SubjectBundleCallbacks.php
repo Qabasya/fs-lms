@@ -67,6 +67,11 @@ class SubjectBundleCallbacks extends BaseController {
 		}
 
 		$key = $this->requireKey( 'key', error: 'Не выбран предмет для экспорта.' );
+		$this->requireStaffSubject( $key );
+		if ( $options->includeCurriculum ) {
+			// Full curriculum package is not scoped to course author/coauthor grants.
+			$this->requireStaffSubject( '' );
+		}
 
 		try {
 			$result = $this->packager->pack( $key, $options );
@@ -87,6 +92,7 @@ class SubjectBundleCallbacks extends BaseController {
 	 */
 	public function ajaxPreviewSubjectBundle(): void {
 		$this->authorize( Nonce::SubjectBundle, Capability::ManageSubjects );
+		$this->requireStaffSubject( '' );
 
 		try {
 			$report = $this->packager->preview( $this->uploadedArchivePath() );
@@ -105,6 +111,7 @@ class SubjectBundleCallbacks extends BaseController {
 	 */
 	public function ajaxImportSubjectBundle(): void {
 		$this->authorize( Nonce::SubjectBundle, Capability::ManageSubjects );
+		$this->requireStaffSubject( '' );
 
 		try {
 			$report = $this->packager->unpack( $this->uploadedArchivePath() );

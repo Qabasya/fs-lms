@@ -67,6 +67,7 @@ class TaxonomySettingsCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key  = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$tax_name     = $this->requireText( 'tax_name', error: 'Название таксономии обязательно' );
 		$display_type = $this->getValidatedDisplayType();
 		$tax_slug     = "{$subject_key}_" . $this->slugify( $tax_name );
@@ -117,6 +118,7 @@ class TaxonomySettingsCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$tax_slug    = $this->requireKey( 'tax_slug' );
 		$tax_name    = $this->requireText( 'tax_name', error: 'Название обязательно' );
 
@@ -161,6 +163,7 @@ class TaxonomySettingsCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$tax_slug    = $this->requireKey( 'tax_slug' );
 
 		$existing = $this->taxonomies->getBySlug( $subject_key, $tax_slug );

@@ -467,7 +467,7 @@ final class ManageSettingsCallbacksTest extends TestCase {
 	}
 
 	private function callbacks( ?SettingsViewData $view = null, ?UserRepository $users = null ): ManageSettingsCallbacks {
-		return new ManageSettingsCallbacks( new SettingsTabs(), $view ?? $this->view(), new StaffRolesView( $users ?? $this->createStub( UserRepository::class ) ) );
+		return new ManageSettingsCallbacks( new SettingsTabs(), $view ?? $this->view(), new StaffRolesView( $users ?? $this->createStub( UserRepository::class ), new \Inc\Services\Course\TeacherSubjectsService( $this->createStub( GroupsRepository::class ), $this->createStub( SubjectRepository::class ) ) ) );
 	}
 
 	private function view( ?GroupsRepository $groups = null, ?RoomRepository $rooms = null, ?EmailTemplatesRepository $email = null, ?SubjectRepository $subjects = null, ?PostManager $posts = null, ?AcademicPeriodRepository $periods = null, ?ConsentDefinitionsRepository $definitions = null, ?PluginConfig $config = null, ?WooCommerceManager $woo = null, ?SubjectExamProfileService $examProfiles = null, ?RankingSettingsViewService $rankingView = null ): SettingsViewData {

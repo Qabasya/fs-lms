@@ -448,6 +448,25 @@ class GradeAttemptCallbacksTest extends TestCase {
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxApproveAttempt() )->success );
 	}
 
+	public function test_teacher_view_checks_assignment_before_grading_or_approval(): void {
+		$attempt = $this->examAttempt();
+		$this->attempts->method( 'find' )->willReturn( $attempt );
+		$this->examConduct->expects( self::exactly( 2 ) )->method( 'canManageAttempt' )->with( self::anything(), $attempt, true )->willReturn( false );
+		$this->answers->expects( self::never() )->method( 'upsert' );
+		$this->examApproval->expects( self::never() )->method( 'approve' );
+		$_POST = array( 'attempt_id' => '5', 'task_id' => '7', 'score' => '4', 'teacher_view' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGradeAttempt() )->success );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxApproveAttempt() )->success );
+	}
+
+	public function test_teacher_view_approval_preserves_scope_in_service(): void {
+		$attempt = $this->examAttempt();
+		$this->attempts->method( 'find' )->willReturn( $attempt );
+		$this->examConduct->expects( self::once() )->method( 'canManageAttempt' )->with( self::anything(), $attempt, true )->willReturn( true );
+		$this->examApproval->expects( self::once() )->method( 'approve' )->with( self::anything(), 5, 4, true )->willReturn( array( 'status' => 'approved' ) );
+		$_POST = array( 'attempt_id' => '5', 'result_version' => '4', 'teacher_view' => '1' );
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxApproveAttempt() )->success );
+	}
 	public function test_exam_attempt_approval_refusal_is_reported(): void {
 		$this->attempts->method( 'find' )->willReturn( $this->examAttempt() );
 		$this->examConduct->method( 'canManageAttempt' )->willReturn( true );

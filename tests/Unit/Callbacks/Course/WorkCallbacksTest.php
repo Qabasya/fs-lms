@@ -77,13 +77,36 @@ class WorkCallbacksTest extends TestCase {
 	}
 
 	public function test_create_problem_draft_returns_id(): void {
-		$this->auth->expects( $this->once() )->method( 'createProblemDraft' )->with( 'Моя задача' )->willReturn( 7 );
-		$_POST = array( 'title' => 'Моя задача' );
+		$this->auth->expects( $this->once() )->method( 'createProblemDraft' )->with( 'Моя задача', 'inf' )->willReturn( 7 );
+		$_POST = array( 'title' => 'Моя задача', 'subject_key' => 'inf' );
 
 		$r = fs_test_capture_json( fn() => $this->cb->ajaxCreateProblemDraft() );
 
 		self::assertTrue( $r->success );
 		self::assertSame( 7, $r->payload['id'] );
+	}
+
+	public function test_create_problem_draft_denies_unassigned_subject_before_creation(): void {
+		$options = $GLOBALS['_test_options'] ?? array();
+		try {
+			$GLOBALS['_test_options']['fs_lms_staff_subject_access'] = '1';
+			$GLOBALS['_test_options']['fs_lms_subjects_list'] = array( 'inf' => array( 'key' => 'inf', 'name' => 'Информатика' ) );
+			$user = new \WP_User();
+			$user->ID = 94001;
+			$user->roles = array( 'lms_methodist' );
+			$GLOBALS['_fs_test_userdata'][94001] = $user;
+			$GLOBALS['_fs_test_user_id'] = 94001;
+			update_user_meta( 94001, 'fs_lms_staff_subjects', array( 'inf' ) );
+			$this->auth->expects( $this->never() )->method( 'createProblemDraft' );
+			foreach ( array( 'math', '' ) as $subject ) {
+				$_POST = array( 'title' => 'Задача', 'subject_key' => $subject );
+				self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxCreateProblemDraft() )->success );
+			}
+		} finally {
+			$GLOBALS['_test_options'] = $options;
+			unset( $GLOBALS['_fs_test_userdata'][94001], $GLOBALS['_test_user_meta'][94001] );
+			fs_test_reset_ajax();
+		}
 	}
 
 	public function test_save_work_items_persists_item_ids(): void {

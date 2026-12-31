@@ -28,6 +28,8 @@ enum OptionName: string {
 
 	/** Опция для хранения списка предметов. */
 	case Subjects = 'fs_lms_subjects_list';
+	/** Internal rollout switch: enable only after staff assignment audit and endpoint coverage. */
+	case StaffSubjectAccess = 'fs_lms_staff_subject_access';
 
 	/** Опция для хранения привязок заданий к шаблонам метабоксов. */
 	case Metaboxes = 'fs_lms_custom_metaboxes';

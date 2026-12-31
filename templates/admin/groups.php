@@ -147,11 +147,12 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 					data-period-id="<?php echo esc_attr( $group['period_id'] ); ?>"
 					data-subject-key="<?php echo esc_attr( $group['subject_key'] ); ?>"
 					data-access-mode="<?php echo esc_attr( $group['access_mode'] ); ?>"
-					data-is-shared="<?php echo $group['is_shared'] ? '1' : '0'; ?>">
+					data-is-shared="<?php echo $group['is_shared'] ? '1' : '0'; ?>"
+					data-individual-schedule-fixed="<?php echo ! empty( $group['individual_schedule_fixed'] ) ? '1' : '0'; ?>">
 					<td class="column-title">
 						<strong><?php echo esc_html( $group['title'] ); ?></strong>
-						<?php if ( $group['is_shared'] ) : ?>
-							<?php $type = \Inc\Enums\Course\GroupType::fromStorage( $group['access_mode'], $group['is_shared'] ); ?>
+						<?php if ( $group['is_shared'] || 'individual' === $group['access_mode'] ) : ?>
+							<?php $type = \Inc\Enums\Course\GroupType::fromStorage( $group['access_mode'], $group['is_shared'], ! empty( $group['individual_schedule_fixed'] ) ); ?>
 							<?php render_fs_badge( $type->label(), 'blue' ); ?>
 						<?php endif; ?>
 					</td>
@@ -161,7 +162,7 @@ require_once FS_LMS_PATH . 'templates/admin/components/UI/ui_renderers.php';
 					<td>
 						<?php if ( 'open' === $group['access_mode'] ) : ?>
 							<em>Открытая — свободное прохождение</em>
-						<?php elseif ( 'individual' === $group['access_mode'] ) : ?>
+						<?php elseif ( 'individual' === $group['access_mode'] && empty( $group['individual_schedule_fixed'] ) ) : ?>
 							<em>Индивидуальная — занятия ставятся в КТП</em>
 						<?php else : ?>
 							<?php echo nl2br( esc_html( $group['schedule'] ) ); ?>

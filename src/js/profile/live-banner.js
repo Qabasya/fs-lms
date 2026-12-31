@@ -33,7 +33,7 @@ export function initLiveBanner() {
         box.hidden = !current;
         if (current) {
             box.title = [current.group_name, current.topic].filter(Boolean).join(' · ');
-            if (text) { text.textContent = current.stream_url ? 'Подключиться к трансляции' : 'Идёт сейчас'; }
+            if (text) { text.textContent = current.stream_url ? 'Подключиться к трансляции' : 'Открыть урок'; }
         }
     };
 

@@ -8,6 +8,15 @@ use Inc\DTO\Course\GroupLessonDTO;
 use PHPUnit\Framework\TestCase;
 
 class GroupLessonDTOTest extends TestCase {
+	public function test_disabled_broadcast_suppresses_group_and_personal_url_without_changing_it(): void {
+		$row = array_merge( $this->baseRow(), array( 'broadcast_url' => 'https://own.example/live', 'broadcast_disabled' => 1 ) );
+		$dto = GroupLessonDTO::fromArray( $row );
+		self::assertTrue( $dto->broadcastDisabled );
+		self::assertSame( '', $dto->effectiveBroadcastUrl( 'https://group.example/live' ) );
+		self::assertSame( 'https://own.example/live', $dto->broadcastUrl );
+		$row['broadcast_disabled'] = 0;
+		self::assertSame( 'https://own.example/live', GroupLessonDTO::fromArray( $row )->effectiveBroadcastUrl( 'https://group.example/live' ) );
+	}
 
 	private function make( array $workDeadlines = [], ?string $homeworkDueAt = null ): GroupLessonDTO {
 		return new GroupLessonDTO(

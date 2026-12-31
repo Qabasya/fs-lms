@@ -70,6 +70,7 @@ class PassedWorksService {
 		private readonly PostManager $posts,
 		private readonly AttendanceRepository $attendance,
 		private readonly TaskPreviewService $preview,
+		private readonly GroupAccessGuard $guard,
 	) {}
 
 	/** One request returns the selected meeting, its works and previous homework with student progress. */
@@ -321,6 +322,10 @@ class PassedWorksService {
 			return null;
 		}
 
+		return $this->studentsForRow( $row, $workId, $includeTaskDetails, $this->guard->canWriteJournal( $row->groupId, $userId, ! $allGroups ) );
+	}
+
+	private function studentsForRow( GroupLessonDTO $row, int $workId, bool $includeTaskDetails, bool $canWrite ): ?array {
 		$unit     = $this->unitRows( $row );
 		$active   = $this->activeStudents( $row->groupId );
 		$owners   = $this->studentRows( $unit, $active );
@@ -349,6 +354,7 @@ class PassedWorksService {
 				'status'            => null !== $sub ? $sub->status->value : '',
 				'score'             => $sub?->score,
 				'max_score'         => $sub?->maxScore,
+				'can_write'         => $canWrite,
 				'credited'          => $sub?->isCredited() ?? false,
 				'lesson_results'    => array_values( $results ),
 				'marks'             => $results ? end( $results )['marks'] : ( $sub ? $this->marks->marksFor( 'submission', $sub->id ) : array() ),
@@ -377,7 +383,12 @@ class PassedWorksService {
 	 * @throws \InvalidArgumentException Работа не входит в набор занятия.
 	 */
 	public function credit( int $groupLessonId, int $workId, array $personIds, int $userId, bool $allGroups ): ?int {
-		$students = $this->students( $groupLessonId, $workId, $userId, $allGroups );
+		$row = $this->accessibleRow( $groupLessonId, $userId, $allGroups );
+		if ( null === $row || ! $this->guard->canWriteJournal( $row->groupId, $userId, ! $allGroups ) ) {
+			return null;
+		}
+
+		$students = $this->studentsForRow( $row, $workId, false, true );
 		if ( null === $students ) {
 			return null;
 		}
@@ -405,7 +416,7 @@ class PassedWorksService {
 	 */
 	public function uncredit( int $groupLessonId, int $workId, int $personId, int $userId, bool $allGroups ): ?bool {
 		$row = $this->accessibleRow( $groupLessonId, $userId, $allGroups );
-		if ( null === $row ) {
+		if ( null === $row || ! $this->guard->canWriteJournal( $row->groupId, $userId, ! $allGroups ) ) {
 			return null;
 		}
 

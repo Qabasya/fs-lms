@@ -47,7 +47,7 @@ class CourseAssignmentService {
 	 */
 	public function coursesForGroup( int $groupId ): array {
 		$group = $this->groups->findById( $groupId );
-		if ( ! $group ) {
+		if ( ! $group || ! TeacherSubjectsService::allowsSubject( get_current_user_id(), (string) $group->subject_key ) ) {
 			return array();
 		}
 		return array_map(
@@ -88,14 +88,26 @@ class CourseAssignmentService {
 		return $result['added'];
 	}
 
-	private function assignRows( int $groupId, int $courseId, int $actorUserId, AssignmentPolicy $policy, ?int $expectedCourseId ): array {
+	/** Internal delivery preparation, called inside the online course transaction. */
+	public function prepareOnlineDelivery( int $groupId, int $courseId, int $actorUserId ): int {
+		return $this->assignRows( $groupId, $courseId, $actorUserId, AssignmentPolicy::Append, $courseId, true )['added'];
+	}
+
+	private function assignRows( int $groupId, int $courseId, int $actorUserId, AssignmentPolicy $policy, ?int $expectedCourseId, bool $onlineDelivery = false ): array {
 		$group  = $this->groups->findById( $groupId, true );
 		$course = $this->courseManager->get( $courseId, true );
 
 		if ( ! $group || ! $course ) {
 			throw new \InvalidArgumentException( 'Группа или курс не найдены.' );
 		}
-		if ( $this->courseManager->onlineSource( $courseId ) > 0 ) {
+		$isOnline = $this->courseManager->onlineSource( $courseId ) > 0;
+		if ( $onlineDelivery ) {
+			if ( ! $isOnline || 'draft' !== $course->status || $course->selfPacedEnabled || 'open' !== ( $group->access_mode ?? '' )
+				|| ! empty( $group->is_shared ) || ! empty( $group->deleted_at ) || (int) ( $group->self_paced_course_id ?? 0 ) !== $courseId
+				|| (int) ( $group->course_id ?? 0 ) !== $courseId || ( $course->serviceGroupId > 0 && $course->serviceGroupId !== $groupId ) ) {
+				throw new \InvalidArgumentException( 'Онлайн-программа не связана со своей служебной группой.' );
+			}
+		} elseif ( $isOnline ) {
 			throw new \InvalidArgumentException( 'Онлайн-программа не назначается учебной группе.' );
 		}
 		if ( null !== $expectedCourseId && ( (int) ( $group->course_id ?? 0 ) !== $expectedCourseId || ! empty( $group->deleted_at ) || ! empty( $group->program_locked_at ) ) ) {
@@ -104,7 +116,7 @@ class CourseAssignmentService {
 		if ( (int) ( $group->self_paced_course_id ?? 0 ) > 0 && (int) $group->self_paced_course_id !== $courseId ) {
 			throw new \InvalidArgumentException( 'Служебная группа закреплена за своим самостоятельным курсом.' );
 		}
-		if ( $course->subjectKey !== $group->subject_key ) {
+		if ( $course->subjectKey !== $group->subject_key || ! TeacherSubjectsService::allowsSubject( $actorUserId, $course->subjectKey ) ) {
 			throw new \InvalidArgumentException( 'Курс принадлежит другому предмету.' );
 		}
 

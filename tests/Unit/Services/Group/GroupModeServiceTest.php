@@ -89,6 +89,36 @@ class GroupModeServiceTest extends TestCase {
 		self::assertFalse( $this->service->change( 5, AccessMode::Individual ) );
 	}
 
+	public function test_floating_to_fixed_saves_schedule_and_flag_atomically(): void {
+		$meetings = '[{"day":"mon","start":"16:00","end":"17:00"}]';
+		$this->groups->method( 'findById' )->willReturn( $this->group( 'individual' ) );
+		$this->records->method( 'countActiveByGroup' )->willReturn( 1 );
+		$this->groups->expects( self::once() )->method( 'update' )->with( 5, array( 'meetings' => $meetings, 'individual_schedule_fixed' => 1 ) )->willReturn( true );
+		self::assertTrue( $this->service->change( 5, AccessMode::Individual, GroupType::IndividualFixed, array( 'meetings' => $meetings ) ) );
+	}
+
+	public function test_fixed_to_floating_removes_weekly_slots_but_not_lessons(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'individual', 'individual_schedule_fixed' => 1 ) );
+		$this->records->method( 'countActiveByGroup' )->willReturn( 1 );
+		$this->groups->expects( self::once() )->method( 'update' )->with( 5, array( 'individual_schedule_fixed' => 0, 'meetings' => '[]', 'room_id' => null, 'program_locked_at' => null ) )->willReturn( true );
+		self::assertTrue( $this->service->change( 5, AccessMode::Individual, GroupType::Individual ) );
+	}
+
+	public function test_fixed_individual_rejects_empty_or_invalid_schedule(): void {
+		$this->groups->method( 'findById' )->willReturn( $this->group( 'individual' ) );
+		$this->groups->expects( self::never() )->method( 'update' );
+		$this->expectException( \DomainException::class );
+		$this->service->change( 5, AccessMode::Individual, GroupType::IndividualFixed, array( 'meetings' => '[{"day":"mon","start":"","end":""}]' ) );
+	}
+
+	public function test_fixed_individual_rejects_group_with_more_than_one_student(): void {
+		$this->groups->method( 'findById' )->willReturn( $this->group( 'scheduled' ) );
+		$this->records->method( 'countActiveByGroup' )->willReturn( 2 );
+		$this->groups->expects( self::never() )->method( 'update' );
+		$this->expectException( \DomainException::class );
+		$this->service->change( 5, AccessMode::Individual, GroupType::IndividualFixed );
+	}
+
 	public function test_open_group_mode_is_fixed(): void {
 		$this->groups->method( 'findById' )->willReturn( $this->group( 'open' ) );
 

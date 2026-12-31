@@ -220,6 +220,9 @@ class TaskBulkEditService {
 	}
 
 	private function canAccessSnapshot( array $snapshot, int $actor, bool $write ): bool {
+		if ( ! \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $actor, (string) $snapshot['subject_key'] ) ) {
+			return false;
+		}
 		foreach ( $snapshot['items'] as $item ) {
 			$id = (int) $item['post_id'];
 			if ( ! $this->posts->get( $id ) && (int) $snapshot['actor_user_id'] === $actor ) {

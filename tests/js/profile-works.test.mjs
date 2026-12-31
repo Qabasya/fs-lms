@@ -354,6 +354,19 @@ test('карточка ученика в продолжении показыва
     assert.doesNotMatch(root.html, /За занятие 8\/14/);
 });
 
+test('read-only work keeps progress visible and removes credit and revoke controls', async () => {
+    const { root } = await setup(action => action === 'students' ? [
+        { student_person_id: 10, student_name: 'Student A', submission_id: 91, status: 'graded', score: 2, max_score: 2, credited: true, can_write: false },
+        { student_person_id: 11, student_name: 'Student B', submission_id: 0, can_write: false },
+        { student_person_id: 12, student_name: 'Student C', submission_id: 0, can_write: false },
+    ] : { items: [item(5, 3)], next: null, pending_total: 0 });
+    root.rows[0].fire('click');
+    await tick();
+    assert.match(root.html, /Student A/);
+    assert.match(root.html, /Student B/);
+    assert.doesNotMatch(root.html, /data-credit(?:-all)?=|data-credit-all|data-uncredit=/);
+});
+
 test('после обновления учеников счётчики работы в списке меняются на месте', async () => {
     let credited = false;
     const { root } = await setup((action) => {

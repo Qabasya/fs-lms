@@ -9,6 +9,7 @@ use Inc\Enums\Access\Capability;
 use Inc\Enums\Wp\Nonce;
 use Inc\Managers\Course\CourseManager;
 use Inc\Enums\Course\LessonKind;
+use Inc\Enums\Course\LessonStatus;
 use Inc\Enums\Wp\PageRoutes;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
@@ -48,12 +49,16 @@ class TeacherCoursesCallbacks extends BaseController {
 		$course   = $this->courses->get( $courseId );
 
 		$userId = get_current_user_id();
-		if ( null === $course || ! $this->guard->canViewProgram( $userId, $courseId ) ) {
+		$teacherView = $this->sanitizeBool( 'teacher_view' );
+		$groups = $teacherView ? $this->guard->teachingGroupsForCourse( $userId, $courseId ) : null;
+		if ( null === $course || ( $teacherView ? ! $groups : ! $this->guard->canViewProgram( $userId, $courseId ) ) ) {
 			$this->error( __( 'Курс недоступен.', 'fs-lms' ) );
 		}
 
-		$held    = array_flip( $this->groupLessons->listHeldLessonIdsByCourse( $courseId, current_time( 'mysql' ) ) );
-		$own     = $this->ownGroupLessonUrls( $userId, $courseId );
+		$now     = current_time( 'mysql' );
+		$ownData = $this->ownGroupLessonData( $groups ?? $this->groups->findByTeacherId( $userId ), $courseId, $now );
+		$held    = $teacherView ? $ownData['held'] : array_flip( $this->groupLessons->listHeldLessonIdsByCourse( $courseId, $now ) );
+		$own     = $ownData['urls'];
 		$modules = $this->preview->program( $course );
 
 		// `held` — урок проведён (по дате) хотя бы в одной группе курса: фронт сворачивает
@@ -69,7 +74,7 @@ class TeacherCoursesCallbacks extends BaseController {
 		$this->success(
 			array(
 				'modules'     => $modules,
-				'can_preview' => $this->guard->canPreview( $userId, $courseId ),
+				'can_preview' => ! $teacherView && $this->guard->canPreview( $userId, $courseId ),
 			)
 		);
 	}
@@ -78,22 +83,26 @@ class TeacherCoursesCallbacks extends BaseController {
 	 * Ссылки на режим преподавателя: урок курса → занятие в первой группе преподавателя,
 	 * где оно есть (индивидуальные занятия не в счёт — они привязаны к ученику).
 	 *
-	 * @return array<int, string> lesson_id => URL плеера
+	 * @return array{urls:array<int,string>,held:array<int,bool>}
 	 */
-	private function ownGroupLessonUrls( int $userId, int $courseId ): array {
+	private function ownGroupLessonData( array $groups, int $courseId, string $now ): array {
 		$urls = array();
-		foreach ( $this->groups->findByTeacherId( $userId ) as $group ) {
+		$held = array();
+		foreach ( $groups as $group ) {
 			if ( (int) ( $group->course_id ?? 0 ) !== $courseId ) {
 				continue;
 			}
 			foreach ( $this->groupLessons->listByGroup( (int) $group->id ) as $row ) {
-				if ( null === $row->lessonId || LessonKind::Group !== $row->kind || isset( $urls[ $row->lessonId ] ) ) {
+				if ( null === $row->lessonId || LessonKind::Group !== $row->kind ) {
 					continue;
 				}
-				$urls[ $row->lessonId ] = PageRoutes::LessonPlayer->lessonUrl( $row->groupId, $row->id );
+				$urls[ $row->lessonId ] ??= PageRoutes::LessonPlayer->lessonUrl( $row->groupId, $row->id );
+				if ( null !== $row->scheduledAt && $row->scheduledAt <= $now && ! LessonStatus::fromValueOrDefault( $row->status )->freesSlot() ) {
+					$held[ $row->lessonId ] = true;
+				}
 			}
 		}
 
-		return $urls;
+		return array( 'urls' => $urls, 'held' => $held );
 	}
 }

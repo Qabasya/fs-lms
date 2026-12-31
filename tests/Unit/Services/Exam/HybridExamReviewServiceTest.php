@@ -33,7 +33,7 @@ class HybridExamReviewServiceTest extends TestCase {
 		return AttemptDTO::fromArray( array( 'id' => 1, 'assessment_id' => 500, 'attempt_number' => 1, 'status' => 'graded', 'total_score' => 1, 'exam_participation_id' => 7, 'result_version' => 2, 'started_at' => '2026-12-10 10:00:00', 'deadline_at' => '2026-12-10 13:55:00' ) );
 	}
 
-	private function service( AssessmentAnswerRepository $answers, ?AssessmentAttemptRepository $attempts = null ): HybridExamReviewService {
+	private function service( AssessmentAnswerRepository $answers, ?AssessmentAttemptRepository $attempts = null, ?\Inc\Services\Exam\ExamAccessGuard $guard = null ): HybridExamReviewService {
 		$participations = $this->createStub( ExamParticipationRepository::class );
 		$participant = new ExamParticipationDTO( 7, 3, 4, 'guest', 10, 1, null, null, false, null, null, null, null, 1, '', '' );
 		$participations->method( 'find' )->willReturn( $participant );
@@ -42,7 +42,11 @@ class HybridExamReviewServiceTest extends TestCase {
 		$events->method( 'find' )->willReturn( $this->examEvent( array( 'variant_snapshot' => json_encode( array( 500 => $this->snapshot(), 999 => array() ) ) ) ) );
 		$time = $this->createStub( ExamTime::class );
 		$time->method( 'nowLocal' )->willReturn( '2026-12-10 15:00:00' );
-		return new HybridExamReviewService( $participations, $events, $answers, $attempts ?? $this->createStub( AssessmentAttemptRepository::class ), new HybridExamGradeService(), $time );
+		if ( null === $guard ) {
+			$guard = $this->createStub( \Inc\Services\Exam\ExamAccessGuard::class );
+			$guard->method( 'canConductAttempt' )->willReturn( true );
+		}
+		return new HybridExamReviewService( $participations, $events, $answers, $attempts ?? $this->createStub( AssessmentAttemptRepository::class ), new HybridExamGradeService(), $time, $guard );
 	}
 
 	public function test_snapshot_rows_distinguish_zero_from_omission(): void {
@@ -118,6 +122,18 @@ class HybridExamReviewServiceTest extends TestCase {
 		self::assertSame( 1.0, $result->totalScore );
 	}
 
+	public function test_teacher_view_rechecks_assignment_inside_transaction_before_grade(): void {
+		$answers = $this->createMock( AssessmentAnswerRepository::class );
+		$answers->expects( self::never() )->method( 'upsert' );
+		$attempts = $this->createMock( AssessmentAttemptRepository::class );
+		$attempt = $this->attempt();
+		$attempts->method( 'find' )->willReturn( $attempt );
+		$attempts->expects( self::never() )->method( 'bumpResultVersion' );
+		$guard = $this->createMock( \Inc\Services\Exam\ExamAccessGuard::class );
+		$guard->expects( self::once() )->method( 'canConductAttempt' )->with( 8, $attempt, self::anything(), self::anything(), true, true )->willReturn( false );
+		$this->expectException( CodedException::class );
+		$this->service( $answers, $attempts, $guard )->grade( $attempt, 202, array( 'state' => 'graded', 'level' => '2' ), '', 8, 2, true );
+	}
 	public function test_stale_version_cannot_write_grade(): void {
 		$answers = $this->createMock( AssessmentAnswerRepository::class );
 		$answers->method( 'findByAttemptAndTask' )->willReturn( new AttemptAnswerDTO( 2, 1, 202, null, null, null, 2.0, null, null ) );

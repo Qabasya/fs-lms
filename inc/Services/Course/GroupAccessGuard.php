@@ -20,7 +20,10 @@ class GroupAccessGuard {
 	) {}
 
 	/** Может ли пользователь управлять группой (Admin || офис || преподаватель группы/замена). */
-	public function canManage( int $groupId, int $userId ): bool {
+	public function canManage( int $groupId, int $userId, bool $teacherView = false ): bool {
+		if ( $teacherView ) {
+			return $this->canTeachGroup( $groupId, $userId, true );
+		}
 		if (
 			user_can( $userId, Capability::Admin->value ) ||
 			user_can( $userId, Capability::ManageLmsPlatform->value )
@@ -31,19 +34,24 @@ class GroupAccessGuard {
 	}
 
 	/** Данные проведения занятия не выдаются лишь на основании права авторинга/назначения курса. */
-	public function canTeachGroup( int $groupId, int $userId ): bool {
-		if ( ! user_can( $userId, Capability::ManageLmsTeaching->value ) ) {
+	public function canTeachGroup( int $groupId, int $userId, bool $teacherView = false ): bool {
+		if ( ! user_can( $userId, Capability::ManageLmsTeaching->value ) || ! $this->allowsGroupSubject( $groupId, $userId ) ) {
 			return false;
 		}
-		return user_can( $userId, Capability::Admin->value )
-			|| user_can( $userId, Capability::ManageLmsPlatform->value )
+		return ( ! $teacherView && ( user_can( $userId, Capability::Admin->value )
+			|| user_can( $userId, Capability::ManageLmsPlatform->value ) ) )
 			|| $this->isTeacherOrSubstitute( $groupId, $userId );
 	}
 
 	/** Назначение курса ограничено группами методиста и администратора WordPress. */
 	public function canPlanGroup( int $groupId, int $userId ): bool {
 		return user_can( $userId, Capability::AssignGroupCourses->value )
+			&& $this->allowsGroupSubject( $groupId, $userId )
 			&& ( user_can( $userId, Capability::Admin->value ) || $this->isTeacherOrSubstitute( $groupId, $userId ) );
+	}
+
+	private function allowsGroupSubject( int $groupId, int $userId ): bool {
+		return ! TeacherSubjectsService::enforcementEnabled() || TeacherSubjectsService::allowsSubject( $userId, (string) ( $this->groups->findById( $groupId )->subject_key ?? '' ) );
 	}
 
 	private function isTeacherOrSubstitute( int $groupId, int $userId ): bool {
@@ -64,15 +72,21 @@ class GroupAccessGuard {
 	 * постоянный препод (`groups.teacher_id`) переходит в read-only, писать может
 	 * только замещающий (активный grant) + админ. По истечении замены — снова препод.
 	 */
-	public function canWriteJournal( int $groupId, int $userId ): bool {
+	public function canWriteJournal( int $groupId, int $userId, bool $teacherView = false ): bool {
+		if ( ! $this->allowsGroupSubject( $groupId, $userId ) ) {
+			return false;
+		}
+		if ( $teacherView && ! user_can( $userId, Capability::ManageLmsTeaching->value ) ) {
+			return false;
+		}
 		if ( $this->isSelfPacedGroup( $groupId ) ) {
 			return false;
 		}
 
-		if (
+		if ( ! $teacherView && (
 			user_can( $userId, Capability::Admin->value ) ||
 			user_can( $userId, Capability::ManageLmsPlatform->value )
-		) {
+		) ) {
 			return true;
 		}
 		// Замещающий на срок grant — пишет.

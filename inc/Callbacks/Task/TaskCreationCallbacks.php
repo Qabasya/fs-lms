@@ -60,6 +60,7 @@ class TaskCreationCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskCreation, Capability::AuthorLmsCourses );
 
 		$subject_key     = $this->requireKey( 'subject_key', error: 'Не указан предмет. #TCC134' );
+		$this->requireStaffSubject( $subject_key );
 		$term_id         = $this->requireInt( 'term_id', error: 'Не выбран тип задания. #TCC134' );
 		$title           = $this->sanitizeText( 'title' ) ?: 'Новое задание';
 		$boilerplate_uid = $this->sanitizeText( 'boilerplate_uid' );
@@ -96,6 +97,7 @@ class TaskCreationCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskCreation, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key', 'GET', 'Предмет не указан' );
+		$this->requireStaffSubject( $subject_key );
 
 		$this->success( $this->task_types->getTaskTypes( $subject_key ) );
 	}
@@ -109,6 +111,7 @@ class TaskCreationCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskCreation, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key', 'GET' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->requireKey( 'term_slug', 'GET' );
 
 		$variants = $this->boilerplates->getBoilerplates( $subject_key, $term_slug );
@@ -133,6 +136,7 @@ class TaskCreationCallbacks extends BaseController {
 		$this->authorize( Nonce::TaskCreation, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key', 'GET' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->requireKey( 'term_slug', 'GET' );
 		$uid         = $this->requireText( 'uid', 'GET', 'Не указан boilerplate' );
 

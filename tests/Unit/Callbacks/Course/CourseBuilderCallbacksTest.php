@@ -42,6 +42,8 @@ class CourseBuilderCallbacksTest extends TestCase {
 		$groups = $this->createMock( GroupsRepository::class );
 		$groups->method( 'withCourseTransaction' )->willReturnCallback( static fn( int $id, callable $fn ): mixed => $fn() );
 		$this->usage        = new ContentUsageService( $posts, $this->createMock( SubjectRepository::class ) );
+		$subjects = $this->createStub( SubjectRepository::class );
+		$subjects->method( 'readActive' )->willReturn( array( (object) array( 'key' => 'inf' ) ) );
 		$this->callbacks    = new CourseBuilderCallbacks(
 			new CourseBuilderService(
 				$this->courses,
@@ -55,9 +57,10 @@ class CourseBuilderCallbacksTest extends TestCase {
 			$this->createMock( \Inc\Services\Course\SelfPacedContentGuard::class ),
 				$this->authorAccessStub(),
 				$this->materialAccessStub(),
+				new \Inc\Services\Template\TemplateResolver( new \Inc\Repositories\OptionsRepositories\MetaBoxRepository(), $posts ),
 			),
 			new CoursePublishValidator( $this->courses, $this->lessons ),
-			$this->createMock( CourseAssignmentService::class )
+			$this->createMock( CourseAssignmentService::class ), subjects: $subjects
 		);
 	}
 
@@ -159,6 +162,18 @@ class CourseBuilderCallbacksTest extends TestCase {
 		$_POST = array( 'course_id' => '15', 'audience_subject_keys' => '[]' );
 		$result = fs_test_capture_json( fn() => $callbacks->ajaxSaveCourseMeta() );
 		self::assertTrue( $result->success );
+	}
+
+	public function test_create_course_rejects_unknown_archived_and_all_subject_keys_before_creation(): void {
+		$builder = $this->createMock( CourseBuilderService::class );
+		$builder->expects( self::never() )->method( 'createCourse' );
+		$subjects = $this->createStub( SubjectRepository::class );
+		$subjects->method( 'readActive' )->willReturn( array( (object) array( 'key' => 'inf' ) ) );
+		$callbacks = new CourseBuilderCallbacks( $builder, $this->createMock( CoursePublishValidator::class ), $this->createMock( CourseAssignmentService::class ), subjects: $subjects );
+		foreach ( array( 'archived', 'unknown', '__all__' ) as $key ) {
+			$_POST = array( 'subject_key' => $key, 'title' => 'Курс' );
+			self::assertFalse( fs_test_capture_json( fn() => $callbacks->ajaxCreateCourseDraft() )->success );
+		}
 	}
 
 	public function test_create_course_draft_returns_id(): void {

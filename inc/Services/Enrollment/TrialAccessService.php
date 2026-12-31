@@ -120,6 +120,9 @@ readonly class TrialAccessService {
 		if ( (int) ( $group->self_paced_course_id ?? 0 ) > 0 ) {
 			throw new DomainException( 'Пробный доступ к самостоятельному курсу недоступен.' );
 		}
+		if ( ! empty( $group->is_shared ) ) {
+			throw new DomainException( 'В общий курс добавляйте учеников через список группы.' );
+		}
 
 		if ( null !== $app->studentPersonId && array() !== $this->records->findTrialByStudent( $app->studentPersonId ) ) {
 			throw new DomainException( 'Временный доступ по этой заявке уже выдан.' );
@@ -130,7 +133,7 @@ readonly class TrialAccessService {
 		[ $personId, $recordId, $owner ] = $this->inTransaction( function () use ( $app, $student, $groupId ): array {
 			$this->groups->lockForUpdate( $groupId );
 			$currentGroup = $this->groups->findById( $groupId );
-			if ( ! $currentGroup || (int) ( $currentGroup->self_paced_course_id ?? 0 ) > 0 ) {
+			if ( ! $currentGroup || (int) ( $currentGroup->self_paced_course_id ?? 0 ) > 0 || ! empty( $currentGroup->is_shared ) ) {
 				throw new DomainException( 'Пробный доступ к этой группе недоступен.' );
 			}
 			[ $personId, $owner ] = $this->resolvePerson( $app, $student );

@@ -34,6 +34,13 @@ class SubstitutionCallbacksTest extends TestCase {
 		);
 	}
 
+	public function test_teacher_view_cannot_manage_substitutions(): void {
+		$_POST = array( 'teacher_view' => '1', 'group_id' => '5', 'substitution_id' => '10' );
+		foreach ( array( 'ajaxAssignSubstitute', 'ajaxRevokeSubstitute', 'ajaxGetGroupSubstitutions', 'ajaxGetSubstitutionsData', 'ajaxSetRoomOverride' ) as $action ) {
+			self::assertFalse( fs_test_capture_json( fn() => $this->cb->$action() )->success );
+		}
+	}
+
 	public function test_set_room_override_delegates(): void {
 		$this->roomAssignment->expects( $this->once() )
 			->method( 'overrideForRange' )

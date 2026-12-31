@@ -289,7 +289,7 @@ class BatchSubmissionCallbacks extends BaseController {
 		}
 
 		$gl = $this->groupLessons->find( $sub->groupLessonId );
-		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id() ) ) {
+		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}

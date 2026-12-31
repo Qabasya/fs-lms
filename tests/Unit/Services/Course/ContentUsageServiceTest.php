@@ -111,11 +111,62 @@ class ContentUsageServiceTest extends TestCase {
 	}
 
 
+	public function test_bank_paths_preserve_modules_and_hide_unreadable_course_and_work(): void {
+		$GLOBALS['_test_options']['fs_lms_subjects_list'] = array( 'inf' => array( 'key' => 'inf', 'name' => 'Информатика' ) );
+		fs_test_seed_post( array( 'ID' => 80, 'post_type' => 'inf_tasks' ) );
+		fs_test_seed_post( array( 'ID' => 81, 'post_type' => 'inf_works', 'post_title' => 'Работа' ), array( 'fs_lms_meta' => array( 'item_ids' => array( 80 ) ) ) );
+		fs_test_seed_post( array( 'ID' => 82, 'post_type' => 'inf_lessons', 'post_title' => 'Урок' ), array( 'fs_lms_meta' => array( 'steps' => array( array( 'key' => 's1', 'type' => 'work', 'payload' => array( 'ref' => 81 ) ) ) ) ) );
+		$modules = array( array( 'id' => 'm1', 'title' => 'Первый', 'lesson_ids' => array( 82 ) ), array( 'id' => 'm2', 'title' => 'Второй', 'lesson_ids' => array( 82 ) ) );
+		fs_test_seed_post( array( 'ID' => 83, 'post_type' => 'inf_courses', 'post_title' => 'Доступный курс' ), array( 'fs_lms_meta' => array( 'modules' => $modules ) ) );
+		fs_test_seed_post( array( 'ID' => 84, 'post_type' => 'inf_courses', 'post_title' => 'Чужой курс' ), array( 'fs_lms_meta' => array( 'modules' => $modules ) ) );
+		$paths = $this->usage->withBankConsumerSnapshot( fn(): array => $this->usage->bankPaths( static fn( int $id ): bool => true, static fn( int $id ): bool => 83 === $id ) );
+		self::assertSame( array( 'Первый', 'Второй' ), array_column( $paths['task'][80], 'module_title' ) );
+		self::assertSame( array( 83, 83 ), array_column( $paths['task'][80], 'course_id' ) );
+		self::assertSame( array( 81, 81 ), array_column( $paths['task'][80], 'work_id' ) );
+		$restricted = $this->usage->bankPaths( static fn( int $id ): bool => 81 !== $id, static fn( int $id ): bool => 83 === $id );
+		self::assertArrayNotHasKey( 80, $restricted['task'] );
+		self::assertArrayNotHasKey( 81, $restricted['work'] );
+		fs_test_seed_post( array( 'ID' => 85, 'post_type' => 'inf_courses' ), array( 'fs_lms_meta' => array( 'modules' => $modules ) ) );
+		$fresh = $this->usage->bankPaths( static fn( int $id ): bool => true, static fn( int $id ): bool => 85 === $id );
+		self::assertSame( array( 85, 85 ), array_column( $fresh['task'][80], 'course_id' ) );
+	}
+
 	public function test_orphan_has_zero_usage(): void {
 		fs_test_seed_post( array( 'ID' => 30, 'post_type' => 'inf_tasks' ) );
 		fs_test_seed_post( array( 'ID' => 31, 'post_type' => 'inf_works' ), array( 'fs_lms_meta' => array( 'item_ids' => array( 999 ) ) ) );
 
 		self::assertSame( 0, $this->usage->usageCount( 'task', 30 ) );
+	}
+
+	public function test_bank_snapshot_indexes_reference_lists_once_and_discards_index_afterwards(): void {
+		$GLOBALS['_test_options']['fs_lms_subjects_list'] = array( 'inf' => array( 'key' => 'inf', 'name' => 'Информатика' ) );
+		foreach ( array( 101, 102, 103 ) as $id ) {
+			fs_test_seed_post( array( 'ID' => $id, 'post_type' => 'inf_tasks' ) );
+		}
+		fs_test_seed_post( array( 'ID' => 110, 'post_type' => 'inf_works' ), array( 'fs_lms_meta' => array( 'item_ids' => array( '101', 102, 102 ) ) ) );
+		fs_test_seed_post( array( 'ID' => 111, 'post_type' => 'inf_works' ), array( 'fs_lms_meta' => array( 'item_ids' => array( 102 ) ) ) );
+		$posts = new class extends PostManager {
+			public int $reads = 0;
+			public function getMeta( int $post_id, string $key, bool $single = true ): mixed {
+				$this->reads++;
+				return parent::getMeta( $post_id, $key, $single );
+			}
+		};
+		$usage = new ContentUsageService( $posts, new SubjectRepository() );
+		$ids = static fn( int $id ): array => array_column( $usage->usageList( 'task', $id ), 'id' );
+		self::assertSame( array( array( 110 ), array( 110, 111 ), array() ), $usage->withBankConsumerSnapshot( static fn(): array => array( $ids( 101 ), $ids( 102 ), $ids( 103 ) ) ) );
+		self::assertSame( 2, $posts->reads );
+		update_post_meta( 110, 'fs_lms_meta', array( 'item_ids' => array( 103 ) ) );
+		self::assertSame( array( 110 ), $ids( 103 ) );
+		self::assertSame( 4, $posts->reads );
+	}
+
+	public function test_legacy_direct_task_reference_is_a_parent_even_without_authorable_task_step(): void {
+		$GLOBALS['_test_options']['fs_lms_subjects_list'] = array( 'inf' => array( 'key' => 'inf', 'name' => 'Информатика' ) );
+		fs_test_seed_post( array( 'ID' => 120, 'post_type' => 'fs_lms_problems' ) );
+		fs_test_seed_post( array( 'ID' => 121, 'post_type' => 'inf_lessons' ), array( 'fs_lms_meta' => array( 'steps' => array( array( 'key' => 'old', 'type' => 'task', 'payload' => array( 'ref' => 120 ) ) ) ) ) );
+		self::assertSame( array( 121 ), array_column( $this->usage->directMaterialParents( 'problem', 120 ), 'id' ) );
+		self::assertSame( array( 121 ), array_column( $this->usage->withBankConsumerSnapshot( fn(): array => $this->usage->directMaterialParents( 'problem', 120 ) ), 'id' ) );
 	}
 
 	/* ── D17.3: orphan-aware учёт доставки урока ──────────────────────────── */

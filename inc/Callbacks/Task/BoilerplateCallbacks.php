@@ -65,6 +65,7 @@ class BoilerplateCallbacks extends BaseController {
 
 		// requireKey() — требует наличия непустого ключа в POST-данных
 		$subject_key = $this->requireKey( 'subject_key', error: 'Предмет и тип задания обязательны' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->requireKey( 'term_slug', error: 'Предмет и тип задания обязательны' );
 
 		// sanitizeText() — очищает строку от тегов и спецсимволов
@@ -127,6 +128,7 @@ class BoilerplateCallbacks extends BaseController {
 
 		// sanitizeKey() — очищает строку для использования в качестве ключа/слага
 		$subject_key = $this->sanitizeKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$term_slug   = $this->sanitizeKey( 'term_slug' );
 		// requireText() — требует наличия текстового значения
 		$uid = $this->requireText( 'uid', error: 'UID шаблона обязателен' );

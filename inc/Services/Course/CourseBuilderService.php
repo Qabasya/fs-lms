@@ -18,6 +18,7 @@ use Inc\Managers\Course\LessonManager;
 use Inc\Managers\Wp\PostManager;
 use Inc\Repositories\WPDBRepositories\GroupsRepository;
 use Inc\Services\Subject\PostTypeResolver;
+use Inc\Services\Template\TemplateResolver;
 
 /**
  * Class CourseBuilderService
@@ -42,6 +43,7 @@ class CourseBuilderService {
 		private readonly SelfPacedContentGuard $selfPacedGuard,
 		private readonly CourseAuthorAccessService $authorAccess,
 		private readonly CourseMaterialAccessService $materialAccess,
+		private readonly TemplateResolver $templates,
 	) {}
 
 	/** Paginated lesson bank; group forks are excluded by LessonManager. */
@@ -49,6 +51,9 @@ class CourseBuilderService {
 		$limit = 50;
 		$allowed = array( 'publish', 'draft', 'private' );
 		$actor = get_current_user_id();
+		if ( ! TeacherSubjectsService::allowsSubject( $actor, $subject ) ) {
+			return array( 'rows' => array(), 'has_more' => false );
+		}
 		$index = $this->usage->lessonCourseIndex( $subject );
 		$offset = ( max( 1, $page ) - 1 ) * $limit;
 		$lessons = array();
@@ -87,10 +92,113 @@ class CourseBuilderService {
 		return array( 'rows' => $rows, 'has_more' => count( $lessons ) > $offset + $limit );
 	}
 
+	/** Standalone methodist bank. Filters are applied before pagination, never to a partial page. */
+	public function bankCatalog( string $kind, string $subject, string $search, string $status, int $page, array $filters, string $materialType = '', array $allSubjects = array() ): array {
+		return $this->usage->withBankConsumerSnapshot( fn(): array => $this->buildBankCatalog( $kind, $subject, $search, $status, $page, $filters, $materialType, $allSubjects ) );
+	}
+
+	private function buildBankCatalog( string $kind, string $subject, string $search, string $status, int $page, array $filters, string $materialType, array $allSubjects ): array {
+		$actor = get_current_user_id();
+		$read = array();
+		$canRead = function ( int $id ) use ( $actor, &$read ): bool {
+			return $read[ $id ] ??= $this->materialAccess->canReadMaterial( $id, $actor );
+		};
+		$canReadLesson = function ( int $id, array $parents ) use ( $actor, &$read ): bool {
+			return $read[ $id ] ??= $this->materialAccess->lessonAccess( $id, $actor, false, $parents );
+		};
+		$index = $this->usage->bankPaths( $canRead, fn( int $id ): bool => null !== $this->authorAccess->forCourse( $id, $actor ), $kind, $canReadLesson )[ $kind ];
+		$types = array();
+		foreach ( TeacherSubjectsService::filterKeys( $actor, '__all__' === $subject ? $allSubjects : array( $subject ) ) as $key ) {
+			foreach ( match ( $kind ) {
+				'lesson' => array( PostTypeResolver::lessons( $key ) ),
+				'work' => array( PostTypeResolver::works( $key ), PostTypeResolver::assessments( $key ) ),
+				'task' => array( PostTypeResolver::tasks( $key ) ),
+			} as $type ) {
+				$types[ $type ] = $key;
+			}
+		}
+		if ( 'task' === $kind ) {
+			$types[ PostTypeResolver::problems() ] = '';
+		}
+		$statuses = array( 'publish', 'draft', 'private' );
+		$rows = array();
+		$options = array( 'course' => array(), 'lesson' => array(), 'work' => array(), 'type' => array() );
+		$active = array_filter( $filters );
+		foreach ( $types as $type => $key ) {
+			foreach ( $this->posts->search( $type, array( 'limit' => -1, 'status' => in_array( $status, $statuses, true ) ? array( $status ) : $statuses, 'search' => $search ) ) as $post ) {
+				$id = $post->ID;
+				$origins = $index[ $id ] ?? array();
+				$source = $key;
+				if ( PostTypeResolver::isProblemPostType( $type ) ) {
+					$source = (string) $this->posts->getMeta( $id, PostMetaName::BankTaskSubject->value );
+					if ( '__all__' !== $subject && '' !== $source && $source !== $subject && ! in_array( $subject, array_column( $origins, 'subject_key' ), true ) ) {
+						continue;
+					}
+				}
+				if ( ( 'lesson' === $kind && $this->posts->getMeta( $id, PostMetaName::ForkedForGroup->value ) ) || ! $canRead( $id ) ) {
+					continue;
+				}
+				$typeKey = '';
+				$typeLabel = '';
+				if ( 'work' === $kind ) {
+					$meta = $this->posts->getMeta( $id, PostMetaName::Meta->value );
+					$workType = WorkType::fromValueOrDefault( (string) ( $meta['work_type'] ?? '' ) );
+					$typeKey = PostTypeResolver::isAssessmentPostType( $type ) ? 'assessment' : $workType->value;
+					$typeLabel = 'assessment' === $typeKey ? 'Контрольная' : $workType->label();
+				} elseif ( 'task' === $kind ) {
+					$template = $this->templates->resolveEnum( $post );
+					$typeKey = $template->value;
+					$typeLabel = $template->label();
+				}
+				$typeMatches = '' === $materialType || $typeKey === $materialType;
+				foreach ( $typeMatches ? $origins : array() as $origin ) {
+					foreach ( array( 'course', 'lesson', 'work' ) as $filterKey ) {
+						if ( ( 'course' !== $filterKey && ! empty( $filters['course'] ) && (int) ( $origin['course_id'] ?? 0 ) !== $filters['course'] ) || ( 'work' === $filterKey && ! empty( $filters['lesson'] ) && (int) ( $origin['lesson_id'] ?? 0 ) !== $filters['lesson'] ) ) {
+							continue;
+						}
+						if ( ! empty( $origin[ $filterKey . '_id' ] ) ) {
+							$options[ $filterKey ][ $origin[ $filterKey . '_id' ] ] = array( 'id' => $origin[ $filterKey . '_id' ], 'title' => $origin[ $filterKey . '_title' ] );
+						}
+					}
+				}
+				if ( $active && ! array_filter( $origins, static function ( array $path ) use ( $active ): bool {
+					foreach ( $active as $key => $value ) {
+						if ( (int) ( $path[ $key . '_id' ] ?? 0 ) !== $value ) {
+							return false;
+						}
+					}
+					return true;
+				} ) ) {
+					continue;
+				}
+				if ( '' !== $typeKey ) {
+					$options['type'][ $typeKey ] = array( 'id' => $typeKey, 'title' => $typeLabel );
+				}
+				if ( ! $typeMatches ) {
+					continue;
+				}
+				$rows[] = array( 'id' => $id, 'title' => $post->post_title, 'subject_key' => $source, 'status' => $post->post_status, 'kind' => PostTypeResolver::isAssessmentPostType( $type ) ? 'assessment' : $kind, 'type_label' => $typeLabel, 'origins' => $origins );
+			}
+		}
+		usort( $rows, static fn( array $a, array $b ): int => strnatcasecmp( $a['title'], $b['title'] ) ?: $a['id'] <=> $b['id'] );
+		$offset = ( max( 1, $page ) - 1 ) * 50;
+		$batch = array_slice( $rows, $offset, 50 );
+		if ( 'lesson' === $kind ) {
+			foreach ( $batch as &$row ) {
+				$lesson = $this->lessons->get( $row['id'] );
+				$error = $lesson ? CoursePublishValidator::lessonContentError( $lesson ) : 'Урок недоступен';
+				$row['ready'] = null === $error;
+				$row['readiness_error'] = $error;
+			}
+			unset( $row );
+		}
+		return array( 'rows' => $batch, 'has_more' => count( $rows ) > $offset + 50, 'total' => count( $rows ), 'filters' => array_map( 'array_values', $options ) );
+	}
+
 	public function catalog( array $subjectKeys ): array {
 		$items = array();
 		$actor = get_current_user_id();
-		foreach ( $subjectKeys as $key ) {
+		foreach ( TeacherSubjectsService::filterKeys( $actor, $subjectKeys ) as $key ) {
 			foreach ( $this->courses->getBankBySubject( $key, array( 'limit' => -1, 'status' => array( 'publish', 'draft', 'private' ) ) ) as $course ) {
 				$mode = $this->authorAccess->mode( $course, $actor );
 				if ( null === $mode ) {
@@ -125,7 +233,7 @@ class CourseBuilderService {
 	 * @return int ID нового курса (0 — неудача).
 	 */
 	public function createCourse( string $subjectKey, string $title ): int {
-		if ( ! $this->authorAccess->eligibleAuthor( get_current_user_id() ) ) {
+		if ( ! $this->authorAccess->eligibleAuthor( get_current_user_id() ) || ! TeacherSubjectsService::allowsSubject( get_current_user_id(), $subjectKey ) ) {
 			return 0;
 		}
 		$dto = CourseDTO::fromArray(
@@ -165,6 +273,9 @@ class CourseBuilderService {
 				) );
 				if ( $existing ) {
 					$existingId = (int) $existing[0]->ID;
+					if ( null === $this->authorAccess->forCourse( $existingId, $actor ) ) {
+						throw new \InvalidArgumentException( 'Созданная онлайн-программа недоступна.' );
+					}
 					if ( $this->courses->onlineSource( $existingId ) !== $sourceId || $this->posts->getMeta( $existingId, PostMetaName::CourseOnlineSignature->value ) !== $signature ) {
 						throw new \InvalidArgumentException( 'Запрос создания изменился. Откройте форму заново.' );
 					}
@@ -284,6 +395,10 @@ class CourseBuilderService {
 
 	/** @return string|null Текст предупреждения или null, если всё в порядке. */
 	private function openGroupWarning( CourseDTO $course ): ?string {
+		if ( $this->courses->onlineSource( $course->id ) > 0 ) {
+			$problems = $this->selfPacedGuard->onlineProblems( $course );
+			return $problems ? 'Для выпуска онлайн-программы устраните: ' . implode( '; ', $problems ) : null;
+		}
 		$hasOpenGroup = false;
 		foreach ( $this->groups->findByCourse( $course->id ) as $g ) {
 			if ( AccessMode::Open === AccessMode::fromValueOrDefault( (string) ( $g->access_mode ?? '' ) ) ) {
@@ -452,6 +567,9 @@ class CourseBuilderService {
 	}
 
 	private function createLessonDraft( string $subjectKey, string $title ): int {
+		if ( ! TeacherSubjectsService::allowsSubject( get_current_user_id(), $subjectKey ) ) {
+			return 0;
+		}
 		$lessonDto = LessonDTO::fromArray(
 			array(
 				'subject_key' => $subjectKey,

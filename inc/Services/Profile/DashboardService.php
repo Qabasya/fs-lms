@@ -312,6 +312,9 @@ class DashboardService {
 		$items = array();
 		foreach ( $rows as $row ) {
 			$start = $this->examTime->toLocal( (string) $row['scheduled_at'] );
+			if ( ! \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $userId, (string) ( $row['subject_key'] ?? '' ) ) ) {
+				continue;
+			}
 			$end   = $this->examTime->toLocal( (string) $row['planned_end_at'] );
 
 			$items[] = array(
@@ -346,7 +349,7 @@ class DashboardService {
 	private function collectGroups( int $userId, bool $allGroups, string $today ): array {
 		$groups = array();
 		foreach ( $allGroups ? $this->groups->findAll() : $this->groups->findByTeacherId( $userId ) as $g ) {
-			if ( (int) ( $g->self_paced_course_id ?? 0 ) <= 0 ) {
+			if ( (int) ( $g->self_paced_course_id ?? 0 ) <= 0 && \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $userId, (string) ( $g->subject_key ?? '' ) ) ) {
 				$groups[ (int) $g->id ] = $g;
 			}
 		}
@@ -359,7 +362,7 @@ class DashboardService {
 			);
 			if ( ! isset( $groups[ $sub->groupId ] ) ) {
 				$g = $this->groups->findById( $sub->groupId );
-				if ( $g && (int) ( $g->self_paced_course_id ?? 0 ) <= 0 ) {
+				if ( $g && (int) ( $g->self_paced_course_id ?? 0 ) <= 0 && \Inc\Services\Course\TeacherSubjectsService::allowsSubject( $userId, (string) ( $g->subject_key ?? '' ) ) ) {
 					$groups[ $sub->groupId ] = $g;
 				}
 			}

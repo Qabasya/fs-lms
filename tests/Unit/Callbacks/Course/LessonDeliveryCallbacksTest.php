@@ -54,6 +54,32 @@ class LessonDeliveryCallbacksTest extends TestCase {
 		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxSetLessonExtraWorks() )->success );
 	}
 
+	public function test_broadcast_setting_updates_only_authorized_scheduled_lesson(): void {
+		$row = \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 42, 'group_id' => 5, 'position' => 1, 'scheduled_at' => '2026-12-30 15:00:00' ) );
+		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $row );
+		$this->guard->method( 'canTeachGroup' )->with( 5, self::anything(), true )->willReturn( true );
+		$this->groupLessons->expects( self::once() )->method( 'setBroadcastDisabled' )->with( $row, true )->willReturn( true );
+		$_POST = array( 'group_lesson_id' => '42', 'teacher_view' => '1', 'broadcast_disabled' => '1' );
+		self::assertTrue( fs_test_capture_json( fn() => $this->cb->ajaxSetLessonBroadcast() )->success );
+	}
+
+	public function test_broadcast_setting_rejects_foreign_group(): void {
+		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
+		$this->guard->method( 'canTeachGroup' )->with( 5, self::anything(), true )->willReturn( false );
+		$this->groupLessons->expects( self::never() )->method( 'setBroadcastDisabled' );
+		$_POST = array( 'group_lesson_id' => '42', 'teacher_view' => '1', 'broadcast_disabled' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxSetLessonBroadcast() )->success );
+	}
+
+	public function test_broadcast_setting_rejects_cancelled_lesson(): void {
+		$row = \Inc\DTO\Course\GroupLessonDTO::fromArray( array( 'id' => 42, 'group_id' => 5, 'lesson_id' => 1, 'position' => 1, 'scheduled_at' => '2026-12-30 15:00:00', 'status' => 'cancelled' ) );
+		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $row );
+		$this->guard->method( 'canTeachGroup' )->with( 5, self::anything(), true )->willReturn( true );
+		$this->groupLessons->expects( self::never() )->method( 'setBroadcastDisabled' );
+		$_POST = array( 'group_lesson_id' => '42', 'teacher_view' => '1', 'broadcast_disabled' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxSetLessonBroadcast() )->success );
+	}
+
 	public function test_set_extra_works_denied_for_foreign_group_even_with_authoring_access(): void {
 		$this->program->method( 'getProgramRow' )->with( 42 )->willReturn( $this->programRow() );
 		$this->guard->method( 'canManage' )->willReturn( true );

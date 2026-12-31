@@ -80,6 +80,32 @@ class ExamAccessGuardTest extends TestCase {
 		}
 	}
 
+	public function test_assigned_session_requires_current_subject_grant(): void {
+		$previous = $GLOBALS['_test_options'] ?? array();
+		$user = new \WP_User();
+		$user->ID = 950;
+		$user->roles = array( 'lms_teacher' );
+		$GLOBALS['_fs_test_userdata'][950] = $user;
+		$this->grantCap( 950, Capability::ManageExams->value );
+		$this->grantCap( 950, Capability::ManageLmsTeaching->value );
+		$event = $this->examEvent( array( 'status' => 'published' ) );
+		$own = $this->examSession( array( 'responsible_user_id' => '950' ) );
+		$foreign = $this->examSession( array( 'responsible_user_id' => '951' ) );
+		try {
+			$GLOBALS['_test_options']['fs_lms_staff_subject_access'] = '1';
+			$GLOBALS['_test_options']['fs_lms_subjects_list'] = array( $event->subjectKey => array( 'key' => $event->subjectKey, 'name' => 'Exam' ) );
+			self::assertFalse( $this->guard->canConductSession( 950, $own, $event ) );
+			update_user_meta( 950, 'fs_lms_staff_subjects', array( $event->subjectKey ) );
+			self::assertTrue( $this->guard->canConductSession( 950, $own, $event ) );
+			self::assertFalse( $this->guard->canConductSession( 950, $foreign, $event ) );
+			update_user_meta( 950, 'fs_lms_staff_subjects', array() );
+			self::assertFalse( $this->guard->canConductSession( 950, $own, $event ) );
+		} finally {
+			$GLOBALS['_test_options'] = $previous;
+			unset( $GLOBALS['_fs_test_userdata'][950], $GLOBALS['_test_user_can'][950], $GLOBALS['_test_user_meta'][950] );
+		}
+	}
+
 	public function test_conduct_scope_follows_responsible_teacher_not_subject_groups(): void {
 		$event = $this->examEvent( array( 'status' => 'published' ) );
 		$own = $this->examSession( array( 'responsible_user_id' => '911' ) );
@@ -121,6 +147,38 @@ class ExamAccessGuardTest extends TestCase {
 		}
 	}
 
+	public function test_teacher_view_checks_actual_registration_and_guest_session(): void {
+		$userId = 914;
+		foreach ( array( Capability::ManageExams, Capability::ManageLmsTeaching, Capability::ManageLmsPlatform, Capability::ManageExamGuests ) as $cap ) {
+			$this->grantCap( $userId, $cap->value );
+		}
+		$event = $this->examEvent( array( 'status' => 'published' ) );
+		$own = $this->examSession( array( 'responsible_user_id' => '914' ) );
+		$foreign = $this->examSession( array( 'id' => '8', 'responsible_user_id' => '915' ) );
+		$sessions = $this->createMock( \Inc\Repositories\WPDBRepositories\ExamSessionRepository::class );
+		$sessions->method( 'find' )->willReturnMap( array( array( 7, $own ), array( 8, $foreign ) ) );
+		$sessions->expects( self::once() )->method( 'findForUpdate' )->with( 8 )->willReturn( $foreign );
+		$registration = \Inc\DTO\Exam\ExamRegistrationDTO::fromArray( array( 'id' => 6, 'participation_id' => 4, 'session_id' => 8, 'status' => 'confirmed', 'created_at' => '' ) );
+		$registrations = $this->createStub( \Inc\Repositories\WPDBRepositories\ExamRegistrationRepository::class );
+		$registrations->method( 'find' )->willReturnMap( array( array( 6, $registration ) ) );
+		$guard = new ExamAccessGuard( $this->groups, $this->createStub( \Inc\Managers\Person\UserManager::class ), $sessions, $registrations, $this->createStub( \Inc\Repositories\WPDBRepositories\AssessmentAttemptRepository::class ), new \Inc\Services\Exam\ExamFormatRegistry() );
+		$guest = \Inc\DTO\Exam\ExamParticipationDTO::fromArray( array( 'id' => 4, 'event_id' => 3, 'participant_id' => 1, 'audience' => 'guest', 'active_registration_id' => 6, 'transfer_allowed' => true, 'version' => 1, 'created_at' => '', 'updated_at' => '' ) );
+		try {
+			self::assertTrue( $guard->canConductRegistration( $userId, $registration, $event ) );
+			self::assertFalse( $guard->canConductRegistration( $userId, $registration, $event, true, true ) );
+			self::assertTrue( $guard->canConductGuestSession( $userId, $own, $event, true ) );
+			self::assertTrue( $guard->canConductGuestParticipation( $userId, $guest, $event ) );
+			self::assertFalse( $guard->canConductGuestParticipation( $userId, $guest, $event, true ) );
+			$attempt = \Inc\DTO\Assessment\AttemptDTO::fromArray( array( 'id' => 5, 'assessment_id' => 500, 'attempt_number' => 1, 'started_at' => '', 'deadline_at' => '', 'exam_participation_id' => 4, 'exam_registration_id' => 6 ) );
+			self::assertTrue( $guard->canConductAttempt( $userId, $attempt, $guest, $event ) );
+			self::assertFalse( $guard->canConductAttempt( $userId, $attempt, $guest, $event, false, true ) );
+			$legacy = \Inc\DTO\Assessment\AttemptDTO::fromArray( array( 'id' => 5, 'assessment_id' => 500, 'attempt_number' => 1, 'started_at' => '', 'deadline_at' => '', 'exam_participation_id' => 4 ) );
+			self::assertTrue( $guard->canConductAttempt( $userId, $legacy, $guest, $event ) );
+			self::assertFalse( $guard->canConductAttempt( $userId, $legacy, $guest, $event, false, true ) );
+		} finally {
+			unset( $GLOBALS['_test_user_can'][ $userId ] );
+		}
+	}
 	public function test_teacher_cannot_manage_even_own_subjects(): void {
 		$userId = 1;
 		$this->grantCap( $userId, Capability::ManageExams->value, true );

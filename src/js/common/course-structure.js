@@ -18,6 +18,23 @@ export function moveCourseLesson(modules, lesson, moduleId) {
         : m === destination ? { ...m, lessons: [...m.lessons, lesson] } : m);
 }
 
+/** Return the original array when a move is outside the list. */
+export function moveAdjacent(items, index, direction) {
+    const destination = index + direction;
+    if (!Number.isInteger(index) || ![-1, 1].includes(direction) || index < 0 || index >= items.length || destination < 0 || destination >= items.length) return items;
+    const next = [...items];
+    [next[index], next[destination]] = [next[destination], next[index]];
+    return next;
+}
+
+/** Modules can change order inside their section, not silently change sections. */
+export function moveCourseModule(modules, index, direction) {
+    const next = moveAdjacent(modules, index, direction);
+    if (next === modules) return modules;
+    const group = m => m.supplementary ? 'supplementary' : `section:${m.section_id || ''}`;
+    return group(modules[index]) === group(modules[index + direction]) ? next : modules;
+}
+
 /** Keep section modules together, supplementary modules last; preserve order within each group. */
 export function orderCourseModules(modules, sections) {
     const positions = new Map(sections.map((s, i) => [s.id, i + 1]));

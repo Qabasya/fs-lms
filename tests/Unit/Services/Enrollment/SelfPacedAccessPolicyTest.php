@@ -82,4 +82,12 @@ class SelfPacedAccessPolicyTest extends TestCase {
 		$this->expectExceptionMessage( 'не опубликован' );
 		$this->policy->assertReady( $course );
 	}
+
+	public function test_online_course_cannot_use_school_access_even_if_published(): void {
+		$this->courses->method( 'onlineSource' )->with( 77 )->willReturn( 21 );
+		$this->groups->expects( self::never() )->method( 'findById' );
+		$course = CourseDTO::fromArray( array( 'id' => 77, 'status' => 'publish', 'self_paced_enabled' => true, 'service_group_id' => 9 ) );
+		$this->expectException( \DomainException::class );
+		$this->policy->assertReady( $course );
+	}
 }

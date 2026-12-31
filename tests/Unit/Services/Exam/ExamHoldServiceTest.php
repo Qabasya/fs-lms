@@ -53,6 +53,7 @@ class ExamHoldServiceTest extends TestCase {
 	private ExamRegistrationService&MockObject $registrations;
 	private ExamOutbox&MockObject $outbox;
 	private ExamHoldService $service;
+	private bool $staffAllowed = true;
 	private object $db;
 	private \wpdb $originalWpdb;
 
@@ -130,10 +131,13 @@ class ExamHoldServiceTest extends TestCase {
 		$clock = $this->createMock( ClockInterface::class );
 		$clock->method( 'now' )->willReturnCallback( static fn ( string $type = 'mysql', bool $gmt = false ): string => $gmt ? '2026-03-10 07:00:00' : '2026-03-10 10:00:00' );
 
+		$guard = $this->createStub( \Inc\Services\Exam\ExamAccessGuard::class );
+		$guard->method( 'canConductGuestSession' )->willReturnCallback( fn (): bool => $this->staffAllowed );
 		return new ExamHoldService( $this->applications, $this->sessions, $this->events, $this->registrations, $this->outbox, new ExamTime( $clock ),
 			new \Inc\Services\Exam\GuestParticipantMaterializer( $this->participants, $this->createMock( \Inc\Services\Security\PiiCryptoService::class ), $this->createMock( \Inc\Services\Exam\GuestIdentity::class ), new ExamTime( $clock ), $this->createMock( \Inc\Repositories\WPDBRepositories\ExamParticipationRepository::class ) ),
 			$this->participationsRepo,
-			$this->resolutionsRepo
+			$this->resolutionsRepo,
+			$guard
 		);
 	}
 
@@ -264,6 +268,13 @@ class ExamHoldServiceTest extends TestCase {
 		$this->assertRefusal( ErrorCode::ExamClosed, fn () => $this->service->capture( $this->captureData( array( 'created_by_user_id' => 9 ) ), 20 ), 'Сеанс завершён.' );
 	}
 
+	public function test_staff_capture_rechecks_assignment_before_returning_existing_or_occupying_seat(): void {
+		$this->staffAllowed = false;
+		$this->applications->expects( self::never() )->method( 'findBySourceAndRequestKey' );
+		$this->sessions->expects( self::never() )->method( 'occupySeat' );
+		$this->applications->expects( self::never() )->method( 'insert' );
+		$this->assertRefusal( ErrorCode::ExamAccess, fn () => $this->service->capture( $this->captureData( array( 'created_by_user_id' => 9 ) ), 20, true ) );
+	}
 	public function test_capture_with_same_request_key_returns_same_application_without_second_seat(): void {
 		$this->applications->method( 'findBySourceAndRequestKey' )->with( self::SOURCE, 'req-1' )->willReturn( $this->application );
 		$this->sessions->expects( self::never() )->method( 'occupySeat' );

@@ -62,6 +62,35 @@ class SelfPacedCourseService {
 		return $this->groups->withSelfPacedLifecycleLock( fn(): bool => $this->saveLocked( $courseId, $enabled, $audience, $actorId, $saveDetails, $expectedRevision ) );
 	}
 
+	/** Prepare release delivery within the release transaction; leave enrollment and publication disabled. */
+	public function prepareOnlineDeliveryLocked( int $courseId, int $actorId ): int {
+		$course = $this->courses->get( $courseId, true );
+		if ( ! $course || $this->courses->onlineSource( $courseId ) <= 0 || 'draft' !== $course->status
+			|| $course->selfPacedEnabled || ! user_can( $actorId, Capability::AssignGroupCourses->value )
+			|| ! ( $this->authorAccess->mode( $course, $actorId )?->canEdit() ?? false ) ) {
+			throw new \InvalidArgumentException( 'Нет права подготовить выпуск онлайн-программы.' );
+		}
+		$problems = $this->guard->onlineProblems( $course );
+		if ( $problems ) {
+			throw new \InvalidArgumentException( implode( '; ', $problems ) );
+		}
+		$groupId = $this->ensureServiceGroup( $course );
+		$this->assignment->prepareOnlineDelivery( $groupId, $courseId, $actorId );
+		$rows = $this->lessons->listByGroup( $groupId, true, true );
+		$present = array();
+		foreach ( $rows as $row ) {
+			if ( 'open' !== $row->visibility || $row->kind->isIndividual() ) {
+				throw new \RuntimeException( 'В служебной группе онлайн-программы есть несовместимое занятие.' );
+			}
+			$present[] = $row->lessonId;
+		}
+		if ( $course->lessonIds() !== $present || ! $present ) {
+			throw new \RuntimeException( 'Программа служебной группы подготовлена не полностью.' );
+		}
+		$this->courses->saveAccess( $courseId, false, array(), $groupId );
+		return $groupId;
+	}
+
 	private function saveLocked( int $courseId, ?bool $enabled, ?array $audience, int $actorId, callable $saveDetails, ?string $expectedRevision ): bool {
 		$this->subjects->refreshCache();
 		$this->periods->refreshCache();
@@ -104,38 +133,7 @@ class SelfPacedCourseService {
 					}
 					$groupId = $course->serviceGroupId;
 					if ( $candidate->selfPacedEnabled ) {
-						$group = $this->groups->findBySelfPacedCourse( $courseId );
-						if ( null === $group ) {
-							if ( $groupId > 0 ) {
-								throw new \RuntimeException( 'Нарушена связь служебной группы курса.' );
-							}
-							$groupId = $this->groups->create(
-								array(
-									'subject_key'          => $course->subjectKey,
-									'academic_period_id'   => $this->periods->getCurrentPeriod()?->id ?? throw new \InvalidArgumentException( 'Не задан текущий учебный период.' ),
-									'name'                 => $course->title,
-									'access_mode'          => 'open',
-									'is_shared'            => 0,
-									'meetings'             => '[]',
-									'self_paced_course_id' => $courseId,
-									'course_id'            => $courseId,
-								)
-							);
-							if ( $groupId < 1 ) {
-								throw new \RuntimeException( 'Не удалось создать служебную группу.' );
-							}
-							$group = $this->groups->findById( $groupId );
-						} else {
-							if ( $groupId > 0 && $groupId !== (int) $group->id ) {
-								throw new \RuntimeException( 'Нарушена обратная связь служебной группы.' );
-							}
-							$groupId = (int) $group->id;
-						}
-						if ( ! $group || null !== $group->deleted_at || 'open' !== $group->access_mode
-						|| 0 !== (int) $group->is_shared || (int) $group->course_id !== $courseId
-						|| (int) $group->self_paced_course_id !== $courseId ) {
-							throw new \RuntimeException( 'Служебная группа несовместима с курсом.' );
-						}
+						$groupId = $this->ensureServiceGroup( $course );
 						$this->assignment->assign( $groupId, $courseId, $actorId, AssignmentPolicy::Append, false, withinCourseTransaction: true );
 						$present = array_map( static fn( $row ): int => $row->lessonId, $this->lessons->listByGroup( $groupId ) );
 						if ( array_diff( $course->lessonIds(), $present ) ) {
@@ -155,5 +153,44 @@ class SelfPacedCourseService {
 				$this->posts->clearCache( (int) $lessonId );
 			}
 		}
+	}
+
+	/** Resolve or create the shared service group inside the caller’s transaction. */
+	private function ensureServiceGroup( CourseDTO $course ): int {
+		$courseId = $course->id;
+		$groupId = $course->serviceGroupId;
+		$group = $this->groups->findBySelfPacedCourse( $courseId );
+		if ( null === $group ) {
+			if ( $groupId > 0 ) {
+				throw new \RuntimeException( 'Нарушена связь служебной группы курса.' );
+			}
+			$groupId = $this->groups->create(
+				array(
+					'subject_key'          => $course->subjectKey,
+					'academic_period_id'   => $this->periods->getCurrentPeriod()?->id ?? throw new \InvalidArgumentException( 'Не задан текущий учебный период.' ),
+					'name'                 => $course->title,
+					'access_mode'          => 'open',
+					'is_shared'            => 0,
+					'meetings'             => '[]',
+					'self_paced_course_id' => $courseId,
+					'course_id'            => $courseId,
+				)
+			);
+			if ( $groupId < 1 ) {
+				throw new \RuntimeException( 'Не удалось создать служебную группу.' );
+			}
+			$group = $this->groups->findById( $groupId );
+		} else {
+			if ( $groupId > 0 && $groupId !== (int) $group->id ) {
+				throw new \RuntimeException( 'Нарушена обратная связь служебной группы.' );
+			}
+			$groupId = (int) $group->id;
+		}
+		if ( ! $group || null !== $group->deleted_at || 'open' !== $group->access_mode
+		|| 0 !== (int) $group->is_shared || (int) $group->course_id !== $courseId
+		|| (int) $group->self_paced_course_id !== $courseId ) {
+			throw new \RuntimeException( 'Служебная группа несовместима с курсом.' );
+		}
+		return $groupId;
 	}
 }

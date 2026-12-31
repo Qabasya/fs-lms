@@ -85,7 +85,7 @@ class GuestApplicationService {
 	 *
 	 * @throws CodedException Нет прав или причины, бронь не действует.
 	 */
-	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null ): ExamGuestApplicationDTO {
+	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null, bool $teacherView = false ): ExamGuestApplicationDTO {
 		$reason = trim( $reason );
 		if ( '' === $reason ) {
 			throw new CodedException( ErrorCode::ExamInput, 'Укажите причину.' );
@@ -94,11 +94,11 @@ class GuestApplicationService {
 		$application = $this->applications->find( $applicationId );
 		$event       = null !== $application ? $this->events->find( $application->eventId ) : null;
 		$session = null !== $application ? $this->sessions->find( $application->sessionId ) : null;
-		if ( null === $application || null === $event || null === $session || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event ) ) {
+		if ( null === $application || null === $event || null === $session || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Заявка не найдена.' );
 		}
 
-		$accepted = $this->holds->acceptWithoutPayment( $actorUserId, $applicationId, $reason, $expectedSessionId );
+		$accepted = $this->holds->acceptWithoutPayment( $actorUserId, $applicationId, $reason, $expectedSessionId, $teacherView );
 		ExamLogAction::ApplicationAccepted->record(
 			array(
 				'event_id'         => $accepted->eventId,
@@ -207,7 +207,7 @@ class GuestApplicationService {
 	 * @throws GuestFormException Ошибка поля формы или вошедший ученик/родитель (`field = cabinet`).
 	 * @throws CodedException     Лимит, закрытая запись, конфликт.
 	 */
-	public function apply( ExamSourceDTO $source, array $form, RequestContextDTO $ctx, string $requestKey, ?int $staffUserId = null ): ExamGuestApplicationDTO {
+	public function apply( ExamSourceDTO $source, array $form, RequestContextDTO $ctx, string $requestKey, ?int $staffUserId = null, bool $teacherView = false ): ExamGuestApplicationDTO {
 		if ( null === $staffUserId ) {
 			$this->assertNotCenterMember( $ctx->actorUserId );
 		}
@@ -224,6 +224,9 @@ class GuestApplicationService {
 		// Сеанс должен быть из проведения и, если у ссылки школы задан список сеансов, входить в него (проверка сервера, а не формы).
 		if ( null === $session || $session->eventId !== $event->id || ( null === $staffUserId && ! $source->allowsSession( $session->id ) ) ) {
 			throw new GuestFormException( ErrorCode::ExamInput, 'Выберите дату и время.', 'session_id' );
+		}
+		if ( null !== $staffUserId && ! $this->guard->canConductGuestSession( $staffUserId, $session, $event, $teacherView ) ) {
+			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 		// В день экзамена гость не записывается (с 00:00 суток сеанса); сотрудник на площадке — может.
 		if ( null === $staffUserId && $this->time->guestSignupClosed( $session->scheduledAt, $this->time->nowUtc() ) ) {
@@ -273,7 +276,7 @@ class GuestApplicationService {
 			$data['created_by_user_id'] = $staffUserId;
 		}
 
-		$application = $this->holds->capture( $data, $this->config->examHoldMinutes() );
+		$application = $this->holds->capture( $data, $this->config->examHoldMinutes(), $teacherView );
 
 		ExamLogAction::ApplicationCaptured->record(
 			array_merge(
@@ -316,8 +319,10 @@ class GuestApplicationService {
 	 *
 	 * @return list<array{participant_id: int, participation_id: int, match: string}>
 	 */
-	public function duplicateCandidatesByHashes( int $eventId, string $nameHash, string $phoneHash, int $excludeParticipantId = 0 ): array {
+	public function duplicateCandidatesByHashes( int $eventId, string $nameHash, string $phoneHash, int $excludeParticipantId = 0, ?int $actorUserId = null, bool $teacherView = false ): array {
 		$found = array();
+		$restricted = false;
+		$event = null !== $actorUserId ? $this->events->find( $eventId ) : null;
 		foreach ( $this->participations->findByEvent( $eventId ) as $participation ) {
 			if ( $participation->participantId === $excludeParticipantId ) {
 				continue;
@@ -330,6 +335,10 @@ class GuestApplicationService {
 			$sameName  = '' !== $nameHash && $other->nameHash === $nameHash;
 			$samePhone = '' !== $phoneHash && $other->phoneHash === $phoneHash;
 			if ( $sameName || $samePhone ) {
+				if ( null !== $actorUserId && ( null === $event || ! $this->guard->canConductGuestParticipation( $actorUserId, $participation, $event, $teacherView ) ) ) {
+					$restricted = true;
+					continue;
+				}
 				$found[] = array(
 					'participant_id'   => $other->id,
 					'participation_id' => $participation->id,
@@ -338,6 +347,10 @@ class GuestApplicationService {
 			}
 		}
 
+		// Сохраняем предупреждение о дубле, но не раскрываем число или личность чужих участников.
+		if ( $restricted ) {
+			$found[] = array( 'participant_id' => 0, 'participation_id' => 0, 'match' => 'restricted' );
+		}
 		return $found;
 	}
 

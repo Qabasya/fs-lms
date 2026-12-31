@@ -1,3 +1,18 @@
+export function scopeTeacherRequests(config) {
+    const scoped = { ...config, courses: null };
+    const scope = block => ({ ...block, requestParams: { ...block.requestParams, teacher_view: 1 } });
+    for (const key of ['dashboard', 'summary', 'works', 'ranking', 'review', 'attemptGrade', 'batchGrade', 'schedule', 'journal', 'roster', 'substitutions', 'taughtCourses']) {
+        if (config[key]) scoped[key] = scope(config[key]);
+    }
+    if (config.activity) {
+        scoped.activity = { ...config.activity };
+        for (const key of ['events', 'program', 'attempts']) {
+            if (config.activity[key]) scoped.activity[key] = scope(config.activity[key]);
+        }
+    }
+    return scoped;
+}
+
 export function profileZones(config) {
     if (config.zones) return config.zones;
     const start = config.screens?.[0];

@@ -7,6 +7,7 @@ namespace Inc\Shared\Traits;
 use Inc\Enums\Access\Capability;
 use Inc\Enums\Log\ErrorCode;
 use Inc\Enums\Wp\Nonce;
+use Inc\Services\Course\TeacherSubjectsService;
 
 /**
  * Trait Authorizer
@@ -26,6 +27,11 @@ use Inc\Enums\Wp\Nonce;
  * Используется в классах-обработчиках AJAX-запросов.
  */
 trait Authorizer {
+	protected function requireStaffSubject( string $subject ): void {
+		if ( ! TeacherSubjectsService::allowsSubject( get_current_user_id(), $subject ) ) {
+			wp_send_json_error( 'Предмет недоступен.', 403 );
+		}
+	}
 
 	protected function hasCapability( Capability $capability ): bool {
 		return current_user_can( $capability->value );

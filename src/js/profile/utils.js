@@ -145,8 +145,10 @@ export function emptyState(wrapClass, iconSvg, title, text, danger) {
 /** Адрес экрана кабинета с заданными параметрами (`?screen=…`): для ссылок «в новой вкладке». */
 export function profileUrl(params) {
     const url = new URL(window.location.href);
+    const zone = url.searchParams.get('zone');
     url.search = '';
     url.hash = '';
+    if (zone) url.searchParams.set('zone', zone);
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
     return url.href;
 }

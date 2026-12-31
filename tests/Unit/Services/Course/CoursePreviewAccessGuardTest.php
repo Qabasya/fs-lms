@@ -76,6 +76,18 @@ class CoursePreviewAccessGuardTest extends TestCase {
 
 	// ── canViewProgram ──────────────────────────────────────────────────────
 
+	public function test_teaching_groups_for_course_exclude_foreign_and_deleted_groups(): void {
+		$this->groups->method( 'findByCourse' )->with( 12 )->willReturn( array(
+			(object) array( 'id' => 1 ), (object) array( 'id' => 2 ), (object) array( 'id' => 3, 'deleted_at' => '2026-01-01' ),
+		) );
+		$this->groupAccess->expects( $this->exactly( 2 ) )->method( 'canTeachGroup' )->willReturnCallback( static function ( int $groupId, int $userId, bool $teacherView ): bool {
+			self::assertSame( 7, $userId );
+			self::assertTrue( $teacherView );
+			return 2 === $groupId;
+		} );
+		self::assertSame( array( 2 ), array_column( $this->guard->teachingGroupsForCourse( 7, 12 ), 'id' ) );
+	}
+
 	public function test_teacher_views_program_only_of_own_group_course(): void {
 		$this->teacherGroups( array( 12 ) );
 

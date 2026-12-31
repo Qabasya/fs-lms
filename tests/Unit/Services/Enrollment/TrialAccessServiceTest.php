@@ -125,5 +125,13 @@ class TrialAccessServiceTest extends TestCase {
 		$this->expectException( DomainException::class );
 		$this->service->grant( 7, 9 );
 	}
+	public function test_shared_course_never_grants_primary_trial(): void {
+		$this->applications->method( 'find' )->willReturn( $this->application( 'ready_for_review', null ) );
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'is_shared' => 1 ) );
+		$this->people->expects( self::never() )->method( 'createOrFindBy' );
+		$this->records->expects( self::never() )->method( 'create' );
+		$this->expectException( DomainException::class );
+		$this->service->grant( 7, 9 );
+	}
 
 }

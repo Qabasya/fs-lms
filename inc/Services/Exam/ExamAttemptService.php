@@ -522,7 +522,7 @@ class ExamAttemptService {
 	 * @throws CodedException Нет доступа к участию, попытка завершена, срок вне допустимых границ или причина пуста.
 	 * @throws \RuntimeException Попытка не найдена после сохранения нового дедлайна.
 	 */
-	public function extend( int $actorUserId, int $attemptId, int $minutes, string $reason ): AttemptDTO {
+	public function extend( int $actorUserId, int $attemptId, int $minutes, string $reason, bool $teacherView = false ): AttemptDTO {
 		if ( $minutes < 1 || $minutes > self::MAX_EXTENSION_MINUTES ) {
 			throw new CodedException( ErrorCode::ExamInput, sprintf( 'Продлить можно на срок от 1 до %d минут.', self::MAX_EXTENSION_MINUTES ) );
 		}
@@ -538,7 +538,7 @@ class ExamAttemptService {
 		}
 
 		return $this->inTransactionWithRetry(
-			function () use ( $actorUserId, $attemptId, $minutes, $reason, $participationId ): AttemptDTO {
+			function () use ( $actorUserId, $attemptId, $minutes, $reason, $participationId, $teacherView ): AttemptDTO {
 				$participation = $this->participations->findForUpdate( $participationId );
 				$event         = null !== $participation ? $this->events->find( $participation->eventId ) : null;
 				if ( null === $participation || null === $event ) {
@@ -546,7 +546,7 @@ class ExamAttemptService {
 				}
 
 				$attempt = $this->attempts->find( $attemptId );
-				if ( null !== $attempt && ! $this->accessGuard->canConductAttempt( $actorUserId, $attempt, $participation, $event, true ) ) {
+				if ( null !== $attempt && ! $this->accessGuard->canConductAttempt( $actorUserId, $attempt, $participation, $event, true, $teacherView ) ) {
 					throw new CodedException( ErrorCode::ExamAccess, 'Попытка не найдена.' );
 				}
 				if ( null === $attempt || AttemptStatus::InProgress !== $attempt->status ) {

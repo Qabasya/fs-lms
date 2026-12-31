@@ -40,6 +40,10 @@ class StudentGroupTypeBoundaryTest extends TestCase {
 		self::assertSame( GroupType::LegacyOpenShared, $this->parse( array(), (object) array( 'access_mode' => 'open', 'is_shared' => 1 ) ) );
 	}
 
+	public function test_old_form_preserves_fixed_individual_schedule(): void {
+		self::assertSame( GroupType::IndividualFixed, $this->parse( array( 'access_mode' => 'individual' ), (object) array( 'access_mode' => 'individual', 'individual_schedule_fixed' => 1 ) ) );
+	}
+
 	public function test_invalid_new_type_is_rejected_instead_of_defaulting(): void {
 		$this->expectException( \InvalidArgumentException::class );
 		$this->parse( array( 'group_type' => 'wrong' ) );

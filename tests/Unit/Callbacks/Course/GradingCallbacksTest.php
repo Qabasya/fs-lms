@@ -88,6 +88,17 @@ class GradingCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetWorkDetail() )->success );
 	}
 
+	public function test_read_only_teacher_can_view_work_detail_without_write_permission(): void {
+		$this->workDetail->method( 'forWork' )->willReturn( array( 'kind' => 'work', 'tasks' => array(), 'group_id' => 1 ) );
+		$this->guard->method( 'canManage' )->willReturn( true );
+		$this->guard->expects( $this->once() )->method( 'canWriteJournal' )->with( 1, $this->anything(), true )->willReturn( false );
+		$_POST = array( 'source_type' => 'submission', 'source_id' => '5', 'teacher_view' => '1' );
+
+		$result = fs_test_capture_json( fn() => $this->cb->ajaxGetWorkDetail() );
+		self::assertTrue( $result->success );
+		self::assertFalse( $result->payload['can_write'] );
+	}
+
 	public function test_get_work_detail_denied_when_not_manager(): void {
 		$this->workDetail->method( 'forWork' )->willReturn( array( 'kind' => 'work', 'group_id' => 9 ) );
 		$this->guard->method( 'canManage' )->willReturn( false );
@@ -202,6 +213,17 @@ class GradingCallbacksTest extends TestCase {
 		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetWorkDetail() )->success );
 	}
 
+	public function test_teacher_view_work_detail_passes_scope_for_exam_and_group(): void {
+		$attempt = $this->examAttempt();
+		$this->attempts->method( 'find' )->willReturn( $attempt );
+		$this->examConduct->expects( self::once() )->method( 'reviewFor' )->with( self::anything(), $attempt, true )->willThrowException( new CodedException( ErrorCode::ExamAccess, 'Denied' ) );
+		$_POST = array( 'source_type' => 'attempt', 'source_id' => '5', 'teacher_view' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetWorkDetail() )->success );
+		$this->workDetail->method( 'forWork' )->willReturn( array( 'kind' => 'work', 'group_id' => 9 ) );
+		$this->guard->expects( self::once() )->method( 'canManage' )->with( 9, self::anything(), true )->willReturn( false );
+		$_POST = array( 'source_type' => 'submission', 'source_id' => '5', 'teacher_view' => '1' );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetWorkDetail() )->success );
+	}
 	public function test_reset_of_exam_attempt_is_refused(): void {
 		$this->attempts->method( 'find' )->willReturn( $this->examAttempt() );
 		$this->workReset->expects( $this->never() )->method( 'reset' );

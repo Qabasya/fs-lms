@@ -152,7 +152,7 @@ class CourseMaterialAccessService {
 
 	private function materialAccess( int $postId, int $actor, bool $write ): bool {
 		$post = $this->posts->get( $postId );
-		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! $this->access->eligibleAuthor( $actor ) ) {
+		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! $this->access->eligibleAuthor( $actor ) || ! TeacherSubjectsService::allowsPost( $actor, $post ) ) {
 			return false;
 		}
 		if ( PostTypeResolver::isCoursePostType( $post->post_type ) ) {
@@ -206,7 +206,7 @@ class CourseMaterialAccessService {
 		$post = $this->posts->get( $lessonId );
 		if ( ! $post || ! PostTypeResolver::isLessonPostType( $post->post_type )
 			|| in_array( $post->post_status, array( 'trash', 'auto-draft' ), true )
-			|| ! $this->access->eligibleAuthor( $actor ) ) {
+			|| ! $this->access->eligibleAuthor( $actor ) || ! TeacherSubjectsService::allowsPost( $actor, $post ) ) {
 			return false;
 		}
 

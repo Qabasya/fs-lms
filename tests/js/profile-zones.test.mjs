@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation } from '../../src/js/profile/zone-navigation.js';
+import { scopeTeacherRequests, profileZones, resolveProfileRoute, zoneUrl, isProfileNavigation, manageSettingsLocation } from '../../src/js/profile/zone-navigation.js';
 import { FS_LMS_API } from '../../src/js/profile/api.js';
 import { renderManageSettings } from '../../src/js/profile/manage/settings.js';
 import { mountManageSettings } from '../../src/js/profile/manage/load-settings.js';
@@ -222,4 +222,20 @@ test('прежние ссылки на отдельные карточки пр�
         const url = new URL(settingsUrl.href + '&tab=' + legacy);
         assert.equal(zoneUrl(url, 'manage', 'manage-settings', manageSettingsLocation(url)).href, settingsUrl.href + '&tab=' + canonical);
     }
+});
+
+test('teacher scope covers journal, schedule, roster and nested activity without mutating office config', () => {
+    const block = { actions: { getCalendar: 'calendar' }, requestParams: { existing: 2 } };
+    const original = {
+        schedule: block, journal: block, roster: block, courses: block, taughtCourses: block,
+        activity: { events: block, program: block, attempts: block },
+    };
+    const scoped = scopeTeacherRequests(original);
+    for (const api of [scoped.schedule, scoped.journal, scoped.roster, scoped.taughtCourses, ...Object.values(scoped.activity)]) {
+        assert.deepEqual(api.requestParams, { existing: 2, teacher_view: 1 });
+        assert.notEqual(api, block);
+    }
+    assert.equal(scoped.courses, null);
+    assert.equal(original.courses, block);
+    assert.deepEqual(block.requestParams, { existing: 2 });
 });

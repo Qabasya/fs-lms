@@ -58,7 +58,9 @@ class GroupRosterCallbacks extends BaseController {
 
 		$this->requireGroupAccess( $groupId );
 
-		$this->success( $this->roster->forGroup( $groupId ) );
+		$data = $this->roster->forGroup( $groupId );
+		$data['can_create_individual'] = $this->guard->canTeachGroup( $groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) );
+		$this->success( $data );
 	}
 
 	/**
@@ -77,14 +79,16 @@ class GroupRosterCallbacks extends BaseController {
 			$this->error( __( 'Нет доступа к сводке ученика.', 'fs-lms' ) );
 			return;
 		}
-		$this->success( $this->summary->forStudent( $groupId, $personId ) );
+		$summary = $this->summary->forStudent( $groupId, $personId );
+		$summary['can_write'] = $this->guard->canWriteJournal( $groupId, $userId, $this->sanitizeBool( 'teacher_view' ) );
+		$this->success( $summary );
 	}
 
 	/** Group-scoped student picker and selected student's summary in one request. */
 	public function ajaxGetGroupWorkStudent(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 		$groupId = $this->requireInt( 'group_id' );
-		if ( ! $this->guard->canManage( $groupId, get_current_user_id() ) ) {
+		if ( ! $this->guard->canManage( $groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->fail( ErrorCode::WorkAccess, 'Нет доступа к группе.' );
 			return;
 		}
@@ -97,18 +101,25 @@ class GroupRosterCallbacks extends BaseController {
 			$this->fail( ErrorCode::WorkAccess, 'Ученик недоступен.' );
 			return;
 		}
-		$this->success( array( 'students' => $students, 'person_id' => $personId, 'summary' => $personId ? $this->summary->forStudent( $groupId, $personId ) : array( 'lessons' => array() ) ) );
+		$summary = $personId ? $this->summary->forStudent( $groupId, $personId ) : array( 'lessons' => array() );
+		$summary['can_write'] = $this->guard->canWriteJournal( $groupId, $userId, $this->sanitizeBool( 'teacher_view' ) );
+		$this->success( array( 'students' => $students, 'person_id' => $personId, 'summary' => $summary ) );
 	}
 
 	/**
 	 * Пикер «Сводки по ученику» (Tasks.md п. 2): доступные пользователю группы
 	 * с направлением и их активные ученики — каскад и поиск строит клиент.
+	 * Необязательный group_id ограничивает список одной доступной группой.
 	 */
 	public function ajaxGetTeacherStudents(): void {
 		$this->authorize( Nonce::SaveSchedule, Capability::ManageLmsTeaching );
 
 		$userId = get_current_user_id();
-		$this->success( $this->directory->forTeacher( $userId, $this->isOffice( $userId ) ) );
+		$groupId = $this->sanitizeInt( 'group_id' );
+		if ( $groupId ) {
+			$this->requireGroupAccess( $groupId );
+		}
+		$this->success( $this->directory->forTeacher( $userId, $this->isOffice( $userId ), $groupId ?: null ) );
 	}
 
 	/**
@@ -119,7 +130,7 @@ class GroupRosterCallbacks extends BaseController {
 	 * @return void
 	 */
 	private function requireGroupAccess( int $groupId ): void {
-		if ( ! $this->guard->canManage( $groupId, get_current_user_id() ) ) {
+		if ( ! $this->guard->canManage( $groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( __( 'Нет доступа к группе.', 'fs-lms' ) );
 		}
 	}

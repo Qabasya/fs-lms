@@ -44,6 +44,26 @@ class JournalCallbacksTest extends TestCase {
 		self::assertArrayHasKey( 'students', $r->payload );
 	}
 
+	public function test_teacher_view_checks_scope_and_reports_read_only(): void {
+		$this->guard->expects( $this->once() )->method( 'canManage' )->with( 5, $this->anything(), true )->willReturn( true );
+		$this->guard->expects( $this->once() )->method( 'canWriteJournal' )->with( 5, $this->anything(), true )->willReturn( false );
+		$this->journal->method( 'forGroup' )->with( 5 )->willReturn( array( 'students' => array() ) );
+		$_POST = array( 'group_id' => '5', 'teacher_view' => '1' );
+
+		$r = fs_test_capture_json( fn() => $this->cb->ajaxGetGroupJournal() );
+		self::assertTrue( $r->success );
+		self::assertFalse( $r->payload['can_write'] );
+	}
+
+	public function test_teacher_view_attendance_cannot_use_office_access(): void {
+		$this->groupLessons->method( 'find' )->willReturn( $this->row( 10, 5 ) );
+		$this->guard->expects( $this->once() )->method( 'canWriteJournal' )->with( 5, $this->anything(), true )->willReturn( false );
+		$this->attendance->expects( $this->never() )->method( 'mark' );
+		$_POST = array( 'group_lesson_id' => '10', 'student_person_id' => '900', 'is_present' => '1', 'teacher_view' => '1' );
+
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxSaveAttendance() )->success );
+	}
+
 	public function test_get_journal_denied_for_foreign_group(): void {
 		$this->guard->method( 'canManage' )->willReturn( false );
 		$this->journal->expects( $this->never() )->method( 'forGroup' );

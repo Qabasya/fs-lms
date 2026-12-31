@@ -45,6 +45,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$work_type   = $this->sanitizeKey( 'work_type' );
 		$scope       = $this->sanitizeKey( 'scope' );
 		$search      = $this->sanitizeText( 'search' );
@@ -66,6 +67,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' ) ?: 'Новый урок';
 
 		$dto = LessonDTO::fromArray( array(
@@ -93,6 +95,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$articles    = $this->authoringService->getArticles( $subject_key );
 
 		$result = array();
@@ -112,6 +115,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$kind        = $this->sanitizeKey( 'kind' );
 		$source      = $this->sanitizeKey( 'source' );
 		$search      = $this->sanitizeText( 'search' );
@@ -127,6 +131,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' ) ?: 'Новая задача';
 		$categoryRaw = $this->sanitizeKey( 'category' );
 		$category    = '' !== $categoryRaw ? TemplateCategory::fromValueOrDefault( $categoryRaw ) : null;
@@ -142,6 +147,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' ) ?: 'Новая контрольная';
 		$id          = $this->authoringService->createAssessmentDraft( $subject_key, $title );
 
@@ -155,6 +161,7 @@ class LessonCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorLesson, Capability::ManageLmsArticles );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' ) ?: 'Новый материал';
 		$id          = $this->authoringService->createArticleDraft( $subject_key, $title );
 
@@ -170,6 +177,7 @@ class LessonCallbacks extends BaseController {
 
 		$lesson_id   = $this->requireInt( 'lesson_id' );
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$raw_steps   = $this->unslashArray( 'steps' );
 		$raw_steps   = is_array( $raw_steps ) ? $raw_steps : array();
 

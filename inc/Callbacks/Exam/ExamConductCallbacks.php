@@ -103,7 +103,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->runOnBoard(
 			$sessionId,
 			function () use ( $registrationId, $reason ): void {
-				$this->registration->cancelByStaff( get_current_user_id(), $registrationId, $reason );
+				$this->registration->cancelByStaff( get_current_user_id(), $registrationId, $reason, $this->sanitizeBool( 'teacher_view' ) );
 			}
 		);
 	}
@@ -121,7 +121,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->runOnBoard(
 			$sessionId,
 			function () use ( $registrationId, $targetId, $reason ): void {
-				$this->registration->transferByStaff( get_current_user_id(), $registrationId, $targetId, $reason );
+				$this->registration->transferByStaff( get_current_user_id(), $registrationId, $targetId, $reason, $this->sanitizeBool( 'teacher_view' ) );
 			}
 		);
 	}
@@ -143,7 +143,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->runOnBoard(
 			$sessionId,
 			function () use ( $attemptId, $minutes, $reason ): void {
-				$this->attempts->extend( get_current_user_id(), $attemptId, $minutes, $reason );
+				$this->attempts->extend( get_current_user_id(), $attemptId, $minutes, $reason, $this->sanitizeBool( 'teacher_view' ) );
 			}
 		);
 	}
@@ -159,7 +159,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->runOnBoard(
 			$sessionId,
 			function () use ( $registrationId, $arrived ): void {
-				$this->conduct->markArrival( get_current_user_id(), $registrationId, $arrived );
+				$this->conduct->markArrival( get_current_user_id(), $registrationId, $arrived, $this->sanitizeBool( 'teacher_view' ) );
 			}
 		);
 	}
@@ -175,7 +175,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->runOnBoard(
 			$sessionId,
 			function () use ( $registrationId, $seatNo ): void {
-				$this->conduct->setSeat( get_current_user_id(), $registrationId, $seatNo > 0 ? $seatNo : null );
+				$this->conduct->setSeat( get_current_user_id(), $registrationId, $seatNo > 0 ? $seatNo : null, $this->sanitizeBool( 'teacher_view' ) );
 			}
 		);
 	}
@@ -187,7 +187,7 @@ class ExamConductCallbacks extends BaseController {
 		$registrationId = $this->requireInt( 'registration_id' );
 		$assessmentId = $this->sanitizeInt( 'assessment_id' );
 		$registrationSession = $this->sanitizeInt( 'registration_session_id' ) ?: $sessionId;
-		$this->runOnBoard( $sessionId, fn() => $this->conduct->assignPaperVariant( get_current_user_id(), $registrationSession, $registrationId, $assessmentId > 0 ? $assessmentId : null ) );
+		$this->runOnBoard( $sessionId, fn() => $this->conduct->assignPaperVariant( get_current_user_id(), $registrationSession, $registrationId, $assessmentId > 0 ? $assessmentId : null, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/**
@@ -217,7 +217,7 @@ class ExamConductCallbacks extends BaseController {
 				if ( $sessionId > 0 ) {
 					$this->board->assertSessionAccess( get_current_user_id(), $sessionId, $this->sanitizeBool( 'teacher_view' ) );
 				}
-				$result = $this->approval->approveMany( get_current_user_id(), $items );
+				$result = $this->approval->approveMany( get_current_user_id(), $items, $this->sanitizeBool( 'teacher_view' ) );
 				if ( $sessionId > 0 ) {
 						$result['board'] = $this->boardOf( $sessionId );
 				}
@@ -233,6 +233,9 @@ class ExamConductCallbacks extends BaseController {
 	 */
 	public function ajaxCorrectExamResult(): void {
 		$this->authorize( Nonce::ExamManage, Capability::ManageExams );
+		if ( $this->rejectTeacherView() ) {
+			return;
+		}
 
 		$attemptId = $this->requireInt( 'attempt_id' );
 		$reason    = $this->sanitizeMultilineText( 'reason' );
@@ -269,6 +272,9 @@ class ExamConductCallbacks extends BaseController {
 	 */
 	public function ajaxExportExamParticipants(): void {
 		$this->authorizeAll( Nonce::ExamManage, array( Capability::ManageLmsPlatform, Capability::ExportPII ) );
+		if ( $this->rejectTeacherView() ) {
+			return;
+		}
 
 		$context = $this->exportContext();
 		if ( array() === $context ) {
@@ -290,6 +296,9 @@ class ExamConductCallbacks extends BaseController {
 	 */
 	public function ajaxGetExamPrintList(): void {
 		$this->authorizeAll( Nonce::ExamManage, array( Capability::ManageLmsPlatform, Capability::ExportPII ) );
+		if ( $this->rejectTeacherView() ) {
+			return;
+		}
 
 		$context = $this->exportContext();
 		if ( array() === $context ) {
@@ -359,7 +368,7 @@ class ExamConductCallbacks extends BaseController {
 		$ctx        = $this->requestContext();
 
 		try {
-			$this->success( $this->onSite->add( get_current_user_id(), $sessionId, $sourceId, $form, $ctx, $requestKey, $confirmed ) );
+			$this->success( $this->onSite->add( get_current_user_id(), $sessionId, $sourceId, $form, $ctx, $requestKey, $confirmed, $this->sanitizeBool( 'teacher_view' ) ) );
 		} catch ( \Inc\Shared\GuestFormException $e ) {
 			$this->fail( $e->errorCode, $e->getMessage(), array(), array( 'field' => $e->field ) );
 		} catch ( CodedException $e ) {
@@ -381,7 +390,7 @@ class ExamConductCallbacks extends BaseController {
 		$this->runOnBoard(
 			$sessionId,
 			function () use ( $personId, $sessionId, $requestKey ): void {
-				$this->registration->registerByStaff( get_current_user_id(), $personId, $sessionId, $requestKey );
+				$this->registration->registerByStaff( get_current_user_id(), $personId, $sessionId, $requestKey, $this->sanitizeBool( 'teacher_view' ) );
 			}
 		);
 	}
@@ -393,7 +402,7 @@ class ExamConductCallbacks extends BaseController {
 		$sessionId      = $this->requireInt( 'session_id' );
 		$registrationId = $this->requireInt( 'registration_id' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->conduct->deleteCancelledRegistration( get_current_user_id(), $registrationId ) );
+		$this->runOnBoard( $sessionId, fn () => $this->conduct->deleteCancelledRegistration( get_current_user_id(), $registrationId, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/** Допуск гостя на площадке: ответ — обновлённая доска. */
@@ -404,7 +413,7 @@ class ExamConductCallbacks extends BaseController {
 		$sessionId       = $this->requireInt( 'session_id' );
 		$admitted        = $this->sanitizeBool( 'admitted' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->conduct->admit( get_current_user_id(), $participationId, $admitted ) );
+		$this->runOnBoard( $sessionId, fn () => $this->conduct->admit( get_current_user_id(), $participationId, $admitted, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/** «Оповещение отправлено» (ручная отметка сотрудника в списке гостей): снятие снимает и подтверждение. */
@@ -415,7 +424,7 @@ class ExamConductCallbacks extends BaseController {
 		$notified        = $this->sanitizeBool( 'notified' );
 
 		$this->run( function () use ( $participationId, $notified ): array {
-			$this->conduct->notifyGuest( get_current_user_id(), $participationId, $notified );
+			$this->conduct->notifyGuest( get_current_user_id(), $participationId, $notified, $this->sanitizeBool( 'teacher_view' ) );
 
 			return array( 'notified' => $notified );
 		} );
@@ -429,7 +438,7 @@ class ExamConductCallbacks extends BaseController {
 		$sessionId       = $this->requireInt( 'session_id' );
 		$confirmed       = $this->sanitizeBool( 'confirmed' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->conduct->confirmGuest( get_current_user_id(), $participationId, $confirmed ) );
+		$this->runOnBoard( $sessionId, fn () => $this->conduct->confirmGuest( get_current_user_id(), $participationId, $confirmed, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/** «Выдать ссылку на вход»: адрес с ключом отдаётся один раз. */
@@ -438,7 +447,7 @@ class ExamConductCallbacks extends BaseController {
 
 		$participationId = $this->requireInt( 'participation_id' );
 
-		$this->run( fn (): array => array( 'url' => $this->conduct->issueEntryLink( get_current_user_id(), $participationId ) ) );
+		$this->run( fn (): array => array( 'url' => $this->conduct->issueEntryLink( get_current_user_id(), $participationId, $this->sanitizeBool( 'teacher_view' ) ) ) );
 	}
 
 	/**
@@ -446,6 +455,9 @@ class ExamConductCallbacks extends BaseController {
 	 */
 	public function ajaxAnonymizeExamGuest(): void {
 		$this->authorizeAll( Nonce::ExamManage, array( Capability::ManageExamGuests, Capability::ManageLmsPlatform ) );
+		if ( $this->rejectTeacherView() ) {
+			return;
+		}
 
 		$participantId = $this->requireInt( 'participant_id' );
 		$sessionId     = $this->requireInt( 'session_id' );
@@ -459,6 +471,9 @@ class ExamConductCallbacks extends BaseController {
 	 */
 	public function ajaxDeleteExamGuest(): void {
 		$this->authorizeAll( Nonce::ExamManage, array( Capability::ManageExamGuests, Capability::ManageLmsPlatform ) );
+		if ( $this->rejectTeacherView() ) {
+			return;
+		}
 
 		$participantId = $this->requireInt( 'participant_id' );
 		$sessionId     = $this->requireInt( 'session_id' );
@@ -480,7 +495,7 @@ class ExamConductCallbacks extends BaseController {
 
 		$passed = ! $this->hasParam( 'passed' ) || $this->sanitizeBool( 'passed' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->conduct->markLinkPassed( get_current_user_id(), $participationId, $purpose, $passed ) );
+		$this->runOnBoard( $sessionId, fn () => $this->conduct->markLinkPassed( get_current_user_id(), $participationId, $purpose, $passed, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/** «Скопировать ссылку результата»: выдаёт новый ключ (прежний перестаёт работать). Право — `ShareExamResults`. */
@@ -489,7 +504,7 @@ class ExamConductCallbacks extends BaseController {
 
 		$participationId = $this->requireInt( 'participation_id' );
 
-		$this->run( fn (): array => array( 'url' => $this->conduct->issueResultLink( get_current_user_id(), $participationId ) ) );
+		$this->run( fn (): array => array( 'url' => $this->conduct->issueResultLink( get_current_user_id(), $participationId, $this->sanitizeBool( 'teacher_view' ) ) ) );
 	}
 
 	/** «Отозвать ссылку результата»: ответ — обновлённая доска. */
@@ -499,7 +514,7 @@ class ExamConductCallbacks extends BaseController {
 		$participationId = $this->requireInt( 'participation_id' );
 		$sessionId       = $this->requireInt( 'session_id' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->conduct->revokeResultLink( get_current_user_id(), $participationId ) );
+		$this->runOnBoard( $sessionId, fn () => $this->conduct->revokeResultLink( get_current_user_id(), $participationId, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/** «Скопировать ссылку на оплату»: перевыпуск ключа, прежняя ссылка перестаёт работать. */
@@ -508,7 +523,7 @@ class ExamConductCallbacks extends BaseController {
 
 		$applicationId = $this->requireInt( 'application_id' );
 
-		$this->run( fn (): array => $this->onSite->reissuePayLink( get_current_user_id(), $applicationId ) );
+		$this->run( fn (): array => $this->onSite->reissuePayLink( get_current_user_id(), $applicationId, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/** «Принять без оплаты» (подарочное посещение): бронь становится записью; причина обязательна, ответ — обновлённая доска. */
@@ -519,7 +534,7 @@ class ExamConductCallbacks extends BaseController {
 		$applicationId = $this->requireInt( 'application_id' );
 		$reason        = $this->sanitizeMultilineText( 'reason' );
 
-		$this->runOnBoard( $sessionId, fn () => $this->onSite->acceptWithoutPayment( get_current_user_id(), $applicationId, $reason, $sessionId ) );
+		$this->runOnBoard( $sessionId, fn () => $this->onSite->acceptWithoutPayment( get_current_user_id(), $applicationId, $reason, $sessionId, $this->sanitizeBool( 'teacher_view' ) ) );
 	}
 
 	/**
@@ -536,6 +551,15 @@ class ExamConductCallbacks extends BaseController {
 				return array( 'board' => $this->boardOf( $sessionId ) );
 			}
 		);
+	}
+
+	/** Действия администратора не выполняются из зоны преподавателя. */
+	private function rejectTeacherView(): bool {
+		if ( ! $this->sanitizeBool( 'teacher_view' ) ) {
+			return false;
+		}
+		$this->fail( ErrorCode::ExamAccess, 'Действие доступно в зоне администратора.' );
+		return true;
 	}
 
 	/** Доска сеанса; с флагом `all` — строки всех сеансов проведения (режим «Все сеансы»), действия при этом те же. */

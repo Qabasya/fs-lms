@@ -60,6 +60,9 @@ class StudentTransferService {
 					throw new DomainException( 'Для перевода нужны две действующие учебные группы.' );
 				}
 			}
+			if ( empty( $source->is_shared ) !== empty( $destination->is_shared ) ) {
+				throw new DomainException( 'Перевод между основным обучением и общим курсом недоступен. Добавьте ученика в общий курс отдельно.' );
+			}
 			if ( $record->groupId === $destinationId || $source->subject_key !== $destination->subject_key ) {
 				throw new DomainException( 'Выберите другую группу по этому предмету.' );
 			}

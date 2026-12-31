@@ -9,7 +9,7 @@ use Inc\Repositories\WPDBRepositories\StudentRecordRepository;
 use Inc\Services\Enrollment\EnrollmentService;
 use PHPUnit\Framework\TestCase;
 class EnrollmentLifecycleCallbacksTest extends TestCase {
-	public function test_primary_picker_excludes_service_but_keeps_shared_scheduled_and_legacy_open(): void {
+	public function test_primary_picker_excludes_shared_and_service_groups_but_preserves_legacy_open(): void {
 		fs_test_reset_ajax();
 		$_POST = array( 'period_id' => '2026', 'subject_id' => 'inf' );
 		$groups = $this->createMock( GroupsRepository::class );
@@ -24,6 +24,22 @@ class EnrollmentLifecycleCallbacksTest extends TestCase {
 		$callback = new EnrollmentLifecycleCallbacks( $this->createMock( ApplicationRepository::class ), $this->createMock( EnrollmentService::class ), $this->createMock( LogEventDispatcherInterface::class ), $groups, $records );
 		$response = fs_test_capture_json( fn() => $callback->ajaxGetStudentGroups() );
 		self::assertTrue( $response->success );
-		self::assertSame( array( 1, 2, 3 ), array_column( $response->payload, 'id' ) );
+		self::assertSame( array( 1, 3 ), array_column( $response->payload, 'id' ) );
+	}
+	public function test_primary_picker_check_capacity_for_both_individual_schedule_types(): void {
+		fs_test_reset_ajax();
+		$_POST = array( 'period_id' => '2026', 'subject_id' => 'inf' );
+		$groups = $this->createMock( GroupsRepository::class );
+		$groups->method( 'findByPeriodAndSubject' )->willReturn( array(
+			(object) array( 'id' => 1, 'name' => 'Floating', 'access_mode' => 'individual' ),
+			(object) array( 'id' => 2, 'name' => 'Fixed occupied', 'access_mode' => 'individual', 'individual_schedule_fixed' => 1 ),
+			(object) array( 'id' => 3, 'name' => 'Fixed vacant', 'access_mode' => 'individual', 'individual_schedule_fixed' => 1 ),
+		) );
+		$records = $this->createMock( StudentRecordRepository::class );
+		$records->method( 'countActiveByGroup' )->willReturnMap( array( array( 1, 0, 0 ), array( 2, 0, 1 ), array( 3, 0, 0 ) ) );
+		$callback = new EnrollmentLifecycleCallbacks( $this->createMock( ApplicationRepository::class ), $this->createMock( EnrollmentService::class ), $this->createMock( LogEventDispatcherInterface::class ), $groups, $records );
+		$response = fs_test_capture_json( fn() => $callback->ajaxGetStudentGroups() );
+		self::assertTrue( $response->success );
+		self::assertSame( array( 1, 3 ), array_column( $response->payload, 'id' ) );
 	}
 }

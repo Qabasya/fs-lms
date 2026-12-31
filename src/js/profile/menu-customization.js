@@ -21,11 +21,11 @@ export function reorderMenu(order, blockKeys, nextKeys) {
     return full.map(key => blockKeys.includes(key) ? nextKeys[index++] : key);
 }
 
-export function menuItemHtml(item, icon, editing, mayHide) {
-    return `<div class="prof-nav-item${editing ? ' is-menu-editing' : ''}${item.hidden ? ' is-menu-hidden' : ''}" data-go="${esc(item.key)}" data-menu-key="${esc(item.key)}">
+export function menuItemHtml(item, icon, editing, mayHide, mayReorder = true) {
+    return `<div class="prof-nav-item${editing ? ' is-menu-editing' : ''}${item.hidden ? ' is-menu-hidden' : ''}" data-go="${esc(item.key)}" data-menu-key="${esc(item.key)}"${editing ? '' : ' role="button" tabindex="0"'}>
         ${sidebarItemContent(item.label, icon)}
         ${editing && mayHide ? `<button type="button" class="prof-menu-eye" data-menu-eye="${esc(item.key)}" aria-label="${item.hidden ? 'Показать' : 'Скрыть'} пункт" title="${item.hidden ? 'Показать' : 'Скрыть'}">${item.hidden ? icoEyeOff(15) : icoEye(15)}</button>` : ''}
-        ${editing ? `<span class="prof-menu-arrows"><button type="button" data-menu-shift="-1" aria-label="Выше">${icoArrowUp(13)}</button><button type="button" data-menu-shift="1" aria-label="Ниже">${icoArrowDown(13)}</button></span>` : ''}
+        ${editing && mayReorder ? `<span class="prof-menu-arrows"><button type="button" data-menu-shift="-1" aria-label="Выше">${icoArrowUp(13)}</button><button type="button" data-menu-shift="1" aria-label="Ниже">${icoArrowDown(13)}</button></span>` : ''}
     </div>`;
 }
 

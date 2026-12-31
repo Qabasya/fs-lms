@@ -77,6 +77,7 @@ class SubjectCrudCallbacks extends BaseController {
 
 		// Валидация входных данных
 		$key   = $this->requireKey( 'key', error: 'ID предмета обязателен' );
+		$this->requireStaffSubject( $key );
 		$name  = $this->requireText( 'name', error: 'Название предмета обязательно' );
 		$count = $this->sanitizeInt( 'tasks_count' );
 
@@ -128,6 +129,7 @@ class SubjectCrudCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$key  = $this->requireKey( 'key', error: 'ID предмета обязателен' );
+		$this->requireStaffSubject( $key );
 		$name = $this->requireText( 'name', error: 'Название предмета обязательно' );
 
 		// Проверка, что предмет существует
@@ -168,6 +170,7 @@ class SubjectCrudCallbacks extends BaseController {
 	public function ajaxSaveSubjectExam(): void {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 		$key = $this->requireKey( 'key' );
+		$this->requireStaffSubject( $key );
 		$oldSubject = $this->subjects->getByKey( $key );
 		if ( ! $oldSubject || ! $this->hasParam( 'exam_type' ) ) {
 			$this->error( 'Предмет или формат не найден.' );
@@ -211,8 +214,11 @@ class SubjectCrudCallbacks extends BaseController {
 	 */
 	public function ajaxDeleteSubject(): void {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
+		// Subject-wide deletion can affect courses belonging to other authors.
+		$this->requireStaffSubject( '' );
 
 		$key = $this->requireKey( 'key', error: 'ID предмета обязателен' );
+		$this->requireStaffSubject( $key );
 
 		$this->requireExists( $key );
 
@@ -259,8 +265,10 @@ class SubjectCrudCallbacks extends BaseController {
 	 */
 	public function ajaxToggleSubjectArchive(): void {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
+		$this->requireStaffSubject( '' );
 
 		$key     = $this->requireKey( 'key', error: 'ID предмета обязателен' );
+		$this->requireStaffSubject( $key );
 		$subject = $this->subjects->getByKey( $key );
 		if ( null === $subject ) {
 			$this->error( 'Предмет не найден в базе данных' );

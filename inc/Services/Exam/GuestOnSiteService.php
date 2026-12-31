@@ -55,10 +55,10 @@ class GuestOnSiteService {
 	 *
 	 * @throws CodedException Нет доступа, сеанс завершён, источник не подходит или заявка нарушает правила брони.
 	 */
-	public function add( int $actorUserId, int $sessionId, int $sourceId, array $form, RequestContextDTO $ctx, string $requestKey, bool $confirmedNotDuplicate ): array {
+	public function add( int $actorUserId, int $sessionId, int $sourceId, array $form, RequestContextDTO $ctx, string $requestKey, bool $confirmedNotDuplicate, bool $teacherView = false ): array {
 		$session = $this->sessions->find( $sessionId );
 		$event   = null !== $session ? $this->events->find( $session->eventId ) : null;
-		if ( null === $session || null === $event || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event ) ) {
+		if ( null === $session || null === $event || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Сеанс не найден.' );
 		}
 		if ( $session->plannedEndAt <= $this->time->nowUtc() ) {
@@ -73,7 +73,7 @@ class GuestOnSiteService {
 		$form['session_id'] = $session->id;
 
 		if ( ! $confirmedNotDuplicate ) {
-			$candidates = $this->candidates( $event->id, $form );
+			$candidates = $this->candidates( $event->id, $form, $actorUserId, $teacherView );
 			if ( array() !== $candidates ) {
 				return array(
 					'status'     => 'needs_confirmation',
@@ -82,7 +82,7 @@ class GuestOnSiteService {
 			}
 		}
 
-		$application = $this->applications->apply( $source, $form, $ctx, $requestKey, $actorUserId );
+		$application = $this->applications->apply( $source, $form, $ctx, $requestKey, $actorUserId, $teacherView );
 
 		return array( 'status' => 'created' ) + $this->payLink( $actorUserId, $application );
 	}
@@ -94,11 +94,11 @@ class GuestOnSiteService {
 	 *
 	 * @throws CodedException Заявка недоступна сотруднику либо её бронь уже не действует.
 	 */
-	public function reissuePayLink( int $actorUserId, int $applicationId ): array {
+	public function reissuePayLink( int $actorUserId, int $applicationId, bool $teacherView = false ): array {
 		$application = $this->applicationRepo->find( $applicationId );
 		$event       = null !== $application ? $this->events->find( $application->eventId ) : null;
 		$session = null !== $application ? $this->sessions->find( $application->sessionId ) : null;
-		if ( null === $application || null === $event || null === $session || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event ) ) {
+		if ( null === $application || null === $event || null === $session || ! $this->guard->canConductGuestSession( $actorUserId, $session, $event, $teacherView ) ) {
 			throw new CodedException( ErrorCode::ExamAccess, 'Заявка не найдена.' );
 		}
 
@@ -134,7 +134,7 @@ class GuestOnSiteService {
 	 *
 	 * @return list<array{name: string, participation_id: int, match: string}>
 	 */
-	private function candidates( int $eventId, array $form ): array {
+	private function candidates( int $eventId, array $form, int $actorUserId, bool $teacherView ): array {
 		$last  = trim( (string) ( $form['last_name'] ?? '' ) );
 		$first = trim( (string) ( $form['first_name'] ?? '' ) );
 		$phone = trim( (string) ( $form['phone'] ?? '' ) );
@@ -144,8 +144,8 @@ class GuestOnSiteService {
 
 		$hashes = $this->applications->hashesOf( $last, $first, (string) ( $form['middle_name'] ?? '' ), $phone );
 		$found  = array();
-		foreach ( $this->applications->duplicateCandidatesByHashes( $eventId, $hashes['name'], $hashes['phone'] ) as $candidate ) {
-			$participant = $this->participants->find( $candidate['participant_id'] );
+		foreach ( $this->applications->duplicateCandidatesByHashes( $eventId, $hashes['name'], $hashes['phone'], 0, $actorUserId, $teacherView ) as $candidate ) {
+			$participant = $candidate['participant_id'] > 0 ? $this->participants->find( $candidate['participant_id'] ) : null;
 			$found[]     = array(
 				'name'             => null !== $participant ? $this->materializer->decryptName( $participant ) : '',
 				'participation_id' => $candidate['participation_id'],
@@ -157,7 +157,7 @@ class GuestOnSiteService {
 	}
 
 	/** «Принять без оплаты»: подарочное посещение — бронь становится записью без заказа магазина (права и причина проверяются в сервисе заявок). */
-	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null ): void {
-		$this->applications->acceptWithoutPayment( $actorUserId, $applicationId, $reason, $expectedSessionId );
+	public function acceptWithoutPayment( int $actorUserId, int $applicationId, string $reason, ?int $expectedSessionId = null, bool $teacherView = false ): void {
+		$this->applications->acceptWithoutPayment( $actorUserId, $applicationId, $reason, $expectedSessionId, $teacherView );
 	}
 }

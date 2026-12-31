@@ -117,3 +117,23 @@ test('нет темы: столбец целиком использует общ
     assert.match(journalRoot.innerHTML, /<td[^>]*data-tooltip="Для занятия не назначена тема!"[^>]*>/);
     assert.doesNotMatch(journalRoot.innerHTML, /title="Для занятия не назначена тема!"/);
 });
+
+test('read-only journal preserves attendance marks without editing targets', async () => {
+    window.location.href = 'https://example.test/profile/?journal_g=1';
+    window.FS_LMS_API.request = async () => ({
+        can_write: false,
+        students: [{ person_id: 17, name: 'Student' }],
+        lessons: [{ group_lesson_id: 52, date: '2000-10-01', topic: 'Topic' }],
+        attendance: { 52: { 17: true } },
+    });
+    const grid = { addEventListener() {}, querySelector() { return null; } };
+    const journalRoot = {
+        innerHTML: '',
+        querySelector(selector) { return selector === '.jgrid' || selector === '#jScroll' ? grid : null; },
+        querySelectorAll() { return []; },
+    };
+    await renderJournal(journalRoot);
+    await new Promise(setImmediate);
+    assert.match(journalRoot.innerHTML, /class="gc present" data-glid="52" data-pid="17"/);
+    assert.doesNotMatch(journalRoot.innerHTML, /class="gc att present"/);
+});

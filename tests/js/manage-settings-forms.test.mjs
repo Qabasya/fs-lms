@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FS_LMS_API } from '../../src/js/profile/api.js';
 import { renderManageImport } from '../../src/js/profile/manage/import.js';
-import { renderManageRoles } from '../../src/js/profile/manage/roles.js';
+import { renderManageRoles, staffSubjectMode, staffSubjectsHtml } from '../../src/js/profile/manage/roles.js';
 import { guardSettingsForm } from '../../src/js/profile/manage/form-navigation.js';
 
 const url = new URL('https://lms.test/profile/?zone=manage&screen=manage-settings');
@@ -35,13 +35,14 @@ test('роли блокируют повторную запись и возвр�
     const root = surface();
     const status = {};
     const row = { ...surface({ '[data-staff-status]': status }), dataset: { staffId: '4' }, querySelectorAll: () => [input] };
-    const input = { checked: true, disabled: false, value: 'lms_teacher', closest: () => row };
+    const input = { checked: true, disabled: false, value: 'lms_teacher', matches: () => true, closest: () => row };
     let reject;
     const writes = [];
     FS_LMS_API.request = async (action, nonce, payload) => {
         if (action === 'read') return {
             assignable: { lms_teacher: 'Преподаватель' },
-            rows: [{ id: 4, name: '<Имя>', email: 'teacher@example.test', roles: [], locked: false }],
+            rows: [{ id: 4, name: '<Имя>', email: 'teacher@example.test', roles: [], locked: false, subject_access: 'none', subjects: null }],
+            subjects: [{ key: 'math', name: 'Математика' }],
             edit: { nonce: 'write-nonce', actions: { save: 'write' } },
         };
         writes.push({ nonce, payload });
@@ -63,6 +64,41 @@ test('роли блокируют повторную запись и возвр�
     assert.equal(status.textContent, 'Роль недоступна');
     assert.equal(dispose.canLeave(), true);
     dispose();
+    assert.equal(root.handlers.size, 0);
+});
+
+test('предметы персонала различают администратора, ненастроенный и пустой доступ', () => {
+    const subjects = [{ key: 'math', name: 'Математика' }, { key: 'inf', name: '<Информатика>' }];
+    assert.equal(staffSubjectMode(['lms_methodist', 'lms_teacher']), 'edit');
+    assert.equal(staffSubjectMode(['lms_office', 'lms_teacher']), 'all');
+    assert.equal(staffSubjectMode(['subscriber']), 'none');
+    assert.equal(staffSubjectsHtml({ subject_access: 'all', subjects: [] }, subjects), 'Все предметы');
+    assert.equal(staffSubjectsHtml({ subject_access: 'edit', subjects: null }, subjects), 'Не настроено');
+    assert.equal(staffSubjectsHtml({ subject_access: 'edit', subjects: [] }, subjects), 'Нет предметов');
+    assert.equal(staffSubjectsHtml({ subject_access: 'edit', subjects: ['inf'] }, subjects), '&lt;Информатика&gt;');
+});
+
+test('выход из настроек ролей отменяет чтение и игнорирует запоздалый ответ', async t => {
+    const previousWindow = globalThis.window;
+    const previousRequest = FS_LMS_API.request;
+    t.after(() => {
+        globalThis.window = previousWindow;
+        FS_LMS_API.request = previousRequest;
+    });
+    globalThis.window = surface();
+    const root = surface();
+    let request, resolve;
+    FS_LMS_API.request = (action, nonce, params, signal) => {
+        request = signal;
+        return new Promise(done => { resolve = done; });
+    };
+    const dispose = renderManageRoles(root, { nonce: 'read-nonce', actions: { getRoles: 'read' } }, url);
+    assert.equal(request.aborted, false);
+    dispose();
+    assert.equal(request.aborted, true);
+    resolve({});
+    await flush();
+    assert.equal(root.innerHTML, '');
     assert.equal(root.handlers.size, 0);
 });
 

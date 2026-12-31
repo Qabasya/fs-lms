@@ -38,6 +38,10 @@ class SelfPacedAccessPolicy {
 
 	/** Validate persisted program and content, including when new admission is disabled. */
 	public function assertReady( CourseDTO $course ): void {
+		// Online releases require a separate paid entitlement, never a school enrollment.
+		if ( $this->courses->onlineSource( $course->id ) > 0 ) {
+			throw new \DomainException( 'Самостоятельный курс недоступен.' );
+		}
 		$group = $this->groups->findById( $course->serviceGroupId );
 		if ( 'publish' !== $course->status || ! $group || null !== $group->deleted_at
 			|| 'open' !== $group->access_mode || (int) ( $group->is_shared ?? 0 )

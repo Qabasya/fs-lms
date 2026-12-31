@@ -32,6 +32,36 @@ class GroupAccessGuardTest extends TestCase {
 		$GLOBALS['_test_user_can'] = [];
 	}
 
+	public function test_subject_grant_does_not_grant_foreign_group_and_revocation_blocks_journal(): void {
+		$previous = $GLOBALS['_test_options'] ?? array();
+		$user = new \WP_User();
+		$user->ID = 940;
+		$user->roles = array( 'lms_teacher', 'lms_methodist' );
+		$GLOBALS['_fs_test_userdata'][940] = $user;
+		$GLOBALS['_test_user_can'][940] = array( 'manage_lms_teaching' => true, 'assign_lms_group_courses' => true );
+		$this->groups->method( 'findById' )->willReturnMap( array(
+			array( 7, (object) array( 'teacher_id' => 940, 'subject_key' => 'math' ) ),
+			array( 8, (object) array( 'teacher_id' => 941, 'subject_key' => 'math' ) ),
+			array( 9, (object) array( 'teacher_id' => 940, 'subject_key' => 'inf' ) ),
+		) );
+		try {
+			$GLOBALS['_test_options']['fs_lms_staff_subject_access'] = '1';
+			$GLOBALS['_test_options']['fs_lms_subjects_list'] = array( 'math' => array( 'key' => 'math', 'name' => 'Math' ), 'inf' => array( 'key' => 'inf', 'name' => 'Inf' ) );
+			update_user_meta( 940, 'fs_lms_staff_subjects', array( 'math' ) );
+			self::assertTrue( $this->guard->canTeachGroup( 7, 940, true ) );
+			self::assertTrue( $this->guard->canWriteJournal( 7, 940, true ) );
+			self::assertTrue( $this->guard->canPlanGroup( 7, 940 ) );
+			self::assertFalse( $this->guard->canTeachGroup( 8, 940, true ) );
+			self::assertFalse( $this->guard->canTeachGroup( 9, 940, true ) );
+			self::assertFalse( $this->guard->canPlanGroup( 9, 940 ) );
+			update_user_meta( 940, 'fs_lms_staff_subjects', array() );
+			self::assertFalse( $this->guard->canWriteJournal( 7, 940, true ) );
+		} finally {
+			$GLOBALS['_test_options'] = $previous;
+			unset( $GLOBALS['_fs_test_userdata'][940], $GLOBALS['_test_user_can'][940], $GLOBALS['_test_user_meta'][940] );
+		}
+	}
+
 	public function test_paused_self_paced_membership_cannot_authorize_direct_player_or_ajax(): void {
 		$access = $this->createMock( \Inc\Services\Enrollment\SelfPacedAccessPolicy::class );
 		$access->method( 'canAccessGroup' )->with( 7, 42 )->willReturn( false );
@@ -59,6 +89,20 @@ class GroupAccessGuardTest extends TestCase {
 		self::assertTrue( $this->guard->canPlanGroup( 7, 42 ) );
 	}
 
+	public function test_combined_roles_stay_in_assigned_groups_in_teacher_view(): void {
+		$GLOBALS['_test_user_can'][42]['manage_lms_platform'] = true;
+		$GLOBALS['_test_user_can'][42]['manage_lms_teaching'] = true;
+		$this->groups->method( 'findById' )->willReturnMap( array(
+			array( 7, (object) array( 'teacher_id' => 42 ) ),
+			array( 9, (object) array( 'teacher_id' => 99 ) ),
+		) );
+		self::assertTrue( $this->guard->canManage( 9, 42 ) );
+		self::assertTrue( $this->guard->canWriteJournal( 9, 42 ) );
+		self::assertFalse( $this->guard->canManage( 9, 42, true ) );
+		self::assertFalse( $this->guard->canWriteJournal( 9, 42, true ) );
+		self::assertTrue( $this->guard->canManage( 7, 42, true ) );
+		self::assertTrue( $this->guard->canWriteJournal( 7, 42, true ) );
+	}
 	public function test_can_manage_active_substitute_grant(): void {
 		$GLOBALS['_test_user_can'][99]['manage_lms_teaching'] = true;
 		$group             = new \stdClass();

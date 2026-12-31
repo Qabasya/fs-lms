@@ -227,6 +227,7 @@ class EnrollmentLifecycleCallbacks extends BaseController {
 		$groups = array_filter(
 			$groups,
 			fn( object $g ): bool => ! (int) ( $g->self_paced_course_id ?? 0 )
+				&& ! (int) ( $g->is_shared ?? 0 )
 				&& ( AccessMode::Individual->value !== (string) ( $g->access_mode ?? '' )
 				|| 0 === $this->studentRecordRepository->countActiveByGroup( (int) $g->id, $trialStudentId ) )
 		);

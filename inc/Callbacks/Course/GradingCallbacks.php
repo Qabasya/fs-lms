@@ -66,10 +66,11 @@ class GradingCallbacks extends BaseController {
 			$this->error( 'Работа не найдена.' );
 			return;
 		}
-		if ( ! $this->guard->canManage( (int) $detail['group_id'], get_current_user_id() ) ) {
+		if ( ! $this->guard->canManage( (int) $detail['group_id'], get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}
+		$detail['can_write'] = $this->guard->canWriteJournal( (int) $detail['group_id'], get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) );
 		unset( $detail['group_id'] );
 
 		$this->success( $detail );
@@ -94,7 +95,7 @@ class GradingCallbacks extends BaseController {
 		}
 
 		$gl = $this->groupLessons->find( $sub->groupLessonId );
-		if ( ! $gl || ! $this->guard->canManage( $gl->groupId, get_current_user_id() ) ) {
+		if ( ! $gl || ! $this->guard->canManage( $gl->groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}
@@ -140,7 +141,7 @@ class GradingCallbacks extends BaseController {
 			$this->error( 'Работа не найдена.' );
 			return;
 		}
-		if ( ! $this->guard->canWriteJournal( $groupId, get_current_user_id() ) ) {
+		if ( ! $this->guard->canWriteJournal( $groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}
@@ -169,7 +170,7 @@ class GradingCallbacks extends BaseController {
 		}
 
 		$gl = $this->groupLessons->find( $sub->groupLessonId );
-		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id() ) ) {
+		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}
@@ -203,7 +204,7 @@ class GradingCallbacks extends BaseController {
 		}
 
 		$gl = $this->groupLessons->find( $sub->groupLessonId );
-		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id() ) ) {
+		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}
@@ -229,7 +230,7 @@ class GradingCallbacks extends BaseController {
 		}
 
 		$gl = $this->groupLessons->find( $sub->groupLessonId );
-		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id() ) ) {
+		if ( ! $gl || ! $this->guard->canWriteJournal( $gl->groupId, get_current_user_id(), $this->sanitizeBool( 'teacher_view' ) ) ) {
 			$this->error( 'Нет доступа к этой группе.' );
 			return;
 		}
@@ -245,7 +246,7 @@ class GradingCallbacks extends BaseController {
 	/** Разбор экзаменной попытки для экрана проверки; нет права на проведение — как «не найдена». */
 	private function sendExamDetail( \Inc\DTO\Assessment\AttemptDTO $attempt ): void {
 		try {
-			$detail = $this->examConduct->reviewFor( get_current_user_id(), $attempt );
+			$detail = $this->examConduct->reviewFor( get_current_user_id(), $attempt, $this->sanitizeBool( 'teacher_view' ) );
 		} catch ( CodedException $e ) {
 			$this->fail( $e->errorCode, $e->getMessage() );
 			return;

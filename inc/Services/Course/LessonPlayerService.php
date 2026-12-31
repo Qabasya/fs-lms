@@ -229,6 +229,10 @@ class LessonPlayerService {
 	 */
 	private function liveStep( GroupLessonDTO $groupLesson, bool $isTeacher ): ?array {
 		$isOver = $groupLesson->isOver( current_time( 'mysql' ) );
+		// Самостоятельная работа: не показываем пустой шаг даже преподавателю, но сохраняем имеющуюся запись.
+		if ( $groupLesson->broadcastDisabled && ( ! $isOver || ! $groupLesson->hasRecording() ) ) {
+			return null;
+		}
 		if ( $isOver && null !== $groupLesson->sessionHeadId && ! $groupLesson->hasRecording() ) {
 			return null;
 		}

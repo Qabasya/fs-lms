@@ -14,9 +14,9 @@ import { createApi } from './api.js';
 import { teacherLayout, moreHtml, bindMore } from './program-window.js';
 import { courseTabsShell, syncCourseTabs } from './course-tabs.js';
 
-let api = null;
 let root = null;
 const programs = new Map(); // courseId → Promise<{modules, canPreview}>
+let renderSequence = 0;
 const state = { active: 0, query: '', expand: {} };
 
 function cfg() { return window.fsProfile || {}; }
@@ -30,6 +30,8 @@ function plural(n, forms) {
 }
 
 export function renderTeacherCourses(screenRoot) {
+    programs.clear();
+    ++renderSequence;
     root = screenRoot;
     const list = courses();
     if (!list.length) {
@@ -73,8 +75,9 @@ export function renderTeacherCourses(screenRoot) {
 
 /** Открыть страницу на конкретном курсе (клик по курсу в сайдбаре). */
 export function openTeacherCourse(courseId) {
-    if (!root) { return; }
-    state.active = Number(courseId);
+    if (!root || !courses().length) { return; }
+    state.active = courses().some(c => c.id === Number(courseId)) ? Number(courseId) : courses()[0].id;
+    programs.delete(state.active);
     // Адрес помнит открытый курс: после перезагрузки страница откроется на нём же.
     const url = new URL(window.location.href);
     url.searchParams.set('course', String(state.active));
@@ -82,6 +85,8 @@ export function openTeacherCourse(courseId) {
     state.query = '';
     const search = root.querySelector('#tcSearch');
     if (search) { search.value = ''; }
+    root.querySelector('#tcBody').innerHTML = '<div class="rev-loading">Загрузка…</div>';
+    root.querySelector('#tcSub').textContent = '';
     renderTabs();
     renderProgram();
 }
@@ -99,16 +104,17 @@ function renderTabs() {
 
 function loadProgram(courseId) {
     if (!programs.has(courseId)) {
-        if (!api) { api = createApi(cfg().taughtCourses); }
-        const p = api('getProgram', { course_id: courseId })
+        const p = createApi(cfg().taughtCourses)('getProgram', { course_id: courseId })
             .then(d => ({ modules: d.modules || [], canPreview: !!d.can_preview }));
-        p.catch(() => programs.delete(courseId)); // сбой — следующий показ попробует снова
+        p.catch(() => { if (programs.get(courseId) === p) programs.delete(courseId); });
         programs.set(courseId, p);
     }
     return programs.get(courseId);
 }
 
 async function renderProgram() {
+    const request = ++renderSequence;
+    const scope = cfg().taughtCourses;
     const courseId = state.active;
     const course = courses().find(c => c.id === courseId);
     const body = root.querySelector('#tcBody');
@@ -118,10 +124,10 @@ async function renderProgram() {
     try {
         ({ modules, canPreview } = await loadProgram(courseId));
     } catch (e) {
-        body.innerHTML = `<div class="sc-empty">${esc(e.message)}</div>`;
+        if (request === renderSequence && scope === cfg().taughtCourses) body.innerHTML = `<div class="sc-empty">${esc(e.message)}</div>`;
         return;
     }
-    if (courseId !== state.active) { return; } // пока грузили, выбрали другой курс
+    if (request !== renderSequence || scope !== cfg().taughtCourses || courseId !== state.active) { return; }
 
     const total = modules.reduce((n, m) => n + m.lessons.length, 0);
     root.querySelector('#tcSub').textContent = `${total} ${plural(total, ['урок', 'урока', 'уроков'])}`

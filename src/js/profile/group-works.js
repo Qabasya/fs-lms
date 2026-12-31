@@ -28,6 +28,8 @@ let active = null;
 
 export function stopGroupWorks() {
     if (!active) return;
+    active.request?.abort();
+    active.drawerRequest?.abort();
     if (active.drawerToken) closeGradePop();
     active.root.onclick = null;
     active.root.onkeydown = null;
@@ -39,9 +41,11 @@ export function renderGroupWorks(root, group, { openWorkReview, mode, personId }
     const profile = window.fsProfile || {};
     if (!profile.works?.actions?.getLessonMatrix || !profile.summary?.actions?.getGroupWorkStudent) return false;
     const nav = readNav('works');
-    const saved = Number(nav.g) === Number(group.id) ? nav : remember.get(Number(group.id)) || {};
+    const zone = new URL(window.location.href).searchParams.get('zone') || '';
+    const rememberKey = `${zone}:${group.id}`;
+    const saved = Number(nav.g) === Number(group.id) ? nav : remember.get(rememberKey) || {};
     active = {
-        root, group, openWorkReview, worksApi: createApi(profile.works), summaryApi: createApi(profile.summary), reviewApi: createApi(profile.review), gradeApi: profile.batchGrade ? createApi(profile.batchGrade) : null,
+        root, group, rememberKey, openWorkReview, worksApi: createApi(profile.works), summaryApi: createApi(profile.summary), reviewApi: createApi(profile.review), gradeApi: profile.batchGrade ? createApi(profile.batchGrade) : null,
         mode: mode || (['students', 'lessons'].includes(saved.m) ? saved.m : (group.self_paced_course_id ? 'students' : 'lessons')),
         lesson: Number(saved.l) || 0, person: Number(personId || saved.p) || 0,
         filter: saved.f || '', work: saved.w || '', type: saved.t || '',
@@ -53,22 +57,26 @@ export function renderGroupWorks(root, group, { openWorkReview, mode, personId }
 
 function stateNav(s) {
     const values = { g: s.group.id, m: s.mode, l: s.lesson || '', p: s.person || '', f: s.filter, w: s.work, t: s.type };
-    remember.set(Number(s.group.id), values);
+    remember.set(s.rememberKey, values);
     saveNav('works', values);
 }
 
 async function fetchSelection(s, refresh = false) {
     if (s.busy || active !== s) return;
+    const drawer = refresh && s.drawerToken ? { token: s.drawerToken, anchor: s.drawerAnchor } : null;
+    if (!refresh && s.drawerToken) { s.drawerRequest?.abort(); s.drawerToken = null; closeGradePop(); }
     const scroll = s.root.scrollTop;
     const tables = new Map([...s.root.querySelectorAll('[data-matrix-table]')].map(t => [t.dataset.matrixTable, [t.scrollLeft, t.scrollTop]]));
     s.busy = true;
+    const request = new AbortController();
+    s.request = request;
     s.error = '';
     if (!refresh) { s.data = null; s.updated = null; }
     render(s);
     try {
         const data = s.mode === 'lessons'
-            ? await s.worksApi('getLessonMatrix', { group_id: s.group.id, group_lesson_id: s.lesson })
-            : await s.summaryApi('getGroupWorkStudent', { group_id: s.group.id, student_person_id: s.person });
+            ? await s.worksApi('getLessonMatrix', { group_id: s.group.id, group_lesson_id: s.lesson }, { signal: request.signal })
+            : await s.summaryApi('getGroupWorkStudent', { group_id: s.group.id, student_person_id: s.person }, { signal: request.signal });
         if (active !== s) return;
         s.data = data;
         if (s.mode === 'lessons') {
@@ -82,9 +90,10 @@ async function fetchSelection(s, refresh = false) {
         if (e.status === 401 || e.status === 403 || e.code === 'W-ACCESS') {
             s.data = null; s.updated = null;
             if (s.mode === 'lessons') s.lesson = 0; else s.person = 0;
-            if (s.drawerToken) { s.drawerToken = null; closeGradePop(); }
+            if (s.drawerToken) { s.drawerRequest?.abort(); s.drawerToken = null; closeGradePop(); }
         }
     } finally {
+        if (s.request === request) s.request = null;
         if (active === s) {
             s.busy = false;
             render(s);
@@ -94,13 +103,19 @@ async function fetchSelection(s, refresh = false) {
                     const old = tables.get(t.dataset.matrixTable);
                     if (old) { t.scrollLeft = old[0]; t.scrollTop = old[1]; }
                 });
+                if (!s.error && drawer?.anchor && s.drawerToken === drawer.token && document.getElementById('profGradePop')?.classList.contains('open')) {
+                    const { task, work, student } = drawer.anchor.dataset;
+                    const replacement = [...s.root.querySelectorAll('[data-task]')].find(el => el.dataset.task === task && el.dataset.work === work && el.dataset.student === student);
+                    if (replacement) openTask(s, replacement);
+                    else { s.drawerRequest?.abort(); s.drawerToken = null; closeGradePop(); }
+                }
             }
         }
     }
 }
 
 function choose(s, key, value, load = false) {
-    if (s.busy || s[key] === value) return;
+    if (active !== s || s.busy || s[key] === value) return;
     s[key] = value;
     if (key === 'lesson') s.work = '';
     if (load) fetchSelection(s);
@@ -214,7 +229,7 @@ function studentHtml(s) {
         if (s.type && !works.length) return '';
         return `<section class="prof-card gw-work gw-student-card"><div class="prof-card-head gw-work-head"><div><strong>${esc(l.topic || 'Занятие')}</strong><small>${esc([l.date ? fmtDate(l.date) : '', attendance[l.attendance]].filter(Boolean).join(' · '))}</small></div></div><div class="wk-sub-list">${works.map(w => workCardHtml({
             title: w.title, badge: w.badge, marks: w.marks, lessonResults: w.lesson_result ? [w.lesson_result] : [], subtitle: workStatusText(w), date: w.submitted_at, duration: w.duration_sec, sourceType: w.source_type, sourceId: w.source_id,
-            action: w.credited ? `<button type="button" class="prof-btn prof-btn-sm" data-credit="undo" data-gl="${w.group_lesson_id}" data-work-id="${w.work_id}">Отменить зачёт</button>` : (!w.source_id && w.work_id ? `<button type="button" class="prof-btn prof-btn-sm" data-credit="add" data-gl="${w.group_lesson_id}" data-work-id="${w.work_id}">Засчитать</button>` : ''),
+            action: s.data.summary?.can_write === false ? '' : w.credited ? `<button type="button" class="prof-btn prof-btn-sm" data-credit="undo" data-gl="${w.group_lesson_id}" data-work-id="${w.work_id}">Отменить зачёт</button>` : (!w.source_id && w.work_id ? `<button type="button" class="prof-btn prof-btn-sm" data-credit="add" data-gl="${w.group_lesson_id}" data-work-id="${w.work_id}">Засчитать</button>` : ''),
         })).join('') || '<div class="j-empty">Работ нет.</div>'}</div></section>`;
     }).join('') || '<div class="j-empty">Нет работ по фильтру.</div>';
 }
@@ -251,15 +266,19 @@ function openPicker(s, btn) {
 }
 
 async function credit(s, btn) {
-    if (s.busy) return;
+    if (active !== s || s.busy) return;
     const undo = btn.dataset.credit === 'undo';
     const person = s.person;
-    if (await confirmPopover(btn, undo ? 'Снять зачёт этой работы?' : 'Выставить максимальный балл за работу?', undo ? 'Отменить зачёт' : 'Засчитать', { danger: undo, run: () => s.worksApi(undo ? 'uncreditWork' : 'creditWork', { group_lesson_id: btn.dataset.gl, work_id: btn.dataset.workId, ...(undo ? { person_id: person } : { person_ids: [person] }) }) })) {
+    if (await confirmPopover(btn, undo ? 'Снять зачёт этой работы?' : 'Выставить максимальный балл за работу?', undo ? 'Отменить зачёт' : 'Засчитать', { danger: undo, run: () => {
+        if (active !== s || s.person !== person || s.mode !== 'students' || s.busy || !btn.isConnected) return;
+        return s.worksApi(undo ? 'uncreditWork' : 'creditWork', { group_lesson_id: btn.dataset.gl, work_id: btn.dataset.workId, ...(undo ? { person_id: person } : { person_ids: [person] }) });
+    } })) {
         if (active === s && s.person === person) fetchSelection(s, true);
     }
 }
 
 async function openTask(s, btn) {
+    if (active !== s || s.busy) return;
     const work = (s.data?.works || []).find(w => workKey(w) === btn.dataset.work);
     const task = work?.tasks.find(t => Number(t.id) === Number(btn.dataset.task));
     if (!task) return;
@@ -267,8 +286,12 @@ async function openTask(s, btn) {
     const pop = document.getElementById('profGradePop');
     if (!pop) return;
     const token = Symbol();
+    s.drawerRequest?.abort();
+    const request = new AbortController();
+    s.drawerRequest = request;
     s.drawerToken = token;
-    const dismiss = () => { s.drawerToken = null; closeGradePop(); };
+    s.drawerAnchor = btn;
+    const dismiss = () => { request.abort(); s.drawerToken = null; closeGradePop(); };
     const top = `<div class="gw-drawer-head"><div><strong>${esc(task.title)}</strong><small>${esc(student?.student_name || 'Коллективный разбор')}</small></div><button type="button" class="prof-btn prof-btn-sm" data-close aria-label="Закрыть">${icoX()}</button></div>`;
     pop.innerHTML = top + '<p>Загрузка…</p>';
     openGradePopDrawer(pop, dismiss, btn);
@@ -277,12 +300,14 @@ async function openTask(s, btn) {
         let body = '';
         let detail = null;
         if (student?.submission_id) {
-            detail = await s.reviewApi('getDetail', { source_type: 'submission', source_id: student.submission_id });
+            detail = await s.reviewApi('getDetail', { source_type: 'submission', source_id: student.submission_id }, { signal: request.signal });
+            if (active !== s || s.drawerToken !== token || !pop.classList.contains('open')) return;
             const item = detail.tasks?.find(t => Number(t.task_id) === Number(task.id));
-            if (item) body = renderTask(item, { mode: s.gradeApi ? 'manage' : 'read_only', kind: 'work', canGradeBatch: Boolean(s.gradeApi) }) + '<button type="button" class="prof-btn prof-btn-primary" data-review>Открыть проверку работы</button>';
+            const canGrade = Boolean(s.gradeApi) && detail.can_write !== false;
+            if (item) body = renderTask(item, { mode: canGrade ? 'manage' : 'read_only', kind: 'work', canGradeBatch: canGrade }) + '<button type="button" class="prof-btn prof-btn-primary" data-review>Открыть проверку работы</button>';
         }
         if (!body) {
-            const data = await s.worksApi('getLessonTaskPreview', { group_lesson_id: work.group_lesson_id, work_id: work.work_id, task_id: task.id });
+            const data = await s.worksApi('getLessonTaskPreview', { group_lesson_id: work.group_lesson_id, work_id: work.work_id, task_id: task.id }, { signal: request.signal });
             body = buildRefTaskBody(data) + (data.solution_html ? `<h4>Решение</h4>${data.solution_html}` : '');
         }
         if (active !== s || s.drawerToken !== token || !pop.classList.contains('open')) return;
@@ -290,22 +315,17 @@ async function openTask(s, btn) {
         pop.querySelector('[data-close]').onclick = dismiss;
         const review = pop.querySelector('[data-review]');
         if (review) review.onclick = () => { dismiss(); s.openWorkReview?.('submission', student.submission_id); };
-        if (detail && s.gradeApi) {
-            const onSaved = async () => {
-                await fetchSelection(s, true);
-                if (active !== s || s.drawerToken !== token || !pop.classList.contains('open')) return;
-                const replacement = [...s.root.querySelectorAll('[data-task][data-student]')].find(el => el.dataset.task === btn.dataset.task && el.dataset.work === btn.dataset.work && el.dataset.student === btn.dataset.student);
-                openTask(s, replacement || btn);
-            };
+        if (detail && detail.can_write !== false && s.gradeApi) {
+            const onSaved = () => fetchSelection(s, true);
             wireSubmissionTaskGrading(pop, { gradeApi: s.gradeApi, detailApi: s.reviewApi, onSaved });
             wireTaskCredit(pop, detail, { gradeApi: s.gradeApi, onSaved, onFailure: e => toast(e.message, 'error') });
         }
         initCodeBlocks();
     } catch (e) {
-        if (active === s && s.drawerToken === token) {
+        if (active === s && s.drawerToken === token && !request.signal.aborted && pop.classList.contains('open')) {
             pop.innerHTML = top + `<p role="alert">${esc(e.message)}</p>`;
             pop.querySelector('[data-close]').onclick = dismiss;
             toast(e.message, 'error');
         }
-    }
+    } finally { if (s.drawerRequest === request) s.drawerRequest = null; }
 }

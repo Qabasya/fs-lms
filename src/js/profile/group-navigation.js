@@ -1,4 +1,5 @@
 import { ordinaryGroups } from './ordinary-groups.js';
+import { zoneUrl } from './zone-navigation.js';
 
 const tabs = [
     { key: 'journal', screen: 'journal', label: 'Журнал' },
@@ -7,6 +8,24 @@ const tabs = [
     { key: 'students', screen: 'groups', label: 'Ученики' },
     { key: 'program', screen: 'ktp', label: 'Программа' },
 ];
+
+/** Preserve existing group storage; a service group is not an ordinary open group. */
+export function groupSections(groups) {
+    const sections = [
+        { key: 'scheduled', label: 'Групповые занятия', groups: [] },
+        { key: 'individual', label: 'Индивидуальные занятия', groups: [] },
+        { key: 'shared', label: 'Общие курсы', groups: [] },
+        { key: 'online', label: 'Онлайн-курсы', groups: [] },
+        { key: 'legacy', label: 'Открытые и прежние группы', groups: [] },
+    ];
+    for (const context of groups) {
+        const group = context.group;
+        const type = group.self_paced_course_id ? 'online' : group.group_type || group.access_mode || 'scheduled';
+        const sectionType = type === 'individual_fixed' ? 'individual' : type;
+        (sections.find(section => section.key === sectionType) || sections[4]).groups.push(context);
+    }
+    return sections.filter(section => section.groups.length);
+}
 
 /** Only groups and screens exposed by the server can participate in group navigation. */
 export function groupTabs(config, gid) {
@@ -28,4 +47,24 @@ export function groupTabRoute(config, gid, key, rememberedKey, requestedScreen) 
             ? { group, tab: { ...tab, screen: 'activity' } } : null;
     }
     return { group, tab };
+}
+
+/** A new group/tab starts with its own address, not the previous group's filters. */
+export function groupTabUrl(base, zone, context) {
+    const url = zoneUrl(base, zone, context.tab.screen);
+    // Explicit teaching scope must not be reinterpreted as an office link on reload.
+    url.searchParams.set('zone', zone);
+    url.searchParams.set('gid', context.group.id);
+    url.searchParams.set('group_tab', context.tab.key);
+    return url;
+}
+
+/** Old links use screen-specific group parameters; ignore unrelated stale filters. */
+export function groupIdForRoute(params, screen) {
+    return params.get('gid') || (['journal', 'ktp', 'works', 'summary', 'activity'].includes(screen) ? params.get(screen + '_g') : null);
+}
+
+export function teacherGroupRouteAllowed(config, params, screen) {
+    const id = groupIdForRoute(params, screen);
+    return !id || (config.groups || []).some(group => String(group.id) === id);
 }

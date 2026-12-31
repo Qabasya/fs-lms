@@ -277,12 +277,16 @@ class WorkAuthoringService {
 	 * @param string $title
 	 * @return int  ID новой задачи (>0) или 0 при ошибке.
 	 */
-	public function createProblemDraft( string $title ): int {
+	public function createProblemDraft( string $title, string $subject = '' ): int {
+		if ( ! TeacherSubjectsService::allowsSubject( get_current_user_id(), $subject ) ) {
+			throw new \InvalidArgumentException( 'Предмет недоступен.' );
+		}
 		return $this->posts->insert( array(
 			'post_title'  => $title,
 			'post_type'   => PostTypeResolver::problems(),
 			'post_status' => 'draft',
 			'post_author' => get_current_user_id(),
+			'meta_input'  => '' === $subject ? array() : array( PostMetaName::BankTaskSubject->value => $subject ),
 		) );
 	}
 

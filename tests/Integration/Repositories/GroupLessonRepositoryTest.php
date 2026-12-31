@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Integration\Repositories;
 
 use FakeWpdb;
+use Inc\DTO\Course\GroupLessonDTO;
 use Inc\DTO\Course\GroupLessonInputDTO;
 use Inc\Repositories\WPDBRepositories\GroupLessonRepository;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +19,20 @@ class GroupLessonRepositoryTest extends TestCase {
 		parent::setUp();
 		$this->wpdb = new FakeWpdb();
 		$this->repo = new GroupLessonRepository( $this->wpdb );
+	}
+
+	public function test_extra_broadcast_write_is_limited_to_the_scheduled_session(): void {
+		$lesson = GroupLessonDTO::fromArray( [ 'id' => 42, 'group_id' => 3, 'position' => 0, 'kind' => 'individual', 'extra_key' => 'extra-42', 'scheduled_at' => '2026-12-30 10:00:00' ] );
+		self::assertTrue( $this->repo->setBroadcastDisabled( $lesson, true ) );
+		self::assertStringContainsString( "group_id = 3 AND extra_key = 'extra-42' AND scheduled_at = '2026-12-30 10:00:00'", $this->wpdb->lastQuery() );
+		self::assertStringContainsString( "status IN ('scheduled','held')", $this->wpdb->lastQuery() );
+	}
+
+	public function test_dateless_extra_broadcast_write_only_updates_the_selected_row(): void {
+		$lesson = GroupLessonDTO::fromArray( [ 'id' => 42, 'group_id' => 3, 'position' => 0, 'kind' => 'individual', 'extra_key' => 'extra-42' ] );
+		self::assertTrue( $this->repo->setBroadcastDisabled( $lesson, false ) );
+		self::assertSame( [ 'id' => 42 ], $this->wpdb->updates[0]['where'] );
+		self::assertSame( [ 'broadcast_disabled' => 0 ], $this->wpdb->updates[0]['data'] );
 	}
 
 	public function test_find_by_ids_keeps_attendance_and_canonical_progress(): void {

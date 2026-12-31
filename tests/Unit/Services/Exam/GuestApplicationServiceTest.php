@@ -81,6 +81,7 @@ class GuestApplicationServiceTest extends TestCase {
 		$this->rate           = $this->createMock( RateLimitService::class );
 		$this->users          = $this->createMock( UserRepository::class );
 		$this->guard          = $this->createMock( \Inc\Services\Exam\ExamAccessGuard::class );
+		$this->guard->method( 'canConductGuestSession' )->willReturn( true );
 		$this->log            = $this->createMock( \Inc\Contracts\LogEventDispatcherInterface::class );
 		$this->time           = $this->createMock( \Inc\Services\Exam\ExamTime::class );
 		$this->time->method( 'nowUtc' )->willReturn( '2026-03-09 12:00:00' );
@@ -378,6 +379,23 @@ class GuestApplicationServiceTest extends TestCase {
 		$this->apply();
 	}
 
+	public function test_teacher_duplicate_warning_masks_foreign_matches_but_preserves_own(): void {
+		$this->participants->method( 'find' )->willReturnCallback( static fn ( int $id ) => ExamParticipantDTO::fromArray( array( 'id' => $id, 'name_hash' => 'N', 'phone_hash' => 'P', 'created_at' => '', 'updated_at' => '' ) ) );
+		$participations = array();
+		foreach ( array( 2, 3, 4 ) as $id ) {
+			$participations[] = ExamParticipationDTO::fromArray( array( 'id' => $id + 10, 'event_id' => 3, 'participant_id' => $id, 'audience' => 'guest', 'transfer_allowed' => 0, 'version' => 1, 'created_at' => '', 'updated_at' => '' ) );
+		}
+		$this->participations->method( 'findByEvent' )->willReturn( $participations );
+		$this->guard->expects( self::exactly( 3 ) )->method( 'canConductGuestParticipation' )->willReturnCallback( static function ( int $actor, ExamParticipationDTO $p, $event, bool $teacherView ): bool {
+			self::assertSame( 10, $actor );
+			self::assertTrue( $teacherView );
+			return 12 === $p->id;
+		} );
+		self::assertSame( array(
+			array( 'participant_id' => 2, 'participation_id' => 12, 'match' => 'both' ),
+			array( 'participant_id' => 0, 'participation_id' => 0, 'match' => 'restricted' ),
+		), $this->service->duplicateCandidatesByHashes( 3, 'N', 'P', 0, 10, true ) );
+	}
 	public function test_duplicate_candidates_by_phone_are_hints_only(): void {
 		$me = ExamParticipantDTO::fromArray( array( 'id' => 1, 'name_hash' => 'N1', 'phone_hash' => 'P1', 'created_at' => '2026-03-01 00:00:00', 'updated_at' => '2026-03-01 00:00:00' ) );
 		$other = ExamParticipantDTO::fromArray( array( 'id' => 2, 'name_hash' => 'N2', 'phone_hash' => 'P1', 'created_at' => '2026-03-01 00:00:00', 'updated_at' => '2026-03-01 00:00:00' ) );

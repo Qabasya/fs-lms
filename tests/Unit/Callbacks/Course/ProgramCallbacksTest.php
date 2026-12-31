@@ -59,6 +59,16 @@ class ProgramCallbacksTest extends TestCase {
 		}
 	}
 
+	public function test_teacher_view_cannot_use_planning_access_even_with_multiple_roles(): void {
+		$this->guard->expects( $this->never() )->method( 'canPlanGroup' );
+		$this->assignment->expects( $this->never() )->method( 'assign' );
+		$this->assignment->expects( $this->never() )->method( 'coursesForGroup' );
+		$_POST = array( 'group_id' => '5', 'course_id' => '7', 'teacher_view' => '1', 'planning_view' => '1' );
+
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxAssignCourse() )->success );
+		self::assertFalse( fs_test_capture_json( fn() => $this->cb->ajaxGetSubjectCourses() )->success );
+	}
+
 	public function test_assign_course_delegates_with_parsed_ids(): void {
 		$this->guard->method( 'canPlanGroup' )->willReturn( true );
 		$this->assignment->expects( $this->once() )

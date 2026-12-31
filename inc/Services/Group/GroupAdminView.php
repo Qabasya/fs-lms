@@ -123,6 +123,7 @@ final class GroupAdminView {
 				'subject_key'  => $g->subject_key,
 				'access_mode'  => (string) ( $g->access_mode ?? 'scheduled' ),
 				'is_shared'    => 1 === (int) ( $g->is_shared ?? 0 ),
+				'individual_schedule_fixed' => ! empty( $g->individual_schedule_fixed ),
 				'broadcast_url' => (string) ( $g->broadcast_url ?? '' ),
 				'active_count' => $this->studentRecordRepository->countActiveByGroup( (int) $g->id ),
 			),

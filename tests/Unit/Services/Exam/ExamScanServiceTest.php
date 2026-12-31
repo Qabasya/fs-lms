@@ -145,6 +145,13 @@ class ExamScanServiceTest extends TestCase {
 		$this->service->save( 10, 1, 2, 'a.pdf', self::pdf(), '' );
 	}
 
+	public function test_teacher_view_cannot_replace_approved_scan_even_as_admin(): void {
+		$this->approved = '2026-12-12';
+		$this->scans->expects( self::never() )->method( 'replace' );
+		$this->attempts->expects( self::never() )->method( 'bumpResultVersion' );
+		$this->expectException( CodedException::class );
+		$this->service->save( 10, 1, 2, 'a.pdf', self::pdf(), 'reason', true );
+	}
 	public function test_anonymized_guest_cannot_receive_new_scan(): void {
 		$this->anonymized = true;
 		$this->scans->expects( self::never() )->method( 'replace' );

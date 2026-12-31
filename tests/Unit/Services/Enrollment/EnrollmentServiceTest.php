@@ -503,6 +503,14 @@ class EnrollmentServiceTest extends TestCase {
 		$this->expectException( \DomainException::class );
 		$this->service->enroll( $this->makeInput() );
 	}
+	public function test_shared_course_rejects_new_primary_enrollment_before_provisioning(): void {
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'access_mode' => 'scheduled', 'is_shared' => 1 ) );
+		$this->appRepo->expects( self::never() )->method( 'find' );
+		$this->personService->expects( self::never() )->method( 'createOrFindBy' );
+		$this->studentRecordRepo->expects( self::never() )->method( 'create' );
+		$this->expectException( \DomainException::class );
+		$this->service->enroll( $this->makeInput() );
+	}
 	public function test_service_record_cannot_restore_accounts_through_archive_endpoint(): void {
 		$this->groups->method( 'findById' )->willReturn( (object) array( 'self_paced_course_id' => 15 ) );
 		$this->studentRecordRepo->method( 'find' )->willReturn( \Inc\DTO\Enrollment\StudentRecordDTO::fromArray( array( 'id' => 77, 'group_id' => 5 ) ) );
@@ -517,6 +525,15 @@ class EnrollmentServiceTest extends TestCase {
 		$this->groups->method( 'findById' )->willReturn( (object) array( 'self_paced_course_id' => 15 ) );
 		$this->personService->expects( self::never() )->method( 'createOrFindBy' );
 		$this->studentRecordRepo->expects( self::never() )->method( 'deleteTrialByStudent' );
+		$this->studentRecordRepo->expects( self::never() )->method( 'create' );
+		$transaction = new EnrollmentTransaction( $this->studentRecordRepo, $this->personService, $this->createMock( ConsentService::class ), $this->clock, $this->groups );
+		$this->expectException( DomainException::class );
+		$transaction->run( $this->makeEnrollingApp(), $this->makeInput(), \Inc\DTO\Enrollment\StudentDataDTO::fromArray( array() ), \Inc\DTO\Person\ParentDataDTO::fromArray( array() ), null, null );
+	}
+	public function test_transaction_rechecks_shared_group_before_creating_people(): void {
+		$this->groups->expects( self::once() )->method( 'lockForUpdate' )->with( 5 );
+		$this->groups->method( 'findById' )->willReturn( (object) array( 'is_shared' => 1 ) );
+		$this->personService->expects( self::never() )->method( 'createOrFindBy' );
 		$this->studentRecordRepo->expects( self::never() )->method( 'create' );
 		$transaction = new EnrollmentTransaction( $this->studentRecordRepo, $this->personService, $this->createMock( ConsentService::class ), $this->clock, $this->groups );
 		$this->expectException( DomainException::class );

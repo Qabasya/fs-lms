@@ -142,6 +142,10 @@ class StudentGroupCallbacks extends BaseController {
 		}
 		$access_mode = $type->accessMode();
 		$is_shared = $type->isShared();
+		if ( GroupType::IndividualFixed === $type && ! MeetingsNormalizer::isValidFixedSchedule( $schedule ) ) {
+			$this->error( 'Для фиксированного графика укажите хотя бы одно занятие в неделю.' );
+			return;
+		}
 
 		// Создание группы в БД
 		$id = $this->groupsRepository->create( array(
@@ -149,10 +153,11 @@ class StudentGroupCallbacks extends BaseController {
 			'academic_period_id' => $academic_period_id,
 			'name'               => $title,
 			'teacher_id'         => $teacher_id,
-			'room_id'            => $room_id,
-			'meetings'           => (string) wp_json_encode( $access_mode->isScheduleless() ? array() : $schedule ),
+			'room_id'            => $type->hasSchedule() ? $room_id : null,
+			'meetings'           => (string) wp_json_encode( $type->hasSchedule() ? $schedule : array() ),
 			'access_mode'        => $access_mode->value,
 			'is_shared'          => $is_shared ? 1 : 0,
+			'individual_schedule_fixed' => GroupType::IndividualFixed === $type ? 1 : 0,
 			'broadcast_url'      => $broadcast_url,
 		) );
 
@@ -275,32 +280,22 @@ class StudentGroupCallbacks extends BaseController {
 		try {
 			$type = $this->submittedGroupType( $group );
 			$target = $type->accessMode();
-			$changed = $this->groupMode->change( $id, $target, $type );
+			$fields = array( 'teacher_id' => $teacher_id, 'broadcast_url' => $this->broadcastUrl() );
+			if ( $type->hasSchedule() ) {
+				$fields['room_id'] = $room_id;
+				$fields['meetings'] = (string) wp_json_encode( $schedule );
+			}
+			$changed = $this->groupMode->change( $id, $target, $type, $fields );
 		} catch ( \DomainException | \InvalidArgumentException $e ) {
 			$this->error( $e->getMessage() );
 			return;
 		}
-
-		$fields = array(
-			'teacher_id'    => $teacher_id,
-			'broadcast_url' => $this->broadcastUrl(),
-		);
-		if ( ! $target->isScheduleless() ) {
-			$fields['room_id']  = $room_id;
-			$fields['meetings'] = (string) wp_json_encode( $schedule );
-		}
-
-		$updated = $this->groupsRepository->update( $id, $fields );
 
 		if ( $changed ) {
 			$this->logEvents->dispatch(
 				LogEvent::GroupUpdated,
 				new EntityChangedEvent( get_current_user_id(), OperationType::Update, EntityType::Group, $id )
 			);
-		}
-
-		if ( ! $updated ) {
-			$this->error( 'Ошибка обновления группы.' );
 		}
 
 		$this->success( array( 'id' => $id ) );
@@ -407,7 +402,7 @@ class StudentGroupCallbacks extends BaseController {
 		$shared = $this->hasParam( 'is_shared' )
 			? $this->sanitizeBool( 'is_shared' )
 			: 1 === (int) ( $group->is_shared ?? 0 );
-		return GroupType::fromStorage( $mode->value, $shared );
+		return GroupType::fromStorage( $mode->value, $shared, ! empty( $group->individual_schedule_fixed ) );
 	}
 
 	/**

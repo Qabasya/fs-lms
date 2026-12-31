@@ -73,6 +73,7 @@ export const GroupModalManager = {
             broadcast_url: $row.attr('data-broadcast-url') || '',
             access_mode: $row.data('access-mode') || 'scheduled',
             is_shared:   String($row.attr('data-is-shared')) === '1',
+            individual_schedule_fixed: String($row.attr('data-individual-schedule-fixed')) === '1',
             schedule,
         });
     },

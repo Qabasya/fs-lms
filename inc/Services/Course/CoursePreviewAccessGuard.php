@@ -35,17 +35,31 @@ class CoursePreviewAccessGuard {
 
 	/** Видеть программу курса в «Моих курсах»: автор курсов или преподаватель группы с этим курсом. */
 	public function canViewProgram( int $wpUserId, int $courseId ): bool {
+		if ( TeacherSubjectsService::enforcementEnabled() ) {
+			$post = $this->posts->get( $courseId );
+			if ( ! $post || ! TeacherSubjectsService::allowsPost( $wpUserId, $post ) ) {
+				return false;
+			}
+		}
 		if ( $this->canPreview( $wpUserId, $courseId ) || user_can( $wpUserId, Capability::ManageLmsPlatform->value ) ) {
 			return true;
 		}
 
 		foreach ( $this->groups->findByTeacherId( $wpUserId ) as $g ) {
-			if ( (int) ( $g->course_id ?? 0 ) === $courseId ) {
+			if ( (int) ( $g->course_id ?? 0 ) === $courseId && TeacherSubjectsService::allowsSubject( $wpUserId, (string) ( $g->subject_key ?? '' ) ) ) {
 				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/** Назначенные группы, включая действующие и будущие замены, без прав автора/офиса. */
+	public function teachingGroupsForCourse( int $wpUserId, int $courseId ): array {
+		return array_values( array_filter(
+			$this->groups->findByCourse( $courseId ),
+			fn( object $group ): bool => empty( $group->deleted_at ) && $this->groupAccess->canTeachGroup( (int) $group->id, $wpUserId, true ),
+		) );
 	}
 
 	/** Dry-run and direct assessment preview must follow the actual material, not just a role. */
@@ -54,7 +68,7 @@ class CoursePreviewAccessGuard {
 			return false;
 		}
 		$post = $this->posts->get( $id );
-		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) ) {
+		if ( ! $post || in_array( $post->post_status, array( 'trash', 'auto-draft' ), true ) || ! TeacherSubjectsService::allowsPost( $actor, $post ) ) {
 			return false;
 		}
 		$kind = $this->kindFor( $post->post_type );

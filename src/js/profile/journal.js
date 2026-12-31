@@ -329,7 +329,7 @@ function attCell(pid, l, r, c) {
     // read-only, когда ученик прошёл ВСЕ шаги урока (сервер: JournalService
     // синтезирует это из LessonProgressService::isLessonCompleted). Отсутствия
     // («Н») для открытой группы не существует — есть только «пройдено»/«ещё нет».
-    const cls = open ? ['gc'] : ['gc', 'att'];
+    const cls = open || state.data.can_write === false ? ['gc'] : ['gc', 'att'];
     if (l.no_topic && !open) cls.push('no-topic');
     if (!open && l.scheduled_at && state.data.now && l.scheduled_at > state.data.now) cls.push('upcoming');
     const st = attState(glid, pid);
@@ -416,7 +416,7 @@ function onGridClick(e) {
         state.handlers.openSummary(state.groupId, +nameBtn.dataset.summaryPid);
         return;
     }
-    if (state.data.open) return; // открытая группа: посещаемость не ведётся
+    if (state.data.open || state.data.can_write === false) return; // посещаемость недоступна для редактирования
     const td = e.target.closest('td.gc.att');
     if (td) {
         if (isFutureLesson(+td.dataset.glid)) { toast('Занятие ещё не прошло', 'error'); return; }
@@ -491,7 +491,7 @@ function onGridKey(e) {
         focusCell(r + MOVES[e.key][0], c + MOVES[e.key][1]);
         return;
     }
-    if (state.data.open) return; // открытая группа: посещаемость не ведётся
+    if (state.data.open || state.data.can_write === false) return; // посещаемость недоступна для редактирования
 
     const glid = +td.dataset.glid, pid = +td.dataset.pid;
 

@@ -12,6 +12,7 @@ use Inc\Services\Course\CourseAssignmentService;
 use Inc\Services\Course\CourseBuilderService;
 use Inc\Services\Course\CoursePublishValidator;
 use Inc\Services\Course\RankingLessonPublicationService;
+use Inc\Services\Course\TeacherSubjectsService;
 use Inc\Shared\PluginLogger;
 use Inc\Shared\Traits\Authorizer;
 use Inc\Shared\Traits\Sanitizer;
@@ -48,11 +49,19 @@ class CourseBuilderCallbacks extends BaseController {
 			return;
 		}
 		$subject = $this->requireKey( 'subject_key' );
-		if ( ! in_array( $subject, array_column( $this->subjects?->readActive() ?? array(), 'key' ), true ) ) {
+		$kind = $this->sanitizeKey( 'kind' );
+		$activeSubjects = TeacherSubjectsService::filterKeys( get_current_user_id(), array_column( $this->subjects?->readActive() ?? array(), 'key' ) );
+		$allSubjects = '__all__' === $subject && in_array( $kind, array( 'lesson', 'work', 'task' ), true );
+		if ( ! $allSubjects && ! in_array( $subject, $activeSubjects, true ) ) {
 			$this->error( 'Предмет недоступен.' );
 			return;
 		}
-		$this->success( $this->builder->lessonCatalog( $subject, $this->sanitizeText( 'search' ), $this->sanitizeKey( 'status' ), max( 1, min( 10000, $this->sanitizeInt( 'page' ) ) ) ) );
+		$page = max( 1, min( 10000, $this->sanitizeInt( 'page' ) ) );
+		if ( in_array( $kind, array( 'lesson', 'work', 'task' ), true ) ) {
+			$this->success( $this->builder->bankCatalog( $kind, $subject, $this->sanitizeText( 'search' ), $this->sanitizeKey( 'status' ), $page, array( 'course' => $this->sanitizeInt( 'course_id' ), 'lesson' => $this->sanitizeInt( 'lesson_id' ), 'work' => $this->sanitizeInt( 'work_id' ) ), $this->sanitizeKey( 'material_type' ), $allSubjects ? $activeSubjects : array() ) );
+			return;
+		}
+		$this->success( $this->builder->lessonCatalog( $subject, $this->sanitizeText( 'search' ), $this->sanitizeKey( 'status' ), $page ) );
 	}
 
 	public function ajaxGetBuilderCourses(): void {
@@ -97,7 +106,12 @@ class CourseBuilderCallbacks extends BaseController {
 		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$title       = $this->sanitizeText( 'title' );
+		if ( ! in_array( $subject_key, array_column( $this->subjects?->readActive() ?? array(), 'key' ), true ) ) {
+			$this->error( 'Предмет недоступен.' );
+			return;
+		}
 
 		$course_id = $this->builder->createCourse( $subject_key, $title );
 		if ( $course_id > 0 ) {
@@ -207,8 +221,8 @@ class CourseBuilderCallbacks extends BaseController {
 	 * Если урок уже импортировался в предмет курса, без `force` ничего не создаётся и приходит
 	 * `{status: 'duplicates', duplicates: [...]}` — интерфейс спрашивает автора и повторяет с `force`.
 	 *
-	 * ВРЕМЕННО без ограничений по автору источника: импортировать можно уроки любых предметов
-	 * (см. ReleaseHistory — в следующей версии только там, где пользователь автор).
+	 * Импортировать можно только доступные для чтения уроки; право проверяется сервисом
+	 * непосредственно перед копированием. Право изменять оригинал не требуется.
 	 */
 	public function ajaxImportLessonsFromSubject(): void {
 		$this->authorize( Nonce::AuthorCourse, Capability::AuthorLmsCourses );

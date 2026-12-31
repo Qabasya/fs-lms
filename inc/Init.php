@@ -410,6 +410,8 @@ final class Init {
 		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_115() );
 		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_116() );
 		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_117() );
+		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_118() );
+		$migrationRunner->register( new \Inc\Migrations\Migration_1_0_119() );
 		$migrationRunner->run();
 		$container->get( \Inc\Migrations\RankingSubjectMigration::class )->run();
 

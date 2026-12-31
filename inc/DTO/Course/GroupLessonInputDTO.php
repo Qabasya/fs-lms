@@ -34,6 +34,7 @@ readonly class GroupLessonInputDTO {
 		public ?int    $continuedFromId  = null,
 		/** Своя ссылка на трансляцию занятия; null — действует ссылка группы. */
 		public ?string $broadcastUrl     = null,
+		public bool    $broadcastDisabled = false,
 	) {}
 
 	public function toArray(): array {
@@ -63,6 +64,7 @@ readonly class GroupLessonInputDTO {
 			'room_id'           => $this->roomId,
 			'continued_from_id' => $this->continuedFromId,
 			'broadcast_url'     => $this->broadcastUrl,
+			'broadcast_disabled' => $this->broadcastDisabled ? 1 : 0,
 		);
 	}
 }

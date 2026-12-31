@@ -65,6 +65,7 @@ class SubjectDataCallbacks extends BaseController {
 
 		// Санитизация параметров запроса
 		$subject_key = $this->sanitizeKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$tab         = $this->sanitizeKey( 'tab' );
 		$page_slug   = $this->sanitizeText( 'page_slug' );
 
@@ -115,6 +116,7 @@ class SubjectDataCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 		$term_id    = $this->sanitizeInt( 'term_id' );
 		$tax_number = "{$subject_key}_task_number";
 
@@ -150,6 +152,7 @@ class SubjectDataCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 
 		// Кеш готового HTML таблицы — на сутки; сбрасывается ContentCacheService при правках
 		if ( $html = $this->transients->get( TransientKey::RecentTasks, $subject_key ) ) {
@@ -186,6 +189,7 @@ class SubjectDataCallbacks extends BaseController {
 		$this->authorize( Nonce::Subject, Capability::ManageSubjects );
 
 		$subject_key = $this->requireKey( 'subject_key' );
+		$this->requireStaffSubject( $subject_key );
 
 		if ( $html = $this->transients->get( TransientKey::RecentArticles, $subject_key ) ) {
 			$this->success( array( 'html' => $html ) );

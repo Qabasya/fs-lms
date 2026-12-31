@@ -401,7 +401,7 @@ function studentsHtml() {
     }
 
     const missing = students.filter((st) => !st.submission_id);
-    const all = missing.length > 1
+    const all = missing.length > 1 && missing.every(st => st.can_write !== false)
         ? `<div class="wk-credit-all"><button type="button" class="prof-btn prof-btn-sm prof-btn-primary" data-credit-all>Засчитать всем несдавшим (${missing.length})</button></div>`
         : '';
 
@@ -425,7 +425,7 @@ function studentCard(st) {
             sourceId:   st.submission_id,
             rowClass:   'wk-sub-row',
             // Засчитано вручную — можно отменить зачёт; настоящую сдачу ученика только открывают.
-            action:     st.credited ? `<button type="button" class="prof-btn prof-btn-sm" data-uncredit="${st.student_person_id}">Отменить зачёт</button>`
+            action:     st.can_write === false ? '' : st.credited ? `<button type="button" class="prof-btn prof-btn-sm" data-uncredit="${st.student_person_id}">Отменить зачёт</button>`
                 : (!st.submission_id ? creditButton(st) : ''),
         });
     }
@@ -437,6 +437,7 @@ function studentCard(st) {
 }
 
 function creditButton(st) {
+    if (st.can_write === false) return '';
     return `<button type="button" class="prof-btn prof-btn-sm" data-credit="${st.student_person_id}">Засчитать</button>`;
 }
 
