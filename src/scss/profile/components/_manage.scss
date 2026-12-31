@@ -26,7 +26,7 @@
     }
   }
 
-  .fs-settings-heading {
+  .fs-settings-heading, .fs-settings-order-status {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -50,15 +50,6 @@
   [data-settings-content] { reading-flow: grid-rows; }
 
   [data-settings-content] [data-settings-order-wrapper] { display: contents; }
-
-  .fs-settings-order-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 
   .prof-card-head {
     gap: $spacing-md;
@@ -455,7 +446,7 @@
     .fs-directory-field { max-width: 640px; }
   }
 
-  .fs-config-toggle, .fs-config-key-head {
+  .fs-config-toggle, .fs-config-key-head, .fs-ranking-subject, .fs-ranking-selected {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -542,13 +533,6 @@
   }
 
   .fs-ranking-exclusions .stu-search { width: min(100%, rem(360)); }
-
-  .fs-ranking-subject, .fs-ranking-selected {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: $spacing-sm;
-  }
 
   .fs-ranking-chip {
     display: inline-flex;
