@@ -102,43 +102,6 @@
 
 .rs-lock { background: var(--line-2); color: var(--muted); }
 
-/* ── Подсказка шага ─────────────────────────────────────────────────── */
-.rail-pop {
-  position: fixed;
-  left: calc(var(--pop-x, 0) + #{rem(12)});
-  top: var(--pop-y, 0);
-  z-index: $z-rail-pop;
-  transform: translateY(-50%);
-  display: flex;
-  flex-direction: column;
-  gap: rem(4);
-  max-width: rem(300);
-  padding: rem(10) rem(14);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-lg);
-  pointer-events: none;
-
-  &[hidden] { display: none; }
-
-  .rp-type {
-    display: flex;
-    align-items: center;
-    gap: rem(6);
-    font: 700 rem(11) var(--font);
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-    color: var(--tc);
-
-    svg { flex-shrink: 0; }
-  }
-
-  .rp-title { font-size: $font-size-base; font-weight: 600; color: var(--ink); }
-
-  .rp-note { font-size: rem(12); color: var(--muted); }
-}
-
 /* ── Телефон: полоса шагов над контентом ────────────────────────────── */
 @media (max-width: $bp-mobile) {
   // Полоса не липкая: на узком экране липкими остаются только шапка и воркбар,

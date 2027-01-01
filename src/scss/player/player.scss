@@ -4,6 +4,7 @@
 // на маршруте плеера (/group/?gid&gl, ученик), без frontend-стека.
 @use 'variables';
 @use '../shared/cabinet/theme';
+@use '../common/components/tooltip' with ($cabinet: true);
 @use '../shared/cabinet/status-chip';
 @use '../shared/chip-palette';
 @use 'components/base';

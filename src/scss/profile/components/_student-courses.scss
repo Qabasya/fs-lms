@@ -123,6 +123,7 @@
   box-sizing: border-box; height: $picker-height; min-height: $picker-height;
 }
 .sc-search input { border: none; background: transparent; outline: none; font: inherit; font-size: rem(13); color: var(--ink); width: 100%; }
+.sc-search:focus-within { @include field-focus; }
 .sc-search svg { flex-shrink: 0; }
 
 /* ── Модуль ──────────────────────────────────────────────────────────── */

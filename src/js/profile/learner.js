@@ -254,7 +254,7 @@ function renderLessons(root, d) {
                     <h3 id="scProgTitle"></h3>
                     <div class="sc-search" id="scSearchWrap">
                         ${icoSearch(14)}
-                        <input type="text" id="scSearch" placeholder="Поиск по урокам">
+                        <input type="search" id="scSearch" aria-label="Поиск по урокам" placeholder="Поиск по урокам">
                     </div>
                     <button class="prof-btn prof-btn-sm" id="scExpand"></button>
                 </div>

@@ -1,11 +1,7 @@
 /**
  * Рейка шагов урока (Tasks.md З4): квадраты-номера вместо ленты шагов и кнопок
  * «Назад/Далее». Клик — переход к шагу (закрытый гейт — тост), наведение или
- * фокус — подсказка с иконкой, типом и названием шага.
- *
- * Подсказка одна на рейку и позиционируется fixed по квадрату: рейка сама
- * прокручивается (много шагов), и подсказка внутри неё обрезалась бы. JS
- * выставляет только CSS-переменные координат — сами стили в _rail.scss.
+ * фокус — общая подсказка с типом и названием шага.
  *
  * На телефоне рейка — горизонтальная полоса над контентом; наведения там нет,
  * поэтому тип и название текущего шага пишутся строкой под полосой.
@@ -18,8 +14,6 @@ export function initRail() {
 	const rail = document.getElementById( 'fsRail' );
 	const core = getCore();
 	if ( ! rail || ! core ) { return; }
-
-	const pop = document.getElementById( 'fsRailPop' );
 	const cur = document.getElementById( 'fsRailCur' );
 
 	const render = () => {
@@ -46,8 +40,6 @@ export function initRail() {
 		core.show( i );
 	} );
 
-	if ( pop ) { attachPopout( rail, pop, core ); }
-
 	render();
 	onRefresh( render );
 }
@@ -67,50 +59,11 @@ function stepHtml( panel, i, isCurrent, num ) {
 	const label  = `${ num ? 'Шаг ' + num : 'Занятие' }: ${ typeMeta( type, work ).label }${ panel.dataset.title ? ` — ${ panel.dataset.title }` : '' }`;
 
 	return `<button type="button" class="${ cls }" data-step-type="${ esc( type ) }"${ work ? ` data-work-type="${ esc( work ) }"` : '' } data-goto="${ i }"` +
-		` aria-label="${ esc( label ) }"${ isCurrent ? ' aria-current="step"' : '' }>` +
+		` aria-label="${ esc( label ) }" data-tooltip-placement="anchor" data-tooltip="${ esc( label + ( locked ? ' · Откроется после решения предыдущего задания' : '' ) ) }"${ isCurrent ? ' aria-current="step"' : '' }>` +
 		`<span class="rs-n">${ typeIco( type, 'currentColor', 20, work ) }</span>` +
 		( done ? `<span class="rs-tick">${ ICO.check( 10 ) }</span>` : '' ) +
 		( locked && ! isCurrent ? `<span class="rs-lock">${ ICO.lock( 10 ) }</span>` : '' ) +
 		'</button>';
-}
-
-/** Подсказка «иконка · тип · название» у квадрата — по наведению и по фокусу с клавиатуры. */
-function attachPopout( rail, pop, core ) {
-	const show = ( btn ) => {
-		const panel = core.panels[ parseInt( btn.dataset.goto, 10 ) ];
-		if ( ! panel ) { return; }
-		const type = panel.dataset.stepType;
-		const work = panel.dataset.workType;
-		const meta = typeMeta( type, work );
-
-		pop.dataset.stepType = type;
-		pop.dataset.workType = work || '';
-		pop.innerHTML = `<span class="rp-type">${ typeIco( type, meta.c, 16, work ) }${ esc( meta.label ) }</span>` +
-			( panel.dataset.title ? `<span class="rp-title">${ esc( panel.dataset.title ) }</span>` : '' ) +
-			( 'locked' === panel.dataset.gate ? '<span class="rp-note">Откроется после решения предыдущего задания</span>' : '' );
-
-		const r = btn.getBoundingClientRect();
-		pop.style.setProperty( '--pop-x', `${ r.right }px` );
-		pop.style.setProperty( '--pop-y', `${ r.top + ( r.height / 2 ) }px` );
-		pop.hidden = false;
-	};
-	const hide = () => { pop.hidden = true; };
-
-	// Только там, где наведение есть: на тач-экране подсказку заменяет строка #fsRailCur.
-	if ( window.matchMedia( '(hover: hover)' ).matches ) {
-		rail.addEventListener( 'pointerover', ( e ) => {
-			const btn = e.target.closest( '[data-goto]' );
-			if ( btn ) { show( btn ); }
-		} );
-		rail.addEventListener( 'pointerleave', hide );
-	}
-	rail.addEventListener( 'focusin', ( e ) => {
-		const btn = e.target.closest( '[data-goto]' );
-		if ( btn && btn.matches( ':focus-visible' ) ) { show( btn ); }
-	} );
-	rail.addEventListener( 'focusout', hide );
-	rail.addEventListener( 'scroll', hide, { passive: true } );
-	window.addEventListener( 'scroll', hide, { passive: true } );
 }
 
 /**

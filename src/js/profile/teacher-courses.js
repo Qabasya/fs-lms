@@ -54,7 +54,7 @@ export function renderTeacherCourses(screenRoot) {
                 <div><h3 id="tcTitle"></h3><span class="ch-sub" id="tcSub"></span></div>
                 <div class="sc-search">
                     ${icoSearch(14)}
-                    <input type="text" id="tcSearch" placeholder="Поиск по урокам">
+                    <input type="search" id="tcSearch" aria-label="Поиск по урокам" placeholder="Поиск по урокам">
                 </div>
                 <button type="button" class="prof-btn prof-btn-sm" id="tcExpand">Развернуть всё</button>
             </div>

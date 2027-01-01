@@ -149,14 +149,14 @@ $next_url    = null !== $next_lesson
 			<?php endif; ?>
 			<?php if ( $is_preview ) : ?>
 				<?php if ( '' !== $mode_switch_url ) : ?>
-					<a class="pv-banner pv-banner--link" href="<?php echo esc_url( $mode_switch_url ); ?>" title="<?php esc_attr_e( 'Переключить на режим преподавателя', 'fs-lms' ); ?>"><?php esc_html_e( 'Предпросмотр курса', 'fs-lms' ); ?></a>
+					<a class="pv-banner pv-banner--link" href="<?php echo esc_url( $mode_switch_url ); ?>" data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( 'Переключить на режим преподавателя', 'fs-lms' ); ?>"><?php esc_html_e( 'Предпросмотр курса', 'fs-lms' ); ?></a>
 				<?php else : ?>
 					<span class="pv-banner"><?php esc_html_e( 'Предпросмотр курса', 'fs-lms' ); ?></span>
 				<?php endif; ?>
 			<?php endif; ?>
 			<?php if ( $is_teacher ) : ?>
 				<?php if ( '' !== $mode_switch_url ) : ?>
-					<a class="pv-banner pv-banner--teacher pv-banner--link" href="<?php echo esc_url( $mode_switch_url ); ?>" title="<?php esc_attr_e( 'Переключить на предпросмотр курса', 'fs-lms' ); ?>"><?php esc_html_e( 'Режим преподавателя', 'fs-lms' ); ?></a>
+					<a class="pv-banner pv-banner--teacher pv-banner--link" href="<?php echo esc_url( $mode_switch_url ); ?>" data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( 'Переключить на предпросмотр курса', 'fs-lms' ); ?>"><?php esc_html_e( 'Режим преподавателя', 'fs-lms' ); ?></a>
 				<?php else : ?>
 					<span class="pv-banner pv-banner--teacher"><?php esc_html_e( 'Режим преподавателя', 'fs-lms' ); ?></span>
 				<?php endif; ?>
@@ -260,7 +260,7 @@ $next_url    = null !== $next_lesson
 					<div class="le-actions">
 						<a class="b b-pri" data-player-back href="<?php echo esc_url( $back_url ); ?>">
 							<?php echo Icon::Back->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-							<?php echo $is_teacher || $is_preview ? esc_html__( 'Вернуться к курсу', 'fs-lms' ) : esc_html__( 'К моим урокам', 'fs-lms' ); ?>
+							<?php esc_html_e( 'Вернуться в кабинет', 'fs-lms' ); ?>
 						</a>
 						<?php if ( '' !== $next_url && ! empty( $next_lesson['available'] ) ) : ?>
 							<a class="b b-pri" href="<?php echo esc_url( $next_url ); ?>">

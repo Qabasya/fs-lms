@@ -13,9 +13,13 @@ import { topicChoices, toLocalInputValue, fromLocalInputValue } from './ktp-cale
    datetime-local на каждую (по умолчанию пусто = дедлайна нет). Доступно
    даже при lock КТП — дедлайны это delivery, не структура/расписание. */
 export function attachDeadlinesClick(el, api) {
-    el.addEventListener('click', e => {
+    let loading = false;
+    el.addEventListener('click', async e => {
         e.stopPropagation(); // не запускать переход в плеер по клику на родительскую карточку
-        openDeadlinesPopover(el.dataset.glid, el, api);
+        if (loading) return;
+        loading = true;
+        try { await openDeadlinesPopover(el.dataset.glid, el, api); }
+        finally { loading = false; }
     });
 }
 
@@ -35,14 +39,15 @@ async function openDeadlinesPopover(glid, anchorEl, api) {
         const res = await api('getDeadlines', { group_lesson_id: glid });
         works = res.works || [];
     } catch (e) { toast(e.message, 'error'); return; }
+    if (!anchorEl.isConnected) return;
 
     const html = `
         <div class="wd-pop">
             <div class="ctx-title">Дедлайны работ</div>
             ${works.length ? works.map(w => `
                 <div class="wd-row" data-work-id="${w.id}">
-                    <span class="wd-title" title="${esc(w.title)}">${esc(w.title)}</span>
-                    <input type="datetime-local" class="wd-input" value="${w.deadline ? toLocalInputValue(w.deadline) : ''}">
+                    <span class="wd-title" data-tooltip-placement="anchor" data-tooltip="${esc(w.title)}">${esc(w.title)}</span>
+                    <input type="datetime-local" class="wd-input" aria-label="Дедлайн: ${esc(w.title)}" value="${w.deadline ? toLocalInputValue(w.deadline) : ''}">
                 </div>`).join('') : '<div class="wd-empty">На этом занятии нет работ.</div>'}
             ${works.length ? '<button type="button" class="prof-btn prof-btn-sm prof-btn-primary wd-save">Сохранить</button>' : ''}
         </div>`;
@@ -97,15 +102,21 @@ function openRecordingPopover(glid, anchorEl, currentUrl, currentLink, api, relo
     if (!saveBtn) return;
 
     const save = async (clear) => {
+        if (saveBtn.disabled) return;
         const params = { group_lesson_id: glid };
         menu.querySelectorAll('[data-rec]').forEach(input => { params[input.dataset.rec] = clear ? '' : input.value.trim(); });
         saveBtn.disabled = true;
+        if (clearBtn) clearBtn.disabled = true;
         try {
             await api('setRecordingUrl', params);
             toast(clear ? 'Запись снята' : 'Сохранено');
             closeCtxMenu();
             await reload();
-        } catch (e) { toast(e.message, 'error'); saveBtn.disabled = false; }
+        } catch (e) {
+            toast(e.message, 'error');
+            saveBtn.disabled = false;
+            if (clearBtn) clearBtn.disabled = false;
+        }
     };
 
     saveBtn.addEventListener('click', () => save(false));

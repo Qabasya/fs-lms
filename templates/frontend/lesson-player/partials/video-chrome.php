@@ -37,10 +37,10 @@ $video_fmt   = static fn( int $sec ): string => floor( $sec / 60 ) . ':' . str_p
 				<span class="vp-ico-play"><?php echo Icon::Play->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
 				<span class="vp-ico-pause"><?php echo Icon::Pause->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></span>
 			</button>
-			<button type="button" class="vp-cbtn" data-vp-b10 title="<?php esc_attr_e( '−10 секунд', 'fs-lms' ); ?>">
+			<button type="button" class="vp-cbtn" data-vp-b10 data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( '−10 секунд', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( '−10 секунд', 'fs-lms' ); ?>">
 				<?php echo Icon::SeekBack10->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</button>
-			<button type="button" class="vp-cbtn" data-vp-f10 title="<?php esc_attr_e( '+10 секунд', 'fs-lms' ); ?>">
+			<button type="button" class="vp-cbtn" data-vp-f10 data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( '+10 секунд', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( '+10 секунд', 'fs-lms' ); ?>">
 				<?php echo Icon::SeekForward10->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</button>
 			<span class="vp-time" data-vp-time>0:00 / 0:00</span>
@@ -57,10 +57,10 @@ $video_fmt   = static fn( int $sec ): string => floor( $sec / 60 ) . ':' . str_p
 					<option value="<?php echo esc_attr( $video_rate ); ?>" <?php selected( $video_rate, '1' ); ?>><?php echo esc_html( str_replace( '.', ',', $video_rate ) . '×' ); ?></option>
 				<?php endforeach; ?>
 			</select>
-			<button type="button" class="vp-cbtn" data-vp-pip hidden title="<?php esc_attr_e( 'Картинка в картинке', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( 'Картинка в картинке', 'fs-lms' ); ?>" aria-pressed="false">
+			<button type="button" class="vp-cbtn" data-vp-pip hidden data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( 'Картинка в картинке', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( 'Картинка в картинке', 'fs-lms' ); ?>" aria-pressed="false">
 				<?php echo Icon::PictureInPicture->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</button>
-			<button type="button" class="vp-cbtn" data-vp-fs title="<?php esc_attr_e( 'Во весь экран', 'fs-lms' ); ?>">
+			<button type="button" class="vp-cbtn" data-vp-fs data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( 'Во весь экран', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( 'Во весь экран', 'fs-lms' ); ?>">
 				<?php echo Icon::Fullscreen->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 			</button>
 		</div>

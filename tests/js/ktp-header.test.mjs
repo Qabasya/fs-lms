@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { groupBankHeadHtml, publicationButtonHtml, changeCourseButtonHtml, emptyStateHtml, openProgramHtml, ktpHelpHtml, themeCardHtml, placedThemeHtml, extraCardHtml, lessonTimesHtml } from '../../src/js/profile/ktp/ktp-templates.js';
+import { attachDeadlinesClick } from '../../src/js/profile/ktp/ktp-popovers.js';
+
+test('двойное открытие дедлайнов делает один запрос и игнорирует удалённую карточку', async () => {
+    let click, respond, calls = 0;
+    const anchor = { dataset: { glid: '42' }, isConnected: true, addEventListener(_name, listener) { click = listener; } };
+    attachDeadlinesClick(anchor, () => { calls++; return new Promise(resolve => { respond = resolve; }); });
+    const event = { stopPropagation() {} };
+    const first = click(event);
+    await click(event);
+    assert.equal(calls, 1);
+    anchor.isConnected = false;
+    respond({ works: [] });
+    await first;
+});
 
 test('выбор темы доступен только на свободное время в редактируемой КТП', () => {
     const times = ['09:00–10:00', '16:00–17:30'];
@@ -55,7 +69,9 @@ test('публикация КТП блокирует перетаскивани�
     assert.doesNotMatch(lockedBank, /tc-grip/);
     assert.match(lockedBank, /data-tooltip="Сначала снимите публикацию КТП" data-tooltip-placement="cursor" tabindex="0"/);
     assert.doesNotMatch(themeCardHtml(theme), /data-tooltip/);
-    assert.doesNotMatch(lockedCalendar, /data-tooltip|Сначала снимите публикацию/);
+    assert.doesNotMatch(lockedCalendar, /Сначала снимите публикацию/);
+    assert.match(lockedCalendar, /data-tooltip-placement="anchor" data-tooltip="Дедлайны работ"/);
+    assert.doesNotMatch(lockedCalendar, /\stitle=/);
     assert.match(lockedCalendar, /draggable="false"/);
     assert.doesNotMatch(lockedCalendar, /ktp-drag-locked/);
     assert.doesNotMatch(lockedCalendar, /title="Тема"/);

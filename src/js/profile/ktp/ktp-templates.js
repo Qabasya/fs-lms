@@ -31,7 +31,7 @@ function partLabel(t) {
 /* Урок курса ещё черновик: по дате ученикам не откроется, пока его не опубликуют. */
 function draftBadge(t) {
     return t.lesson_draft
-        ? '<span class="tc-draft" title="Урок курса не опубликован — ученикам не откроется, пока его не опубликуют">черновик</span>'
+        ? '<span class="tc-draft" data-tooltip-placement="anchor" data-tooltip="Урок курса не опубликован — ученикам не откроется, пока его не опубликуют">черновик</span>'
         : '';
 }
 
@@ -55,14 +55,14 @@ export function themeCardHtml(t, draggable = true, locked = false, showDate = fa
     флаг остался только в подсказке. */
 function recordingIconHtml(t, videoEnabled) {
     if (t.recording_url || t.recording_link) {
-        return `<button type="button" class="pt-recording pt-recording--ok" data-glid="${t.group_lesson_id}" data-url="${esc(t.recording_url || '')}" data-link="${esc(t.recording_link || '')}" title="Есть запись занятия — изменить ссылку" aria-label="Запись занятия есть">${icoCamera(13, 'var(--ok)')}</button>`;
+        return `<button type="button" class="pt-recording pt-recording--ok" data-glid="${t.group_lesson_id}" data-url="${esc(t.recording_url || '')}" data-link="${esc(t.recording_link || '')}" data-tooltip-placement="anchor" data-tooltip="Есть запись занятия — изменить ссылку" aria-label="Запись занятия есть">${icoCamera(13, 'var(--ok)')}</button>`;
     }
     // Шаг «Трансляция» отменён: записи не будет, красная камера не нужна.
     if ('held' === t.status && t.is_over !== false && !t.recording_skipped && !t.broadcast_disabled) {
         const hint = videoEnabled
             ? 'Занятие прошло, записи нет — дождитесь авто-привязки или добавьте ссылку вручную'
             : 'Занятие прошло, записи нет — добавить ссылку вручную';
-        return `<button type="button" class="pt-recording pt-recording--err" data-glid="${t.group_lesson_id}" data-url="" data-link="" title="${esc(hint)}" aria-label="Записи нет">${icoCamera(13, 'var(--err)')}</button>`;
+        return `<button type="button" class="pt-recording pt-recording--err" data-glid="${t.group_lesson_id}" data-url="" data-link="" data-tooltip-placement="anchor" data-tooltip="${esc(hint)}" aria-label="Записи нет">${icoCamera(13, 'var(--err)')}</button>`;
     }
     return '';
 }
@@ -73,7 +73,7 @@ export function lessonTimesHtml(day, times, themes, editable) {
         const start = `${day} ${time.slice(0, 5)}:00`;
         const occupied = themes.some(t => t.scheduled_at === start && !['cancelled', 'moved'].includes(t.status));
         if (!editable || occupied) return `<span class="kd-lesson" data-slot="${esc(start)}">${esc(time)}</span>`;
-        return `<button type="button" class="kd-lesson" data-start="${esc(start)}" aria-label="Выбрать тему на ${esc(time)}" title="Выбрать тему">+ ${esc(time)}</button>`;
+        return `<button type="button" class="kd-lesson" data-start="${esc(start)}" aria-label="Выбрать тему на ${esc(time)}" data-tooltip-placement="anchor" data-tooltip="Выбрать тему">+ ${esc(time)}</button>`;
     });
     return `<div class="kd-times">${items.join('')}</div>`;
 }
@@ -93,9 +93,9 @@ export function placedThemeHtml(t, videoEnabled, individual = false, canTeach = 
     return `<div class="placed-theme${offSchedule}${draft}" draggable="${canTeach && !locked && t.can_move !== false}" data-glid="${t.group_lesson_id}"${canTeach && t.player_url ? ` data-url="${esc(t.player_url)}"` : ''}>
         <div class="pt-bar">
             ${journalLink ? `<button type="button" class="pt-journal" data-glid="${t.group_lesson_id}" data-tooltip="Открыть в журнале" aria-label="Открыть в журнале">${icoJournal(12)}</button>` : ''}
-            ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" title="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
+            ${canTeach ? `<button type="button" class="pt-deadlines" data-glid="${t.group_lesson_id}" data-tooltip-placement="anchor" data-tooltip="Дедлайны работ" aria-label="Дедлайны работ">${icoCalendar(12)}</button>` : ''}
             ${canTeach ? recordingIconHtml(t, videoEnabled) : ''}
-            ${t.off_schedule ? `<span class="pt-off-schedule" title="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
+            ${t.off_schedule ? `<span class="pt-off-schedule" data-tooltip-placement="anchor" data-tooltip="Групповой урок вне расписания">${icoAlert(11)}</span>` : ''}
             ${canTeach && (canToggleBroadcast || (!locked && (canReplace || canRemoveContinuation || individual))) ? `<button type="button" class="pt-more" data-glid="${t.group_lesson_id}" data-kind="${moreKind}"${!locked && canReplace ? ' data-replace="1"' : ''}${canToggleBroadcast ? ` data-broadcast-disabled="${t.broadcast_disabled ? 1 : 0}"` : ''} aria-label="Действия">⋮</button>` : ''}
         </div>
         <span class="pt-title">${esc(t.topic || 'Без названия')}${partLabel(t)}</span>
@@ -112,7 +112,7 @@ export function extraCardHtml(x, canTeach = true) {
     const span = x.ends_at ? `${time(x.scheduled_at)}–${time(x.ends_at)}` : time(x.scheduled_at);
     const names = (x.students || []).map(s => s.name).join(', ');
     const count = x.student_count ?? (x.students || []).length;
-    return `<div class="placed-theme placed-extra" data-extra="${esc(x.extra_key)}"${canTeach && x.player_url ? ` data-url="${esc(x.player_url)}"` : ''} title="${esc(x.topic || 'Доп. занятие')}${names ? ` · ${esc(names)}` : ''}">
+    return `<div class="placed-theme placed-extra" data-extra="${esc(x.extra_key)}"${canTeach && x.player_url ? ` data-url="${esc(x.player_url)}"` : ''} data-tooltip-placement="anchor" data-tooltip="${esc(x.topic || 'Доп. занятие')}${names ? ` · ${esc(names)}` : ''}">
         <div class="pt-bar">
             <span class="pt-extra-tag">доп.</span>
             ${canTeach ? `<button type="button" class="pt-more pt-extra-more" data-extra="${esc(x.extra_key)}" aria-label="Изменить дополнительное занятие">⋮</button>` : ''}
@@ -203,7 +203,7 @@ export function indiSlotChip(it, selectedGlid) {
     const has = !!it.lesson_id;
     const sel = String(it.group_lesson_id) === String(selectedGlid) ? ' selected' : '';
     const sub = has ? esc(it.topic || 'Без названия') : 'Урок не назначен';
-    return `<div class="placed-theme indi-slot${has ? '' : ' unassigned'}${sel}" data-glid="${it.group_lesson_id}" title="${esc(it.student_name || '')} · ${esc(sub)}">
+    return `<div class="placed-theme indi-slot${has ? '' : ' unassigned'}${sel}" data-glid="${it.group_lesson_id}" data-tooltip-placement="anchor" data-tooltip="${esc(it.student_name || '')} · ${esc(sub)}">
         <button class="indi-edit" data-glid="${it.group_lesson_id}" data-tooltip-placement="anchor" data-tooltip="Изменить занятие" aria-label="Изменить занятие">${icoActionEdit(14)}</button>
         <span class="pt-num">${esc(time)} · ${esc(it.student_name || '—')}</span>
         <span class="pt-title">${sub}</span>

@@ -15,12 +15,14 @@ import { initLessonCountdown } from '../frontend/components/lesson-countdown.js'
 import { initCodeBlocks } from '../frontend/components/code-block.js';
 import { initScrollTop } from '../frontend/components/scroll-top.js';
 import { installNonceRefresh } from '../common/nonce-refresh.js';
+import { TooltipComponent } from '../common/components/tooltip.js';
 
 // До любых запросов бандла: устаревший nonce обновляется и запрос повторяется сам.
 installNonceRefresh();
 
 document.addEventListener( 'DOMContentLoaded', () => {
 	initShell();
+	TooltipComponent.init();
 	initScrollTop();
 
 	// #3b: экран блокировки урока — плеер без реальных шагов (контент размыт +

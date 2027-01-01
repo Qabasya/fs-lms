@@ -202,7 +202,7 @@ function matrixCard(work, filter) {
         const marks = (work.students || []).map(s => matrixMark(s, task, i));
         const started = marks.filter(m => !['remaining', 'missed', 'unanswered'].includes(m)).length;
         const done = marks.filter(m => solvedMarks.includes(m)).length;
-        return `<th><button type="button" class="gw-task-number" data-work="${key}" data-task="${task.id}" data-tooltip="${esc(`${task.title} · Решили ${done} из ${started} приступивших · Не приступили ${marks.length - started}`)}">${i + 1}</button><small>${started ? Math.round(done / started * 100) + '%' : '—'}</small><small class="gw-not-started">${marks.length - started} не нач.</small></th>`;
+        return `<th><button type="button" class="gw-task-number" data-work="${key}" data-task="${task.id}" data-tooltip-placement="anchor" aria-label="${esc(`Задание ${i + 1}: ${task.title}`)}" data-tooltip="${esc(`${task.title} · Решили ${done} из ${started} приступивших · Не приступили ${marks.length - started}`)}">${i + 1}</button><small>${started ? Math.round(done / started * 100) + '%' : '—'}</small><small class="gw-not-started">${marks.length - started} не нач.</small></th>`;
     }).join('');
     return `<section class="prof-card gw-work"><div class="prof-card-head gw-work-head"><div>${badgeHtml(work.badge)} <strong>${esc(work.title)}</strong>${work.previous_homework ? `<small>ДЗ прошлого занятия · ${esc(fmtDate(work.date))}</small>` : ''}</div>
         <div class="gw-counts"><span>Завершили <b>${counts.done}</b></span><span>Работают <b>${counts.working}</b></span><span>Не приступили <b>${counts.missing}</b></span></div></div>

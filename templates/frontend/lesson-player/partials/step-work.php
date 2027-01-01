@@ -99,7 +99,7 @@ $work_meta_line = sprintf(
 		<div class="a-workbar">
 			<?php // «К курсу» внутри воркбара — видна, пока шапка плеера спрятана прокруткой (_step-work.scss). ?>
 			<?php if ( ! empty( $back_url ) ) : ?>
-				<a class="wb-back" href="<?php echo esc_url( $back_url ); ?>" title="<?php esc_attr_e( 'К курсу', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( 'К курсу', 'fs-lms' ); ?>">
+				<a class="wb-back" href="<?php echo esc_url( $back_url ); ?>" data-tooltip-placement="anchor" data-tooltip="<?php esc_attr_e( 'Вернуться в кабинет', 'fs-lms' ); ?>" aria-label="<?php esc_attr_e( 'Вернуться в кабинет', 'fs-lms' ); ?>">
 					<?php echo Icon::Back->svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				</a>
 			<?php endif; ?>

@@ -67,7 +67,7 @@ function renderIndividual(ctx) {
                     <div class="kal-month" id="ktpMonth"></div>
                     <button class="prof-icon-ghost" id="ktpNext">${icoChevronRight(18)}</button>
                     <span class="prof-spacer"></span>
-                    <button type="button" class="jm-info" id="ktpHelpBtn" aria-label="Как работать с индивидуальными занятиями" title="Как работать с индивидуальными занятиями">${icoInfo(16)}</button>
+                    <button type="button" class="jm-info" id="ktpHelpBtn" aria-label="Как работать с индивидуальными занятиями" data-tooltip-placement="anchor" data-tooltip="Как работать с индивидуальными занятиями">${icoInfo(16)}</button>
                 </div>
                 <div class="kal-grid-wrap">
                     <div class="kal-dow">${DOW_RU.map(d => `<span>${d}</span>`).join('')}</div>
