@@ -97,7 +97,7 @@ export function courseActionOptions(course, lesson, mobile = false) {
         ...(mobile && lesson ? [{value:'preview',label:'Просмотр урока'}] : []),
         ...(writable && position > 0 ? [{value:'lessonUp',label:'Поднять урок выше'}] : []),
         ...(writable && position >= 0 && position < lessons.length - 1 ? [{value:'lessonDown',label:'Опустить урок ниже'}] : []),
-        ...(lesson && writable && course.modules.length > 1 ? [{value:'moveLesson',label:'Переместить урок'}] : []),
+        ...(lesson && writable && course.modules.some(m => !m.lessons.some(l => l.id === lesson.id)) ? [{value:'moveLesson',label:'Переместить урок'}] : []),
         ...(lesson && writable ? [{value:'removeLesson',label:'Убрать урок из курса'}] : []),
         ...(course.modules.some(m => m.lessons.length) ? [{value:'copyLessons',label:'Скопировать уроки'}] : []),
         ...(!course.online_source_id && course.modules.some(m => m.lessons.length) ? [{value:'createOnline',label:'Создать онлайн-версию'}] : []),

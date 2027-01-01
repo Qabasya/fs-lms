@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveProfileRoute, zoneUrl } from '../../src/js/profile/zone-navigation.js';
-import { courseStructure, moveAdjacent, moveCourseLesson, moveCourseModule, orderCourseModules } from '../../src/js/common/course-structure.js';
+import { courseStructure, findCourseLesson, moveAdjacent, moveCourseLesson, moveCourseModule, orderCourseModules } from '../../src/js/common/course-structure.js';
 import { builderView, stepPicker, courseActionOptions } from '../../src/js/profile/methodist/view.js';
 import { methodistCourseListHtml } from '../../src/js/profile/sidebar-menu.js';
 import { taskDrawer, taskFieldParams, workPanel } from '../../src/js/profile/methodist/work.js';
@@ -14,6 +14,7 @@ import { lessonBank, lessonPreviewHtml } from '../../src/js/profile/methodist/le
 import { inlineEditor, destroyTiny, readInlineContent } from '../../src/js/admin/services/step-editors/inline-editor.js';
 import { mountCourseBuilder } from '../../src/js/profile/methodist/builder.js';
 import { loadCourseBuilder } from '../../src/js/profile/methodist/load-builder.js';
+import { mountCopyLessons } from '../../src/js/profile/methodist/copy-lessons.js';
 
 test('lazy builder ignores abandoned routes and loads the latest destination only once', async () => {
     let finish, loads = 0, active = true;
@@ -74,10 +75,11 @@ test('builder serializes saves and retains changes received during an in-flight 
         return new Promise(resolve => { respond = (data, success = true) => resolve({ json: async () => ({ success, data }) }); });
     });
     const lesson = { id: 8, title: 'Урок', steps_revision: 'r1', steps: [{ key: 's1', type: 'text', payload: { title: '' } }] };
+    const alias = structuredClone(lesson);
     const builder = mountCourseBuilder(root, {
         subjects: [], lesson: { actions: { save: 'save' } }, scheduledDraft: { start: '' }, maxSteps: 15,
     }, () => {});
-    builder.openScheduled({ course: { id: 2, subject_key: 'math', title: 'Курс', modules: [{ title: 'Модуль', lessons: [lesson] }] } });
+    builder.openScheduled({ course: { id: 2, subject_key: 'math', title: 'Курс', modules: [{ title: 'Модуль', lessons: [lesson] }, { title: 'Второй модуль', lessons: [alias] }] } });
     const edit = value => listeners.input({ target: { name: 'title', value, closest: () => true } });
     edit('Первый текст');
     const leaving = builder.canLeave();
@@ -92,6 +94,8 @@ test('builder serializes saves and retains changes received during an in-flight 
     assert.equal(calls[1].get('expected_steps_revision'), 'r2');
     respond({ count: 1, steps_revision: 'r3' });
     assert.equal(await leaving, true);
+    assert.equal(alias.steps_revision, 'r3');
+    assert.equal(alias.steps[0].payload.title, 'Новый текст');
     assert.equal(await builder.canLeave(), true);
     assert.equal(calls.length, 2);
     edit('Повтор после сбоя');
@@ -103,6 +107,8 @@ test('builder serializes saves and retains changes received during an in-flight 
     assert.equal(calls[3].get('steps[0][payload][title]'), 'Повтор после сбоя');
     respond({ count: 1, steps_revision: 'r4' });
     assert.equal(await retry, true);
+    assert.equal(alias.steps_revision, 'r4');
+    assert.equal(alias.steps[0].payload.title, 'Повтор после сбоя');
     lesson.steps.push({ key: 'work', type: 'work', payload: { ref: 0 }, draftWorkTitle: 'Незавершённая работа' });
     assert.equal(await builder.canLeave(), false);
     lesson.steps.at(-1).draftWorkTitle = '';
@@ -207,6 +213,45 @@ test('moving an existing lesson between modules preserves its data and ID', () =
     assert.equal(modules[0].lessons[0], lesson);
     assert.equal(moveCourseLesson(modules, lesson, 'm1'), modules);
     assert.equal(moveCourseLesson(modules, lesson, 'missing'), modules);
+});
+
+test('shared lesson navigation preserves the selected module and prevents duplicate moves', () => {
+    const first = { id: 8, steps: [] };
+    const second = { id: 8, steps: [] };
+    const modules = [{ id: 'm1', lessons: [first] }, { id: 'm2', lessons: [second] }];
+    assert.equal(findCourseLesson(modules, 8, 'm2'), second);
+    assert.equal(findCourseLesson(modules, 8, 'm1'), first);
+    assert.equal(findCourseLesson(modules, 8, 'removed'), first);
+    assert.equal(moveCourseLesson(modules, first, 'm2'), modules);
+    assert.ok(!courseActionOptions({ modules }, first).some(option => option.value === 'moveLesson'));
+});
+
+test('copying a shared lesson counts its two occurrences once', () => {
+    const first = { name: 'lesson', value: '8', checked: false };
+    const second = { ...first };
+    const other = { name: 'lesson', value: '9', checked: false };
+    const inputs = [first, second, other];
+    const controls = new Map();
+    const form = {
+        querySelector(key) { if (!controls.has(key)) controls.set(key, {}); return controls.get(key); },
+        querySelectorAll(key) { return key.endsWith(':checked') ? inputs.filter(input => input.checked) : inputs; },
+        addEventListener() {},
+    };
+    mountCopyLessons({
+        source: { id: 2, subject_key: 'inf', modules: [{ title: 'Первый', lessons: [{ id: 8, title: 'Урок' }] }, { title: 'Второй', lessons: [{ id: 8, title: 'Урок' }, { id: 9, title: 'Другой' }] }] },
+        subjects: [{ key: 'inf', name: 'Информатика' }], courses: [], api: () => {}, drawer: () => form,
+    });
+    first.checked = true;
+    form.onchange({ target: first });
+    assert.equal(second.checked, true);
+    assert.equal(form.querySelector('button[type="submit"]').textContent, 'Скопировать (1)');
+    other.checked = true;
+    form.onchange({ target: other });
+    assert.equal(form.querySelector('button[type="submit"]').textContent, 'Скопировать (2)');
+    second.checked = false;
+    form.onchange({ target: second });
+    assert.equal(first.checked, false);
+    assert.equal(form.querySelector('button[type="submit"]').textContent, 'Скопировать (1)');
 });
 
 test('lesson import keeps selection and requires a second explicit action for duplicates', async () => {
@@ -606,6 +651,50 @@ test('bank aborts obsolete reads immediately and never renders a late reply', as
         requests[1].resolve({ rows: [], filters: {}, total: 10, has_more: true });
         await Promise.resolve();
         assert.equal(el.querySelector('[data-bank-page]').textContent, '');
+    } finally { dispose(); }
+});
+
+test('bank preview retries a failed read and cancels it when the drawer closes', async () => {
+    const controls = new Map();
+    const el = { isConnected: true, querySelector(key) {
+        if (!controls.has(key)) controls.set(key, {});
+        return controls.get(key);
+    } };
+    const state = {};
+    resetBankFilters(state);
+    const reads = [];
+    let close, box;
+    const dispose = mountMethodistBank({ querySelector: () => el }, {
+        subjects: [{ key: 'inf', name: 'Информатика' }], courses: [], view: 'lessons', states: { lesson: state },
+        api: { course: (action, params, { signal }) => action === 'getLessonList'
+            ? Promise.resolve({ rows: [{ id: 21, kind: 'lesson', title: 'Урок', subject_key: 'inf', origins: [] }], filters: {}, total: 1, has_more: false })
+            : new Promise((resolve, reject) => reads.push({ signal, resolve, reject })) },
+        drawer: () => {
+            const retry = {};
+            box = { isConnected: true, querySelector: () => retry, insertAdjacentHTML() {} };
+            return { querySelector: () => box, addEventListener(name, callback) { close = callback; } };
+        }, onOpen: () => {},
+    });
+    try {
+        await new Promise(resolve => setImmediate(resolve));
+        const event = { target: { closest: selector => selector === '[data-bank-preview]' ? { dataset: { bankPreview: '21' } } : null } };
+        const first = el.onclick(event);
+        reads[0].reject(new Error('Ошибка чтения'));
+        await first;
+        assert.equal(box.textContent, 'Ошибка чтения');
+        const retry = box.querySelector('[data-bank-preview-retry]').onclick();
+        assert.equal(reads.length, 2);
+        box.isConnected = false;
+        close();
+        assert.equal(reads[1].signal.aborted, true);
+        const next = el.onclick(event);
+        assert.equal(reads.length, 3);
+        reads[2].resolve({ published: false, steps: [] });
+        await next;
+        assert.match(box.innerHTML, /В уроке пока нет шагов/);
+        reads[1].resolve({ published: true, steps: [{ title: 'Устаревший ответ' }] });
+        await retry;
+        assert.doesNotMatch(box.innerHTML, /Устаревший ответ/);
     } finally { dispose(); }
 });
 

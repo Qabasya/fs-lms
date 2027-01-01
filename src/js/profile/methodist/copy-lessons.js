@@ -16,7 +16,7 @@ export function mountCopyLessons({ source, courses, api, drawer, subjects, onCre
         pickerButtonHtml(createSubject?.name || 'Предмет', { ariaLabel: 'Предмет нового курса', attrs: 'data-copy-subject' }) + '</div>' +
         '<div data-copy-module hidden></div>' + '<div data-copy-warning role="alert"></div>',
         'Скопировать', async data => {
-            const ids = data.getAll('lesson').map(Number);
+            const ids = [...new Set(data.getAll('lesson').map(Number))];
             if (!ids.length || loading) return false;
             if (!target && !creating) throw new Error('Выберите курс назначения');
             if (!target) {
@@ -66,7 +66,7 @@ export function mountCopyLessons({ source, courses, api, drawer, subjects, onCre
     let creating = !targets.length;
 
     function sync(clearWarning = true) {
-        const count = form.querySelectorAll('input[name="lesson"]:checked').length;
+        const count = new Set([...form.querySelectorAll('input[name="lesson"]:checked')].map(input => input.value)).size;
         submit.disabled = loading || !count || (!creating && !target);
         submit.textContent = 'Скопировать (' + count + ')';
         confirmed = '';
@@ -126,7 +126,14 @@ export function mountCopyLessons({ source, courses, api, drawer, subjects, onCre
         createSubject = subjects.find(s => s.key === key);
         subjectButton.querySelector('.kp-txt').textContent = createSubject.name;
     }, { keyboard: true });
-    form.onchange = event => { if (event.target.name === 'lesson') sync(); };
+    form.onchange = event => {
+        if (event.target.name !== 'lesson') return;
+        // A shared lesson in several modules is copied once, regardless of its placements.
+        form.querySelectorAll('input[name="lesson"]').forEach(input => {
+            if (input.value === event.target.value) input.checked = event.target.checked;
+        });
+        sync();
+    };
     form.addEventListener('mc:close', () => { serial++; });
     sync();
 }

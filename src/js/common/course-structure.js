@@ -13,9 +13,25 @@ export function courseStructure(modules) {
 export function moveCourseLesson(modules, lesson, moduleId) {
     const source = modules.find(m => m.lessons.includes(lesson));
     const destination = modules.find(m => m.id === moduleId);
-    if (!source || !destination || source === destination) return modules;
+    if (!source || !destination || destination.lessons.some(l => l.id === lesson.id)) return modules;
     return modules.map(m => m === source ? { ...m, lessons: m.lessons.filter(l => l !== lesson) }
         : m === destination ? { ...m, lessons: [...m.lessons, lesson] } : m);
+}
+
+/** Prefer the requested occurrence when one lesson is used in several modules. */
+export function findCourseLesson(modules, lessonId, moduleId = '') {
+    return modules.find(m => m.id === moduleId)?.lessons.find(l => l.id === lessonId)
+        || modules.flatMap(m => m.lessons).find(l => l.id === lessonId);
+}
+
+/** Keep distinct navigation occurrences of the same lesson on the same saved revision. */
+export function syncCourseLesson(modules, lesson) {
+    if (!lesson) return;
+    for (const module of modules) {
+        for (const occurrence of module.lessons) {
+            if (occurrence !== lesson && occurrence.id === lesson.id) Object.assign(occurrence, lesson);
+        }
+    }
 }
 
 /** Return the original array when a move is outside the list. */

@@ -109,7 +109,8 @@ export function materialBank({ api, course, subjects, step, kind, drawer, run, c
         const box = b.closest('.mc-import-result').querySelector('.mc-import-preview');
         box.hidden = !box.hidden;
         b.setAttribute('aria-expanded', String(!box.hidden));
-        if (box.hidden) return;
+        if (box.hidden || box.dataset.loading) return;
+        box.dataset.loading = '1';
         box.textContent = 'Загрузка…';
         try {
             if (!preview.has(item.id)) {
@@ -120,6 +121,7 @@ export function materialBank({ api, course, subjects, step, kind, drawer, run, c
             }
             box.innerHTML = preview.get(item.id);
         } catch (err) { if (box.isConnected) box.textContent = err.message || 'Ошибка предпросмотра'; }
+        finally { delete box.dataset.loading; }
     };
     form.elements.search.oninput = reset;
     form.addEventListener('mc:close', () => { serial++; clearTimeout(timer); });

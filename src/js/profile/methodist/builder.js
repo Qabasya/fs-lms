@@ -4,7 +4,7 @@ import { esc, toast, openCtxMenuRaw, closeCtxMenu } from '../utils.js';
 import { openOptionPicker, pickerButtonHtml } from '../picker.js';
 import { confirmPopover } from '../../common/components/popconfirm.js';
 import { wireSortable } from '../home-customization.js';
-import { courseStructure, moveAdjacent, moveCourseLesson, moveCourseModule, orderCourseModules } from '../../common/course-structure.js';
+import { courseStructure, findCourseLesson, syncCourseLesson, moveAdjacent, moveCourseLesson, moveCourseModule, orderCourseModules } from '../../common/course-structure.js';
 import { builderView, button, field, types, stepPicker, courseActionOptions } from './view.js';
 import { workPanel } from './work.js';
 import { mountCollaborators } from './collaborators.js';
@@ -19,7 +19,8 @@ import { inlineEditor, destroyTiny } from '../../admin/services/step-editors/inl
 import { icoChevronLeft, icoChevronRight, icoX } from '../../common/icons.js';
 
 export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {}) {
-    const api = Object.fromEntries(['course','work','lesson','previewApi','copy','task'].map(k => [k, createApi(config[k])]));
+    const api = Object.fromEntries(['work','lesson','previewApi','copy','task'].map(k => [k, createApi(config[k])]));
+    api.course = createApi(config.course, { passive: ['lessonPreview'] });
     const assignmentApi = config.assignment ? createApi(config.assignment) : null;
     const folded = new Set();
     const tinyState = { id: null };
@@ -46,9 +47,11 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         return false;
     }
     function keepWorkTitles(tree) {
+        if (tree.access_mode === 'view') return;
         for (const module of tree.modules) {
             const previousModule = course.modules.find(m => m.id === module.id);
             for (const node of module.lessons) {
+                if (node.can_edit === false) continue;
                 const old = previousModule?.lessons.find(l => l.id === node.id);
                 for (const s of node.steps) {
                     const draft = old?.steps.find(previous => previous.key === s.key)?.draftWorkTitle;
@@ -133,16 +136,33 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
                     courses = fresh;
                     if (!entry || entry.access_mode !== course.access_mode) {
                         const id = course.id;
+                        const selected = lesson?.id;
+                        const moduleId = course.modules.find(m => m.lessons.includes(lesson))?.id;
+                        const stepKey = step()?.key;
                         workRead?.abort();
                         destroyTiny(tinyState);
                         closeDrawer();
+                        clearHeader();
+                        const title = document.getElementById('profTbTitle');
+                        if (title) title.textContent = 'Конструктор курсов';
                         course = null;
                         lesson = null;
                         dirty = false;
                         root.innerHTML = '<p role="alert">Доступ к курсу изменился. Откройте доступный курс из меню.</p>';
                         sidebar();
-                        if (entry) await open(id);
-                    } else sidebar();
+                        if (entry) await open(id, selected, false, 0, moduleId, stepKey);
+                    } else {
+                        sidebar();
+                        // A shared lesson can lose edit access while this course retains its mode.
+                        if (lesson && err.status !== undefined) {
+                            const moduleId = course.modules.find(m => m.lessons.includes(lesson))?.id;
+                            const tree = await api.course('getTree', { course_id: course.id });
+                            const current = findCourseLesson(tree.modules, lesson.id, moduleId);
+                            if (!current || current.can_edit !== lesson.can_edit || tree.access_mode !== course.access_mode) {
+                                await reloadCourseSettings(tree);
+                            }
+                        }
+                    }
                 } catch { /* сохранение не повторяем при ошибке проверки */ }
             }
         }
@@ -241,7 +261,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         leaveLibrary();
         course = tree;
         const lessons = course.modules.flatMap(m => m.lessons);
-        lesson = selected ? course.modules.find(m => m.id === moduleId)?.lessons.find(l => l.id === selected) || lessons.find(l => l.id === selected) : lessons[0];
+        lesson = selected ? findCourseLesson(course.modules, selected, moduleId) : lessons[0];
         if (selected && !lesson) toast('Урок недоступен. Выберите урок в структуре курса.', 'error');
         index = Math.max(0, lesson?.steps.findIndex(s => ref ? Number(s.payload?.ref) === ref : stepKey && s.key === stepKey) ?? 0);
         dirty = false;
@@ -288,6 +308,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
             // Media/editor callbacks can change the lesson while a save is in flight.
             tinyState.flush?.();
             dirty = editRevision !== revision;
+            syncCourseLesson(course.modules, lesson);
         }
         saveLabel(config.scheduledDraft ? 'Сохранить черновик' : 'Сохранено');
     }
@@ -318,6 +339,7 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
     function render() {
         leaveLibrary();
         workRead?.abort();
+        syncCourseLesson(course.modules, lesson);
         if (!config.scheduledDraft) {
             setCourseUrl(course.id);
             const title = document.getElementById('profTbTitle');
@@ -499,15 +521,16 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         return title;
     }
 
-    async function reloadCourseSettings() {
+    async function reloadCourseSettings(tree = null) {
         const selected = lesson?.id;
+        const moduleId = course.modules.find(m => m.lessons.includes(lesson))?.id;
         const currentStepKey = step()?.key;
-        const tree = await api.course('getTree', { course_id: course.id });
+        tree ??= await api.course('getTree', { course_id: course.id });
         destroyTiny(tinyState);
         keepWorkTitles(tree);
         course = tree;
         dirty = false;
-        lesson = tree.modules.flatMap(m => m.lessons).find(l => l.id === selected) || tree.modules.flatMap(m => m.lessons)[0];
+        lesson = selected ? findCourseLesson(tree.modules, selected, moduleId) : tree.modules.flatMap(m => m.lessons)[0];
         index = Math.max(0, lesson?.steps.findIndex(s => s.key === currentStepKey) ?? 0);
         Object.assign(courses.find(c => c.id === course.id), { title: course.title, status: course.status });
         sidebar();
@@ -893,7 +916,8 @@ export function mountCourseBuilder(root, config, closeMenu, onLocation = () => {
         if (cmd === 'moveLesson') {
             const source = course.modules.find(m => m.lessons.includes(lesson));
             const current = lesson;
-            openOptionPicker(b, course.modules.map(m => ({ value: m.id, label: m.title })), source.id, moduleId => {
+            const options = course.modules.filter(m => m === source || !m.lessons.some(l => l.id === lesson.id));
+            openOptionPicker(b, options.map(m => ({ value: m.id, label: m.title })), source.id, moduleId => {
                 if (current !== lesson || busy) return;
                 const modules = moveCourseLesson(course.modules, lesson, moduleId);
                 if (modules === course.modules) return;

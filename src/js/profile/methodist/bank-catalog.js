@@ -48,7 +48,7 @@ export function mountMethodistBank(root, { api, subjects, courses, view, states,
     const subjectOptions = [{ value: '__all__', label: 'Все предметы' }, ...subjects.map(s => ({ value: s.key, label: s.name }))];
     const subjectNames = new Map(subjectOptions.map(s => [s.value, s.label]));
     const linkable = new Set(courses.map(c => Number(c.id)));
-    let kind = view === 'lessons' ? 'lesson' : states.activeKind || 'work', serial = 0, timer, request, disposed = false, rows = [];
+    let kind = view === 'lessons' ? 'lesson' : states.activeKind || 'work', serial = 0, timer, request, previewRequest, disposed = false, rows = [];
     const state = () => states[kind];
     let choices = {};
     const title = () => kind === 'lesson' ? 'Банк уроков' : kind === 'work' ? 'Банк работ' : 'Банк заданий';
@@ -111,10 +111,38 @@ export function mountMethodistBank(root, { api, subjects, courses, view, states,
             if (!row) return;
             const form = drawer(row.title, '<div data-bank-preview-body>Загрузка…</div>');
             const box = form.querySelector('[data-bank-preview-body]');
-            try {
-                const data = await (row.kind === 'lesson' ? api.course('lessonPreview', { lesson_id: row.id }) : row.kind === 'task' ? api.previewApi('getTask', { task_id: row.id }) : api.previewApi('getRef', { ref_id: row.id, ref_type: row.kind }));
-                if (box.isConnected) box.innerHTML = row.kind === 'lesson' ? lessonPreviewHtml(data) : materialPreview(data, row.kind);
-            } catch (error) { if (box.isConnected) box.textContent = error.message || 'Не удалось загрузить материал.'; }
+            let activePreview;
+            form.addEventListener('mc:close', () => {
+                activePreview?.abort();
+                if (previewRequest === activePreview) previewRequest = undefined;
+                activePreview = undefined;
+            }, { once: true });
+            async function loadPreview() {
+                if (disposed || !box.isConnected || activePreview) return;
+                const controller = new AbortController();
+                previewRequest = activePreview = controller;
+                const options = { signal: controller.signal };
+                const timeout = setTimeout(() => controller.abort(), 45000);
+                box.textContent = 'Загрузка…';
+                try {
+                    const data = await (row.kind === 'lesson' ? api.course('lessonPreview', { lesson_id: row.id }, options)
+                        : row.kind === 'task' ? api.previewApi('getTask', { task_id: row.id }, options)
+                            : api.previewApi('getRef', { ref_id: row.id, ref_type: row.kind }, options));
+                    if (controller.signal.aborted) throw new Error('Сервер долго не отвечает.');
+                    if (!disposed && box.isConnected) box.innerHTML = row.kind === 'lesson' ? lessonPreviewHtml(data) : materialPreview(data, row.kind);
+                } catch (error) {
+                    if (!disposed && box.isConnected) {
+                        box.textContent = controller.signal.aborted ? 'Сервер долго не отвечает.' : error.message || 'Не удалось загрузить материал.';
+                        box.insertAdjacentHTML('beforeend', ' <button type="button" class="prof-btn" data-bank-preview-retry>Повторить</button>');
+                        box.querySelector('[data-bank-preview-retry]').onclick = loadPreview;
+                    }
+                } finally {
+                    clearTimeout(timeout);
+                    if (previewRequest === controller) previewRequest = undefined;
+                    if (activePreview === controller) activePreview = undefined;
+                }
+            }
+            await loadPreview();
         };
         el.querySelector('[data-bank-search]').oninput = event => {
             state().search = event.target.value; state().page = 1; serial++; clearTimeout(timer);
@@ -169,5 +197,5 @@ export function mountMethodistBank(root, { api, subjects, courses, view, states,
         }
     }
     render();
-    return () => { disposed = true; serial++; clearTimeout(timer); request?.abort(); };
+    return () => { disposed = true; serial++; clearTimeout(timer); request?.abort(); previewRequest?.abort(); };
 }
